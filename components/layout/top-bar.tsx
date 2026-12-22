@@ -73,13 +73,10 @@ const OWN_SEARCH_PATTERNS = [
   // La ayuda de Mantención son guías, no una lista: no hay nada que filtrar.
   /^\/mantencion\/ayuda$/,
   /^\/prevencion\/miper\/(?!factores(?:\/|$)|controles(?:\/|$))[^/]+$/,
-  // El panel de cumplimiento del PDTP: mosaicos y gráficos, sin lista (mismo criterio que
-  // `/dashboard` y `/mantencion/panel`). El input le quitaba el ancho al título (F135).
-  /^\/prevencion\/pdtp$/,
-  // La ficha de un programa anual: su planilla se filtra por hoja, faena y estado, y ninguna tarjeta
-  // lee el input de la shell, que además le quitaba el ancho al título (F127). Sus subpáginas
-  // («Centro de vinculaciones») y las demás listas de `/prevencion/pdtp` lo conservan.
-  /^\/prevencion\/pdtp\/(?!(?:acciones|actividades|aplicabilidad|aprobaciones|cierres|cobertura|plantillas|programas)$)[^/]+$/,
+  // PDTP: de todo el módulo, sólo Acciones y el «Centro de vinculaciones» de un programa tienen una tabla
+  // que lee el input de la shell. En las demás no filtraba nada y le quitaba el ancho al título
+  // (F127, F135, F136). Una página nueva con `DataTable` tiene que sumarse a esta excepción.
+  /^\/prevencion\/pdtp(?!\/acciones$|\/[^/]+\/habilitacion$)(\/|$)/,
   // Portadas sin una colección filtrable: el índice de módulos y los indicadores
   // de facturación son enlaces o métricas, no listas.
   /^\/prevencion$/,
@@ -257,8 +254,10 @@ const TopBarInner = React.memo(function TopBarInner({
                     700 queda sólo para la marca). `leading-snug` y no el
                     1.55 del cuerpo: con la descripción debajo, el bloque de
                     dos líneas cabe en el `min-h` del header sin estirarlo.
-                    El `max-w` cubre el caso patológico de un título larguísimo. */}
-                <p title={header.title} className="max-w-[min(36rem,100%)] truncate font-display text-lg font-semibold leading-snug text-(--color-text)">
+                    El `max-w` cubre el caso patológico de un título larguísimo.
+                    Entre 1024 y 1279 px la barra lateral, los botones y el chip pueden
+                    dejarle 128 px: ahí usa una segunda línea antes que «…» (F136). */}
+                <p title={header.title} className="max-w-[min(36rem,100%)] break-words max-xl:line-clamp-2 xl:truncate font-display text-lg font-semibold leading-snug text-(--color-text)">
                   {header.title}
                 </p>
                 {/* Va debajo del título y no a su lado (auditoría UX-11,

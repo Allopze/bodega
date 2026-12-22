@@ -208,11 +208,11 @@ De paso se midieron 15 páginas del PDTP a 1366 y 1280 px. Sólo quedaba cortado
 
 ## Título del panel principal (F135)
 
-«Panel de cumplimiento SG-SST» se cortaba por 18 px a 1366 px y por 104 a 1280. La barra superior ofrecía ahí «Filtrar en esta página», pero el panel son mosaicos y gráficos: no hay lista que filtrar y escribir no hacía nada. Se oculta en esa página, igual que en Inicio y en el panel de Mantención. Las listas del PDTP lo conservan y los tres botones siguen iguales.
+«Panel de cumplimiento SG-SST» se cortaba por 18 px a 1366 px y por 104 a 1280. La barra superior ofrecía ahí «Filtrar en esta página», pero el panel son mosaicos y gráficos: no hay lista que filtrar y escribir no hacía nada. Se oculta en esa página, igual que en Inicio y en el panel de Mantención. Los tres botones siguen iguales. (Al corregirlo se dejó el filtro en las listas del PDTP dando por hecho que lo usaban; no era así, ver F136.)
 
 | Revisión | Resultado |
 |---|---|
-| Prueba escrita antes del arreglo | Fallaba; ahora pasa. Otra ya fijaba que las listas del PDTP conserven el filtro |
+| Prueba escrita antes del arreglo | Fallaba; ahora pasa |
 | Título en el navegador a 1280, 1366, 1440 y 1920 px, con el administrador y con un usuario de una faena | Completo, sin errores de consola |
 | Unitarias de PDTP y de la barra superior | 69 archivos, 636 pruebas en verde |
 | `npm run typecheck` y compilación de producción | En verde |
@@ -226,6 +226,25 @@ De paso se midieron 15 páginas del PDTP a 1366 y 1280 px. Sólo quedaba cortado
 | Unitarias de PDTP, barra superior y cabecera | 70 archivos, 638 pruebas en verde |
 | `npm run typecheck` y compilación de producción | En verde |
 | Las mismas E2E, con un caso nuevo a 1024 px | 91 en verde |
+
+## Títulos a 1024 px (F136)
+
+Ocho de las 15 páginas del PDTP medidas cortaban su título a 1024 px. Eran tres causas y se corrigió cada una:
+
+- **Un buscador que no buscaba.** «Filtrar en esta página» sólo lo leen dos páginas del PDTP: Acciones y el Centro de vinculaciones. En las demás no hacía nada y ocupaba unos 230 px. Queda sólo en esas dos.
+- **Un título obligado a una línea.** Entre 1024 y 1279 px, en toda la plataforma, el título que no cabe usa una segunda línea en vez de cortarse. El aviso «Tu faena» sigue igual.
+- **Los botones de la ficha del programa.** A ese ancho tienen un tope menor (320 px), para que un nombre como «Programa de trabajo preventivo 2027» quepa entero.
+
+**Lo que cuesta.** Donde el título pasa a dos líneas la barra crece, casi siempre de 72 a 96 px. Con una faena elegida, la ficha de un programa activo ordena sus siete botones en cuatro filas en vez de tres (154 px). Desde 1280 px el título sigue en una línea.
+
+| Revisión | Resultado |
+|---|---|
+| Pruebas escritas antes del arreglo (buscador y título) | Fallaban; ahora pasan |
+| Páginas del PDTP a 1024 y 1280 px con el administrador, y a 1024 con un usuario de una faena | Ningún título cortado |
+| Las 239 pantallas sin parámetros que muestran título, a 1024 px, con el administrador | Cortados: de 81 a 3. Nada se desborda y no hay errores de consola. 70 barras más altas |
+| Unitarias de PDTP, barra superior y cabecera | 70 archivos, 638 pruebas en verde |
+| `npm run typecheck` y compilación de producción | En verde |
+| E2E de la barra, anchos, teclado, zoom, tableros, inspecciones, MIPER, accesibilidad y PDTP, con un caso nuevo que recorre diez páginas a 1024 px | 423 en verde |
 
 ## Verificación del formulario
 
@@ -244,7 +263,7 @@ De paso se midieron 15 páginas del PDTP a 1366 y 1280 px. Sólo quedaba cortado
 
 ## Queda por decidir
 
-- **A 1024 px se corta el título en 8 de las 15 páginas del PDTP medidas** (F136): Actividades, Programas anuales, Cobertura, Aplicabilidad, Plantillas, la ficha del programa, Informes mensuales y Evaluación anual. Compiten con el título los botones, el buscador y el aviso «Tu faena» de la barra superior, que es común a toda la plataforma. Se midió con el administrador; a 1280 px se leían completos.
+- **Tres títulos no caben ni en dos líneas a 1024 px** (F137), todos fuera del PDTP: «Catálogos: marcas, talleres, conductores, tipos y aceites» (Mantención), «Indicadores de seguridad y salud en el trabajo» y «Auditoría de accesos sensibles» (Prevención). Se arregla acortando el título.
 
 ## Antes de desplegar
 

@@ -295,7 +295,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
         actions={
           // Tope de ancho: en la barra, los botones en una sola línea reclaman todo el
           // espacio y el título queda en su mínimo aunque después envuelvan (F127).
-          <div className="flex max-w-xl flex-wrap items-center gap-1.5 lg:justify-end">
+          // Entre 1024 y 1279 px el tope es menor: el nombre del programa lo escribe la persona (F136).
+          <div className="flex max-w-xl flex-wrap items-center gap-1.5 lg:max-w-xs lg:justify-end xl:max-w-xl">
             {showRevisionCta && <CreatePdtpRevisionButton sourceProgramId={programId} />}
             {canManageProgram && program.status === "draft" && (
               <Button asChild size="sm">

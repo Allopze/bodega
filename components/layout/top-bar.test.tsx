@@ -225,6 +225,20 @@ describe("TopBar", () => {
     })
   })
 
+  // F136: a 1024 px los botones, el buscador y «Tu faena» le dejan al título 128–175 px y se cortaba con «…».
+  it("el título usa hasta dos líneas por debajo de 1280 px y una sola desde ahí", () => {
+    function Page() {
+      const { setHeader } = useShellHeader()
+      React.useEffect(() => { setHeader({ title: "Actividades del programa preventivo" }) }, [setHeader])
+      return null
+    }
+    render(<ShellHeaderProvider><TopBar session={makeSession()} onMenuToggle={vi.fn()} /><Page /></ShellHeaderProvider>)
+    const titulo = screen.getByTitle("Actividades del programa preventivo")
+    expect(titulo).toHaveClass("max-xl:line-clamp-2", "xl:truncate")
+    // `truncate` a secas fija una línea en todos los anchos.
+    expect(titulo).not.toHaveClass("truncate")
+  })
+
   describe("chip de la faena de sesión", () => {
     function FaenaFilter({ active = true }: { active?: boolean }) {
       useWorksiteFilterPresence(active)
