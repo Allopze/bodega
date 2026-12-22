@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Field } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SegmentedControl } from "@/components/ui/segmented-control"
@@ -82,6 +83,9 @@ export function PdtpActivitiesFilters({
   hasAssignees,
 }: PdtpActivitiesFiltersProps) {
   const { setFilters, clearFilters } = useUrlFilters()
+  // Con una sola faena no hay selector y «Tu faena», en la barra superior, es lo único que la nombra.
+  const showWorksitePicker = worksites.length > 1
+  useWorksiteFilterPresence(showWorksitePicker)
 
   const yearOptions = React.useMemo(
     () => [...new Set([...years, year])].sort((a, b) => b - a),
@@ -194,7 +198,7 @@ export function PdtpActivitiesFilters({
         />
       }
     >
-      {worksites.length > 1 && (
+      {showWorksitePicker && (
         <LabelledSelect
           eyebrow="Faena"
           ariaLabel="Seleccionar faena"

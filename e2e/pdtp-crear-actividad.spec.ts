@@ -147,17 +147,18 @@ test.describe("PDTP — crear actividades sin ayuda", () => {
     await expect(conduccion.getByText("Incluido", { exact: true })).toBeVisible({ timeout: 20_000 })
   })
 
-  test("en un computador de 1366 px el título del programa se lee completo", async ({ page }) => {
+  test("en un computador de 1366 px el título del programa y el de «Actividades» se leen completos", async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 })
-    for (const [programa, titulo] of [
+    for (const [url, titulo] of [
       [PROGRAM, "Programa anual PDTP 2027 E2E"],
       ["/prevencion/pdtp/pdtp-prog-e2e?faena=ws-e2e", "Programa PDTP E2E"],
+      ["/prevencion/pdtp/actividades?programa=pdtp-prog-e2e&anio=2026&faena=ws-e2e&vista=anual", "Actividades del programa preventivo"],
     ] as const) {
-      await page.goto(programa)
+      await page.goto(url)
       const visible = page.getByRole("banner").locator("p[title]").first()
       await expect(visible).toHaveText(titulo, { timeout: 20_000 })
       await expect.poll(() => visible.evaluate((p) => p.scrollWidth - p.clientWidth), titulo).toBeLessThanOrEqual(0)
-      await expect(page.getByRole("link", { name: /^Descargar RE-36/ })).toBeVisible()
+      if (!url.includes("/actividades?")) await expect(page.getByRole("link", { name: /^Descargar RE-36/ })).toBeVisible()
     }
   })
 

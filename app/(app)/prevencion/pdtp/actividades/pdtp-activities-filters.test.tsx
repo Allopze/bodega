@@ -21,6 +21,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { ShellHeaderProvider, useHasWorksiteFilter } from "@/components/layout/header-context"
 import { PdtpActivitiesFilters, type PdtpActivitiesFiltersProps } from "./pdtp-activities-filters"
 
 const replace = vi.fn()
@@ -170,5 +171,23 @@ describe("PdtpActivitiesFilters — chips de filtros del Sheet", () => {
   it("anuncia el año cuando difiere del default, que es lo que evita que bajarlo al Sheet lo vuelva invisible", () => {
     render(<PdtpActivitiesFilters {...BASE} year={2025} years={[2025, 2026]} />)
     expect(screen.getByText("2025")).toBeTruthy()
+  })
+})
+
+describe("aviso «Tu faena» de la barra superior", () => {
+  const Aviso = () => <p>{useHasWorksiteFilter() ? "oculto" : "a la vista"}</p>
+  const mount = (worksites: PdtpActivitiesFiltersProps["worksites"]) => render(
+    <ShellHeaderProvider><Aviso /><PdtpActivitiesFilters {...BASE} worksites={worksites} /></ShellHeaderProvider>,
+  )
+
+  // Repetía el selector y le quitaba el ancho al título de la página (F134).
+  it("se oculta cuando la barra de filtros ya dice la faena", () => {
+    mount(BASE.worksites)
+    expect(screen.getByText("oculto")).toBeInTheDocument()
+  })
+
+  it("sigue a la vista con una sola faena: sin selector, es lo único que la nombra", () => {
+    mount(BASE.worksites.slice(0, 1))
+    expect(screen.getByText("a la vista")).toBeInTheDocument()
   })
 })

@@ -192,6 +192,20 @@ Si se corta la señal al enviar, los tres avisan dentro del diálogo en vez de m
 
 «Declarar desvío» y la meta en una actividad retirada se comprobaron sólo con pruebas de componente y de base de datos.
 
+## Título de «Actividades» (F134)
+
+A 1366 px, con más de una faena, el título se leía «Actividades del programa pr…». La barra superior repetía «Tu faena» al lado del selector de faena de la página. Ahora el aviso se oculta cuando ese selector está a la vista. Quien tiene una sola faena no ve el selector, así que conserva el aviso: es lo único que la nombra.
+
+| Revisión | Resultado |
+|---|---|
+| Prueba de componente escrita antes del arreglo | Fallaba; ahora pasa. Otra fija que el aviso siga con una sola faena |
+| Título en el navegador a 1366 y 1280 px, vista anual y semanal, con una y varias faenas | Completo, sin errores de consola |
+| Unitarias de PDTP y de la barra superior | 69 archivos, 635 pruebas en verde |
+| `npm run typecheck` y compilación de producción | En verde |
+| E2E: creación (con este título agregado al caso de 1366 px), atrasadas, contexto de ida y vuelta, asignación | 24 en verde |
+
+De paso se midieron 15 páginas del PDTP a 1366 y 1280 px. Sólo queda cortado el título del panel principal.
+
 ## Verificación del formulario
 
 | Revisión | Resultado |
@@ -209,7 +223,7 @@ Si se corta la señal al enviar, los tres avisan dentro del diálogo en vez de m
 
 ## Queda por decidir
 
-- **A 1366 px, con una faena elegida, el título de «Actividades» se corta** («Actividades del programa pr…»). Es la misma causa que F127, en otra página (F134). No se tocó.
+- **A 1366 px se corta el título del panel principal** («Panel de cumplimiento SG-SST»): le faltan 18 px por los tres botones de la cabecera (F135). Es anterior a esta rama y no se tocó.
 
 ## Antes de desplegar
 
