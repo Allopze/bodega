@@ -123,7 +123,15 @@ export default async function PdtpProgramasListPage({ searchParams }: PdtpProgra
                   <span>Elaborado por: {program.elaboratedByName}</span>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <Button asChild size="sm"><Link href={`/prevencion/pdtp/actividades?programa=${program.id}&anio=${program.year}&vista=anual${query.faena ? `&faena=${query.faena}` : ""}`}>Ver actividades</Link></Button>
+                  {canManageProgram && program.status === "draft" && (
+                    <Button asChild size="sm">
+                      <Link href={`/prevencion/pdtp/${program.id}/editar?agregar=1`} aria-label={`Agregar actividades a ${program.title} v${program.version}`}>
+                        <Plus size={14} aria-hidden />
+                        Agregar actividades
+                      </Link>
+                    </Button>
+                  )}
+                  <Button asChild size="sm" variant={canManageProgram && program.status === "draft" ? "secondary" : undefined}><Link href={`/prevencion/pdtp/actividades?programa=${program.id}&anio=${program.year}&vista=anual${query.faena ? `&faena=${query.faena}` : ""}`}>Ver actividades</Link></Button>
                   {canManageProgram && <Button asChild size="sm" variant="secondary"><Link href={buildPdtpProgramHref(program.id, query)}>Gestionar programa</Link></Button>}
                 </div>
               </div>

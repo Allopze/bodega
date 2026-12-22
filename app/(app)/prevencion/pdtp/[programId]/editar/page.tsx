@@ -42,7 +42,7 @@ export const metadata: Metadata = { title: "Editar programa PDTP" }
 
 type Props = {
   params: Promise<{ programId: string }>
-  searchParams: Promise<{ volver?: string | string[]; seccion?: string | string[]; catalogActivityId?: string | string[] }>
+  searchParams: Promise<{ volver?: string | string[]; seccion?: string | string[]; catalogActivityId?: string | string[]; agregar?: string | string[] }>
 }
 
 export default async function PdtpEditProgramPage({ params, searchParams }: Props) {
@@ -56,6 +56,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
   const returnHref = resolvePdtpActivitiesReturnHref(Array.isArray(query.volver) ? query.volver[0] : query.volver)
   const initialSection = Array.isArray(query.seccion) ? query.seccion[0] : query.seccion
   const initialCatalogActivityId = Array.isArray(query.catalogActivityId) ? query.catalogActivityId[0] : query.catalogActivityId
+  const initialAddOpen = (Array.isArray(query.agregar) ? query.agregar[0] : query.agregar) === "1" || Boolean(initialCatalogActivityId)
   const program = await getPdtpProgram(programId)
   if (!program) notFound()
   if (program.status !== "draft") redirect(`/prevencion/pdtp/${programId}`)
@@ -213,6 +214,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
         revisionDiffDecisions={revisionDiffDecisions}
         initialStep={initialSection}
         initialCatalogActivityId={initialCatalogActivityId}
+        initialAddOpen={initialAddOpen}
         connectors={connectors}
         programWorksites={linkWorksites}
         canLinkAllWorksites={worksiteScope.mode === "all"}

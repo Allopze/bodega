@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import type { PdtpCompletionPolicy, PdtpEvidenceKind } from "@/lib/services/pdtp/connectors"
-import { countOf } from "@/lib/utils"
+import { countOf, pluralize } from "@/lib/utils"
 import type { ReminderDraft } from "./types"
 
 const EVIDENCE_LABELS: Record<PdtpEvidenceKind, string> = {
@@ -16,7 +16,7 @@ const EVIDENCE_LABELS: Record<PdtpEvidenceKind, string> = {
   photo: "Fotografía",
   checklist: "Checklist",
   signature: "Firma",
-  generated_record: "Registro del submódulo",
+  generated_record: "Registro del módulo",
 }
 
 const POLICY_LABELS: Record<PdtpCompletionPolicy, string> = {
@@ -45,19 +45,111 @@ export type MoreOptionsValue = {
   notes: string
 }
 
-/** Lo configurado, en una línea, para no obligar a abrir el bloque a quien sólo quiere confirmarlo. */
-export function summarizeMoreOptions(value: MoreOptionsValue): string {
+function reminderWords({ offsetValue, offsetUnit }: ReminderDraft): string {
+  if (offsetValue === 0) return "avisa el mismo día"
+  const amount = Math.abs(offsetValue)
+  return `avisa ${amount} ${pluralize(amount, offsetUnit === "day" ? "día" : "hora")} ${offsetValue < 0 ? "antes" : "después"}`
+}
+
+/**
+ * Lo configurado, en palabras, para no obligar a abrir el bloque a quien sólo
+ * quiere confirmarlo. Sin `policies` (destino aún sin elegir) no se nombra el
+ * criterio de cumplimiento.
+ */
+export function summarizeMoreOptions(value: MoreOptionsValue, policies: readonly PdtpCompletionPolicy[]): string[] {
+  const reminders = value.reminderRules.length === 0
+    ? "sin avisos"
+    : value.reminderRules.length === 1
+      ? reminderWords(value.reminderRules[0]!)
+      : countOf(value.reminderRules.length, "aviso", "avisos")
   return [
-    POLICY_LABELS[value.completionPolicy],
-    value.evidenceRequired ? "Respaldo requerido" : "Sin respaldo obligatorio",
-    value.reminderRules.length === 0 ? "Sin recordatorios" : countOf(value.reminderRules.length, "recordatorio", "recordatorios"),
-  ].join(" · ")
+    policies.length > 0 ? POLICY_LABELS[value.completionPolicy].toLocaleLowerCase("es-CL") : null,
+    value.evidenceRequired ? "pide respaldo" : "sin respaldo obligatorio",
+    reminders,
+    value.audienceRoles.trim() ? "con audiencias adicionales" : null,
+    value.notes.trim() ? "con notas" : null,
+  ].filter((part): part is string => Boolean(part))
+}
+
+type When = "before" | "same" | "after"
+
+/** «Avisar 5 días antes» / «el mismo día»: la misma regla `offsetValue`/`offsetUnit`, dicha en palabras. */
+function ReminderRow({
+  index,
+  rule,
+  onChange,
+  onRemove,
+}: {
+  index: number
+  rule: ReminderDraft
+  onChange: (patch: Partial<ReminderDraft>) => void
+  onRemove: () => void
+}) {
+  // Con 0 el signo no dice nada: se recuerda lo elegido para no esconder el campo mientras se reescribe.
+  const [zeroWhen, setZeroWhen] = React.useState<When>("same")
+  const when: When = rule.offsetValue < 0 ? "before" : rule.offsetValue > 0 ? "after" : zeroWhen
+  const amount = Math.abs(rule.offsetValue)
+  const signed = (magnitude: number, direction: When) => (direction === "before" && magnitude !== 0 ? -magnitude : direction === "after" ? magnitude : 0)
+  const n = index + 1
+
+  return (
+    <div role="group" aria-label={`Recordatorio ${n}`} className="flex flex-wrap items-center gap-2">
+      <span className="text-sm text-[var(--color-text)]">Avisar</span>
+      {when !== "same" && (
+        <>
+          <Input
+            aria-label={`Cuánto antes o después, recordatorio ${n}`}
+            type="number"
+            inputMode="numeric"
+            min="1"
+            max="8760"
+            className="w-20"
+            value={amount === 0 ? "" : amount}
+            onChange={(event) => {
+              setZeroWhen(when)
+              onChange({ offsetValue: signed(event.target.value === "" ? 0 : Math.abs(Number(event.target.value)), when) })
+            }}
+          />
+          <div className="w-28">
+            <Select value={rule.offsetUnit} onValueChange={(next) => onChange({ offsetUnit: next as ReminderDraft["offsetUnit"] })}>
+              <SelectTrigger aria-label={`Unidad del recordatorio ${n}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="hour">horas</SelectItem>
+                <SelectItem value="day">días</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </>
+      )}
+      <div className="w-40">
+        <Select
+          value={when}
+          onValueChange={(next) => {
+            const direction = next as When
+            setZeroWhen(direction)
+            onChange({ offsetValue: signed(amount || 1, direction) })
+          }}
+        >
+          <SelectTrigger aria-label={`Momento del recordatorio ${n}`}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="before">antes</SelectItem>
+            <SelectItem value="same">el mismo día</SelectItem>
+            <SelectItem value="after">después</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-11" onClick={onRemove} aria-label={`Quitar recordatorio ${n}`}>
+        Quitar
+      </Button>
+    </div>
+  )
 }
 
 /**
  * Lo que casi nunca se cambia al crear una actividad: criterio de
- * cumplimiento, respaldo, recordatorios, audiencias y notas. Va plegado, con el
- * resumen de lo configurado a la vista.
+ * cumplimiento, respaldo, recordatorios, audiencias y notas. No se pliega solo:
+ * el formulario lo reúne dentro de «Ajustar detalles». Sin `policies` (destino
+ * aún sin elegir) no muestra lo que depende de él.
  */
 export function MoreOptionsSection({
   value,
@@ -73,30 +165,35 @@ export function MoreOptionsSection({
   errors?: MoreOptionsErrors
 }) {
   const kindsErrorId = React.useId()
+  // Cada fila conserva su identidad aunque se quite otra.
+  const [keys, setKeys] = React.useState<number[]>(() => value.reminderRules.map((_, index) => index))
+  if (keys.length < value.reminderRules.length) {
+    const next = Math.max(-1, ...keys) + 1
+    setKeys([...keys, ...Array.from({ length: value.reminderRules.length - keys.length }, (_, index) => next + index)])
+  }
   function updateReminder(index: number, patch: Partial<ReminderDraft>) {
     onChange("reminderRules", value.reminderRules.map((rule, ruleIndex) => ruleIndex === index ? { ...rule, ...patch } : rule))
   }
 
+  const dependsOnDestination = policies.length > 0
+
   return (
-    <details className="rounded-lg border border-[var(--color-border)] px-3 py-2">
-      <summary className="cursor-pointer text-sm font-medium text-[var(--color-text)]">
-        Más opciones
-        <span className="ml-2 text-xs font-normal text-[var(--color-text-muted)]">{summarizeMoreOptions(value)}</span>
-      </summary>
-      <div className="mt-4 space-y-5">
-        <Field label="Criterio de cumplimiento" htmlFor="guided-completion-policy" required error={errors.completionPolicy}>
-          <Select value={value.completionPolicy} onValueChange={(next) => onChange("completionPolicy", next as PdtpCompletionPolicy)}>
-            <SelectTrigger id="guided-completion-policy"><SelectValue /></SelectTrigger>
-            <SelectContent>{policies.map((policy) => <SelectItem key={policy} value={policy}>{POLICY_LABELS[policy]}</SelectItem>)}</SelectContent>
-          </Select>
-        </Field>
+    <div className="space-y-5">
+        {dependsOnDestination && (
+          <Field label="Criterio de cumplimiento" htmlFor="guided-completion-policy" required error={errors.completionPolicy}>
+            <Select value={value.completionPolicy} onValueChange={(next) => onChange("completionPolicy", next as PdtpCompletionPolicy)}>
+              <SelectTrigger id="guided-completion-policy"><SelectValue /></SelectTrigger>
+              <SelectContent>{policies.map((policy) => <SelectItem key={policy} value={policy}>{POLICY_LABELS[policy]}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+        )}
 
         <section className="space-y-4" aria-label="Evidencia para acreditar y recordatorios">
           <Checkbox label="Se requiere respaldo para acreditar" checked={value.evidenceRequired} onChange={(event) => onChange("evidenceRequired", event.target.checked)} />
-          <fieldset aria-describedby={errors.acceptedKinds ? kindsErrorId : undefined}>
+          {dependsOnDestination && <fieldset aria-describedby={errors.acceptedKinds ? kindsErrorId : undefined}>
             <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">Cómo se puede respaldar</legend>
             <p className="mb-2 text-xs text-[var(--color-text-muted)]">
-              Indica cómo se comprobará la ejecución. Si el destino es otro submódulo, el registro se genera allí.
+              Indica cómo se comprobará la ejecución. Si se hace en otro módulo, el registro queda allí.
             </p>
             {errors.acceptedKinds && (
               <p id={kindsErrorId} data-field-error="" role="alert" className="mb-2 text-xs text-[var(--color-danger)]">{errors.acceptedKinds}</p>
@@ -116,12 +213,12 @@ export function MoreOptionsSection({
                 )
               })}
             </div>
-          </fieldset>
+          </fieldset>}
           <Field
             label="Evidencia mínima esperada"
             htmlFor="guided-evidence"
             error={errors.evidenceRequirement}
-            helper="Define aquí qué debe quedar respaldado. El archivo, registro u observación se incorpora al registrar la ejecución o en el submódulo seleccionado."
+            helper="Define aquí qué debe quedar respaldado. El archivo, registro u observación se incorpora al registrar la ejecución."
           >
             <Textarea id="guided-evidence" value={value.evidenceRequirement} onChange={(event) => onChange("evidenceRequirement", event.target.value)} rows={2} maxLength={3000} />
           </Field>
@@ -130,7 +227,7 @@ export function MoreOptionsSection({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-medium text-[var(--color-text)]">Recordatorios</p>
-                <p className="text-xs text-[var(--color-text-muted)]">Negativo = antes, cero = el día, positivo = después de vencer.</p>
+                <p className="text-xs text-[var(--color-text-muted)]">Se cuenta desde el día en que vence.</p>
               </div>
               <Button
                 type="button"
@@ -147,37 +244,16 @@ export function MoreOptionsSection({
                 <p className="rounded-md bg-[var(--color-surface-2)] px-3 py-2 text-xs text-[var(--color-text-muted)]">Sin recordatorios configurados.</p>
               )}
               {value.reminderRules.map((rule, index) => (
-                <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,8rem)_minmax(0,10rem)_auto] sm:items-end">
-                  <Field label={`Desfase ${index + 1}`} htmlFor={`guided-reminder-${index}`}>
-                    <Input
-                      id={`guided-reminder-${index}`}
-                      aria-label={`Desfase del recordatorio ${index + 1}`}
-                      type="number"
-                      min="-8760"
-                      max="8760"
-                      value={rule.offsetValue}
-                      onChange={(event) => updateReminder(index, { offsetValue: event.target.value === "" ? 0 : Number(event.target.value) })}
-                    />
-                  </Field>
-                  <Field label="Unidad" htmlFor={`guided-reminder-unit-${index}`}>
-                    <Select value={rule.offsetUnit} onValueChange={(next) => updateReminder(index, { offsetUnit: next as ReminderDraft["offsetUnit"] })}>
-                      <SelectTrigger id={`guided-reminder-unit-${index}`}><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="hour">horas</SelectItem>
-                        <SelectItem value="day">días</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onChange("reminderRules", value.reminderRules.filter((_, ruleIndex) => ruleIndex !== index))}
-                    aria-label={`Quitar recordatorio ${index + 1}`}
-                  >
-                    Quitar
-                  </Button>
-                </div>
+                <ReminderRow
+                  key={keys[index]}
+                  index={index}
+                  rule={rule}
+                  onChange={(patch) => updateReminder(index, patch)}
+                  onRemove={() => {
+                    setKeys(keys.filter((_, keyIndex) => keyIndex !== index))
+                    onChange("reminderRules", value.reminderRules.filter((_, ruleIndex) => ruleIndex !== index))
+                  }}
+                />
               ))}
             </div>
           </div>
@@ -191,7 +267,6 @@ export function MoreOptionsSection({
             <Textarea id="guided-notes" value={value.notes} onChange={(event) => onChange("notes", event.target.value)} rows={2} maxLength={5000} />
           </Field>
         </div>
-      </div>
-    </details>
+    </div>
   )
 }

@@ -10,8 +10,8 @@ import {
   type MeasurementDraft,
   type MeasurementSaved,
   type PdtpAccreditationChoice,
+  type PdtpScheduleModeKey as ScheduleMode,
 } from "@/lib/prevention/pdtp/accreditation-preview"
-import type { ScheduleMode } from "./schedule-section"
 import type { ReminderDraft } from "./types"
 
 /**
@@ -61,6 +61,8 @@ export type Draft = {
   responsibleSlug: string
   audienceRoles: string
   scheduleMode: ScheduleMode
+  /** `false` mientras nadie contesta «¿Para cuándo?». */
+  scheduleTouched: boolean
   frequency: PdtpRecurrenceFrequency
   interval: number
   plannedQuantity: number
@@ -100,7 +102,7 @@ export type Draft = {
 
 export const EMPTY_DRAFT: Draft = {
   sourceKind: "catalog",
-  code: "PDT-",
+  code: "",
   title: "",
   description: "",
   executionGuidance: "",
@@ -108,6 +110,7 @@ export const EMPTY_DRAFT: Draft = {
   responsibleSlug: "",
   audienceRoles: "",
   scheduleMode: "scheduled",
+  scheduleTouched: false,
   frequency: "monthly",
   interval: 1,
   plannedQuantity: 1,
@@ -122,12 +125,12 @@ export const EMPTY_DRAFT: Draft = {
   weekdays: [1],
   triggerType: "",
   triggerDescription: "",
-  triggerConnectorKey: "worker",
-  triggerEventKey: "worker_created",
+  triggerConnectorKey: "",
+  triggerEventKey: "",
   dueUnit: "day",
   dueDays: 5,
   dueHours: 24,
-  destinationConnectorKey: "inspections",
+  destinationConnectorKey: "",
   completionPolicy: "source_completed",
   evidenceRequired: true,
   acceptedEvidenceKinds: ["generated_record", "file"],
@@ -160,12 +163,11 @@ export function savedMeasurementOf(initial: PdtpActivityCreatorInitialValue): Me
 
 export function draftFromInitial(
   initial: PdtpActivityCreatorInitialValue | undefined,
-  defaults: { responsibleSlug: string; startDate: string; endDate: string; sourceKind: Draft["sourceKind"] },
+  defaults: { startDate: string; endDate: string; sourceKind: Draft["sourceKind"] },
 ): Draft {
   if (!initial) return {
     ...EMPTY_DRAFT,
     sourceKind: defaults.sourceKind,
-    responsibleSlug: defaults.responsibleSlug,
     startDate: defaults.startDate,
     endDate: defaults.endDate,
   }
@@ -182,9 +184,10 @@ export function draftFromInitial(
     catalogActivityId: initial.catalogActivityId ?? "",
     description: initial.activity,
     executionGuidance: initial.program,
-    responsibleSlug: initial.responsibleSlugs[0] ?? defaults.responsibleSlug,
+    responsibleSlug: initial.responsibleSlugs[0] ?? "",
     audienceRoles: initial.audienceRoles.join(", "),
     scheduleMode: initial.scheduleMode,
+    scheduleTouched: true,
     frequency: recurrence?.frequency ?? "monthly",
     interval: recurrence?.interval ?? 1,
     plannedQuantity: definition?.kind === "recurring" ? definition.plannedQuantity ?? 1 : recurrence?.plannedQuantity ?? 1,
@@ -199,8 +202,9 @@ export function draftFromInitial(
     weekdays: definition?.kind === "recurring" ? definition.weekdays ?? [1] : [1],
     triggerType: initial.triggerType ?? "",
     triggerDescription: initial.triggerDescription ?? "",
-    triggerConnectorKey: definition?.kind === "event" ? definition.triggerConnectorKey : EMPTY_DRAFT.triggerConnectorKey,
-    triggerEventKey: definition?.kind === "event" ? definition.triggerEventKey : EMPTY_DRAFT.triggerEventKey,
+    // Una actividad por evento anterior, sin calendario propio, sigue mostrando el ingreso de trabajador como hasta ahora.
+    triggerConnectorKey: definition?.kind === "event" ? definition.triggerConnectorKey : initial.scheduleMode === "triggered" ? "worker" : "",
+    triggerEventKey: definition?.kind === "event" ? definition.triggerEventKey : initial.scheduleMode === "triggered" ? "worker_created" : "",
     dueUnit,
     dueDays: dueUnit === "day" ? initial.dueDays ?? ((definition?.kind === "event" || definition?.kind === "on_demand") ? definition.dueValue : 5) : 5,
     dueHours: dueUnit === "hour" ? initial.dueHours ?? ((definition?.kind === "event" || definition?.kind === "on_demand") ? definition.dueValue : 24) : 24,
@@ -220,10 +224,20 @@ export function draftFromInitial(
   }
 }
 
-/** Un borrador local de una versión anterior (o dañado) se completa con lo propio del formulario nuevo. */
-export function sanitizeStoredDraft(parsed: Partial<Draft>): Partial<Draft> {
+/**
+ * Un borrador local de una versión anterior (o dañado) se completa con lo propio
+ * del formulario nuevo. La versión anterior guardaba el borrador con sólo abrir
+ * el formulario, con responsable y destino elegidos solos: si no trae actividad
+ * ni título, no hay nada escrito que recuperar (`null`).
+ */
+export function sanitizeStoredDraft(parsed: Partial<Draft>): Partial<Draft> | null {
+  const previousVersion = typeof parsed.scheduleTouched !== "boolean"
+  if (previousVersion && !parsed.catalogActivityId && !parsed.title?.trim()) return null
   const next: Partial<Draft> & Record<string, unknown> = { ...parsed }
   delete next.instrumentId
+  // Su calendario estaba a la vista y contestado: cuenta como ya elegido.
+  if (previousVersion) next.scheduleTouched = parsed.scheduleMode !== undefined || parsed.scheduleKind !== undefined
+  if (next.code === "PDT-") next.code = ""
   const measurement = parsed.measurement
   next.measurement = measurement && typeof measurement === "object" && typeof (measurement as MeasurementDraft).mode === "string"
     ? { ...EMPTY_DRAFT.measurement, ...measurement }
@@ -232,4 +246,3 @@ export function sanitizeStoredDraft(parsed: Partial<Draft>): Partial<Draft> {
   next.instrument = instrument && typeof instrument === "object" && instrument.ref && typeof instrument.ref.sourceId === "string" ? instrument : null
   return next
 }
-

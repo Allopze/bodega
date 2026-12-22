@@ -21,9 +21,10 @@ vi.mock("./activity-form", () => ({
   ActivityForm: ({ open }: { open: boolean }) => (open ? <div data-testid="form-actividad" /> : null),
 }))
 vi.mock("@/components/prevention/pdtp-activity-creator", () => ({
-  PdtpActivityCreator: (props: { mode: string; connectors?: unknown; capabilities?: unknown; programWorksites?: unknown }) => (
+  PdtpActivityCreator: (props: { mode: string; connectors?: unknown; capabilities?: unknown; programWorksites?: unknown; hideHeader?: boolean }) => (
     <div
       data-testid="form-publicar"
+      data-hide-header={String(props.hideHeader ?? false)}
       data-mode={props.mode}
       data-connectors={props.connectors === undefined ? "default" : JSON.stringify(props.connectors)}
       data-capabilities={JSON.stringify(props.capabilities ?? null)}
@@ -98,7 +99,8 @@ describe("PdtpActions — el alta sigue a la pestaña", () => {
     renderActions({ tab: "activities", canManagePrograms: true, programs: [DRAFT] })
     fireEvent.click(screen.getByRole("button", { name: /Publicar y agregar actividad/ }))
     expect(screen.getByRole("dialog", { name: "Publicar y agregar actividad" })).toBeInTheDocument()
-    expect(screen.getByTestId("form-publicar")).toBeInTheDocument()
+    // El diálogo ya titula: el formulario no repite su encabezado.
+    expect(screen.getByTestId("form-publicar")).toHaveAttribute("data-hide-header", "true")
   })
 })
 

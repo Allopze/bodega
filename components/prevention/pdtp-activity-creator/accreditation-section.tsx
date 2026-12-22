@@ -7,24 +7,15 @@ import { Field } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { PdtpActivityLinksPanel } from "@/components/prevention/pdtp-links/activity-links-panel"
 import { PdtpInstrumentPicker } from "@/components/prevention/pdtp-links/instrument-picker"
-import type { PdtpInstrumentSummary } from "@/lib/services/pdtp/instrument-links-contract"
 import {
   instrumentCreateLink,
   instrumentNoun,
-  type AccreditationChoiceOption,
-  type AccreditationErrors,
-  type PdtpAccreditationChoice,
+  withDefiniteArticle,
 } from "@/lib/prevention/pdtp/accreditation-preview"
-import type { CreatorConnectorOption, CreatorWorksiteOption } from "./types"
+import { ACCREDITATION_CHOICE_TITLES } from "@/lib/prevention/pdtp/creator-copy"
+import type { AccreditationDetailsProps, AccreditationSectionProps } from "./types"
 
-export type AccreditationValue = {
-  choice: PdtpAccreditationChoice
-  /** Clave del evento propio del destino (sin el conector). */
-  eventKey: string
-  instrument: PdtpInstrumentSummary | null
-  /** `""` = todas las faenas. */
-  linkScope: string
-}
+export type { AccreditationValue } from "./types"
 
 const ALL_WORKSITES = "all"
 
@@ -64,10 +55,10 @@ function InstrumentPickerControl({
 }
 
 /**
- * «¿Cómo se acredita?»: qué hecho del sistema demuestra que la actividad se
- * cumplió. Las opciones salen de lo que el submódulo destino declara
- * (instrumentos y eventos propios); la constancia siempre está. Muestra sólo lo
- * imprescindible: el alcance del vínculo va en «Más opciones».
+ * Si lo que demuestra la actividad ya existe (el curso, la plantilla, el plan…)
+ * o, en un destino sin nada que elegir, cómo queda registrado. Las opciones
+ * salen de lo que el submódulo destino declara; la constancia siempre está. El
+ * alcance por faena va en `AccreditationDetails`.
  */
 export function AccreditationSection({
   editing,
@@ -76,7 +67,6 @@ export function AccreditationSection({
   value,
   onChange,
   worksites,
-  canLinkAllWorksites,
   notices,
   errors,
   returnTo,
@@ -85,42 +75,21 @@ export function AccreditationSection({
   savedWasInstrument,
   onLinksChanged,
   sectionRef,
-}: {
-  editing: boolean
-  connector: CreatorConnectorOption
-  options: AccreditationChoiceOption[]
-  value: AccreditationValue
-  onChange: (patch: Partial<AccreditationValue>) => void
-  worksites: CreatorWorksiteOption[]
-  canLinkAllWorksites: boolean
-  notices: string[]
-  errors: AccreditationErrors
-  /** Ruta a la que vuelve quien crea el instrumento en otro submódulo. */
-  returnTo: string | null
-  /** Al editar: la actividad cuyos vínculos se administran en el panel. */
-  activityId?: string
-  /** Al editar: el destino ya guardado; los vínculos de la actividad pertenecen a él. */
-  savedConnector?: CreatorConnectorOption
-  /** Al editar: la actividad ya se acredita con instrumentos (puede tener vínculos). */
-  savedWasInstrument?: boolean
-  onLinksChanged: () => void
-  sectionRef?: React.Ref<HTMLElement>
-}) {
+}: AccreditationSectionProps) {
   const headingId = React.useId()
   const kinds = connector.instrumentKinds ?? []
   const noun = instrumentNoun(kinds)
   const create = instrumentCreateLink(connector.key, returnTo)
-  const scopeWorksite = worksites.find((worksite) => worksite.id === value.linkScope)
-  const scopeSummary = scopeWorksite ? scopeWorksite.name : "Todas las faenas"
   const onlyOption = options.length === 1 ? options[0]! : null
-  const showScope = value.choice === "link_now" && worksites.length > 1
+  // Con clases de instrumento mezcladas no hay un sustantivo único: se pregunta lo general.
+  const question = !editing && kinds.length > 0 && noun !== "instrumento"
+    ? `¿Ya existe ${withDefiniteArticle(noun)}?`
+    : "¿Cómo queda registrado?"
+  const capitalizedNoun = `${noun.charAt(0).toLocaleUpperCase("es-CL")}${noun.slice(1)}`
 
   return (
-    <section ref={sectionRef} aria-labelledby={headingId} className="space-y-4 rounded-lg border border-[var(--color-border)] p-3">
-      <div>
-        <h4 id={headingId} className="text-sm font-semibold text-[var(--color-text)]">¿Cómo se acredita?</h4>
-        <p className="mt-1 text-xs text-[var(--color-text-muted)]">Qué hecho del sistema demuestra que la actividad se cumplió.</p>
-      </div>
+    <section ref={sectionRef} aria-labelledby={headingId} className="space-y-3">
+      <h4 id={headingId} className="text-sm font-medium text-[var(--color-text)]">{question}</h4>
 
       {notices.length > 0 && (
         <Callout tone="warning" className="space-y-1 text-xs">
@@ -130,7 +99,7 @@ export function AccreditationSection({
 
       {onlyOption ? (
         <p className="text-sm text-[var(--color-text)]">
-          En {connector.label} la actividad se acredita con una constancia: quien ejecuta registra lo realizado y su evidencia.
+          En {connector.label} no hay nada que elegir: quien la realiza deja constancia con su evidencia.
         </p>
       ) : (
         <ChoiceCardGroup
@@ -146,10 +115,10 @@ export function AccreditationSection({
         <div className="space-y-3">
           {/* Sin `htmlFor`: el selector es un conjunto de botones (Elegir, Cambiar, Quitar) y la etiqueta no debe renombrar a ninguno. */}
           <Field
-            label={`${noun.charAt(0).toLocaleUpperCase("es-CL")}${noun.slice(1)}`}
+            label={capitalizedNoun}
             required
             error={errors.instrument}
-            helper="Si todavía no existe, déjalo para después con «Vincular más adelante»."
+            helper={`Si todavía no existe, marca «${ACCREDITATION_CHOICE_TITLES.link_later}».`}
           >
             <InstrumentPickerControl
               id="creator-instrument"
@@ -162,42 +131,19 @@ export function AccreditationSection({
               createLabel={create?.label}
             />
           </Field>
-          {showScope && (
-            <details className="rounded-lg border border-[var(--color-border)] px-3 py-2">
-              <summary className="cursor-pointer text-sm font-medium text-[var(--color-text)]">
-                Más opciones
-                <span className="ml-2 text-xs font-normal text-[var(--color-text-muted)]">Alcance: {scopeSummary}</span>
-              </summary>
-              <div className="mt-3">
-                <Field
-                  label="Alcance del vínculo"
-                  htmlFor="creator-link-scope"
-                  helper={canLinkAllWorksites ? "El instrumento acredita en todas las faenas del programa o sólo en una." : "Tu cuenta sólo puede vincular faenas puntuales."}
-                >
-                  <Select value={value.linkScope || ALL_WORKSITES} onValueChange={(next) => onChange({ linkScope: next === ALL_WORKSITES ? "" : next })}>
-                    <SelectTrigger id="creator-link-scope"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={ALL_WORKSITES} disabled={!canLinkAllWorksites}>Todas las faenas</SelectItem>
-                      {worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
-            </details>
-          )}
         </div>
       )}
 
       {value.choice === "native_event" && (
         <Field
-          label="Evento"
+          label="¿Qué la marca como cumplida?"
           htmlFor="creator-completion-event"
           required
           error={errors.event}
-          helper={`Cuando ocurre en ${connector.label}, la actividad queda acreditada sin elegir un instrumento.`}
+          helper={`Cuando esto queda registrado en ${connector.label}, la actividad se marca cumplida sola.`}
         >
           <Select value={value.eventKey} onValueChange={(eventKey) => onChange({ eventKey })}>
-            <SelectTrigger id="creator-completion-event"><SelectValue placeholder="Elige el evento" /></SelectTrigger>
+            <SelectTrigger id="creator-completion-event" className="pointer-coarse:min-h-11"><SelectValue placeholder="Elige qué la marca" /></SelectTrigger>
             <SelectContent>
               {(connector.completionEvents ?? connector.supportedEvents).map((event) => <SelectItem key={event.key} value={event.key}>{event.label}</SelectItem>)}
             </SelectContent>
@@ -210,8 +156,8 @@ export function AccreditationSection({
           {connector.key !== savedConnector.key && (
             <Callout tone={savedWasInstrument ? "warning" : "info"} className="text-xs">
               {savedWasInstrument
-                ? `Cambiaste el submódulo a ${connector.label}. Los instrumentos vinculados hoy son de ${savedConnector.label}: desvincúlalos antes de guardar el cambio.`
-                : `Cambiaste el submódulo a ${connector.label}. Guarda la actividad para vincular sus instrumentos.`}
+                ? `Ahora se registra en ${connector.label}, pero lo elegido hoy es de ${savedConnector.label}: usa «Desvincular» antes de guardar el cambio.`
+                : `Ahora se registra en ${connector.label}. Guarda la actividad para poder elegir ${kinds.length > 0 && noun !== "instrumento" ? withDefiniteArticle(noun) : "lo que la demuestra"}.`}
             </Callout>
           )}
           {(connector.key === savedConnector.key || savedWasInstrument) && (
@@ -228,5 +174,25 @@ export function AccreditationSection({
         </div>
       )}
     </section>
+  )
+}
+
+/** «¿En qué faenas vale?»: sólo al elegir ahora y con más de una faena. */
+export function AccreditationDetails({ value, onChange, worksites, canLinkAllWorksites }: AccreditationDetailsProps) {
+  if (value.choice !== "link_now" || worksites.length <= 1) return null
+  return (
+    <Field
+      label="¿En qué faenas vale?"
+      htmlFor="creator-link-scope"
+      helper={canLinkAllWorksites ? "Lo elegido cuenta en todas las faenas del programa o sólo en una." : "Tu cuenta sólo puede elegirlo para una faena a la vez."}
+    >
+      <Select value={value.linkScope || ALL_WORKSITES} onValueChange={(next) => onChange({ linkScope: next === ALL_WORKSITES ? "" : next })}>
+        <SelectTrigger id="creator-link-scope" className="pointer-coarse:min-h-11"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL_WORKSITES} disabled={!canLinkAllWorksites}>Todas las faenas</SelectItem>
+          {worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }

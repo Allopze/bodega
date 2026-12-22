@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { listCreatorConnectors } from "@/lib/prevention/pdtp/creator-connectors"
 import { GuidedActivityForm } from "./guided-activity-form"
 
 const { mockSave, mockRefresh } = vi.hoisted(() => ({ mockSave: vi.fn(), mockRefresh: vi.fn() }))
@@ -29,14 +30,38 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+const WORKER_EVENT = listCreatorConnectors().find((item) => item.key === "worker")!.supportedEvents[0]!.label
+
+function renderForm(programId = "program-2027") {
+  return render(<GuidedActivityForm programId={programId} programYear={Number(programId.slice(-4))} responsibleCatalog={RESPONSIBLES} catalogActivities={CATALOG} />)
+}
+
+function choose(triggerId: string, option: string) {
+  fireEvent.click(document.getElementById(triggerId)!)
+  fireEvent.click(screen.getByRole("option", { name: option }))
+}
+
+function answer(schedule: "Se repite" | "Cuando ocurra algo") {
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar actividad" }))
+  fireEvent.click(screen.getByRole("option", { name: /Verificar controles preventivos/ }))
+  choose("guided-responsible", "Equipo de Prevención")
+  fireEvent.click(screen.getByRole("radio", { name: schedule }))
+  if (schedule === "Cuando ocurra algo") choose("guided-trigger-event", WORKER_EVENT)
+  choose("guided-destination", "Con una inspección")
+}
+
+const save = () => fireEvent.click(screen.getByRole("button", { name: "Guardar actividad" }))
+const openDetails = () => { screen.getByText("Ajustar detalles", { selector: "summary" }).closest("details")!.open = true }
+
 describe("GuidedActivityForm", () => {
   it("explains that evidence is declared during planning and attached during execution", () => {
-    render(<GuidedActivityForm programId="program-2027" responsibleCatalog={RESPONSIBLES} catalogActivities={CATALOG} />)
+    renderForm()
+    choose("guided-destination", "Con una inspección")
 
-    // El respaldo y los recordatorios van plegados en «Más opciones», con lo configurado a la vista.
-    const summary = screen.getByText("Más opciones", { selector: "summary" })
+    // El respaldo y los recordatorios van en el único bloque plegado, con lo configurado a la vista.
+    const summary = screen.getByText("Ajustar detalles", { selector: "summary" })
     expect(summary.closest("details")).not.toHaveAttribute("open")
-    expect(screen.getByText("Registro completado · Respaldo requerido · 1 recordatorio")).toBeInTheDocument()
+    expect(screen.getByText("registro completado · pide respaldo · avisa 5 días antes")).toBeInTheDocument()
     expect(screen.getByText("Se requiere respaldo para acreditar")).toBeInTheDocument()
     expect(screen.getByText("Cómo se puede respaldar")).toBeInTheDocument()
     expect(screen.getByText(/Define aquí qué debe quedar respaldado/)).toBeInTheDocument()
@@ -45,17 +70,16 @@ describe("GuidedActivityForm", () => {
   })
 
   it("starts from prevention intent and previews a recurrence instead of a 48-cell editor", async () => {
-    render(<GuidedActivityForm programId="program-2027" responsibleCatalog={RESPONSIBLES} catalogActivities={CATALOG} />)
+    renderForm()
 
-    expect(screen.getByText("Con frecuencia")).toBeDefined()
-    expect(screen.getByText("Cuando se necesite")).toBeDefined()
-    expect(screen.getByText("Cuando ocurra un evento")).toBeDefined()
-    expect(screen.getByText(/Genera 12 obligaciones/)).toBeDefined()
+    for (const name of ["Una fecha límite", "Se repite", "Cuando se necesite", "Cuando ocurra algo"]) {
+      expect(screen.getByRole("radio", { name })).toBeDefined()
+    }
     expect(screen.queryByText("Ene")).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Seleccionar actividad" }))
-    fireEvent.click(screen.getByRole("option", { name: /Verificar controles preventivos/ }))
-    fireEvent.click(screen.getByRole("button", { name: "Guardar actividad" }))
+    answer("Se repite")
+    expect(screen.getByText(/Cada mes: 12 veces en el programa/)).toBeDefined()
+    save()
 
     await waitFor(() => expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({
       programId: "program-2027",
@@ -73,34 +97,27 @@ describe("GuidedActivityForm", () => {
   })
 
   it("models event-triggered work with a deadline and no fabricated weekly quota", async () => {
-    render(<GuidedActivityForm programId="program-2028" responsibleCatalog={RESPONSIBLES} catalogActivities={CATALOG} />)
-
-    fireEvent.click(screen.getByText("Cuando ocurra un evento"))
-    fireEvent.click(screen.getByRole("button", { name: "Seleccionar actividad" }))
-    fireEvent.click(screen.getByRole("option", { name: /Verificar controles preventivos/ }))
-    fireEvent.change(screen.getByLabelText(/Evento que genera la obligación/), { target: { value: "Ingreso de un trabajador nuevo" } })
-    fireEvent.change(screen.getByLabelText("Plazo"), { target: { value: "2" } })
-    fireEvent.click(screen.getByRole("button", { name: "Guardar actividad" }))
+    renderForm("program-2028")
+    answer("Cuando ocurra algo")
+    openDetails()
+    fireEvent.change(screen.getByLabelText(/Explica el caso/), { target: { value: "Ingreso de un trabajador nuevo" } })
+    fireEvent.change(screen.getByLabelText(/¿En cuánto tiempo hay que resolverlo\?/), { target: { value: "2" } })
+    save()
 
     await waitFor(() => expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({
       scheduleMode: "triggered",
       recurrenceRule: null,
       triggerDescription: "Ingreso de un trabajador nuevo",
-      scheduleDefinition: expect.objectContaining({ kind: "event", triggerConnectorKey: "worker" }),
+      scheduleDefinition: expect.objectContaining({ kind: "event", triggerConnectorKey: "worker", dueValue: 2 }),
     })))
   })
 
   it("permite expresar el plazo de un evento en horas", async () => {
-    render(<GuidedActivityForm programId="program-2028" responsibleCatalog={RESPONSIBLES} catalogActivities={CATALOG} />)
-
-    fireEvent.click(screen.getByText("Cuando ocurra un evento"))
-    fireEvent.click(screen.getByRole("button", { name: "Seleccionar actividad" }))
-    fireEvent.click(screen.getByRole("option", { name: /Verificar controles preventivos/ }))
-    fireEvent.change(screen.getByLabelText(/Evento que genera la obligación/), { target: { value: "Ingreso de un trabajador nuevo" } })
-    fireEvent.click(document.getElementById("guided-due-unit")!)
-    fireEvent.click(screen.getByRole("option", { name: "horas" }))
-    fireEvent.change(screen.getByLabelText("Plazo"), { target: { value: "24" } })
-    fireEvent.click(screen.getByRole("button", { name: "Guardar actividad" }))
+    renderForm("program-2028")
+    answer("Cuando ocurra algo")
+    choose("guided-due-value-unit", "horas")
+    fireEvent.change(screen.getByLabelText(/¿En cuánto tiempo hay que resolverlo\?/), { target: { value: "24" } })
+    save()
 
     await waitFor(() => expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({
       scheduleDefinition: expect.objectContaining({ kind: "event", dueValue: 24, dueUnit: "hour" }),
@@ -122,13 +139,11 @@ describe("GuidedActivityForm", () => {
   })
 
   it("permite configurar más de un recordatorio y conserva sus offsets", async () => {
-    render(<GuidedActivityForm programId="program-2027" responsibleCatalog={RESPONSIBLES} catalogActivities={CATALOG} />)
-
-    fireEvent.click(screen.getByRole("button", { name: "Seleccionar actividad" }))
-    fireEvent.click(screen.getByRole("option", { name: /Verificar controles preventivos/ }))
+    renderForm()
+    answer("Se repite")
+    openDetails()
     fireEvent.click(screen.getByRole("button", { name: "Agregar recordatorio" }))
-    fireEvent.change(screen.getByLabelText("Desfase del recordatorio 2"), { target: { value: "0" } })
-    fireEvent.click(screen.getByRole("button", { name: "Guardar actividad" }))
+    save()
 
     await waitFor(() => expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({
       reminderRules: [

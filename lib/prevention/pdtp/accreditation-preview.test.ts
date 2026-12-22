@@ -133,10 +133,10 @@ describe("qué se envía en «accreditation»", () => {
 
   it("pide elegir el instrumento o el evento antes de guardar", () => {
     expect(validateAccreditationDraft({ choice: "link_now", eventKey: "", instrument: null }, TRAINING).instrument)
-      .toBe("Elige el curso o cambia a «Vincular más adelante».")
+      .toBe("Elige el curso o marca «Todavía no, lo elijo después».")
     expect(validateAccreditationDraft({ choice: "link_later", eventKey: "", instrument: null }, TRAINING)).toEqual({})
     expect(validateAccreditationDraft({ choice: "native_event", eventKey: "", instrument: null }, INCIDENTS).event)
-      .toBe("Elige el evento que acredita la actividad.")
+      .toBe("Elige qué tiene que ocurrir para darla por cumplida.")
   })
 })
 
@@ -152,7 +152,7 @@ describe("al cambiar de submódulo no se borra nada en silencio", () => {
   it("lo quita con un aviso si el destino nuevo no admite esa clase", () => {
     const result = reconcileAccreditationForConnector(withCourse, INSPECTIONS, { editing: false, canLinkNow: true })
     expect(result.draft.instrument).toBeNull()
-    expect(result.notices).toEqual(["Quitamos «Conducción segura» porque Inspecciones no admite esa clase de instrumento."])
+    expect(result.notices).toEqual(["Quitamos «Conducción segura» porque Inspecciones no usa esa clase de registro."])
   })
 
   it("avisa cuando el destino no tiene instrumentos y baja a la constancia", () => {
@@ -160,8 +160,8 @@ describe("al cambiar de submódulo no se borra nada en silencio", () => {
     expect(result.draft.instrument).toBeNull()
     expect(result.draft.choice).toBe("manual")
     expect(result.notices).toEqual([
-      "Quitamos «Conducción segura» porque Incidentes no tiene instrumentos que vincular.",
-      "«Vincular ahora» no está disponible en Incidentes; quedó «Registrar constancia».",
+      "Quitamos «Conducción segura» porque en Incidentes no hay nada que elegir.",
+      "«Sí, elegirlo ahora» no se puede con Incidentes; quedó «Alguien deja constancia».",
     ])
   })
 
@@ -172,7 +172,7 @@ describe("al cambiar de submódulo no se borra nada en silencio", () => {
       { editing: false, canLinkNow: true },
     )
     expect(result.draft.eventKey).toBe("")
-    expect(result.notices[0]).toBe("Quitamos el evento elegido porque Inspecciones no lo emite.")
+    expect(result.notices[0]).toBe("Quitamos lo que habías elegido que ocurra porque Inspecciones no lo registra.")
   })
 })
 
@@ -350,10 +350,10 @@ describe("vista previa en lenguaje natural", () => {
       population: 20,
     })
     expect(preview.measurement).toBe(
-      "En esta faena, se contará una vez a cada trabajador de la dotación que complete el curso que se vincule durante el ciclo. La meta requiere 20 de 20.",
+      "En esta faena, se contará una vez a cada trabajador de la dotación que complete el curso que se elija durante el ciclo. La meta requiere 20 de 20.",
     )
     expect(preview.accreditation).toBe(
-      "Quedará «Pendiente de vinculación» hasta que se vincule un curso. El programa se puede tramitar igual.",
+      "Quedará «Pendiente de vinculación» hasta que se elija un curso. El programa se puede tramitar igual.",
     )
   })
 
@@ -408,30 +408,30 @@ describe("«Qué cambiará» al editar", () => {
 
   it("dice de qué a qué cambia la forma de acreditar y avisa que los vínculos ya no acreditan", () => {
     const result = describeAccreditationChanges(snapshot("instrument", planned), snapshot("manual", planned))
-    expect(result.changes).toEqual([{ label: "Cómo se acredita", before: "Con un instrumento del submódulo", after: "Con una constancia" }])
-    expect(result.notes).toEqual(["Los instrumentos ya vinculados se conservan y siguen acreditando mientras no los desvincules."])
+    expect(result.changes).toEqual([{ label: "Cómo sabremos que se cumplió", before: "Con un curso, plantilla u otro registro", after: "Alguien deja constancia" }])
+    expect(result.notes).toEqual(["Lo que ya está elegido (cursos, plantillas u otros) se conserva y sigue contando mientras no uses «Desvincular»."])
   })
 
   it("una actividad anterior que se define por primera vez pasa de «Como hasta ahora» a la opción nueva", () => {
     const result = describeAccreditationChanges(snapshot(null, planned), snapshot("instrument", planned))
-    expect(result.changes[0]).toEqual({ label: "Cómo se acredita", before: "Como hasta ahora", after: "Con un instrumento del submódulo" })
+    expect(result.changes[0]).toEqual({ label: "Cómo sabremos que se cumplió", before: "Como hasta ahora", after: "Con un curso, plantilla u otro registro" })
     expect(result.notes).toEqual([])
   })
 
   it("dice cuándo cambia sólo el evento del sistema", () => {
     const result = describeAccreditationChanges(snapshot("native_event", planned, "Incidente registrado"), snapshot("native_event", planned, "Incidente cerrado"))
     expect(result.changes).toEqual([{
-      label: "Cómo se acredita",
-      before: "Con un evento del sistema («Incidente registrado»)",
-      after: "Con un evento del sistema («Incidente cerrado»)",
+      label: "Cómo sabremos que se cumplió",
+      before: "Se marca sola cuando ocurre («Incidente registrado»)",
+      after: "Se marca sola cuando ocurre («Incidente cerrado»)",
     }])
   })
 
   it("lista modo, grupo y meta cuando pasa a cobertura", () => {
     const result = describeAccreditationChanges(snapshot("instrument", planned), snapshot("instrument", coverage))
     expect(result.changes).toEqual([
-      { label: "Cómo se mide", before: "Cantidad planificada", after: "Cobertura de personas" },
-      { label: "Grupo de personas", before: "Sin grupo", after: "Personas con capacidades: Conduce vehículos" },
+      { label: "Qué se exige", before: "Cumplir cada fecha", after: "Llegar a un % de personas" },
+      { label: "Qué personas", before: "Sin grupo", after: "Personas con capacidades: Conduce vehículos" },
       { label: "Meta", before: "Sin meta", after: "90 %" },
     ])
   })
@@ -445,5 +445,26 @@ describe("«Qué cambiará» al editar", () => {
       { label: "Meta", before: "80 %", after: "90 %" },
       { label: "Cómo se cuenta", before: "Suma de ejecuciones", after: "Una vez por persona" },
     ])
+  })
+})
+
+describe("las palabras de la persona", () => {
+  const JARGON = /vincular|instrumento|submódulo|evento del sistema/i
+
+  it("las opciones y sus descripciones no usan jerga del sistema", () => {
+    for (const connector of [TRAINING, INSPECTIONS, INCIDENTS, BARE]) {
+      for (const editing of [false, true]) {
+        for (const option of accreditationChoiceOptions(connector, { editing, canLinkNow: true, historical: editing })) {
+          expect(option.title).not.toMatch(JARGON)
+          expect(option.description).not.toMatch(JARGON)
+        }
+      }
+    }
+  })
+
+  it("dejar el curso para después conserva el nombre del estado y lo explica", () => {
+    const later = accreditationChoiceOptions(TRAINING, { editing: false, canLinkNow: true }).find((option) => option.value === "link_later")!
+    expect(later.title).toBe("Todavía no, lo elijo después")
+    expect(later.description).toBe("Queda «Pendiente de vinculación»: falta elegir el curso.")
   })
 })

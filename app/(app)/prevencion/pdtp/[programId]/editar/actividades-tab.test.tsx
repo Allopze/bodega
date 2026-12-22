@@ -56,6 +56,10 @@ function makeActivity(overrides: Record<string, unknown> = {}) {
   } as unknown as typeof pdtpActivities.$inferSelect
 }
 
+function openRowMenu(n: number) {
+  fireEvent.pointerDown(screen.getByRole("button", { name: `Acciones de la actividad ${n}` }), { button: 0, ctrlKey: false })
+}
+
 function makeCells(cells: Array<[number, number, number]>) {
   return cells.map(([month, week, plannedQuantity]) => ({
     activityId: "act-1", month, week, plannedQuantity,
@@ -92,7 +96,7 @@ afterEach(() => {
 describe("EditActivityDialog", () => {
   it("cuenta el impacto sobre el horizonte real del programa, no sobre 12 meses", () => {
     renderTab({ periodStart: "2027-04-01", periodEnd: "2027-09-30" })
-    fireEvent.click(screen.getByRole("button", { name: "Editar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
 
     // Un programa de 6 meses genera 6 obligaciones con una regla mensual.
     expect(screen.getByText(/6 obligaciones calendarizadas/)).toBeInTheDocument()
@@ -101,7 +105,7 @@ describe("EditActivityDialog", () => {
 
   it("editar el texto de una actividad con matriz manual no exige confirmar nada", () => {
     renderTab({ schedule: makeCells([[1, 1, 3], [7, 4, 2]]) })
-    fireEvent.click(screen.getByRole("button", { name: "Editar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
 
     fireEvent.change(screen.getByLabelText("Actividad preventiva"), { target: { value: "Texto corregido" } })
     expect(screen.queryByLabelText(/se reemplazará la planificación/)).not.toBeInTheDocument()
@@ -110,7 +114,7 @@ describe("EditActivityDialog", () => {
 
   it("permite declarar la evidencia mínima al editar una actividad histórica", async () => {
     renderTab({ activities: [makeActivity({ evidenceRequirement: null })] })
-    fireEvent.click(screen.getByRole("button", { name: "Editar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
 
     fireEvent.change(screen.getByLabelText("Evidencia mínima esperada"), { target: { value: "Acta firmada y fotografía" } })
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }))
@@ -123,7 +127,7 @@ describe("EditActivityDialog", () => {
 
   it("cambiar la frecuencia sobre una matriz manual exige confirmar y lo manda en el payload", async () => {
     renderTab({ schedule: makeCells([[1, 1, 3], [7, 4, 2]]) })
-    fireEvent.click(screen.getByRole("button", { name: "Editar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
 
     fireEvent.change(screen.getByLabelText("Semana"), { target: { value: "3" } })
 
@@ -147,7 +151,7 @@ describe("EditActivityDialog", () => {
   it("conserva los meses de una recurrencia por meses seleccionados", async () => {
     const rule = { frequency: "custom", interval: 1, plannedQuantity: 1, weekOfMonth: 1, months: [3, 8] }
     renderTab({ activities: [makeActivity({ recurrenceRule: rule })] })
-    fireEvent.click(screen.getByRole("button", { name: "Editar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
 
     // Los meses guardados se muestran marcados y sobreviven al guardado: antes
     // se descartaban y Zod rechazaba el payload, dejando la actividad ineditable.
@@ -227,21 +231,21 @@ describe("estado de vinculación por actividad", () => {
     )
   })
 
-  it("«Vincular» abre «Configurar» ya parado en «¿Cómo se acredita?»", () => {
+  it("«Vincular» abre «Editar» ya parado en «¿Cómo se acredita?»", () => {
     renderTab({ activities, linkStates })
     fireEvent.click(screen.getByRole("button", { name: "Vincular la actividad 2" }))
-    expect(screen.getByRole("dialog", { name: /Configurar actividad N°2/ })).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: /Editar actividad N°2/ })).toBeInTheDocument()
     expect(screen.getByTestId("creator")).toHaveAttribute("data-focus", "accreditation")
     expect(JSON.parse(screen.getByTestId("creator").getAttribute("data-initial")!).id).toBe("act-link")
   })
 
-  it("«Configurar» a secas no baja a la sección", () => {
+  it("«Editar» a secas no baja a la sección", () => {
     renderTab({ activities, linkStates })
-    fireEvent.click(screen.getAllByRole("button", { name: "Configurar" })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
     expect(screen.getByTestId("creator")).toHaveAttribute("data-focus", "")
   })
 
-  it("una actividad histórica sin «Configurar» lleva al Centro de vinculaciones", () => {
+  it("una actividad histórica, sin el formulario nuevo, lleva al Centro de vinculaciones", () => {
     renderTab({ activities, linkStates })
     expect(screen.getByRole("link", { name: "Vincular la actividad 5 en el Centro de vinculaciones" })).toHaveAttribute(
       "href",
@@ -280,20 +284,21 @@ describe("estado de vinculación por actividad", () => {
     expect(screen.queryByRole("button", { name: /Requiere tu atención/ })).toBeNull()
   })
 
-  it("las flechas siguen moviendo la actividad correcta aunque haya un filtro activo", async () => {
+  it("«Subir» sigue moviendo la actividad correcta aunque haya un filtro activo", async () => {
     const mockReorder = vi.fn().mockResolvedValue({ ok: true })
     const actions = await import("../../actions")
     ;(actions.reorderPdtpActivitiesAction as unknown as ReturnType<typeof vi.fn>).mockImplementation(mockReorder)
     renderTab({ activities, linkStates })
     fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (3)" }))
-    fireEvent.click(screen.getAllByRole("button", { name: "Subir" })[0]!)
+    openRowMenu(2)
+    fireEvent.click(screen.getByRole("menuitem", { name: "Subir" }))
     await vi.waitFor(() => expect(mockReorder).toHaveBeenCalled())
     // «Capacitar conductores» era la segunda de la lista completa: sube a la primera.
     expect(mockReorder.mock.calls[0]![0].orderedIds.slice(0, 2)).toEqual(["act-link", "act-ok"])
   })
 })
 
-describe("«Configurar» entrega lo guardado al creador", () => {
+describe("«Editar» entrega lo guardado al creador", () => {
   it("cómo se acredita, cómo se mide y las faenas donde vincular", () => {
     const activity = makeActivity({
       id: "act-cfg",
@@ -319,7 +324,7 @@ describe("«Configurar» entrega lo guardado al creador", () => {
         completionEventKey: "training:algo",
       }] as unknown as Parameters<typeof ActividadesTab>[0]["activityExecutionConfigs"],
     })
-    fireEvent.click(screen.getByRole("button", { name: "Configurar" }))
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 7" }))
     const initial = JSON.parse(screen.getByTestId("creator").getAttribute("data-initial")!)
     expect(initial.executionConfig).toMatchObject({ destinationConnectorKey: "training", accreditationBindingId: "binding-1", accreditationMode: "native_event", completionEventKey: "training:algo" })
     expect(initial.measurement).toEqual({
@@ -330,5 +335,68 @@ describe("«Configurar» entrega lo guardado al creador", () => {
       subjectCapabilityCodes: ["drives_vehicle"],
     })
     expect(JSON.parse(screen.getByTestId("creator").getAttribute("data-worksites")!)).toEqual([{ id: "ws-1", name: "Faena Norte" }])
+  })
+})
+
+describe("la lista de actividades", () => {
+  it("cada fila dice quién responde, para cuándo y qué meta tiene", () => {
+    renderTab({
+      activities: [
+        makeActivity({
+          id: "act-goal", n: 1, responsibleDisplay: "Prevencionista",
+          scheduleDefinition: { version: 1, kind: "one_time", date: "2027-09-30" },
+          indicatorMode: "coverage", targetValue: 90, subjectSource: "trabajadores_capacidad", subjectCapabilityCodes: ["drives_vehicle"],
+        }),
+        makeActivity({
+          id: "act-event", n: 2,
+          scheduleDefinition: { version: 1, kind: "event", triggerConnectorKey: "training", triggerEventKey: "hire", dueValue: 5, dueUnit: "day" },
+        }),
+        makeActivity({ id: "act-old", n: 3 }),
+      ],
+      schedule: makeCells([[1, 1, 3], [7, 4, 2]]).map((cell) => ({ ...cell, activityId: "act-old" })),
+      capabilities: [{ code: "drives_vehicle", name: "Conduce vehículos" }],
+      connectors: [{ key: "training", supportedEvents: [{ key: "hire", label: "Ingreso de trabajador" }] }] as unknown as Parameters<typeof ActividadesTab>[0]["connectors"],
+    })
+    expect(screen.getByText("Responde Prevencionista · Hasta el 30-09-2027 · Meta 90 % de las personas con «Conduce vehículos»")).toBeInTheDocument()
+    expect(screen.getByText("Cuando ocurra «Ingreso de trabajador», en 5 días")).toBeInTheDocument()
+    expect(screen.getByText("2 semanas planificadas")).toBeInTheDocument()
+    expect(screen.queryByText("Guía de ejecución")).toBeNull()
+  })
+
+  it("«Rev.» sólo se menciona, en palabras, cuando hay un texto nuevo que usar", () => {
+    const catalog = [{ id: "cat-1", title: "Inspección de EPP", currentRevision: 2 }] as unknown as Parameters<typeof ActividadesTab>[0]["catalogActivities"]
+    renderTab({
+      activities: [makeActivity({ n: 1, catalogActivityId: "cat-1", catalogRevision: 1 })],
+      catalogActivities: catalog,
+    })
+    expect(screen.getByText("Hay un texto nuevo en el catálogo")).toBeInTheDocument()
+    expect(screen.queryByText(/Rev\./)).toBeNull()
+    openRowMenu(1)
+    expect(screen.getByRole("menuitem", { name: "Usar el texto nuevo" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Duplicar" })).toBeNull()
+  })
+
+  it("sin actividades ofrece «Agregar actividad»", () => {
+    const onAdd = vi.fn()
+    renderTab({ activities: [], onAdd })
+    fireEvent.click(screen.getByRole("button", { name: "Agregar actividad" }))
+    expect(onAdd).toHaveBeenCalled()
+  })
+
+  it("la recién agregada se ve aunque el filtro la ocultara, destacada y con el foco", () => {
+    const activities = [
+      makeActivity({ id: "act-ok", n: 1, activity: "Actividad configurada" }),
+      makeActivity({ id: "act-link", n: 2, activity: "Capacitar conductores" }),
+    ]
+    const linkStates = [linkState("act-link", "pending_link", "Falta vincular un curso.", "link")]
+    const props = { programId: "program-1", programYear: 2027, periodStart: null, periodEnd: null, activities, schedule: makeCells([]), responsibleCatalog: [], catalogActivities: [], linkStates }
+    const { rerender } = render(<ActividadesTab {...props} />)
+    fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (1)" }))
+    expect(screen.queryByText("Actividad configurada")).toBeNull()
+
+    rerender(<ActividadesTab {...props} savedActivity={{ activityId: "act-ok", title: "Actividad configurada" }} />)
+    expect(screen.getByText("Actividad configurada")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Editar la actividad 1" })).toHaveFocus()
+    expect(screen.getByRole("row", { name: /Actividad configurada/ })).toHaveAttribute("data-highlight")
   })
 })

@@ -2,7 +2,7 @@
  * lib/prevention/pdtp/accreditation-preview.ts
  *
  * Reglas puras del creador y editor de actividades del PDTP para las dos
- * preguntas nuevas, «¿Cómo se acredita?» y «¿Cómo se mide?»:
+ * preguntas, «¿Cómo sabremos que se cumplió?» y «¿Qué se exige?»:
  *
  * - qué opciones ofrece cada submódulo según lo que declara su conector
  *   (`instrumentKinds`, `supportedEvents`);
@@ -15,7 +15,6 @@
  */
 
 import {
-  PDTP_ACCREDITATION_MODE_LABELS,
   PDTP_NOMINAL_SUBJECT_SOURCES,
   parsePdtpCompletionEventKey,
   pdtpCompletionEventKey,
@@ -28,6 +27,7 @@ import {
   type PdtpInstrumentRef,
   type PdtpSubjectSourceKey,
 } from "@/lib/services/pdtp/instrument-links-contract"
+import { ACCREDITATION_CHOICE_TITLES, MEASUREMENT_CHOICE_COPY } from "./creator-copy"
 
 /* ── Vocabulario ───────────────────────────────────────────────────────── */
 
@@ -59,15 +59,15 @@ function completionEventsOf(connector: AccreditationConnector): ReadonlyArray<{ 
 }
 
 export const MEASUREMENT_MODE_LABELS: Record<PdtpMeasurementMode, string> = {
-  planned_vs_completed: "Cantidad planificada",
-  coverage: "Cobertura de personas",
-  closed_on_time: "Casos cerrados a tiempo",
+  planned_vs_completed: MEASUREMENT_CHOICE_COPY.planned_vs_completed.title,
+  coverage: MEASUREMENT_CHOICE_COPY.coverage.title,
+  closed_on_time: MEASUREMENT_CHOICE_COPY.closed_on_time.title,
 }
 
 export const MEASUREMENT_MODE_DESCRIPTIONS: Record<PdtpMeasurementMode, string> = {
-  planned_vs_completed: "Cada fecha del calendario debe quedar cumplida.",
-  coverage: "Qué parte de un grupo de personas cumplió.",
-  closed_on_time: "Cuenta los casos que se cierran dentro de su plazo.",
+  planned_vs_completed: MEASUREMENT_CHOICE_COPY.planned_vs_completed.description,
+  coverage: MEASUREMENT_CHOICE_COPY.coverage.description,
+  closed_on_time: MEASUREMENT_CHOICE_COPY.closed_on_time.description,
 }
 
 /** Modos guardados que la interfaz no ofrece pero sabe mostrar y conservar. */
@@ -106,7 +106,7 @@ const SUBJECT_SOURCE_UNIT: Record<PdtpSubjectSourceKey, string> = {
 /** Las poblaciones que se ofrecen al crear: personas. */
 export const OFFERED_SUBJECT_SOURCES: readonly PdtpSubjectSourceKey[] = ["dotacion", "trabajadores_capacidad"]
 
-export const NO_SUBJECT_SOURCE_LABEL = "Padrón declarado por faena"
+export const NO_SUBJECT_SOURCE_LABEL = "Lista cargada por faena"
 
 export function isNominalSubjectSource(source: string | null | undefined): boolean {
   return Boolean(source) && (PDTP_NOMINAL_SUBJECT_SOURCES as readonly string[]).includes(source!)
@@ -173,13 +173,13 @@ export function modeToChoice(mode: PdtpAccreditationMode | null | undefined, edi
 /**
  * Las opciones que el submódulo permite, en el orden en que se muestran.
  *
- * - «Vincular ahora» y «Vincular más adelante» sólo si el destino declara
+ * - «Sí, elegirlo ahora» y «Todavía no, lo elijo después» sólo si el destino declara
  *   instrumentos (`instrumentKinds`); «ahora» además exige poder elegir una
  *   faena de alcance (`canLinkNow`).
- * - «Usar evento del sistema» sólo si el destino emite eventos propios.
- * - «Registrar constancia» siempre.
+ * - «Se marca sola cuando ocurre» sólo si el destino emite eventos propios.
+ * - «Alguien deja constancia» siempre.
  *
- * Al editar, las dos primeras son una: «Con un instrumento», porque los
+ * Al editar, las dos primeras son una: «Con un curso» (o plantilla…), porque los
  * vínculos se administran en su panel y no se rehace la actividad.
  */
 export function accreditationChoiceOptions(
@@ -193,42 +193,42 @@ export function accreditationChoiceOptions(
     result.push({
       value: "historical",
       title: "Como hasta ahora",
-      description: "Se acredita con lo que ya tenía configurado el programa.",
+      description: "Se marca como hasta ahora, con lo que ya tenía el programa.",
     })
   }
   if (kinds.length > 0) {
     if (options.editing) {
       result.push({
         value: "instrument",
-        title: PDTP_ACCREDITATION_MODE_LABELS.instrument,
-        description: `Vincula ${withIndefiniteArticle(noun)} y administra sus vínculos aquí mismo.`,
+        title: `Con ${withIndefiniteArticle(noun)}`,
+        description: `Elige ${withIndefiniteArticle(noun)} y adminístralo aquí mismo.`,
       })
     } else {
       if (options.canLinkNow) {
         result.push({
           value: "link_now",
-          title: "Vincular ahora",
+          title: ACCREDITATION_CHOICE_TITLES.link_now,
           description: `Elige ${withIndefiniteArticle(noun)} que ya exista.`,
         })
       }
       result.push({
         value: "link_later",
-        title: "Vincular más adelante",
-        description: "Planifica sin el instrumento: queda pendiente de vinculación.",
+        title: ACCREDITATION_CHOICE_TITLES.link_later,
+        description: `Queda «Pendiente de vinculación»: falta elegir ${withDefiniteArticle(noun)}.`,
       })
     }
   }
   if (completionEventsOf(connector).length > 0) {
     result.push({
       value: "native_event",
-      title: "Usar evento del sistema",
-      description: `Se acredita sola cuando ocurre un hecho propio de ${connector.label}.`,
+      title: ACCREDITATION_CHOICE_TITLES.native_event,
+      description: `Cuando queda registrado en ${connector.label}, se da por cumplida.`,
     })
   }
   result.push({
     value: "manual",
-    title: "Registrar constancia",
-    description: "Quien ejecuta deja constancia con su evidencia.",
+    title: ACCREDITATION_CHOICE_TITLES.manual,
+    description: "Quien la realiza deja constancia con su evidencia.",
   })
   return result
 }
@@ -286,32 +286,39 @@ export function reconcileAccreditationForConnector<T extends AccreditationDraftS
     const supported = kinds.some((kind) => kind.sourceType === sourceType && kind.eventType === eventType)
     if (!supported) {
       notices.push(kinds.length === 0
-        ? `Quitamos «${next.instrument.name}» porque ${connector.label} no tiene instrumentos que vincular.`
-        : `Quitamos «${next.instrument.name}» porque ${connector.label} no admite esa clase de instrumento.`)
+        ? `Quitamos «${next.instrument.name}» porque en ${connector.label} no hay nada que elegir.`
+        : `Quitamos «${next.instrument.name}» porque ${connector.label} no usa esa clase de registro.`)
       next = { ...next, instrument: null }
     }
   }
 
   if (next.eventKey && !completionEventsOf(connector).some((event) => event.key === next.eventKey)) {
-    notices.push(`Quitamos el evento elegido porque ${connector.label} no lo emite.`)
+    notices.push(`Quitamos lo que habías elegido que ocurra porque ${connector.label} no lo registra.`)
     next = { ...next, eventKey: "" }
   }
 
   if (!available.some((option) => option.value === next.choice)) {
     const fallback = defaultAccreditationChoice(connector, options.editing)
-    notices.push(`«${choiceTitle(next.choice)}» no está disponible en ${connector.label}; quedó «${choiceTitle(fallback)}».`)
+    notices.push(`«${choiceTitle(next.choice)}» no se puede con ${connector.label}; quedó «${choiceTitle(fallback)}».`)
     next = { ...next, choice: fallback }
   }
   return { draft: next, notices }
 }
 
+/** Cada forma guardada de dar por cumplida, cuando no se sabe de qué destino es. */
+const MODE_TEXT: Record<PdtpAccreditationMode, string> = {
+  instrument: "Con un curso, plantilla u otro registro",
+  native_event: ACCREDITATION_CHOICE_TITLES.native_event,
+  manual: ACCREDITATION_CHOICE_TITLES.manual,
+}
+
 function choiceTitle(choice: PdtpAccreditationChoice): string {
   switch (choice) {
-    case "link_now": return "Vincular ahora"
-    case "link_later": return "Vincular más adelante"
-    case "instrument": return PDTP_ACCREDITATION_MODE_LABELS.instrument
-    case "native_event": return "Usar evento del sistema"
-    case "manual": return "Registrar constancia"
+    case "link_now": return ACCREDITATION_CHOICE_TITLES.link_now
+    case "link_later": return ACCREDITATION_CHOICE_TITLES.link_later
+    case "instrument": return MODE_TEXT.instrument
+    case "native_event": return ACCREDITATION_CHOICE_TITLES.native_event
+    case "manual": return ACCREDITATION_CHOICE_TITLES.manual
     case "historical": return "Como hasta ahora"
   }
 }
@@ -364,10 +371,10 @@ export type AccreditationErrors = { instrument?: string; event?: string }
 export function validateAccreditationDraft(draft: AccreditationDraftState, connector: AccreditationConnector): AccreditationErrors {
   const errors: AccreditationErrors = {}
   if (draft.choice === "native_event" && !draft.eventKey) {
-    errors.event = "Elige el evento que acredita la actividad."
+    errors.event = "Elige qué tiene que ocurrir para darla por cumplida."
   }
   if (draft.choice === "link_now" && !draft.instrument) {
-    errors.instrument = `Elige ${withDefiniteArticle(instrumentNoun(connector.instrumentKinds))} o cambia a «Vincular más adelante».`
+    errors.instrument = `Elige ${withDefiniteArticle(instrumentNoun(connector.instrumentKinds))} o marca «${ACCREDITATION_CHOICE_TITLES.link_later}».`
   }
   return errors
 }
@@ -585,13 +592,13 @@ function accreditationSentence(input: AccreditationPreviewInput): string {
       return `Se acreditará con «${input.instrument.name}» (${lowerFirst(input.instrument.kindLabel)}) ${input.instrument.eventLabel}.${scope}`
     }
     case "link_later":
-      return `Quedará «Pendiente de vinculación» hasta que se vincule ${withIndefiniteArticle(noun)}. El programa se puede tramitar igual.`
+      return `Quedará «Pendiente de vinculación» hasta que se elija ${withIndefiniteArticle(noun)}. El programa se puede tramitar igual.`
     case "instrument":
-      return `Se acredita con ${withIndefiniteArticle(noun)} vinculado a la actividad; los vínculos se administran más abajo.`
+      return `Se acredita con ${withIndefiniteArticle(noun)} de la actividad, que se elige y se cambia en esta misma página.`
     case "native_event": {
       const base = input.eventLabel
         ? `Se acreditará sola cuando ocurra «${input.eventLabel}» en ${input.connectorLabel}.`
-        : `Se acreditará sola cuando ocurra el evento que elijas en ${input.connectorLabel}.`
+        : `Se acreditará sola cuando ocurra lo que elijas en ${input.connectorLabel}.`
       return input.scheduleMode === "triggered"
         ? `${base} Si ese evento corresponde al mismo caso que abrió la obligación, la cierra.`
         : base
@@ -611,10 +618,10 @@ function completionPhrase(input: AccreditationPreviewInput): string {
     case "link_now":
     case "link_later":
     case "instrument":
-      if (training) return input.instrument && input.choice === "link_now" ? `complete el curso «${input.instrument.name}»` : "complete el curso que se vincule"
-      return input.instrument && input.choice === "link_now" ? `cumpla «${input.instrument.name}»` : `cumpla ${withDefiniteArticle(noun)} que se vincule`
+      if (training) return input.instrument && input.choice === "link_now" ? `complete el curso «${input.instrument.name}»` : "complete el curso que se elija"
+      return input.instrument && input.choice === "link_now" ? `cumpla «${input.instrument.name}»` : `cumpla ${withDefiniteArticle(noun)} que se elija`
     case "native_event":
-      return input.eventLabel ? `figure en «${input.eventLabel}»` : "figure en el evento elegido"
+      return input.eventLabel ? `figure en «${input.eventLabel}»` : "figure en lo que elijas que ocurra"
     case "manual":
       return "tenga su constancia"
     case "historical":
@@ -629,8 +636,8 @@ function populationPhrase(source: string, capabilityNames: readonly string[]): s
       ? `trabajador con la capacidad «${capabilityNames[0]}»`
       : `trabajador con alguna de las capacidades ${quoted(capabilityNames)}`
   }
-  if (!source) return "unidad del padrón declarado"
-  return SUBJECT_SOURCE_UNIT[source as PdtpSubjectSourceKey] ?? "unidad del padrón"
+  if (!source) return "unidad de la lista de cada faena"
+  return SUBJECT_SOURCE_UNIT[source as PdtpSubjectSourceKey] ?? "unidad de la lista"
 }
 
 function measurementSentence(input: AccreditationPreviewInput): string {
@@ -648,7 +655,7 @@ function measurementSentence(input: AccreditationPreviewInput): string {
       const nominal = isNominalSubjectSource(measurement.subjectSource)
       const lead = measurement.countDistinct && nominal
         ? `${prefix}, se contará una vez a cada ${populationPhrase(measurement.subjectSource, input.capabilityNames ?? [])} que ${completionPhrase(input)} durante el ciclo.`
-        : `${prefix}, se suman las ejecuciones registradas y se comparan con el padrón; una misma persona puede contar más de una vez.`
+        : `${prefix}, se suman las ejecuciones registradas y se comparan con el total del grupo; una misma persona puede contar más de una vez.`
       if (target === null) return lead
       if (input.population !== null && input.population > 0) {
         const required = pdtpCoverageThreshold(input.population, target)
@@ -686,7 +693,7 @@ export type AccreditationChangeSet = {
 
 function accreditationModeText(snapshot: AccreditationSnapshot): string {
   if (snapshot.mode === null) return "Como hasta ahora"
-  const label = PDTP_ACCREDITATION_MODE_LABELS[snapshot.mode]
+  const label = MODE_TEXT[snapshot.mode]
   return snapshot.mode === "native_event" && snapshot.eventLabel ? `${label} («${snapshot.eventLabel}»)` : label
 }
 
@@ -710,20 +717,20 @@ export function describeAccreditationChanges(before: AccreditationSnapshot, afte
   const notes: string[] = []
 
   if (before.mode !== after.mode || (after.mode === "native_event" && before.eventLabel !== after.eventLabel)) {
-    changes.push({ label: "Cómo se acredita", before: accreditationModeText(before), after: accreditationModeText(after) })
+    changes.push({ label: "Cómo sabremos que se cumplió", before: accreditationModeText(before), after: accreditationModeText(after) })
     if (before.mode === "instrument" && after.mode !== "instrument") {
-      notes.push("Los instrumentos ya vinculados se conservan y siguen acreditando mientras no los desvincules.")
+      notes.push("Lo que ya está elegido (cursos, plantillas u otros) se conserva y sigue contando mientras no uses «Desvincular».")
     }
   }
 
   const bm = before.measurement
   const am = after.measurement
   if (measurementModeText(bm) !== measurementModeText(am)) {
-    changes.push({ label: "Cómo se mide", before: measurementModeText(bm), after: measurementModeText(am) })
+    changes.push({ label: "Qué se exige", before: measurementModeText(bm), after: measurementModeText(am) })
   }
   if (bm.mode === "coverage" || am.mode === "coverage") {
     if (am.mode === "coverage" && populationText(before) !== populationText(after)) {
-      changes.push({ label: "Grupo de personas", before: bm.mode === "coverage" ? populationText(before) : "Sin grupo", after: populationText(after) })
+      changes.push({ label: "Qué personas", before: bm.mode === "coverage" ? populationText(before) : "Sin grupo", after: populationText(after) })
     }
     const beforeTarget = bm.mode === "coverage" ? parseTargetPercent(bm.targetPercent) : null
     const afterTarget = am.mode === "coverage" ? parseTargetPercent(am.targetPercent) : null

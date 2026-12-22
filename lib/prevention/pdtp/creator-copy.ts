@@ -49,6 +49,9 @@ export const CREATOR_ERRORS = {
   deadline: "Elige la fecha límite.",
   range: "Elige desde y hasta cuándo se repite.",
   event: "Elige qué tiene que ocurrir.",
+  due: "Escribe un plazo de 1 o más.",
+  every: "Escribe un número de 1 o más.",
+  quantity: "Escribe una cantidad mayor que 0.",
   proof: "Elige cómo sabremos que se cumplió.",
 } as const
 

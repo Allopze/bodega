@@ -1,201 +1,246 @@
 "use client"
 
 import * as React from "react"
+import { Callout } from "@/components/ui/callout"
+import { ChoiceCardGroup } from "@/components/ui/choice-card-group"
+import { ChoiceChips } from "@/components/ui/choice-chips"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { cn } from "@/lib/utils"
-import type { CreatorConnectorOption } from "./types"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SCHEDULE_CHOICE_COPY } from "@/lib/prevention/pdtp/creator-copy"
+import {
+  FREQUENCY_PRESETS,
+  frequencyPresetOf,
+  scheduleChoiceOf,
+  type FrequencyUnit,
+  type ScheduleChoice,
+} from "@/lib/prevention/pdtp/schedule-choice"
+import type { ScheduleDetailsProps, ScheduleFields, ScheduleSectionProps } from "./types"
 
-export type ScheduleMode = "scheduled" | "on_demand" | "triggered"
+export type ScheduleMode = ScheduleFields["scheduleMode"]
+export type ScheduleValue = ScheduleFields
 
-export type ScheduleValue = {
-  scheduleMode: ScheduleMode
-  scheduleKind: "one_time" | "recurring"
-  oneTimeDate: string
-  startDate: string
-  endDate: string
-  recurrenceEvery: number
-  recurrenceUnit: "day" | "week" | "month" | "year"
-  plannedQuantity: number
-  dayOfMonth: number
-  weekdays: number[]
-  triggerConnectorKey: string
-  triggerEventKey: string
-  triggerDescription: string
-  dueUnit: "hour" | "day"
-  dueDays: number
-  dueHours: number
+const CHOICES: readonly ScheduleChoice[] = ["deadline", "repeat", "on_demand", "event"]
+
+const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((label, index) => ({ value: String(index + 1), label }))
+
+const UNIT_LABELS: Record<FrequencyUnit, string> = { day: "días", week: "semanas", month: "meses", year: "años" }
+
+const TOUCH = "pointer-coarse:min-h-11"
+
+const numberFrom = (text: string) => (text === "" ? 0 : Number(text))
+
+/** «¿En cuánto tiempo hay que resolverlo?»: cantidad y unidad (días u horas). */
+function DueFields({ id, helper, value, onChange, errors }: Pick<ScheduleSectionProps, "value" | "onChange" | "errors"> & { id: string; helper: string }) {
+  const byDay = value.dueUnit === "day"
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8rem)] items-start gap-3 sm:max-w-md">
+      <Field label="¿En cuánto tiempo hay que resolverlo?" htmlFor={id} helper={helper} error={errors?.due}>
+        <Input
+          id={id}
+          type="number"
+          inputMode="numeric"
+          min="1"
+          max={byDay ? 3650 : 8760}
+          value={(byDay ? value.dueDays : value.dueHours) || ""}
+          onChange={(event) => onChange(byDay ? "dueDays" : "dueHours", numberFrom(event.target.value))}
+        />
+      </Field>
+      <Field label="Unidad" htmlFor={`${id}-unit`}>
+        <Select value={value.dueUnit} onValueChange={(next) => onChange("dueUnit", next as ScheduleFields["dueUnit"])}>
+          <SelectTrigger id={`${id}-unit`} className={TOUCH}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="day">días</SelectItem>
+            <SelectItem value="hour">horas</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+    </div>
+  )
 }
 
-const MODE_OPTIONS: Array<{ value: ScheduleMode; label: string; description: string }> = [
-  { value: "scheduled", label: "Con frecuencia", description: "Se repite semanal, mensual o en otro intervalo." },
-  { value: "on_demand", label: "Cuando se necesite", description: "Permanece disponible sin inventar una meta semanal." },
-  { value: "triggered", label: "Cuando ocurra un evento", description: "Nace una obligación con plazo al ocurrir un hecho." },
-]
+function RepeatFields({ value, onChange, errors }: Pick<ScheduleSectionProps, "value" | "onChange" | "errors">) {
+  // «Otro intervalo» puede elegirse con un valor que coincide con uno habitual: hay que recordarlo.
+  const [customChosen, setCustomChosen] = React.useState(false)
+  const preset = customChosen ? "custom" : frequencyPresetOf(value.recurrenceEvery, value.recurrenceUnit)
+
+  function choose(next: string) {
+    const found = FREQUENCY_PRESETS.find((option) => option.key === next)
+    setCustomChosen(!found)
+    if (!found) return
+    onChange("recurrenceEvery", found.every)
+    onChange("recurrenceUnit", found.unit)
+  }
+
+  return (
+    <div className="space-y-3">
+      <Field label="¿Cada cuánto?" htmlFor="guided-frequency">
+        <Select value={preset} onValueChange={choose}>
+          <SelectTrigger id="guided-frequency" className={`sm:max-w-xs ${TOUCH}`}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {FREQUENCY_PRESETS.map((option) => <SelectItem key={option.key} value={option.key}>{option.label}</SelectItem>)}
+            <SelectItem value="custom">Otro intervalo</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+      {preset === "custom" && (
+        <div role="group" aria-label="Otro intervalo" className="grid grid-cols-[minmax(0,6rem)_minmax(0,1fr)] gap-3 sm:max-w-xs">
+          <Field label="Cada" htmlFor="guided-every" error={errors?.every}>
+            <Input id="guided-every" type="number" inputMode="numeric" min="1" max="366" value={value.recurrenceEvery || ""} onChange={(event) => onChange("recurrenceEvery", numberFrom(event.target.value))} />
+          </Field>
+          <Field label="Unidad" htmlFor="guided-unit">
+            <Select value={value.recurrenceUnit} onValueChange={(next) => onChange("recurrenceUnit", next as FrequencyUnit)}>
+              <SelectTrigger id="guided-unit" className={TOUCH}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(UNIT_LABELS).map(([unit, label]) => <SelectItem key={unit} value={unit}>{label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+      )}
+      {value.recurrenceUnit === "week" && (
+        <Field label="¿Qué días?" helper="Si no marcas ninguno, se repite el mismo día de la semana en que parte.">
+          <ChoiceChips
+            options={WEEKDAYS}
+            value={value.weekdays.map(String)}
+            onChange={(days) => onChange("weekdays", days.map(Number))}
+          />
+        </Field>
+      )}
+    </div>
+  )
+}
+
+function EventFields({ value, onChange, connectors, errors }: Pick<ScheduleSectionProps, "value" | "onChange" | "connectors" | "errors">) {
+  const selected = value.triggerConnectorKey && value.triggerEventKey ? `${value.triggerConnectorKey}:${value.triggerEventKey}` : ""
+  // El servidor rechaza un disparador de un módulo que la persona no puede configurar. El ya guardado se muestra, sin poder elegirse.
+  const groups = connectors.filter((connector) => connector.supportedEvents.length > 0
+    && (connector.canConfigure !== false || connector.key === value.triggerConnectorKey))
+  const current = connectors.find((connector) => connector.key === value.triggerConnectorKey)
+
+  function choose(next: string) {
+    const separator = next.indexOf(":")
+    if (separator < 0) return
+    onChange("triggerConnectorKey", next.slice(0, separator))
+    onChange("triggerEventKey", next.slice(separator + 1))
+  }
+
+  return (
+    <div className="space-y-3">
+      <Field
+        label="¿Qué tiene que ocurrir?"
+        htmlFor="guided-trigger-event"
+        required
+        error={errors?.event}
+        helper={selected && current?.canConfigure === false ? `No tienes permiso para configurar ${current.label}: pídeselo a quien lo administra o elige otra cosa.` : undefined}
+      >
+        <Select value={selected} onValueChange={choose}>
+          <SelectTrigger id="guided-trigger-event" className={TOUCH}><SelectValue placeholder="Elige qué tiene que ocurrir" /></SelectTrigger>
+          <SelectContent>
+            {groups.map((connector) => (
+              <SelectGroup key={connector.key}>
+                <SelectLabel>{connector.label}</SelectLabel>
+                {connector.supportedEvents.map((event) => (
+                  <SelectItem key={event.key} value={`${connector.key}:${event.key}`} disabled={connector.canConfigure === false}>{event.label}</SelectItem>
+                ))}
+              </SelectGroup>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      <DueFields id="guided-due-value" helper="Se cuenta desde que ocurre." value={value} onChange={onChange} errors={errors} />
+    </div>
+  )
+}
 
 /**
- * «¿Cuándo debe realizarse?»: con frecuencia, cuando se necesite o cuando
- * ocurra un evento, con los campos propios de cada una.
+ * «¿Para cuándo?»: una fecha límite, se repite, cuando se necesite o cuando
+ * ocurra algo, con lo imprescindible de cada respuesta. Lo que casi nunca se
+ * cambia está en `ScheduleDetails`.
  */
-export function ScheduleSection({
-  value,
-  onChange,
-  connectors,
-  programPeriodStart,
-  programPeriodEnd,
-}: {
-  value: ScheduleValue
-  onChange: <K extends keyof ScheduleValue>(key: K, next: ScheduleValue[K]) => void
-  connectors: CreatorConnectorOption[]
-  programPeriodStart?: string | null
-  programPeriodEnd?: string | null
-}) {
-  const triggerConnector = connectors.find((connector) => connector.key === value.triggerConnectorKey) ?? connectors[0]
-  const availableEvents = triggerConnector?.supportedEvents ?? []
+export function ScheduleSection(props: ScheduleSectionProps) {
+  const { value, onChange, onChoose, labelledBy, programPeriodStart, programPeriodEnd, errors, notice } = props
+  const errorId = React.useId()
+  const choice = scheduleChoiceOf(value)
+
   return (
-    <>
-      <fieldset>
-        <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">¿Cuándo debe realizarse?</legend>
-        <div className="grid gap-2 md:grid-cols-3">
-          {MODE_OPTIONS.map((option) => (
-            <button key={option.value} type="button" role="radio" aria-checked={value.scheduleMode === option.value} onClick={() => onChange("scheduleMode", option.value)} className={cn(
-              "rounded-lg border p-3 text-left transition-colors",
-              value.scheduleMode === option.value
-                ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)]"
-                : "border-[var(--color-border)] hover:bg-[var(--color-surface-2)]",
-            )}>
-              <span className="block text-sm font-semibold text-[var(--color-text)]">{option.label}</span>
-              <span className="mt-1 block text-xs leading-5 text-[var(--color-text-muted)]">{option.description}</span>
-            </button>
-          ))}
-        </div>
-      </fieldset>
+    <div className="space-y-3">
+      <div data-invalid={errors?.choice ? "true" : undefined}>
+        <ChoiceCardGroup
+          aria-labelledby={labelledBy}
+          aria-describedby={errors?.choice ? errorId : undefined}
+          options={CHOICES.map((key) => ({ value: key, ...SCHEDULE_CHOICE_COPY[key] }))}
+          value={choice}
+          onChange={onChoose}
+          className="sm:grid-cols-2"
+        />
+        {errors?.choice && <p id={errorId} data-field-error="" role="alert" className="mt-1.5 text-xs leading-tight text-[var(--color-danger)]">{errors.choice}</p>}
+      </div>
 
-      {value.scheduleMode === "scheduled" && (
-        <div className="space-y-4 rounded-lg bg-[var(--color-surface-2)] p-3">
-          <Field label="Tipo de programación" htmlFor="guided-schedule-kind">
-            <Select value={value.scheduleKind} onValueChange={(value) => onChange("scheduleKind", value as ScheduleValue["scheduleKind"])}>
-              <SelectTrigger id="guided-schedule-kind"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="recurring">Recurrencia</SelectItem>
-                <SelectItem value="one_time">Fecha específica</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          {value.scheduleKind === "one_time" ? (
-            <Field label="Fecha planificada" htmlFor="guided-one-time-date" required>
-              <DatePicker id="guided-one-time-date" ariaLabel="Fecha planificada" value={value.oneTimeDate} onChange={(value) => onChange("oneTimeDate", value)} min={programPeriodStart ?? undefined} max={programPeriodEnd ?? undefined} />
-            </Field>
-          ) : (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Inicio" htmlFor="guided-start-date" required>
-                  <DatePicker id="guided-start-date" ariaLabel="Inicio de recurrencia" value={value.startDate} onChange={(value) => onChange("startDate", value)} min={programPeriodStart ?? undefined} max={programPeriodEnd ?? undefined} />
-                </Field>
-                <Field label="Fin" htmlFor="guided-end-date" required>
-                  <DatePicker id="guided-end-date" ariaLabel="Fin de recurrencia" value={value.endDate} onChange={(value) => onChange("endDate", value)} min={programPeriodStart ?? undefined} max={programPeriodEnd ?? undefined} />
-                </Field>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-4">
-                <Field label="Cada" htmlFor="guided-every">
-                  <Input id="guided-every" type="number" min="1" max="366" value={value.recurrenceEvery} onChange={(event) => onChange("recurrenceEvery", Number(event.target.value))} />
-                </Field>
-                <Field label="Unidad" htmlFor="guided-unit">
-                  <Select value={value.recurrenceUnit} onValueChange={(value) => onChange("recurrenceUnit", value as ScheduleValue["recurrenceUnit"])}>
-                    <SelectTrigger id="guided-unit"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="day">días</SelectItem>
-                      <SelectItem value="week">semanas</SelectItem>
-                      <SelectItem value="month">meses</SelectItem>
-                      <SelectItem value="year">años</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field label="Cantidad por fecha" htmlFor="guided-quantity">
-                  <Input id="guided-quantity" type="number" min="0.25" step="0.25" value={value.plannedQuantity} onChange={(event) => onChange("plannedQuantity", Number(event.target.value))} />
-                </Field>
-                {(value.recurrenceUnit === "month" || value.recurrenceUnit === "year") && (
-                  <Field label="Día del período" htmlFor="guided-day-of-month" helper="Si el mes no tiene ese día, se usa su último día.">
-                    <Input id="guided-day-of-month" type="number" min="1" max="31" value={value.dayOfMonth} onChange={(event) => onChange("dayOfMonth", Number(event.target.value))} />
-                  </Field>
-                )}
-              </div>
-              {value.recurrenceUnit === "week" && (
-                <fieldset>
-                  <legend className="mb-2 text-sm font-medium text-[var(--color-text)]">Días de la semana (ISO)</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((label, index) => {
-                      const weekday = index + 1
-                      const checked = value.weekdays.includes(weekday)
-                      return <label key={weekday} className="inline-flex items-center gap-2 text-sm text-[var(--color-text)]"><input type="checkbox" checked={checked} onChange={() => onChange("weekdays", checked ? value.weekdays.filter((day) => day !== weekday) : [...value.weekdays, weekday].sort())} />{label}</label>
-                    })}
-                  </div>
-                </fieldset>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {notice && <Callout tone="info" className="text-xs">{notice}</Callout>}
 
-      {value.scheduleMode === "triggered" && (
-        <div className="grid gap-4 rounded-lg bg-[var(--color-surface-2)] p-3 md:grid-cols-2">
-          <Field label="Conector que emite el evento" htmlFor="guided-trigger-connector" required>
-            <Select value={value.triggerConnectorKey} onValueChange={(value) => { onChange("triggerConnectorKey", value); const next = connectors.find((connector) => connector.key === value)?.supportedEvents[0]; if (next) onChange("triggerEventKey", next.key) }}>
-              <SelectTrigger id="guided-trigger-connector"><SelectValue /></SelectTrigger>
-              <SelectContent>{connectors.filter((connector) => connector.supportedEvents.length > 0).map((connector) => <SelectItem key={connector.key} value={connector.key}>{connector.label}</SelectItem>)}</SelectContent>
-            </Select>
-          </Field>
-          <Field label="Evento" htmlFor="guided-trigger-event" required>
-            <Select value={value.triggerEventKey} onValueChange={(value) => onChange("triggerEventKey", value)}>
-              <SelectTrigger id="guided-trigger-event"><SelectValue /></SelectTrigger>
-              <SelectContent>{availableEvents.map((event) => <SelectItem key={event.key} value={event.key}>{event.label}</SelectItem>)}</SelectContent>
-            </Select>
-          </Field>
-          <Field label="Evento que genera la obligación — descripción operativa" htmlFor="guided-trigger" required>
-            <Input id="guided-trigger" value={value.triggerDescription} onChange={(event) => onChange("triggerDescription", event.target.value)} placeholder="Ej.: ingreso de un trabajador nuevo" required />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)]">
-            <Field label="Plazo" htmlFor="guided-due-value" helper="Se cuenta desde el evento que seleccionaste.">
-              <Input
-                id="guided-due-value"
-                type="number"
-                min="1"
-                max={value.dueUnit === "day" ? 3650 : 8760}
-                value={value.dueUnit === "day" ? value.dueDays : value.dueHours}
-                onChange={(event) => onChange(value.dueUnit === "day" ? "dueDays" : "dueHours", event.target.value === "" ? 0 : Number(event.target.value))}
-              />
-            </Field>
-            <Field label="Unidad" htmlFor="guided-due-unit">
-              <Select value={value.dueUnit} onValueChange={(value) => onChange("dueUnit", value as ScheduleValue["dueUnit"]) }>
-                <SelectTrigger id="guided-due-unit"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="hour">horas</SelectItem>
-                  <SelectItem value="day">días</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
-        </div>
-      )}
-
-      {value.scheduleMode === "on_demand" && (
-        <div className="grid gap-4 rounded-lg bg-[var(--color-surface-2)] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)]">
-          <Field label="Plazo objetivo cuando exista un caso" htmlFor="guided-on-demand-due" helper="No se contabiliza nada mientras no existan casos reales.">
-            <Input id="guided-on-demand-due" type="number" min="1" max={value.dueUnit === "day" ? 3650 : 8760} value={value.dueUnit === "day" ? value.dueDays : value.dueHours} onChange={(event) => onChange(value.dueUnit === "day" ? "dueDays" : "dueHours", event.target.value === "" ? 0 : Number(event.target.value))} />
-          </Field>
-          <Field label="Unidad" htmlFor="guided-on-demand-due-unit">
-            <Select value={value.dueUnit} onValueChange={(value) => onChange("dueUnit", value as ScheduleValue["dueUnit"]) }>
-              <SelectTrigger id="guided-on-demand-due-unit"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="hour">horas</SelectItem>
-                <SelectItem value="day">días</SelectItem>
-              </SelectContent>
-            </Select>
+      {choice === "deadline" && (
+        // `DatePicker` no admite `aria-invalid`: la marca va fuera para que el foco llegue al campo.
+        <div data-invalid={errors?.deadline ? "true" : undefined} className="sm:max-w-xs">
+          <Field label="Fecha límite" htmlFor="guided-one-time-date" required error={errors?.deadline}>
+            <DatePicker
+              id="guided-one-time-date"
+              ariaLabel="Fecha límite"
+              value={value.oneTimeDate}
+              onChange={(date) => onChange("oneTimeDate", date)}
+              min={programPeriodStart ?? undefined}
+              max={programPeriodEnd ?? undefined}
+              error={Boolean(errors?.deadline)}
+              className={TOUCH}
+            />
           </Field>
         </div>
       )}
-    </>
+      {choice === "repeat" && <RepeatFields value={value} onChange={onChange} errors={errors} />}
+      {choice === "on_demand" && (
+        <DueFields id="guided-on-demand-due" helper="Se cuenta desde que aparece cada caso. Sin casos, no se exige nada." value={value} onChange={onChange} errors={errors} />
+      )}
+      {choice === "event" && <EventFields {...props} />}
+    </div>
+  )
+}
+
+/** Los ajustes de «¿Para cuándo?» que van en «Ajustar detalles»; sólo los de la respuesta elegida. */
+export function ScheduleDetails({ value, onChange, programPeriodStart, programPeriodEnd, errors }: ScheduleDetailsProps) {
+  const choice = scheduleChoiceOf(value)
+  const min = programPeriodStart ?? undefined
+  const max = programPeriodEnd ?? undefined
+
+  if (choice === "event") {
+    return (
+      <Field label="Explica el caso (opcional)" htmlFor="guided-trigger">
+        <Input id="guided-trigger" value={value.triggerDescription} onChange={(event) => onChange("triggerDescription", event.target.value)} placeholder="Ej.: ingreso de una persona a conducir" />
+      </Field>
+    )
+  }
+  if (choice !== "repeat") return null
+
+  return (
+    <div className="space-y-3">
+      <div data-invalid={errors?.range ? "true" : undefined} className="grid gap-3 sm:grid-cols-2">
+        <Field label="Desde" htmlFor="guided-start-date" error={errors?.range}>
+          <DatePicker id="guided-start-date" ariaLabel="Se repite desde" value={value.startDate} onChange={(date) => onChange("startDate", date)} min={min} max={max} error={Boolean(errors?.range)} className={TOUCH} />
+        </Field>
+        <Field label="Hasta" htmlFor="guided-end-date">
+          <DatePicker id="guided-end-date" ariaLabel="Se repite hasta" value={value.endDate} onChange={(date) => onChange("endDate", date)} min={min} max={max} error={Boolean(errors?.range)} className={TOUCH} />
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {(value.recurrenceUnit === "month" || value.recurrenceUnit === "year") && (
+          <Field label="Día del mes" htmlFor="guided-day-of-month" helper="Si el mes no tiene ese día, se usa su último día.">
+            <Input id="guided-day-of-month" type="number" inputMode="numeric" min="1" max="31" value={value.dayOfMonth || ""} onChange={(event) => onChange("dayOfMonth", numberFrom(event.target.value))} />
+          </Field>
+        )}
+        <Field label="¿Cuántas veces en cada fecha?" htmlFor="guided-quantity" error={errors?.quantity}>
+          <Input id="guided-quantity" type="number" inputMode="decimal" min="0.25" step="0.25" value={value.plannedQuantity || ""} onChange={(event) => onChange("plannedQuantity", numberFrom(event.target.value))} />
+        </Field>
+      </div>
+    </div>
   )
 }

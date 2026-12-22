@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { ChoiceCardGroup } from "@/components/ui/choice-card-group"
 import { ChoiceChips } from "@/components/ui/choice-chips"
@@ -16,18 +17,17 @@ import {
   measurementModeLabel,
   measurementModesFor,
   subjectSourceOptions,
-  type MeasurementDraft,
-  type MeasurementErrors,
   type PdtpMeasurementMode,
-  type PdtpScheduleModeKey,
 } from "@/lib/prevention/pdtp/accreditation-preview"
-import type { CreatorCapabilityOption } from "./types"
+import { CREATOR_QUESTIONS } from "@/lib/prevention/pdtp/creator-copy"
+import { repeatedPeopleGoalWarning } from "@/lib/prevention/pdtp/schedule-choice"
+import type { MeasurementDetailsProps, MeasurementSectionProps } from "./types"
 
 /**
- * «¿Cómo se mide?»: cantidad planificada, cobertura de personas o casos
- * cerrados a tiempo, según el calendario de la actividad. Al editar muestra lo
- * guardado y no lo pisa: una forma de medir anterior que esta pantalla no
- * ofrece se conserva tal cual hasta que la persona elija otra.
+ * «¿Qué se exige?»: cumplir cada fecha, llegar a un porcentaje de personas o
+ * cerrar cada caso a tiempo, según el calendario de la actividad. Al editar
+ * muestra lo guardado y no lo pisa: una forma de medir anterior que esta
+ * pantalla no ofrece se conserva tal cual hasta que la persona elija otra.
  */
 export function MeasurementSection({
   editing,
@@ -38,31 +38,18 @@ export function MeasurementSection({
   savedSubjectSource,
   savedMode,
   errors,
-}: {
-  editing: boolean
-  scheduleMode: PdtpScheduleModeKey
-  value: MeasurementDraft
-  onChange: (patch: Partial<MeasurementDraft>) => void
-  capabilities: CreatorCapabilityOption[]
-  /** Población guardada, para seguir ofreciéndola aunque no sea de personas. */
-  savedSubjectSource: string | null | undefined
-  savedMode: string | null | undefined
-  errors: MeasurementErrors
-}) {
+  repeats,
+  onUseDeadline,
+}: MeasurementSectionProps) {
   const headingId = React.useId()
   const modes = measurementModesFor(scheduleMode, savedMode)
   const sources = subjectSourceOptions(savedSubjectSource, editing)
   const coverage = value.mode === "coverage"
-  const nominal = isNominalSubjectSource(value.subjectSource)
   const capabilityOptions = capabilities.map((capability) => ({ value: capability.code, label: capability.name }))
-  const sourceLabel = sources.find((option) => option.value === value.subjectSource)?.label
 
   return (
-    <section aria-labelledby={headingId} className="space-y-4 rounded-lg border border-[var(--color-border)] p-3">
-      <div>
-        <h4 id={headingId} className="text-sm font-semibold text-[var(--color-text)]">¿Cómo se mide?</h4>
-        <p className="mt-1 text-xs text-[var(--color-text-muted)]">Cómo se calcula el cumplimiento de esta actividad.</p>
-      </div>
+    <section aria-labelledby={headingId} className="space-y-3">
+      <h4 id={headingId} className="text-sm font-medium text-[var(--color-text)]">{CREATOR_QUESTIONS.required}</h4>
 
       {value.mode === "legacy" && (
         <Callout tone="info" className="text-xs">
@@ -79,27 +66,21 @@ export function MeasurementSection({
         }))}
         value={value.mode === "legacy" ? null : value.mode}
         onChange={(mode) => onChange({ mode })}
-        variant="compact"
+        className="sm:grid-cols-2"
       />
 
       {coverage && (
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Grupo de personas" htmlFor="creator-population" required error={errors.source}>
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="¿Qué personas?" htmlFor="creator-population" required error={errors.source}>
               <Select value={value.subjectSource} onValueChange={(subjectSource) => onChange({ subjectSource })}>
-                <SelectTrigger id="creator-population"><SelectValue placeholder="Elige el grupo" /></SelectTrigger>
+                <SelectTrigger id="creator-population" className="pointer-coarse:min-h-11"><SelectValue placeholder="Elige el grupo" /></SelectTrigger>
                 <SelectContent>
                   {sources.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </Field>
-            <Field
-              label="Meta de cobertura (%)"
-              htmlFor="creator-target"
-              required
-              error={errors.target}
-              helper="Porcentaje del grupo que debe cumplir. 100 = todas las personas."
-            >
+            <Field label="Meta (%)" htmlFor="creator-target" required error={errors.target} helper="100 = todas esas personas.">
               <Input
                 id="creator-target"
                 type="number"
@@ -136,29 +117,31 @@ export function MeasurementSection({
             )
           )}
 
-          {nominal && (
-            <details className="rounded-lg border border-[var(--color-border)] px-3 py-2">
-              <summary className="cursor-pointer text-sm font-medium text-[var(--color-text)]">
-                Más opciones
-                <span className="ml-2 text-xs font-normal text-[var(--color-text-muted)]">
-                  {value.countDistinct ? "Cuenta una vez a cada persona" : "Suma las ejecuciones"}
-                  {sourceLabel ? ` · ${sourceLabel}` : ""}
-                </span>
-              </summary>
-              <div className="mt-3">
-                <Checkbox
-                  label="Contar a cada persona una sola vez en el ciclo"
-                  checked={value.countDistinct}
-                  onChange={(event) => onChange({ countDistinct: event.target.checked })}
-                />
-                <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                  Recomendado: una persona que repite el curso no sube la cobertura. Si lo desmarcas, se suman las ejecuciones registradas.
-                </p>
-              </div>
-            </details>
+          {repeats && (
+            <Callout tone="warning" className="space-y-2 text-xs">
+              <p>{repeatedPeopleGoalWarning(value.targetPercent)}</p>
+              <Button type="button" variant="secondary" size="sm" onClick={onUseDeadline}>Usar una sola fecha límite</Button>
+            </Callout>
           )}
         </div>
       )}
     </section>
+  )
+}
+
+/** Cómo se cuenta a las personas; sólo tiene sentido en una meta de personas. */
+export function MeasurementDetails({ value, onChange }: MeasurementDetailsProps) {
+  if (value.mode !== "coverage" || !isNominalSubjectSource(value.subjectSource)) return null
+  return (
+    <div>
+      <Checkbox
+        label="Contar a cada persona una sola vez en el ciclo"
+        checked={value.countDistinct}
+        onChange={(event) => onChange({ countDistinct: event.target.checked })}
+      />
+      <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+        Recomendado: una persona que repite el curso no sube el porcentaje. Si lo desmarcas, se suman las ejecuciones registradas.
+      </p>
+    </div>
   )
 }

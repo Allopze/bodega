@@ -3,6 +3,8 @@
 import { Card, cardSurface } from "@/components/ui/card"
 import * as React from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { Plus } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -15,7 +17,7 @@ import type {
 import type { PdtpBaseComparison, PdtpRevisionDiff } from "@/lib/services/prevention-pdtp"
 import { countOf } from "@/lib/utils"
 import { deriveScheduleHorizon } from "@/lib/services/pdtp/recurrence"
-import { GuidedActivityForm } from "./guided-activity-form"
+import { AddActivityDialog } from "./add-activity-dialog"
 import type { PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
 import { ImportExcelSection } from "./import-excel-section"
 import { WorksiteAdjustmentsPanel } from "./worksite-adjustments-panel"
@@ -30,6 +32,7 @@ import { DocumentRequirementsPanel } from "./document-requirements-panel"
 import type { PdtpObjective } from "@/lib/services/prevention-pdtp"
 import type { CreatorCapabilityOption, CreatorConnectorOption, CreatorWorksiteOption, PopulationHints } from "@/components/prevention/pdtp-activity-creator"
 import type { pdtpActivityExecutionConfigs, pdtpActivityReminderRules } from "@/db/schema"
+import type { SavedActivity } from "@/components/prevention/pdtp-activity-creator/types"
 import type { PdtpActivityLinkStateRow } from "./tabs/actividades-tab"
 
 export { ActividadesTab } from "./tabs/actividades-tab"
@@ -91,6 +94,8 @@ type PdtpBuilderTabsProps = {
   revisionDiffDecisions: Array<{ activityIdentity: string; decision: "applied" | "kept"; decidedAt: string }>
   initialStep?: string
   initialCatalogActivityId?: string
+  /** Llegó con `?agregar=1` o con una actividad del catálogo: abre «Agregar actividad». */
+  initialAddOpen?: boolean
   connectors: CreatorConnectorOption[]
   /** Faenas del programa donde se puede vincular un instrumento. */
   programWorksites?: CreatorWorksiteOption[]
@@ -139,6 +144,7 @@ export function PdtpBuilderTabs({
   revisionDiffDecisions,
   initialStep,
   initialCatalogActivityId,
+  initialAddOpen = false,
   connectors,
   programWorksites,
   canLinkAllWorksites,
@@ -147,7 +153,14 @@ export function PdtpBuilderTabs({
   linkStates,
 }: PdtpBuilderTabsProps) {
   const storageKey = `pdtp-builder-step:${program.id}`
-  const requestedStep: Step | null = initialStep && isStep(initialStep) ? initialStep : null
+  // Se fija al montar: al cerrar el diálogo se limpia la URL y eso no debe
+  // devolver a la persona a otra pestaña.
+  const [requestedStep] = React.useState<Step | null>(() =>
+    initialStep && isStep(initialStep) ? initialStep : initialAddOpen ? "actividades" : null)
+  const router = useRouter()
+  const [addOpen, setAddOpen] = React.useState(initialAddOpen)
+  const [catalogToAdd, setCatalogToAdd] = React.useState(initialCatalogActivityId)
+  const [savedActivity, setSavedActivity] = React.useState<SavedActivity | null>(null)
   const [activeStep, setActiveStep] = React.useState<Step>(() => requestedStep ?? "actividades")
 
   // La pestaña guardada sólo puede leerse en el cliente. Cuando no hay una
@@ -180,6 +193,23 @@ export function PdtpBuilderTabs({
     }
   }
 
+  function openAdd() {
+    changeStep("actividades")
+    setAddOpen(true)
+  }
+
+  /** Quita de la URL lo que abre el diálogo, para que recargar o volver no lo reabra. */
+  function closeAdd() {
+    setAddOpen(false)
+    setCatalogToAdd(undefined)
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has("agregar") && !params.has("catalogActivityId")) return
+    params.delete("agregar")
+    params.delete("catalogActivityId")
+    const query = params.toString()
+    router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, { scroll: false })
+  }
+
   const activeActivities = activities.filter((activity) => activity.status === "active")
   const scheduleHorizon = deriveScheduleHorizon({ year: program.year, periodStart: program.periodStart, periodEnd: program.periodEnd })
   const generalViewCode = sheets.find((sheet) => sheet.programId === program.id && sheet.code === "pdtp_general")?.code
@@ -196,7 +226,10 @@ export function PdtpBuilderTabs({
               {countOf(activeActivities.length, "actividad activa", "actividades activas")} · {countOf(activities.length - activeActivities.length, "retirada", "retiradas")}
             </p>
           </div>
-          <Button asChild size="sm"><Link href={`/prevencion/pdtp/${program.id}`}>Ver programa</Link></Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="secondary"><Link href={`/prevencion/pdtp/${program.id}`}>Ver programa</Link></Button>
+            <Button type="button" size="sm" onClick={openAdd}><Plus size={14} aria-hidden />Agregar actividad</Button>
+          </div>
         </div>
       </Card>
 
@@ -211,22 +244,6 @@ export function PdtpBuilderTabs({
       ) : (
       <>
       <TabsContent value="actividades" className="space-y-5">
-        <GuidedActivityForm
-          programId={program.id}
-          responsibleCatalog={responsibleCatalog}
-          catalogActivities={catalogActivities}
-          generalViewCode={generalViewCode}
-          programYear={program.year}
-          programPeriodStart={program.periodStart}
-          programPeriodEnd={program.periodEnd}
-          connectors={connectors}
-          programWorksites={programWorksites}
-          canLinkAllWorksites={canLinkAllWorksites}
-          capabilities={capabilities}
-          populationHints={populationHints}
-          initialCatalogActivityId={initialCatalogActivityId}
-          canCreateCatalogActivity={canCreateCatalogActivity}
-        />
         <section>
           <h3 className="mb-2 text-h3 text-[var(--color-text)]">Actividades guardadas ({activities.length})</h3>
           <ActividadesTab
@@ -245,6 +262,8 @@ export function PdtpBuilderTabs({
             capabilities={capabilities}
             populationHints={populationHints}
             linkStates={linkStates}
+            onAdd={openAdd}
+            savedActivity={savedActivity}
             activityExecutionConfigs={activityExecutionConfigs}
             activityReminderRules={activityReminderRules}
           />
@@ -357,6 +376,25 @@ export function PdtpBuilderTabs({
       </TabsContent>
       </>
       )}
+      <AddActivityDialog
+        open={addOpen}
+        onClose={closeAdd}
+        onSaved={(saved) => { setSavedActivity(saved); closeAdd() }}
+        programId={program.id}
+        responsibleCatalog={responsibleCatalog}
+        catalogActivities={catalogActivities}
+        generalViewCode={generalViewCode}
+        programYear={program.year}
+        programPeriodStart={program.periodStart}
+        programPeriodEnd={program.periodEnd}
+        connectors={connectors}
+        programWorksites={programWorksites}
+        canLinkAllWorksites={canLinkAllWorksites}
+        capabilities={capabilities}
+        populationHints={populationHints}
+        initialCatalogActivityId={catalogToAdd}
+        canCreateCatalogActivity={canCreateCatalogActivity}
+      />
     </Tabs>
   )
 }

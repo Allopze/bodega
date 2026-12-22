@@ -110,6 +110,8 @@ export function PdtpActions({
             connectors={connectors}
             capabilities={capabilities}
             canCreateCatalogActivity
+            // El diálogo ya titula y explica.
+            hideHeader
             onSaved={() => setPublishDialogOpen(false)}
             onCancel={() => setPublishDialogOpen(false)}
           />

@@ -42,7 +42,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ChartBar, ClipboardText, DotsThree, ListChecks, LockKey, PencilSimple, Wrench } from "@phosphor-icons/react/dist/ssr"
+import { ChartBar, ClipboardText, DotsThree, ListChecks, LockKey, PencilSimple, Plus, Wrench } from "@phosphor-icons/react/dist/ssr"
 import { MONTH_LABELS, chileDateParts, countOf, formatDate, formatDateSafe } from "@/lib/utils"
 import { PdtpSheetTable } from "../pdtp-sheet-table"
 import { PdtpSheetPicker, PdtpViewToggle, PdtpWorksitePicker } from "../pdtp-sheet-table-ui"
@@ -284,6 +284,14 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
         actions={
           <>
             {showRevisionCta && <CreatePdtpRevisionButton sourceProgramId={programId} />}
+            {canManageProgram && program.status === "draft" && (
+              <Button asChild size="sm">
+                <Link href={`/prevencion/pdtp/${programId}/editar?agregar=1`}>
+                  <Plus size={14} aria-hidden />
+                  Agregar actividades
+                </Link>
+              </Button>
+            )}
             {/* Botón visible de importación: solo en borrador y con permiso de
                 gestión. Antes este flujo estaba escondido tras Editar → Revisión
                 → "Vistas avanzadas", y el usuario no lo encontraba. */}

@@ -68,7 +68,7 @@ export type ScheduleFields = {
   dueHours: number
 }
 
-export type ScheduleErrors = { choice?: string; deadline?: string; range?: string; event?: string }
+export type ScheduleErrors = { choice?: string; deadline?: string; range?: string; event?: string; due?: string; every?: string; quantity?: string }
 
 export type ScheduleDetailsProps = {
   value: ScheduleFields
