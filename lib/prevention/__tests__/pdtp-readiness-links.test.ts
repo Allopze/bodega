@@ -121,6 +121,7 @@ describe("pdtp-readiness-links — cada parámetro lo lee su destino", () => {
     const course = instrumentCreateLink("training", back)
     expect(course?.href).toBe(`/prevencion/capacitacion?vista=cursos&nuevo=1&volver=${encodeURIComponent(back)}`)
     expect(instrumentCreateLink("training")?.href).toBe("/prevencion/capacitacion?vista=cursos&nuevo=1")
+    expect(instrumentCreateLink("training", null, 2027)?.href).toBe("/prevencion/capacitacion?vista=cursos&anio=2027&nuevo=1")
     expect(instrumentCreateLink("inspections")?.href).toBe("/prevencion/inspecciones/plantillas")
     expect(instrumentCreateLink("emergencies")?.href).toBe("/prevencion/emergencias?tab=plans&vista=draft")
     expect(instrumentCreateLink("documentation")?.href).toBe("/admin/taxonomia-sst")

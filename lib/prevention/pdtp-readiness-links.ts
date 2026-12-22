@@ -108,13 +108,14 @@ export function linkCenterLink(programId: string, activityId: string | null = nu
 /**
  * Dónde se crea un instrumento nuevo de cada submódulo, para el «Crear …» del selector cuando no
  * hay ninguno que elegir. `returnTo` es la ruta a la que el submódulo devuelve a la persona al
- * terminar (hoy sólo lo lee el alta de cursos: `volver`).
+ * terminar (hoy sólo lo lee el alta de cursos: `volver`), y `year` el año del programa, que es el
+ * del curso nuevo.
  */
-export function instrumentCreateLink(connectorKey: string, returnTo?: string | null): PdtpReadinessLink | null {
+export function instrumentCreateLink(connectorKey: string, returnTo?: string | null, year?: number): PdtpReadinessLink | null {
   switch (connectorKey) {
     case "training": {
       const back = returnTo ? `&volver=${encode(returnTo)}` : ""
-      return { href: `/prevencion/capacitacion?vista=cursos&nuevo=1${back}`, label: "Crear curso" }
+      return { href: `/prevencion/capacitacion?vista=cursos${year ? `&anio=${year}` : ""}&nuevo=1${back}`, label: "Crear curso" }
     }
     case "inspections":
       return { href: "/prevencion/inspecciones/plantillas", label: "Crear plantilla de inspección" }

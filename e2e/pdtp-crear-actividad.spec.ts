@@ -246,11 +246,13 @@ test.describe("PDTP — crear actividades sin ayuda", () => {
     await comprobarConCapacitacion(page)
     const detalles = creador.locator("summary", { hasText: "Ajustar detalles" })
     await detalles.click()
-    await creador.getByLabel("Día del mes").fill("45")
+    const dia = creador.getByLabel("Día del mes")
+    await dia.fill("45")
     await detalles.click()
+    // Plegado del todo: a media animación el campo todavía admite foco y la prueba no probaba nada.
+    await expect(dia).toBeHidden()
     await creador.getByRole("button", { name: "Guardar actividad" }).click()
 
-    const dia = creador.getByLabel("Día del mes")
     await expect(dia).toBeFocused()
     await expect(creador.getByText("Escribe un día del 1 al 31.")).toBeVisible()
     const pie = creador.getByRole("button", { name: "Guardar actividad" })

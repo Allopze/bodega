@@ -17,6 +17,7 @@ import {
 import { Pagination } from "@/components/ui/pagination"
 import { MetaBadge } from "@/components/states/state-badge"
 import { describePdtpWhen } from "@/lib/prevention/pdtp/activity-summary"
+import { pdtpTriggerEventLabel } from "@/lib/prevention/pdtp/creator-connectors"
 import type { PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
 import type { PdtpAggregateActivityWorksite, PdtpSheetView } from "@/lib/services/prevention-pdtp"
 import { isPdtpActivityZeroThisMonth, pdtpActivationPeriod, pdtpPeriodFromChileDate, pdtpSheetActivityStatus, type PdtpActivityStatusFilter, type PdtpPeriod, type PdtpSheetActivityStatus } from "@/lib/services/pdtp/period"
@@ -69,6 +70,13 @@ function PdtpExecutionBadges({ exec }: { exec: ExecutionForBadges }) {
       )}
     </>
   )
+}
+
+/** Lo que la fila dice en vez de «No programada este mes»: que se retiró o, con fecha propia, cuándo se hace. */
+function activityWhen(activity: PdtpSheetView["activities"][number]): string | null {
+  if (activity.status === "retired") return "Retirada"
+  const definition = activity.scheduleDefinition as PdtpScheduleDefinition | null
+  return describePdtpWhen(definition, { eventLabel: pdtpTriggerEventLabel(definition) })
 }
 
 function PdtpAggregateBreakdown({ summaries, worksiteNames, planViewMode, when = null, bare = false }: { summaries: PdtpAggregateActivityWorksite[]; worksiteNames: Record<string, string>; planViewMode: PdtpPlanViewMode; when?: string | null; bare?: boolean }) {
@@ -508,7 +516,7 @@ export function PdtpSheetTable({
                                   <span>{activity.notes.length > 100 ? `${activity.notes.slice(0, 100)}…` : activity.notes}</span>
                                 </p>
                               )}
-                              {!worksiteId && <PdtpAggregateBreakdown summaries={aggregateSummaries(activity) ?? []} when={describePdtpWhen(activity.scheduleDefinition as PdtpScheduleDefinition | null)} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />}
+                              {!worksiteId && <PdtpAggregateBreakdown summaries={aggregateSummaries(activity) ?? []} when={activityWhen(activity)} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />}
                               {/* Los desvíos del mes viven bajo la actividad,
                                   no detrás de un ícono: explican por qué la
                                   celda de esta semana se ve como se ve. */}
@@ -553,7 +561,7 @@ export function PdtpSheetTable({
                             <PdtpAssigneeChip names={(assigneesByActivity[activity.id] ?? EMPTY_ASSIGNEE_LIST).map((person) => person.name)} />
                           </TableCell>
                           <TableCell className={rowPy}>
-                            <PdtpStatusBadge status={status} when={describePdtpWhen(activity.scheduleDefinition as PdtpScheduleDefinition | null)} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} />
+                            <PdtpStatusBadge status={status} when={activityWhen(activity)} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} />
                           </TableCell>
                           {canOperate && worksiteId && (
                             <TableCell className={rowPy}>
@@ -695,7 +703,7 @@ export function PdtpSheetTable({
                                   <p>{activity.program}</p>
                                   <PdtpResponsibleChips display={activity.responsibleDisplay} />
                                   <PdtpAssigneeChip names={(assigneesByActivity[activity.id] ?? EMPTY_ASSIGNEE_LIST).map((person) => person.name)} />
-                                  {!worksiteId && <PdtpAggregateBreakdown bare summaries={aggregateSummaries(activity) ?? []} when={describePdtpWhen(activity.scheduleDefinition as PdtpScheduleDefinition | null)} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />}
+                                  {!worksiteId && <PdtpAggregateBreakdown bare summaries={aggregateSummaries(activity) ?? []} when={activityWhen(activity)} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />}
                                 </div>
                               </details>
                               {worksiteId && activity.executions.length > 0 && (
@@ -734,7 +742,7 @@ export function PdtpSheetTable({
                             </div>
                           </TableCell>
                           <TableCell className={rowPy}>
-                            <PdtpStatusBadge status={status} when={describePdtpWhen(activity.scheduleDefinition as PdtpScheduleDefinition | null)} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} />
+                            <PdtpStatusBadge status={status} when={activityWhen(activity)} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} />
                           </TableCell>
                           {visibleMonths.map((mi) => {
                             const planned = (planViewMode === "historico" ? activity.monthlyPlanned : activity.effectiveMonthlyPlanned)[mi] ?? 0

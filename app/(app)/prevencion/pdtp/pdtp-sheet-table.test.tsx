@@ -219,6 +219,16 @@ describe("PdtpSheetTable — weekly filter", () => {
     expect(screen.queryByText(/No programada este mes/)).toBeNull()
   })
 
+  it("nombra el hecho que la dispara, y de una retirada sólo dice que se retiró", () => {
+    const event = { version: 1, kind: "event", triggerConnectorKey: "worker", triggerEventKey: "worker_created", dueValue: 5, dueUnit: "day" }
+    const vigente = { ...makeActivity("act-a", "9", "Inducción", ZERO12, ZERO12), scheduleDefinition: event }
+    const retirada = { ...makeActivity("act-b", "10", "Inducción antigua", ZERO12, ZERO12), scheduleDefinition: event, status: "retired" }
+    render(<PdtpSheetTable view={makeView([vigente, retirada] as unknown as PdtpSheetView["activities"])} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
+
+    expect(screen.getAllByText("Cuando ocurra «Ingreso de trabajador», en 5 días")).toHaveLength(1)
+    expect(screen.getByText("Retirada")).toBeInTheDocument()
+  })
+
   it("preserves the signed annual plan but does not mark pre-activation months overdue", () => {
     const activity = makeActivity(
       "act-midyear",

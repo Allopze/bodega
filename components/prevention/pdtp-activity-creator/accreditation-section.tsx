@@ -70,6 +70,7 @@ export function AccreditationSection({
   notices,
   errors,
   returnTo,
+  programYear,
   activityId,
   savedConnector,
   savedWasInstrument,
@@ -79,7 +80,7 @@ export function AccreditationSection({
   const headingId = React.useId()
   const kinds = connector.instrumentKinds ?? []
   const noun = instrumentNoun(kinds)
-  const create = instrumentCreateLink(connector.key, returnTo)
+  const create = instrumentCreateLink(connector.key, returnTo, programYear)
   const onlyOption = options.length === 1 ? options[0]! : null
   // Con clases de instrumento mezcladas no hay un sustantivo único: se pregunta lo general.
   const question = !editing && kinds.length > 0 && noun !== "instrumento"

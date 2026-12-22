@@ -360,6 +360,10 @@ describe("vista previa en lenguaje natural", () => {
     )
   })
 
+  it("mientras no se elige el grupo no explica cómo se cuenta", () => {
+    expect(describeAccreditationPreview({ ...base, measurement: { ...coverage, subjectSource: "" } }).measurement).toBe("")
+  })
+
   it("cobertura por cantidad avisa que una persona puede repetirse", () => {
     const preview = describeAccreditationPreview({ ...base, measurement: { ...coverage, countDistinct: false } })
     expect(preview.measurement).toContain("se suman las ejecuciones registradas")

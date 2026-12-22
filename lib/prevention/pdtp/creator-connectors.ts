@@ -1,5 +1,6 @@
-import { listPdtpExecutionConnectors, pdtpConnectorCompletionEvents } from "@/lib/services/pdtp/connectors"
+import { getPdtpExecutionConnector, listPdtpExecutionConnectors, pdtpConnectorCompletionEvents } from "@/lib/services/pdtp/connectors"
 import type { CreatorConnectorOption } from "@/components/prevention/pdtp-activity-creator/types"
+import type { PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
 import type { Permission } from "@/modules/permissions"
 
 /**
@@ -26,4 +27,11 @@ export function listCreatorConnectors(can?: (permission: Permission) => boolean)
     instrumentKinds: connector.instrumentKinds,
     ...(can ? { canConfigure: can(connector.configurePermission) } : {}),
   }))
+}
+
+/** El hecho que dispara la actividad, con su nombre («Ingreso de trabajador»); `null` si no depende de uno. */
+export function pdtpTriggerEventLabel(definition: PdtpScheduleDefinition | null | undefined): string | null {
+  if (definition?.kind !== "event") return null
+  return getPdtpExecutionConnector(definition.triggerConnectorKey)?.supportedEvents
+    .find((event) => event.key === definition.triggerEventKey)?.label ?? null
 }

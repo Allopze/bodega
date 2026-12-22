@@ -13,9 +13,18 @@ const FOCUSABLE = 'button:not(:disabled), input:not(:disabled):not([type="hidden
 export function focusFirstInvalid(root: HTMLElement | null): HTMLElement | null {
   const invalid = root?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]')
   if (!invalid) return null
+  // `globals.css` anima la apertura: en el primer cuadro el contenido sigue oculto y el navegador ignora el
+  // foco y el desplazamiento. Lo que se abre aquí se abre de una; al final recupera su animación.
+  const opened: HTMLDetailsElement[] = []
   let details = invalid.closest("details")
   while (details) {
-    details.open = true
+    if (!details.open) {
+      if (!details.hasAttribute("data-no-motion")) {
+        details.setAttribute("data-no-motion", "")
+        opened.push(details)
+      }
+      details.open = true
+    }
     details = details.parentElement?.closest("details") ?? null
   }
   // Un grupo (chips, tarjetas) no se enfoca: el foco va a su primer control, o al que ya está en el orden de tabulación.
@@ -25,5 +34,6 @@ export function focusFirstInvalid(root: HTMLElement | null): HTMLElement | null 
   // Al centro: el pie fijo del diálogo taparía un campo que quede justo al borde.
   target?.focus({ preventScroll: true })
   target?.scrollIntoView?.({ block: "center" })
+  for (const block of opened) block.removeAttribute("data-no-motion")
   return target
 }

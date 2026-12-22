@@ -236,13 +236,14 @@ export function accreditationChoiceOptions(
 
 /**
  * Dónde se crea el instrumento que falta, en su pantalla nativa. Para un curso
- * lleva la ruta de regreso: al volver, el borrador del creador sigue ahí.
+ * lleva la ruta de regreso (al volver, el borrador del creador sigue ahí) y el
+ * año del programa: sin él, el alta proponía el año en curso.
  */
-export function instrumentCreateLink(connectorKey: string, returnTo: string | null): { href: string; label: string } | null {
+export function instrumentCreateLink(connectorKey: string, returnTo: string | null, year?: number): { href: string; label: string } | null {
   switch (connectorKey) {
     case "training": {
       const back = returnTo ? `&volver=${encodeURIComponent(returnTo)}` : ""
-      return { href: `/prevencion/capacitacion?vista=cursos&nuevo=1${back}`, label: "Crear curso" }
+      return { href: `/prevencion/capacitacion?vista=cursos${year ? `&anio=${year}` : ""}&nuevo=1${back}`, label: "Crear curso" }
     }
     case "inspections":
       return { href: "/prevencion/inspecciones/plantillas", label: "Crear plantilla de inspección" }
@@ -659,6 +660,8 @@ function measurementSentence(input: AccreditationPreviewInput): string {
     case "legacy":
       return `Se mantiene la forma de medir actual: ${lowerFirst(measurementModeLabel(measurement.legacyMode))}.`
     case "coverage": {
+      // Sin grupo elegido todavía no se sabe cómo se cuenta: callar es mejor que explicar otra cosa.
+      if (!measurement.subjectSource) return ""
       const prefix = input.singleWorksite ? "En esta faena" : "En cada faena"
       const target = parseTargetPercent(measurement.targetPercent)
       const nominal = isNominalSubjectSource(measurement.subjectSource)

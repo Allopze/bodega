@@ -57,6 +57,7 @@ import {
   EMPTY_DRAFT,
   compatibilityFrequency,
   draftFromInitial,
+  isBlankDraft,
   sanitizeStoredDraft,
   savedMeasurementOf,
   type Draft,
@@ -270,6 +271,11 @@ export function PdtpActivityCreator({
     // Al editar, el título es el de la revisión adoptada; la descripción y la guía, los propios de la actividad anual.
     ...(initialActivity ? { title: initialActivity.title ?? catalogActivities.find((activity) => activity.id === initialActivity.catalogActivityId)?.title ?? "" } : {}),
   }))
+  /** El formulario recién abierto: con esto y nada más, no hay borrador que guardar ni que recuperar. */
+  const blankDefaults = React.useMemo(
+    () => ({ startDate: defaultStartDate, endDate: defaultEndDate, catalogActivityId: initialCatalogActivityId ?? "" }),
+    [defaultStartDate, defaultEndDate, initialCatalogActivityId],
+  )
   /** Lo que el formulario cambió en «¿Qué se exige?» porque el calendario ya no lo permite. */
   const [measurementNotice, setMeasurementNotice] = React.useState<string | null>(null)
   // Una meta de personas ya guardada no se cambia sola aunque el calendario no la mida.
@@ -323,8 +329,7 @@ export function PdtpActivityCreator({
         const scheduleMode = parsed.scheduleMode ?? EMPTY_DRAFT.scheduleMode
         const measurement = reconcileMeasurementForSchedule(parsed.measurement ?? EMPTY_DRAFT.measurement, scheduleMode)
         if (parsed.measurement?.mode === "coverage" && measurement.mode !== "coverage") setMeasurementNotice(MEASUREMENT_CHANGED_NOTICE)
-        setRecovered(true)
-        setDraft({
+        const restored: Draft = {
           ...EMPTY_DRAFT,
           ...parsed,
           reminderRules: storedRules,
@@ -334,18 +339,23 @@ export function PdtpActivityCreator({
           ...(initialCatalogActivityId ? { sourceKind: "catalog" as const } : {}),
           startDate: parsed.startDate || defaultStartDate,
           endDate: parsed.endDate || defaultEndDate,
-        })
+        }
+        setRecovered(!isBlankDraft(restored, blankDefaults))
+        setDraft(restored)
       }
     } catch {
       // Un borrador local corrupto o storage deshabilitado no bloquea el formulario.
     }
     setHydrated(true)
-  }, [defaultEndDate, defaultStartDate, initialCatalogActivityId, initialSourceKind, editing, storageKey])
+  }, [blankDefaults, defaultEndDate, defaultStartDate, initialCatalogActivityId, initialSourceKind, editing, storageKey])
 
   React.useEffect(() => {
     if (!hydrated || editing) return
-    try { window.localStorage.setItem(storageKey, JSON.stringify(draft)) } catch { /* almacenamiento opcional */ }
-  }, [draft, hydrated, editing, storageKey])
+    try {
+      if (isBlankDraft(draft, blankDefaults)) window.localStorage.removeItem(storageKey)
+      else window.localStorage.setItem(storageKey, JSON.stringify(draft))
+    } catch { /* almacenamiento opcional */ }
+  }, [draft, hydrated, editing, storageKey, blankDefaults])
 
   /** «Empezar de cero»: descarta lo recuperado y vuelve al formulario en blanco. */
   function startOver() {
@@ -1108,6 +1118,7 @@ export function PdtpActivityCreator({
               notices={accreditationNotices}
               errors={accreditationErrorsShown}
               returnTo={returnTo}
+              programYear={defaultYear}
               activityId={initialActivity?.id}
               savedConnector={connectors.find((connector) => connector.key === savedConfig?.destinationConnectorKey)}
               savedWasInstrument={savedAccreditation.mode === "instrument"}

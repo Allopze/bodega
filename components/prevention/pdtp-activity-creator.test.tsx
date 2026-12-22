@@ -279,12 +279,12 @@ describe("qué se envía en «accreditation»", () => {
   })
 
   it("el selector lleva a crear el curso que falta y trae de vuelta al mismo editor", () => {
-    renderAnswered({ programWorksites: WORKSITES })
+    renderAnswered({ programWorksites: WORKSITES, programYear: 2027 })
     chooseDestination("Capacitación")
     fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
     const picker = screen.getByTestId("instrument-picker")
     expect(picker).toHaveAttribute("data-connector", "training")
-    expect(picker.getAttribute("data-create-href")).toMatch(/^\/prevencion\/capacitacion\?vista=cursos&nuevo=1&volver=%2F/)
+    expect(picker.getAttribute("data-create-href")).toMatch(/^\/prevencion\/capacitacion\?vista=cursos&anio=2027&nuevo=1&volver=%2F/)
     expect(picker).toHaveAttribute("data-create-label", "Crear curso")
   })
 
@@ -535,13 +535,11 @@ describe("borrador local", () => {
     save()
     await waitFor(() => expect(mockSave).toHaveBeenCalled())
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled())
-    const stored = JSON.parse(window.localStorage.getItem("pdtp-builder:program-2027:activity-draft:annual_add") ?? "{}")
-    expect(stored.accreditationChoice).toBe("link_later")
-    expect(stored.catalogActivityId).toBe("")
+    expect(window.localStorage.getItem("pdtp-builder:program-2027:activity-draft:annual_add")).toBeNull()
     // Vuelve a las preguntas sin contestar.
-    expect(stored.destinationConnectorKey).toBe("")
-    expect(stored.responsibleSlug).toBe("")
-    expect(stored.scheduleTouched).toBe(false)
+    expect(screen.getByRole("button", { name: "Seleccionar actividad" })).toBeInTheDocument()
+    expect(document.getElementById("guided-responsible")).toHaveTextContent("Elige un responsable")
+    expect(screen.queryByRole("region", { name: /¿Ya existe|¿Cómo queda registrado/ })).toBeNull()
   })
 })
 
@@ -1254,6 +1252,18 @@ describe("recorrido como la jefa de prevención", () => {
     fireEvent.click(screen.getByRole("button", { name: "Empezar de cero" }))
     expect(screen.queryByText(/Recuperamos lo que habías/)).toBeNull()
     expect(screen.getByRole("button", { name: "Seleccionar actividad" })).toBeInTheDocument()
+    cleanup()
+    renderCreator()
+    expect(screen.queryByText(/Recuperamos lo que habías/)).toBeNull()
+  })
+
+  it("no dice que recuperó algo si la persona no alcanzó a contestar nada", () => {
+    const { unmount } = renderCreator({ canCreateCatalogActivity: true })
+    fireEvent.click(screen.getByRole("button", { name: "Escribir una nueva" }))
+    unmount()
+    expect(window.localStorage.length).toBe(0)
+    renderCreator()
+    expect(screen.queryByText(/Recuperamos lo que habías/)).toBeNull()
   })
 })
 
@@ -1454,6 +1464,8 @@ describe("M6 · M7 · el calendario que no se puede guardar", () => {
     save()
     expect(await screen.findByText("Día fuera de rango.")).toBeInTheDocument()
     expect(detailsBlock()).toHaveAttribute("open")
+    // Se abre sin animación para poder recibir el foco, y después la recupera.
+    expect(detailsBlock()).not.toHaveAttribute("data-no-motion")
     expect(document.getElementById("guided-day-of-month")).toHaveFocus()
   })
 })

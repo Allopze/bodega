@@ -56,7 +56,7 @@ export default async function PdtpLinkCenterPage({ params }: { params: Promise<{
   for (const key of new Set(overviews.flatMap((overview) => (overview.connectorKey ? [overview.connectorKey] : [])))) {
     const connector = getPdtpExecutionConnector(key)
     if (!connector) continue
-    const create = instrumentCreateLink(key, centerHref)
+    const create = instrumentCreateLink(key, centerHref, program.year)
     connectors.push({
       key,
       label: connector.label,

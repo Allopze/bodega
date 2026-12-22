@@ -116,6 +116,8 @@ export type AccreditationSectionProps = AccreditationDetailsProps & {
   errors: AccreditationErrors
   /** Ruta a la que vuelve quien crea el instrumento en otro submódulo. */
   returnTo: string | null
+  /** Año del programa: el curso que se crea desde aquí nace en ese mismo año. */
+  programYear?: number
   /** Al editar: la actividad cuyos vínculos se administran en el panel. */
   activityId?: string
   /** Al editar: el destino ya guardado; los vínculos de la actividad pertenecen a él. */

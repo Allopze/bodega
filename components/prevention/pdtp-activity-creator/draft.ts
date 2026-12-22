@@ -234,6 +234,19 @@ export function draftFromInitial(
 }
 
 /**
+ * `true` si no hay nada contestado: el borrador es igual al formulario recién
+ * abierto. Haber pasado de «Elegir una conocida» a «Escribir una nueva» sin
+ * escribir no cuenta. Guardarlo hacía decir «Recuperamos lo que habías dejado a
+ * medias» sobre un formulario en blanco.
+ */
+export function isBlankDraft(draft: Draft, defaults: Pick<Draft, "startDate" | "endDate" | "catalogActivityId">): boolean {
+  const blank: Draft = { ...EMPTY_DRAFT, ...defaults, sourceKind: draft.sourceKind }
+  // Tras «Empezar de cero» queda vacía aunque se haya abierto desde una actividad del catálogo.
+  if (!draft.catalogActivityId) blank.catalogActivityId = ""
+  return (Object.keys(blank) as Array<keyof Draft>).every((key) => JSON.stringify(draft[key]) === JSON.stringify(blank[key]))
+}
+
+/**
  * Un borrador local de una versión anterior (o dañado) se completa con lo propio
  * del formulario nuevo. La versión anterior guardaba el borrador con sólo abrir
  * el formulario, con responsable y destino elegidos solos: si no trae actividad
