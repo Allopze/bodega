@@ -268,7 +268,7 @@ export function MoreOptionsSection({
         </section>
 
         <div className="grid gap-4">
-          <Field label="Audiencias adicionales" htmlFor="guided-audience" helper="Separa roles o grupos con comas." error={errors.audienceRoles}>
+          <Field label="¿A quién más va dirigida? (opcional)" htmlFor="guided-audience" helper="Si son varios, sepáralos con comas." error={errors.audienceRoles}>
             <Input id="guided-audience" value={value.audienceRoles} onChange={(event) => onChange("audienceRoles", event.target.value)} placeholder="CPHS, jefatura de terreno" />
           </Field>
           <Field label="Notas" htmlFor="guided-notes" error={errors.notes}>

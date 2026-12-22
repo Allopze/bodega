@@ -110,6 +110,7 @@ export function MeasurementSection({
                 helper="Cuenta a las personas activas que tengan al menos una de las capacidades marcadas."
               >
                 <ChoiceChips
+                  mono={false}
                   options={capabilityOptions}
                   value={value.capabilityCodes}
                   onChange={(capabilityCodes) => onChange({ capabilityCodes })}

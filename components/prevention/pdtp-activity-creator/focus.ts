@@ -22,6 +22,8 @@ export function focusFirstInvalid(root: HTMLElement | null): HTMLElement | null 
   const target = invalid.matches(FOCUSABLE)
     ? invalid
     : invalid.querySelector<HTMLElement>('[tabindex="0"]') ?? invalid.querySelector<HTMLElement>(FOCUSABLE)
-  target?.focus()
+  // Al centro: el pie fijo del diálogo taparía un campo que quede justo al borde.
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView?.({ block: "center" })
   return target
 }

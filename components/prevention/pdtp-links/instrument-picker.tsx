@@ -24,7 +24,8 @@ import {
   type PdtpInstrumentSummary,
 } from "@/lib/services/pdtp/instrument-links-contract"
 import { PdtpInstrumentCard } from "./instrument-card"
-import { kindKey, lowerKind } from "./labels"
+import { instrumentNoun } from "@/lib/prevention/pdtp/accreditation-preview"
+import { kindKey } from "./labels"
 import { settle } from "./use-action-data"
 
 const PAGE_SIZE = 20
@@ -51,7 +52,7 @@ type PickerProps = {
 
 /** «curso», «plantilla de inspección»; con varias clases, «instrumento». */
 function kindWord(kinds: readonly PdtpInstrumentKind[]): string {
-  return kinds.length === 1 ? lowerKind(kinds[0]!.label) : "instrumento"
+  return instrumentNoun(kinds)
 }
 
 /**
@@ -164,7 +165,7 @@ export function PdtpInstrumentPicker({
               <SheetDescription>
                 {kinds.length === 1
                   ? `Busca por código o nombre. Se toma ${kinds[0]!.eventLabel}.`
-                  : "Busca por código o nombre y elige la clase de instrumento."}
+                  : `Busca por código o nombre. Cuenta ${kinds.map((kind) => kind.eventLabel).join(" o ")}.`}
               </SheetDescription>
             </div>
             <PanelCloseButton />
@@ -314,7 +315,7 @@ function PickerList({
       {state.status !== "error" && !loading && state.items.length === 0 && (
         <EmptyState
           compact
-          title={query.trim() ? `Sin resultados para «${query.trim()}»` : "Todavía no hay instrumentos de esta clase"}
+          title={query.trim() ? `Sin resultados para «${query.trim()}»` : "Todavía no hay ninguno"}
           description={query.trim()
             ? "Prueba con otro código o con parte del nombre."
             : "Créalo en su módulo y vuelve: aparecerá en esta lista."}
@@ -362,6 +363,13 @@ function PickerList({
             )
           })}
         </ul>
+      )}
+
+      {createHref && !loading && state.items.length > 0 && (
+        <p className="text-sm text-[var(--color-text-muted)]">
+          ¿No está en la lista?{" "}
+          <Link href={createHref} className="font-medium text-[var(--color-primary-ink)] underline underline-offset-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{createLabel ?? `Crear ${word}`}</Link>
+        </p>
       )}
 
       {state.hasMore && (

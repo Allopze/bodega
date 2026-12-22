@@ -219,6 +219,9 @@ export function PdtpBuilderTabs({
     const definition = activity.scheduleDefinition as { kind?: string } | null
     return !definition || definition.kind === "legacy_grid"
   })
+  // Una actividad del catálogo entra una sola vez por programa, también si se retiró.
+  const inProgram = new Set(activities.map((activity) => activity.catalogActivityId).filter(Boolean))
+  const activitiesToAdd = catalogActivities.map((activity) => ({ ...activity, inProgram: inProgram.has(activity.id) }))
   const ownCalendarCount = activeActivities.length - gridActivities.length
   const scheduleHorizon = deriveScheduleHorizon({ year: program.year, periodStart: program.periodStart, periodEnd: program.periodEnd })
   const generalViewCode = sheets.find((sheet) => sheet.programId === program.id && sheet.code === "pdtp_general")?.code
@@ -398,7 +401,7 @@ export function PdtpBuilderTabs({
         onSaved={(saved) => { setSavedActivity(saved); closeAdd() }}
         programId={program.id}
         responsibleCatalog={responsibleCatalog}
-        catalogActivities={catalogActivities}
+        catalogActivities={activitiesToAdd}
         generalViewCode={generalViewCode}
         programYear={program.year}
         programPeriodStart={program.periodStart}

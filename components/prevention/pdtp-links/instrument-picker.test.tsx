@@ -89,7 +89,7 @@ describe("PdtpInstrumentPicker", () => {
     renderPicker({ createHref: "/prevencion/capacitacion?vista=cursos&nuevo=1", createLabel: "Crear curso" })
     fireEvent.click(screen.getByRole("button", { name: /Elegir curso/ }))
 
-    expect(await screen.findByText("Todavía no hay instrumentos de esta clase")).toBeInTheDocument()
+    expect(await screen.findByText("Todavía no hay ninguno")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /Crear curso/ })).toHaveAttribute("href", "/prevencion/capacitacion?vista=cursos&nuevo=1")
   })
 
@@ -122,7 +122,7 @@ describe("PdtpInstrumentPicker", () => {
   it("con más de una clase ofrece elegir la clase y busca sólo en ella", async () => {
     searchMock.mockResolvedValue(page([]))
     renderPicker({ connectorKey: "inspections", kinds: TEMPLATE_KINDS })
-    fireEvent.click(screen.getByRole("button", { name: /Elegir instrumento/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Elegir plantilla de inspección/ }))
     await waitFor(() => expect(searchMock).toHaveBeenCalledWith(expect.objectContaining({ sourceType: "inspeccion", eventType: "execute" })))
 
     const group = screen.getByRole("group", { name: "Clase de instrumento" })

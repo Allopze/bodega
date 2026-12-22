@@ -209,7 +209,7 @@ describe("«¿Cómo se mide?»", () => {
   })
 
   it("la cobertura de la dotación cuenta personas distintas y manda la meta", () => {
-    const draft: MeasurementDraft = { ...emptyMeasurementDraft("scheduled"), mode: "coverage", targetPercent: "90" }
+    const draft: MeasurementDraft = { ...emptyMeasurementDraft("scheduled"), mode: "coverage", subjectSource: "dotacion", targetPercent: "90" }
     expect(buildMeasurementInput(draft)).toEqual({
       indicatorMode: "coverage",
       coverageCounting: "distinct_subjects",

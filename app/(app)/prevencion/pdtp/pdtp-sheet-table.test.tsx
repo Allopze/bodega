@@ -189,6 +189,20 @@ describe("PdtpSheetTable — weekly filter", () => {
     expect(screen.getByText("No programada este mes")).toBeDefined()
   })
 
+  it("una actividad con fecha propia muestra su título y cuándo se hace, no «No programada este mes»", () => {
+    const own = {
+      ...makeActivity("act-own", "9", "Verificar que cada botiquín tenga sus insumos vigentes.", ZERO12, ZERO12),
+      displayTitle: "Revisar botiquines",
+      scheduleDefinition: { version: 1, kind: "recurring", startDate: "2026-01-01", endDate: "2026-12-31", every: 1, unit: "month", dayOfMonth: 1 },
+    } as unknown as PdtpSheetView["activities"][number]
+    render(<PdtpSheetTable view={makeView([own])} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
+
+    expect(screen.getByText("Revisar botiquines")).toBeInTheDocument()
+    expect(screen.getByText("Verificar que cada botiquín tenga sus insumos vigentes.")).toBeInTheDocument()
+    expect(screen.getByText("Cada mes")).toBeInTheDocument()
+    expect(screen.queryByText("No programada este mes")).toBeNull()
+  })
+
   it("preserves the signed annual plan but does not mark pre-activation months overdue", () => {
     const activity = makeActivity(
       "act-midyear",

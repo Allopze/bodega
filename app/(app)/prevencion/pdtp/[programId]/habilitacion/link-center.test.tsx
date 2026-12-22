@@ -300,7 +300,7 @@ describe("«Por actividad»: panel de la actividad", () => {
     renderCenter()
     const dialog = await screen.findByRole("dialog")
     expect(within(dialog).getByText("N°2 · Reforzar charlas de seguridad")).toBeInTheDocument()
-    expect(await within(dialog).findByText("Todavía no hay instrumento vinculado")).toBeInTheDocument()
+    expect(await within(dialog).findByText("Falta elegir el curso")).toBeInTheDocument()
     expect(mocks.overview).toHaveBeenCalledWith("act-2")
     expect(within(dialog).getByRole("button", { name: "Ver cálculo" })).toBeInTheDocument()
   })
@@ -344,7 +344,7 @@ describe("«Por actividad»: vincular desde la fila", () => {
     mocks.link.mockResolvedValue({ ok: true, data: { linkId: "l-new", changed: true, fingerprint: "l1-aa" } })
     renderCenter()
     fireEvent.click(table().getByRole("button", { name: /Vincular plantilla de inspección · N°7/ }))
-    await screen.findByRole("dialog", { name: "Vincular instrumento" })
+    await screen.findByRole("dialog", { name: "Vincular plantilla de inspección" })
     // La búsqueda va en el mismo panel: no hay una segunda capa.
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     fireEvent.click(await screen.findByRole("button", { name: /Inducción de seguridad/ }))

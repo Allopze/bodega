@@ -89,8 +89,8 @@ describe("PdtpActivityLinksPanel", () => {
   it("sin instrumento dice qué pasa mientras tanto y ofrece vincularlo", async () => {
     mocks.overview.mockResolvedValue({ ok: true, data: pendingOverview({ activityId: "act-1" }) })
     renderPanel()
-    expect(await screen.findByText("Todavía no hay instrumento vinculado")).toBeInTheDocument()
-    expect(screen.getByText(/no acredita hechos de Capacitación/)).toBeInTheDocument()
+    expect(await screen.findByText("Falta elegir el curso")).toBeInTheDocument()
+    expect(screen.getByText(/lo que se registre en Capacitación no cuenta para esta actividad/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Vincular curso" })).toBeInTheDocument()
   })
 
@@ -308,13 +308,13 @@ describe("PdtpActivityLinksPanel", () => {
     renderPanel()
     expect(await screen.findByText("Vínculos generales del catálogo")).toBeInTheDocument()
     expect(screen.getByText(/se editan en el submódulo/)).toBeInTheDocument()
-    expect(screen.queryByText("Todavía no hay instrumento vinculado")).toBeNull()
+    expect(screen.queryByText("Falta elegir el curso")).toBeNull()
   })
 
   it("una actividad que no admite instrumentos dice cómo se acredita", async () => {
     mocks.overview.mockResolvedValue({ ok: true, data: overview({ connectorKey: null, connectorLabel: null, accreditationMode: "manual", state: "manual", reason: "Se acredita con una constancia." }) })
     renderPanel({ connectorKey: null, kinds: [] })
-    expect(await screen.findByText("Esta actividad no admite instrumentos vinculados")).toBeInTheDocument()
+    expect(await screen.findByText("Esta actividad no necesita elegir nada")).toBeInTheDocument()
     expect(screen.getAllByText("Se acredita con una constancia.").length).toBeGreaterThan(0)
     expect(screen.queryByRole("button", { name: /Vincular/ })).toBeNull()
   })

@@ -43,6 +43,7 @@ export const MEASUREMENT_CHOICE_COPY = {
 /** Lo que se pide junto a su campo cuando falta contestar. */
 export const CREATOR_ERRORS = {
   activity: "Elige una actividad.",
+  activityInProgram: "Esta actividad ya está en el programa. Elige otra.",
   title: "Escribe qué hay que hacer.",
   responsible: "Elige quién responde.",
   schedule: "Elige para cuándo.",

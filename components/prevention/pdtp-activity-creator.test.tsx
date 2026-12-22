@@ -138,6 +138,15 @@ const accreditationRegion = () => within(screen.getByRole("region", { name: /^(�
 const measurementRegion = () => within(screen.getByRole("region", { name: "¿Qué se exige?" }))
 const detailsBlock = () => screen.getByText("Ajustar detalles", { selector: "summary" }).closest("details")!
 const save = () => fireEvent.click(screen.getByRole("button", { name: "Guardar actividad" }))
+/** «Llegar a un % de personas», con su grupo y su meta: ninguno viene puesto. */
+function choosePeopleGoal() {
+  fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+  if (screen.queryByLabelText(/^Meta \(%\)/) === null) return
+  if (!document.getElementById("creator-population")?.textContent?.includes("Elige el grupo")) return
+  fireEvent.click(document.getElementById("creator-population")!)
+  fireEvent.click(screen.getByRole("option", { name: "Dotación de la faena" }))
+  fireEvent.change(screen.getByLabelText(/^Meta \(%\)/), { target: { value: "100" } })
+}
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -392,7 +401,7 @@ describe("«¿Cómo se mide?»", () => {
   it("cobertura de la dotación: cuenta personas distintas y manda la meta", async () => {
     renderAnswered()
     chooseCatalogActivity()
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     expect(screen.getByLabelText(/^Meta \(%\)/)).toHaveValue(100)
     fireEvent.change(screen.getByLabelText(/^Meta \(%\)/), { target: { value: "90" } })
     save()
@@ -409,7 +418,7 @@ describe("«¿Cómo se mide?»", () => {
   it("cobertura por capacidades: elige las capacidades y las manda", async () => {
     renderAnswered({ capabilities: CAPABILITIES })
     chooseCatalogActivity()
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     fireEvent.click(document.getElementById("creator-population")!)
     fireEvent.click(screen.getByRole("option", { name: "Personas con capacidades" }))
 
@@ -429,7 +438,7 @@ describe("«¿Cómo se mide?»", () => {
 
   it("sin capacidades configuradas manda a crearlas en lugar de dejar un campo vacío", () => {
     renderAnswered({ capabilities: [] })
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     fireEvent.click(document.getElementById("creator-population")!)
     fireEvent.click(screen.getByRole("option", { name: "Personas con capacidades" }))
     expect(screen.getByRole("link", { name: "Créalas en Cargos" })).toHaveAttribute("href", "/admin/cargos")
@@ -438,7 +447,7 @@ describe("«¿Cómo se mide?»", () => {
   it("desmarcar «una sola vez» vuelve a sumar ejecuciones", async () => {
     renderAnswered()
     chooseCatalogActivity()
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     fireEvent.click(screen.getByLabelText("Contar a cada persona una sola vez en el ciclo"))
     save()
     await waitFor(() => expect(mockSave).toHaveBeenCalled())
@@ -448,7 +457,7 @@ describe("«¿Cómo se mide?»", () => {
   it("una meta fuera de 1 a 100 no se guarda", async () => {
     renderAnswered()
     chooseCatalogActivity()
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     fireEvent.change(screen.getByLabelText(/^Meta \(%\)/), { target: { value: "150" } })
     save()
     expect(await screen.findByText("Ingresa una meta entre 1 y 100 %.")).toBeInTheDocument()
@@ -460,7 +469,7 @@ describe("vista previa", () => {
   it("dice cómo se acredita y cómo se mide, sin cifras cuando el padrón no se conoce", () => {
     renderAnswered({ capabilities: CAPABILITIES, programWorksites: WORKSITES })
     chooseDestination("Capacitación")
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     expect(screen.getByText(/Quedará «Pendiente de vinculación» hasta que se elija un curso/)).toBeInTheDocument()
     expect(screen.getByText(/En cada faena, se contará una vez a cada trabajador de la dotación que complete el curso que se elija dentro del año del programa\. La meta es el 100 % del grupo\./)).toBeInTheDocument()
     expect(screen.getByText(/Cada mes: 12 veces en el programa/)).toBeInTheDocument()
@@ -472,7 +481,7 @@ describe("vista previa", () => {
       programWorksites: [WORKSITES[0]!],
       populationHints: { dotacion: { "ws-1": 20 } },
     })
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     fireEvent.change(screen.getByLabelText(/^Meta \(%\)/), { target: { value: "90" } })
     expect(screen.getByText(/En esta faena, se contará una vez a cada trabajador de la dotación.*La meta requiere 18 de 20\./)).toBeInTheDocument()
   })
@@ -492,7 +501,7 @@ describe("borrador local", () => {
     chooseDestination("Capacitación")
     fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     fireEvent.change(screen.getByLabelText(/^Meta \(%\)/), { target: { value: "80" } })
     first.unmount()
 
@@ -576,7 +585,7 @@ describe("al guardar", () => {
     mockSave.mockResolvedValueOnce({ ok: false, message: "El código ya existe" })
     renderAnswered()
     chooseCatalogActivity()
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     fireEvent.change(screen.getByLabelText(/^Meta \(%\)/), { target: { value: "70" } })
     save()
     expect(await screen.findByText("El código ya existe")).toBeInTheDocument()
@@ -653,7 +662,7 @@ describe("errores accesibles: control marcado, mensaje enlazado y foco en el pri
   it("una meta de cobertura vacía marca el campo, enlaza el mensaje y lleva el foco", async () => {
     renderAnswered()
     chooseCatalogActivity()
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     const meta = screen.getByLabelText(/^Meta \(%\)/)
     fireEvent.change(meta, { target: { value: "" } })
 
@@ -672,7 +681,7 @@ describe("errores accesibles: control marcado, mensaje enlazado y foco en el pri
   it("una población por capacidades sin capacidades marca el grupo y lleva el foco a la primera", async () => {
     renderAnswered({ capabilities: CAPABILITIES })
     chooseCatalogActivity()
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     fireEvent.click(document.getElementById("creator-population")!)
     fireEvent.click(screen.getByRole("option", { name: "Personas con capacidades" }))
     const first = screen.getByRole("button", { name: "Conduce vehículos" })
@@ -695,7 +704,7 @@ describe("errores accesibles: control marcado, mensaje enlazado y foco en el pri
     chooseDestination("Capacitación")
     chooseCatalogActivity()
     fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     fireEvent.change(screen.getByLabelText(/^Meta \(%\)/), { target: { value: "0" } })
 
     await settle()
@@ -753,7 +762,7 @@ describe("errores accesibles: control marcado, mensaje enlazado y foco en el pri
     })
     renderAnswered()
     chooseCatalogActivity()
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     await settle()
     save()
 
@@ -1125,7 +1134,7 @@ describe("meta de personas", () => {
     chooseResponsible()
     chooseCatalogActivity()
     chooseDestination("Capacitación")
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     expect(screen.getByRole("radio", { name: "Una fecha límite" })).toHaveAttribute("aria-checked", "true")
     expect(screen.getByText(/Pusimos una fecha límite: 31-12-2027\./)).toBeInTheDocument()
     save()
@@ -1135,7 +1144,7 @@ describe("meta de personas", () => {
 
   it("si ya se repite no cambia nada: avisa y ofrece usar una sola fecha", () => {
     renderAnswered(PERIOD)
-    fireEvent.click(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" }))
+    choosePeopleGoal()
     expect(screen.getByRole("radio", { name: "Se repite" })).toHaveAttribute("aria-checked", "true")
     expect(screen.queryByText(/Pusimos una fecha límite/)).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Usar una sola fecha límite" }))
@@ -1204,6 +1213,50 @@ const sentUpdate = async () => {
 }
 const setDeactivated: Partial<PdtpActivityCreatorInitialValue> = { responsibleSlugs: ["ex_jefe"], responsibleDisplay: "Ana Soto" }
 
+describe("recorrido como la jefa de prevención", () => {
+  it("una meta de personas parte sin grupo ni porcentaje, y los pide antes de guardar", () => {
+    renderAnswered(YEAR_2027)
+    chooseCatalogActivity()
+    fireEvent.click(measurementRegion().getByRole("radio", { name: PEOPLE_GOAL }))
+    expect(document.getElementById("creator-population")).toHaveTextContent("Elige el grupo")
+    expect(screen.getByLabelText(/^Meta \(%\)/)).toHaveValue(null)
+    expect(screen.getByText("Falta decir qué personas y qué meta.")).toBeInTheDocument()
+    save()
+    expect(screen.getByText("Elige el grupo de personas que se mide.")).toBeInTheDocument()
+    expect(mockSave).not.toHaveBeenCalled()
+  })
+
+  it("con fecha límite, la explicación dice hasta cuándo cuenta", () => {
+    renderAnswered(YEAR_2027)
+    chooseSchedule("Una fecha límite")
+    chooseDestination("Capacitación")
+    choosePeopleGoal()
+    expect(screen.getByText(/que complete el curso que se elija hasta fines de diciembre de 2027\. La meta es el 100 % del grupo\./)).toBeInTheDocument()
+  })
+
+  it("una actividad que ya está en el programa se ve, pero no se puede elegir", () => {
+    renderAnswered({ catalogActivities: [{ ...CATALOG[0]!, inProgram: true }] })
+    fireEvent.click(screen.getByRole("button", { name: "Seleccionar actividad" }))
+    const option = screen.getByRole("option", { name: /Verificar controles preventivos/ })
+    expect(option).toHaveTextContent("Ya está en este programa")
+    expect(option).not.toHaveTextContent("PDT-TEST-ACTIVITY")
+    fireEvent.click(option)
+    expect(screen.getByRole("button", { name: "Seleccionar actividad" })).toBeInTheDocument()
+  })
+
+  it("al recuperar lo que dejó a medias lo dice y deja empezar de cero", () => {
+    const { unmount } = renderAnswered()
+    chooseCatalogActivity()
+    unmount()
+    renderCreator()
+    expect(screen.getByText(/Recuperamos lo que habías dejado a medias/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Verificar controles preventivos" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Empezar de cero" }))
+    expect(screen.queryByText(/Recuperamos lo que habías/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Seleccionar actividad" })).toBeInTheDocument()
+  })
+})
+
 describe("M1 · una meta de personas necesita calendario", () => {
   it("al crear sin fechas no se ofrece, y la única forma se dice en una frase", () => {
     renderAnswered()
@@ -1215,7 +1268,7 @@ describe("M1 · una meta de personas necesita calendario", () => {
   it("si ya estaba elegida y el calendario deja de tener fechas, pasa a casos a tiempo y lo avisa", async () => {
     renderAnswered(YEAR_2027)
     chooseCatalogActivity()
-    fireEvent.click(measurementRegion().getByRole("radio", { name: PEOPLE_GOAL }))
+    choosePeopleGoal()
     chooseSchedule("Cuando se necesite")
     expect(screen.getByText(/sin fechas en el calendario, una meta de personas no se mide/)).toBeInTheDocument()
     save()
@@ -1409,7 +1462,7 @@ describe("B1 · la fecha que puso el sistema", () => {
   function proposeDeadline() {
     const view = renderCreator(YEAR_2027)
     chooseDestination("Capacitación")
-    fireEvent.click(measurementRegion().getByRole("radio", { name: PEOPLE_GOAL }))
+    choosePeopleGoal()
     return view
   }
 

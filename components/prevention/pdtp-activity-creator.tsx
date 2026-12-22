@@ -276,6 +276,8 @@ export function PdtpActivityCreator({
   const keepCoverage = initialActivity?.measurement?.indicatorMode === "coverage"
   const idBase = React.useId()
   const [hydrated, setHydrated] = React.useState(editing)
+  // Se abrió con lo que la persona había dejado a medias: se le dice y puede descartarlo.
+  const [recovered, setRecovered] = React.useState(false)
   const [attempted, setAttempted] = React.useState(false)
   // Los errores del servidor describen lo que se envió: en cuanto la persona edita, dejan de valer y se retiran.
   const [serverErrorsStale, setServerErrorsStale] = React.useState(false)
@@ -321,6 +323,7 @@ export function PdtpActivityCreator({
         const scheduleMode = parsed.scheduleMode ?? EMPTY_DRAFT.scheduleMode
         const measurement = reconcileMeasurementForSchedule(parsed.measurement ?? EMPTY_DRAFT.measurement, scheduleMode)
         if (parsed.measurement?.mode === "coverage" && measurement.mode !== "coverage") setMeasurementNotice(MEASUREMENT_CHANGED_NOTICE)
+        setRecovered(true)
         setDraft({
           ...EMPTY_DRAFT,
           ...parsed,
@@ -343,6 +346,16 @@ export function PdtpActivityCreator({
     if (!hydrated || editing) return
     try { window.localStorage.setItem(storageKey, JSON.stringify(draft)) } catch { /* almacenamiento opcional */ }
   }, [draft, hydrated, editing, storageKey])
+
+  /** «Empezar de cero»: descarta lo recuperado y vuelve al formulario en blanco. */
+  function startOver() {
+    setDraft({ ...EMPTY_DRAFT, sourceKind: initialSourceKind, startDate: defaultStartDate, endDate: defaultEndDate })
+    setRecovered(false)
+    setAttempted(false)
+    setAccreditationNotices([])
+    setMeasurementNotice(null)
+    edited()
+  }
 
   function edited() {
     op.setMessage("")
@@ -599,7 +612,9 @@ export function PdtpActivityCreator({
   const proofRequired = !editing || Boolean(savedConfig) || sendCalendar
 
   const questionErrors = {
-    activity: !editing && draft.sourceKind === "catalog" && !selectedCatalogActivity ? CREATOR_ERRORS.activity : undefined,
+    activity: editing || draft.sourceKind !== "catalog" ? undefined
+      : !selectedCatalogActivity ? CREATOR_ERRORS.activity
+        : selectedCatalogActivity.inProgram ? CREATOR_ERRORS.activityInProgram : undefined,
     title: !writingText ? undefined : !draft.title.trim() ? CREATOR_ERRORS.title : editableText && draft.title.trim().length < 3 ? ACTIVITY_ERROR_MIN.title : undefined,
     description: editableText && draft.description.trim().length < 3 ? ACTIVITY_ERROR_MIN.description : undefined,
     guidance: editableText && draft.executionGuidance.trim().length < 2 ? ACTIVITY_ERROR_MIN.guidance : undefined,
@@ -677,6 +692,7 @@ export function PdtpActivityCreator({
     connectorLabel: selectedDestination?.label ?? "el submódulo",
     kinds: selectedDestination?.instrumentKinds,
     scheduleMode: draft.scheduleMode,
+    deadline: scheduleChoice === "deadline" ? draft.oneTimeDate || null : null,
     choice: accreditation.choice,
     instrument: instrumentSummary
       ? { name: instrumentSummary.name, kindLabel: instrumentSummary.kindLabel, eventLabel: instrumentSummary.eventLabel, sourceType: instrumentSummary.ref.sourceType }
@@ -742,13 +758,16 @@ export function PdtpActivityCreator({
   const unanswered = [
     questionErrors.activity || (writingText && !draft.title.trim()) ? "qué hay que hacer" : null,
     questionErrors.responsible ? "quién responde" : null,
-    !scheduleComplete ? "para cuándo" : null,
+    scheduleChoice === null ? "para cuándo" : null,
     questionErrors.proof ? "cómo sabremos que se cumplió" : null,
   ].filter((part): part is string => Boolean(part))
   const missing: string[] = []
   if (unanswered.length > 0) {
     missing.push(`Falta contestar ${unanswered.length === 1 ? unanswered[0] : `${unanswered.slice(0, -1).join(", ")} y ${unanswered[unanswered.length - 1]}`}.`)
   }
+  // Una respuesta a medias no es una pregunta sin contestar: se dice qué le falta. Tras intentar guardar lo dice el propio campo.
+  if (scheduleChoice !== null && !attempted) missing.push(...Object.values(scheduleErrors).filter((message): message is string => Boolean(message)).slice(0, 1))
+  if (measured && measurementDirty && !attempted && Object.keys(measurementErrors).length > 0) missing.push("Falta decir qué personas y qué meta.")
   if (selectedDestination?.instrumentKinds?.length && !accreditation.instrument && (accreditation.choice === "link_later" || accreditation.choice === "link_now")) {
     const noun = instrumentNoun(selectedDestination.instrumentKinds)
     const article = /a$/i.test(noun.split(" ")[0]!) ? "la" : "el"
@@ -865,6 +884,7 @@ export function PdtpActivityCreator({
       if (!editing) {
         setDraft({ ...EMPTY_DRAFT, sourceKind: initialSourceKind, startDate: defaultStartDate, endDate: defaultEndDate })
       }
+      setRecovered(false)
       setAttempted(false)
       setAccreditationNotices([])
       setMeasurementNotice(null)
@@ -938,6 +958,13 @@ export function PdtpActivityCreator({
         </div>
       )}
 
+      {recovered && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-text-muted)]">
+          Recuperamos lo que habías dejado a medias.
+          <Button type="button" variant="secondary" size="sm" onClick={startOver}>Empezar de cero</Button>
+        </p>
+      )}
+
       <FieldGroup className="gap-6">
         {mode === "admin_create_and_add" && programs.length > 0 && (
           <Field label="Programa anual" htmlFor="pdtp-creator-program" required>
@@ -1004,6 +1031,7 @@ export function PdtpActivityCreator({
                 options={catalogActivities}
                 value={draft.catalogActivityId}
                 onChange={(value) => patch("catalogActivityId", value)}
+                showCode={false}
               />
               <QuestionError id={`${idBase}-activity-error`} message={activityError} />
               {selectedCatalogActivity && (

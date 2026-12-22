@@ -122,8 +122,8 @@ const MANUAL_HREF = "/prevencion/constancias"
 const NO_DESTINATION_REASON = "Esta actividad todavía no tiene un destino operativo configurado."
 
 function kindsText(connector: PdtpExecutionConnector): string {
-  const labels = [...new Set(connector.instrumentKinds.map((kind) => kind.label))]
-  return labels.length > 0 ? labels.join(" o ") : "instrumento"
+  const noun = instrumentNoun(connector.instrumentKinds)
+  return noun.charAt(0).toLocaleUpperCase("es-CL") + noun.slice(1)
 }
 
 function admitsKind(connector: PdtpExecutionConnector, ref: PdtpInstrumentRef): boolean {

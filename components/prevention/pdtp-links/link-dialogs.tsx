@@ -32,10 +32,11 @@ import type {
   PdtpInstrumentSummary,
   PdtpLinkOperationResult,
 } from "@/lib/services/pdtp/instrument-links-contract"
+import { instrumentNoun } from "@/lib/prevention/pdtp/accreditation-preview"
 import { PdtpActivityPicker } from "./activity-picker"
 import { PdtpInstrumentCard } from "./instrument-card"
 import { PdtpInstrumentPicker } from "./instrument-picker"
-import { ALL_WORKSITES_LABEL, linkImputationText, linkedScopeText, lowerKind, programLabel, withoutTrailingPunctuation } from "./labels"
+import { ALL_WORKSITES_LABEL, linkImputationText, linkedScopeText, programLabel, withoutTrailingPunctuation } from "./labels"
 import { useLinkOperation } from "./use-link-operation"
 import { useReturnFocusTarget } from "./use-return-focus-target"
 
@@ -213,7 +214,7 @@ export type PdtpLinkInstrumentSheetProps = {
 
 export function PdtpLinkInstrumentSheet(props: PdtpLinkInstrumentSheetProps) {
   const restoreFocus = useReturnFocusTarget(props.open)
-  const noun = props.kinds.length === 1 ? lowerKind(props.kinds[0]!.label) : "instrumento"
+  const noun = instrumentNoun(props.kinds)
   return (
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
       <SheetContent stableHeight onCloseAutoFocus={restoreFocus}>
@@ -276,10 +277,12 @@ function LinkInstrumentForm({
     )
   }
 
+  const noun = instrumentNoun(kinds)
+  const pickerLabel = noun.charAt(0).toLocaleUpperCase("es-CL") + noun.slice(1)
   return (
     <>
       <SheetBody className="space-y-4">
-        <Field label={kinds.length === 1 ? kinds[0]!.label : "Instrumento"} htmlFor={pickerId} required>
+        <Field label={pickerLabel} htmlFor={pickerId} required>
           <PdtpInstrumentPicker
             id={pickerId}
             connectorKey={connectorKey}

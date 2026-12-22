@@ -634,7 +634,7 @@ export function ActividadesTab({
                 ariaLabel="Fecha efectiva"
               />
             </Field>
-            <Field label="Motivo del retiro" htmlFor="retirement-reason" required>
+            <Field label="Motivo del retiro" htmlFor="retirement-reason" required helper="Escribe al menos 10 caracteres.">
               <Textarea id="retirement-reason" value={retirementReason} onChange={(event) => setRetirementReason(event.target.value)} minLength={10} maxLength={3000} required />
             </Field>
           </FieldGroup>

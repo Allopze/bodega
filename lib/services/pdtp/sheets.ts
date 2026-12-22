@@ -25,6 +25,7 @@ import {
   type PdtpPeriod,
 } from "./period"
 import { EXCEL_DATE_FORMAT, excelPlainDate } from "@/lib/reports/excel-dates"
+import { loadAdoptedCatalogTitles } from "./catalog-activities"
 import { filterPdtpRowsBeforeSuccessor } from "./version-window"
 import { loadPdtpProgramForRequest, loadPdtpVersionWindowForRequest } from "./request-cache"
 import { effectiveApprovedExecutionsByCell, pdtpApplyScheduledInstanceCutoff, pdtpCountedExecuted } from "./compliance"
@@ -86,6 +87,8 @@ export type PdtpSheetView = {
   program: typeof pdtpPrograms.$inferSelect
   sheet: typeof pdtpSheets.$inferSelect
   activities: Array<typeof pdtpActivities.$inferSelect & {
+    /** El título de catálogo que el programa adoptó: el mismo nombre que en el editor. Ausente = sólo tiene su texto. */
+    displayTitle?: string
     schedule: Array<typeof pdtpActivitySchedule.$inferSelect>
     /** Cronograma exigible desde la activación; `schedule` conserva el plan
      * histórico completo para trazabilidad y exportación. */
@@ -259,12 +262,13 @@ export async function getPdtpAggregatedSheetViewByProgram(
   if (memberships.length === 0) return { program, sheet, activities: [], monthlyTotals: emptyMonthlyTotals(), aggregate: true, worksiteSummaries: [] }
 
   const activityIds = memberships.map((membership) => membership.activityId)
-  const [activityRows, loadedPerWorksite] = await Promise.all([
+  const [activityRows, loadedPerWorksite, titles] = await Promise.all([
     db.select().from(pdtpActivities).where(and(inArray(pdtpActivities.id, activityIds), eq(pdtpActivities.programId, programId))),
     // I12: una carga para todas las faenas, con la costura aplicada por faena
     // (antes, siete consultas por faena).
     loadProgramScheduleAndExecutionsForWorksites(activityIds, program.year, authorizedWorksiteIds)
       .then((byWorksite) => authorizedWorksiteIds.map((worksiteId) => ({ worksiteId, ...byWorksite.get(worksiteId)! }))),
+    loadAdoptedCatalogTitles(programId),
   ])
   // PREV-C06: cada faena se recorta desde su propia incorporación. Con el corte
   // único del programa, una faena incorporada en junio arrastraba las casillas
@@ -402,6 +406,7 @@ export async function getPdtpAggregatedSheetViewByProgram(
     const activityDeviations = deviationsByActivity.get(activity.id) ?? []
     activities.push({
       ...activity,
+      displayTitle: titles[activity.id],
       schedule,
       effectiveSchedule,
       monthlyPlanned,
@@ -476,12 +481,13 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
   }
 
   const activityIds = memberships.map((m) => m.activityId)
-  const [activityRows, loaded] = await Promise.all([
+  const [activityRows, loaded, titles] = await Promise.all([
     db.select().from(pdtpActivities).where(and(
       inArray(pdtpActivities.id, activityIds),
       eq(pdtpActivities.programId, programId),
     )),
     loadProgramScheduleAndExecutions(activityIds, program.year, worksiteId),
+    loadAdoptedCatalogTitles(programId),
   ])
   // La vista conserva el cronograma y las ejecuciones completas. El recorte de
   // vigencia vive en campos `effective*`, usados sólo por estados y KPI.
@@ -588,7 +594,7 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
     const activityDeviations = deviationsByActivity.get(activity.id) ?? []
 
     activities.push({
-      ...activity, schedule, effectiveSchedule, monthlyPlanned, monthlyExecuted,
+      ...activity, displayTitle: titles[activity.id], schedule, effectiveSchedule, monthlyPlanned, monthlyExecuted,
       effectiveMonthlyPlanned, effectiveMonthlyExecuted, approvedMonthlyExecuted,
       monthlyNotPerformed: monthlyNotPerformedFrom(activityDeviations),
       deviations: activityDeviations.map(toSheetDeviation),

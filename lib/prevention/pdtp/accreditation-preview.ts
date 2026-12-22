@@ -27,6 +27,7 @@ import {
   type PdtpInstrumentRef,
   type PdtpSubjectSourceKey,
 } from "@/lib/services/pdtp/instrument-links-contract"
+import { MONTH_NAMES } from "@/lib/utils"
 import { ACCREDITATION_CHOICE_TITLES, MEASUREMENT_CHOICE_COPY } from "./creator-copy"
 
 /* ── Vocabulario ───────────────────────────────────────────────────────── */
@@ -201,7 +202,7 @@ export function accreditationChoiceOptions(
       result.push({
         value: "instrument",
         title: `Con ${withIndefiniteArticle(noun)}`,
-        description: `Elige ${withIndefiniteArticle(noun)} y adminístralo aquí mismo.`,
+        description: `Se elige ${withDefiniteArticle(noun)} y se cambia aquí mismo.`,
       })
     } else {
       if (options.canLinkNow) {
@@ -299,7 +300,8 @@ export function reconcileAccreditationForConnector<T extends AccreditationDraftS
 
   if (!available.some((option) => option.value === next.choice)) {
     const fallback = defaultAccreditationChoice(connector, options.editing)
-    notices.push(`«${choiceTitle(next.choice)}» no se puede con ${connector.label}; quedó «${choiceTitle(fallback)}».`)
+    // «Todavía no» es la respuesta de partida: si no la eligió la persona, cambiarla no es noticia.
+    if (next.choice !== "link_later") notices.push(`«${choiceTitle(next.choice)}» no se puede con ${connector.label}; quedó «${choiceTitle(fallback)}».`)
     next = { ...next, choice: fallback }
   }
   return { draft: next, notices }
@@ -394,8 +396,6 @@ export type MeasurementDraft = {
   countDistinct: boolean
 }
 
-export const DEFAULT_TARGET_PERCENT = "100"
-
 /** Las formas de medir que admite el calendario elegido; la guardada siempre se muestra. */
 export function measurementModesFor(scheduleMode: PdtpScheduleModeKey, saved?: string | null): PdtpMeasurementMode[] {
   const base: PdtpMeasurementMode[] = scheduleMode === "scheduled"
@@ -426,9 +426,10 @@ export function emptyMeasurementDraft(scheduleMode: PdtpScheduleModeKey): Measur
   return {
     mode: defaultMeasurementMode(scheduleMode),
     legacyMode: "",
-    subjectSource: "dotacion",
+    // Sin preselección: un grupo o una meta puestos solos se guardaban sin mirarlos.
+    subjectSource: "",
     capabilityCodes: [],
-    targetPercent: DEFAULT_TARGET_PERCENT,
+    targetPercent: "",
     countDistinct: true,
   }
 }
@@ -574,6 +575,8 @@ export type AccreditationPreviewInput = {
   capabilityNames?: readonly string[]
   /** Personas del padrón en la faena, si se conocen. */
   population: number | null
+  /** Fecha límite (AAAA-MM-DD), si es una sola: la meta cuenta hasta el cierre de ese mes. */
+  deadline?: string | null
   /** ¿La vista previa habla de una sola faena? («En esta faena» / «En cada faena»). */
   singleWorksite: boolean
 }
@@ -660,7 +663,7 @@ function measurementSentence(input: AccreditationPreviewInput): string {
       const target = parseTargetPercent(measurement.targetPercent)
       const nominal = isNominalSubjectSource(measurement.subjectSource)
       const lead = measurement.countDistinct && nominal
-        ? `${prefix}, se contará una vez a cada ${populationPhrase(measurement.subjectSource, input.capabilityNames ?? [])} que ${completionPhrase(input)} dentro del año del programa.`
+        ? `${prefix}, se contará una vez a cada ${populationPhrase(measurement.subjectSource, input.capabilityNames ?? [])} que ${completionPhrase(input)} ${input.deadline ? `hasta fines de ${MONTH_NAMES[Number(input.deadline.slice(5, 7)) - 1]?.toLocaleLowerCase("es-CL")} de ${input.deadline.slice(0, 4)}` : "dentro del año del programa"}.`
         : `${prefix}, se suman las ejecuciones registradas y se comparan con el total del grupo; una misma persona puede contar más de una vez.`
       if (target === null) return lead
       if (input.population !== null && input.population > 0) {

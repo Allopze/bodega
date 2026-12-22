@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/table"
 import { Pagination } from "@/components/ui/pagination"
 import { MetaBadge } from "@/components/states/state-badge"
+import { describePdtpWhen } from "@/lib/prevention/pdtp/activity-summary"
+import type { PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
 import type { PdtpAggregateActivityWorksite, PdtpSheetView } from "@/lib/services/prevention-pdtp"
 import { isPdtpActivityZeroThisMonth, pdtpActivationPeriod, pdtpPeriodFromChileDate, pdtpSheetActivityStatus, type PdtpActivityStatusFilter, type PdtpPeriod, type PdtpSheetActivityStatus } from "@/lib/services/pdtp/period"
 import { PdtpExecutionForm } from "./pdtp-execution-form"
@@ -25,6 +27,7 @@ import { PdtpDeviationForm, PdtpDeviationList } from "./pdtp-deviation-form"
 import { PdtpAssigneeChip, PdtpAssigneePicker } from "./pdtp-assignee-picker"
 import { PdtpEvidenceThumbs } from "./pdtp-evidence-thumbs"
 import {
+  PdtpActivityName,
   PdtpStatusBadge,
   PdtpExecutionStatusBadge,
   PdtpResponsibleChips,
@@ -491,7 +494,7 @@ export function PdtpSheetTable({
                           </TableCell>
                           <TableCell className={rowPy}>
                             <div className="max-w-[36rem]">
-                              <p className="font-medium text-[var(--color-text)]">{activity.activity}</p>
+                              <PdtpActivityName title={activity.displayTitle} text={activity.activity} />
                               {activity.notes && (
                                 <p
                                   className="mt-1 flex items-start gap-1 text-2xs text-[var(--color-text-subtle)]"
@@ -546,7 +549,7 @@ export function PdtpSheetTable({
                             <PdtpAssigneeChip names={(assigneesByActivity[activity.id] ?? EMPTY_ASSIGNEE_LIST).map((person) => person.name)} />
                           </TableCell>
                           <TableCell className={rowPy}>
-                            <PdtpStatusBadge status={status} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} />
+                            <PdtpStatusBadge status={status} when={describePdtpWhen(activity.scheduleDefinition as PdtpScheduleDefinition | null)} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} />
                           </TableCell>
                           {canOperate && worksiteId && (
                             <TableCell className={rowPy}>
@@ -554,7 +557,7 @@ export function PdtpSheetTable({
                                 {canRegister(activity.id) && <PdtpExecutionForm
                                   activityId={activity.id}
                                   activityN={activity.n}
-                                  activityName={activity.activity}
+                                  activityName={activity.displayTitle ?? activity.activity}
                                   worksiteId={worksiteId}
                                   year={view.program.year}
                                   defaultMonth={registerCell.month}
@@ -570,7 +573,7 @@ export function PdtpSheetTable({
                                   programId={view.program.id}
                                   activityId={activity.id}
                                   activityN={activity.n}
-                                  activityName={activity.activity}
+                                  activityName={activity.displayTitle ?? activity.activity}
                                   worksiteId={worksiteId}
                                   year={view.program.year}
                                   defaultMonth={currentPeriod.month}
@@ -581,7 +584,7 @@ export function PdtpSheetTable({
                                 <PdtpDeviationForm
                                   activityId={activity.id}
                                   activityN={activity.n}
-                                  activityName={activity.activity}
+                                  activityName={activity.displayTitle ?? activity.activity}
                                   worksiteId={worksiteId}
                                   year={view.program.year}
                                   defaultMonth={currentPeriod.month}
@@ -679,7 +682,7 @@ export function PdtpSheetTable({
                           </TableCell>
                           <TableCell className={`md:sticky md:left-12 md:z-10 md:bg-[var(--color-surface)] md:group-hover:bg-[var(--color-surface-2)] md:shadow-[1px_0_0_var(--color-border)] ${rowPy}`}>
                             <div className="max-w-[36rem]">
-                              <p className="font-medium text-[var(--color-text)]">{activity.activity}</p>
+                              <PdtpActivityName title={activity.displayTitle} text={activity.activity} />
                               <details className="mt-1 text-2xs text-[var(--color-text-muted)]">
                                 <summary className="cursor-pointer hover:text-[var(--color-text)]">
                                   {worksiteId ? "Ver programa y responsables" : "Ver programa, responsables y faenas"}
@@ -727,7 +730,7 @@ export function PdtpSheetTable({
                             </div>
                           </TableCell>
                           <TableCell className={rowPy}>
-                            <PdtpStatusBadge status={status} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} />
+                            <PdtpStatusBadge status={status} when={describePdtpWhen(activity.scheduleDefinition as PdtpScheduleDefinition | null)} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} />
                           </TableCell>
                           {visibleMonths.map((mi) => {
                             const planned = (planViewMode === "historico" ? activity.monthlyPlanned : activity.effectiveMonthlyPlanned)[mi] ?? 0
@@ -763,7 +766,7 @@ export function PdtpSheetTable({
                                 {canRegister(activity.id) && <PdtpExecutionForm
                                   activityId={activity.id}
                                   activityN={activity.n}
-                                  activityName={activity.activity}
+                                  activityName={activity.displayTitle ?? activity.activity}
                                   worksiteId={worksiteId}
                                   year={view.program.year}
                                   defaultMonth={registerCell.month}
@@ -779,7 +782,7 @@ export function PdtpSheetTable({
                                   programId={view.program.id}
                                   activityId={activity.id}
                                   activityN={activity.n}
-                                  activityName={activity.activity}
+                                  activityName={activity.displayTitle ?? activity.activity}
                                   worksiteId={worksiteId}
                                   year={view.program.year}
                                   defaultMonth={currentPeriod.month}
@@ -793,7 +796,7 @@ export function PdtpSheetTable({
                                 {canManageAssignees && <PdtpAssigneePicker
                                   activityId={activity.id}
                                   activityN={activity.n}
-                                  activityName={activity.activity}
+                                  activityName={activity.displayTitle ?? activity.activity}
                                   worksiteId={worksiteId}
                                   currentAssignees={assigneesByActivity[activity.id] ?? EMPTY_ASSIGNEE_LIST}
                                   today={today}

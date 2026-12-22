@@ -29,18 +29,35 @@ const STATUS_BADGE: Record<PdtpActivityStatus, StatusConfig> = {
   not_performed: { label: "No realizada (con motivo)", variant: "warning" },
 }
 
+/** El nombre con que se creó y, debajo, su texto si dice algo más. */
+export function PdtpActivityName({ title, text }: { title?: string; text: string }) {
+  return (
+    <>
+      <p className="font-medium text-[var(--color-text)]">{title ?? text}</p>
+      {title && title.trim() !== text.trim() && <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{text}</p>}
+    </>
+  )
+}
+
 export function PdtpStatusBadge({
   status,
+  /**
+   * Cuándo se hace una actividad con fecha o frecuencia propia. Esta tabla sólo
+   * conoce la grilla de semanas: sin esto, una actividad mensual decía «No
+   * programada este mes».
+   */
+  when = null,
   overdueMonths = 0,
   /** Motivos declarados del mes; se muestran en el tooltip del badge "No realizada". */
   notPerformedReasons,
 }: {
   status: PdtpActivityStatus
+  when?: string | null
   overdueMonths?: number
   notPerformedReasons?: string[]
 }) {
   const { label, variant } = STATUS_BADGE[status]
-  let displayLabel = label
+  let displayLabel = status === "not_scheduled" && when ? when : label
   if (status === "overdue" && overdueMonths > 0) {
     displayLabel = `Atrasado · ${countOf(overdueMonths, "mes")}`
   }

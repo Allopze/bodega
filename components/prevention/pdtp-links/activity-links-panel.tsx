@@ -15,6 +15,7 @@ import {
   type PdtpActivityLinkSummary,
   type PdtpInstrumentKind,
 } from "@/lib/services/pdtp/instrument-links-contract"
+import { instrumentNoun, withDefiniteArticle } from "@/lib/prevention/pdtp/accreditation-preview"
 import { PdtpInstrumentCard } from "./instrument-card"
 import { PdtpLinkStateBadge } from "./link-state-badge"
 import { primaryActionOf, type PdtpPrimaryAction } from "./link-actions"
@@ -81,7 +82,7 @@ export function PdtpActivityLinksPanel({
 
   const data = overview.data
   const canLink = canManage && connectorKey !== null && kinds.length > 0
-  const noun = kinds.length === 1 ? lowerKind(kinds[0]!.label) : "instrumento"
+  const noun = instrumentNoun(kinds)
   const activityLabel = data ? `N°${data.n} ${data.title}` : "la actividad"
 
   function changed() {
@@ -172,13 +173,13 @@ export function PdtpActivityLinksPanel({
       {/* Instrumentos vinculados. */}
       <section aria-labelledby={`${activityId}-links-title`}>
         <h3 id={`${activityId}-links-title`} className="mb-2 text-sm font-semibold text-[var(--color-text)]">
-          Instrumentos vinculados
+          Lo que la demuestra
         </h3>
         {connectorKey === null || kinds.length === 0 ? (
           <EmptyState
             compact
             align="start"
-            title="Esta actividad no admite instrumentos vinculados"
+            title="Esta actividad no necesita elegir nada"
             description={data.accreditationMode
               ? `Se acredita ${PDTP_ACCREDITATION_MODE_LABELS[data.accreditationMode].toLocaleLowerCase("es-CL")}.`
               : "Su destino no tiene cursos, plantillas ni planes que elegir."}
@@ -187,8 +188,8 @@ export function PdtpActivityLinksPanel({
           <EmptyState
             compact
             align="start"
-            title="Todavía no hay instrumento vinculado"
-            description={`Mientras no lo haya, la actividad no acredita hechos de ${data.connectorLabel ?? "su submódulo"}.`}
+            title={`Falta elegir ${withDefiniteArticle(noun)}`}
+            description={`Mientras tanto, lo que se registre en ${data.connectorLabel ?? "su módulo"} no cuenta para esta actividad.`}
           />
         ) : null}
 

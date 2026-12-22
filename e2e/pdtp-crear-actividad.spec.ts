@@ -10,7 +10,8 @@ import { login } from "./helpers"
  * El programa queda con las actividades creadas: ningún otro spec cuenta sus filas.
  */
 
-const RUN = Date.now().toString(36).toUpperCase()
+// Con sufijo aleatorio: dos workers pueden arrancar en el mismo milisegundo.
+const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase()
 const PROGRAM_ID = "pdtp-draft-e2e"
 const PROGRAM = `/prevencion/pdtp/${PROGRAM_ID}`
 const EDITOR = `${PROGRAM}/editar`
@@ -146,6 +147,8 @@ test.describe("PDTP — crear actividades sin ayuda", () => {
     await elegirEnSelect(page, "¿Cada cuánto?", "Cada semana")
     await creador.getByRole("region", { name: "¿Qué se exige?" }).getByRole("radio", { name: /Llegar a un % de personas/ }).click()
     await creador.getByRole("button", { name: "Usar una sola fecha límite" }).click()
+    await elegirEnSelect(page, /¿Qué personas\?/, "Dotación de la faena")
+    await creador.locator("#creator-target").fill("100")
     await creador.getByRole("button", { name: "Guardar actividad" }).click()
     await expect(creador).toBeHidden({ timeout: 20_000 })
     const resumen = `Responde ${RESPONSIBLE.name} · Hasta el 31-12-2027 · Meta 100 % de la dotación`
@@ -218,6 +221,45 @@ test.describe("PDTP — crear actividades sin ayuda", () => {
     await expect(aviso).toHaveCount(0)
   })
 
+  test("en «Actividades» se llama igual y dice cuándo se hace", async ({ page }) => {
+    const titulo = `Revisar botiquines ${RUN}`
+    const creador = await abrirCreador(page)
+    await escribirNueva(creador, titulo)
+    await creador.locator("#pdtp-creator-description").fill(`Verificar los insumos de cada botiquín ${RUN}`)
+    await elegirResponsable(page)
+    await creador.getByRole("radio", { name: /Se repite/ }).click()
+    await comprobarConCapacitacion(page)
+    await creador.getByRole("button", { name: "Guardar actividad" }).click()
+    await expect(creador).toBeHidden({ timeout: 20_000 })
+
+    await page.goto(`/prevencion/pdtp/actividades?programa=${PROGRAM_ID}&anio=2027&vista=anual`)
+    await expect(fila(page, titulo)).toContainText(`Verificar los insumos de cada botiquín ${RUN}`, { timeout: 20_000 })
+    await expect(fila(page, titulo)).toContainText("Cada mes")
+    await expect(fila(page, titulo)).not.toContainText("No programada este mes")
+  })
+
+  test("un dato inválido en «Ajustar detalles» queda a la vista, no bajo el pie", async ({ page }) => {
+    const creador = await abrirCreador(page)
+    await escribirNueva(creador, `Actividad con día inválido ${RUN}`)
+    await elegirResponsable(page)
+    await creador.getByRole("radio", { name: /Se repite/ }).click()
+    await comprobarConCapacitacion(page)
+    const detalles = creador.locator("summary", { hasText: "Ajustar detalles" })
+    await detalles.click()
+    await creador.getByLabel("Día del mes").fill("45")
+    await detalles.click()
+    await creador.getByRole("button", { name: "Guardar actividad" }).click()
+
+    const dia = creador.getByLabel("Día del mes")
+    await expect(dia).toBeFocused()
+    await expect(creador.getByText("Escribe un día del 1 al 31.")).toBeVisible()
+    const pie = creador.getByRole("button", { name: "Guardar actividad" })
+    await expect.poll(async () => {
+      const [campo, boton] = await Promise.all([dia.boundingBox(), pie.boundingBox()])
+      return campo !== null && boton !== null && campo.y + campo.height < boton.y
+    }).toBe(true)
+  })
+
   test("corrige un título mal escrito desde «Editar»", async ({ page }) => {
     const malo = `Revisar extintroes ${RUN}`
     const bueno = `Revisar extintores ${RUN}`
@@ -260,7 +302,8 @@ test.describe("PDTP — crear actividades sin ayuda", () => {
 
   test("desde Programas anuales, «Agregar actividades» abre el formulario y no se reabre", async ({ page }) => {
     await page.goto("/prevencion/pdtp/programas?anio=2027")
-    await page.getByRole("link", { name: "Agregar actividades a Programa anual PDTP 2027 E2E v1" }).click()
+    // Por destino y no por título: `matriz-estados.spec.ts` renombra este programa.
+    await page.getByRole("link", { name: /^Agregar actividades a / }).and(page.locator(`[href*="${PROGRAM_ID}"]`)).click()
     const creador = page.getByRole("dialog", { name: "Agregar actividad" })
     await expect(creador).toBeVisible({ timeout: 20_000 })
     await page.waitForLoadState("networkidle").catch(() => undefined)

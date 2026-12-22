@@ -150,7 +150,7 @@ const CONNECTORS: readonly PdtpExecutionConnector[] = [
     ],
     supportedEvents: [
       { key: "document_published", label: "Documento publicado", sourceType: "documento" },
-      { key: "document_acknowledged", label: "Documento acusado", sourceType: "documento" },
+      { key: "document_acknowledged", label: "Acuse de recibo de un documento", sourceType: "documento" },
     ],
     supportedCompletionPolicies: ["source_completed", "source_approved"],
     supportedEvidenceKinds: ["file", "generated_record"],
@@ -200,7 +200,7 @@ const CONNECTORS: readonly PdtpExecutionConnector[] = [
     key: "miper", label: "MIPER y requisitos legales", moduleHref: "/prevencion/miper",
     configurePermission: "prevention:risk:edit", executePermission: "prevention:risk:approve_legal",
     supportedBindingSourceTypes: ["miper", "requisito_legal"],
-    supportedEvents: [{ key: "review_published", label: "Revisión publicada", sourceType: "miper" }],
+    supportedEvents: [{ key: "review_published", label: "Revisión de la MIPER publicada", sourceType: "miper" }],
     supportedCompletionPolicies: ["source_completed", "source_approved"],
     supportedEvidenceKinds: ["file", "generated_record"],
   }),

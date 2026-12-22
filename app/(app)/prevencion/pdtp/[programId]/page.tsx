@@ -310,7 +310,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                 }))}
               />
             )}
-            {canApprove && (
+            {/* En un borrador no hay ejecuciones que aprobar: va en «⋯» para que el título del programa se lea completo. */}
+            {canApprove && program.status !== "draft" && (
               <Button asChild variant="secondary" size="sm">
                 <Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`}>Aprobar ejecuciones</Link>
               </Button>
@@ -385,6 +386,14 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                     Evaluación anual
                   </Link>
                 </DropdownMenuItem>
+                {canApprove && program.status === "draft" && (
+                  <DropdownMenuItem asChild>
+                    <Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`} className="flex items-center gap-2">
+                      <ListChecks size={14} />
+                      Aprobar ejecuciones
+                    </Link>
+                  </DropdownMenuItem>
+                )}
                 {canManageProgram && program.status === "draft" && (
                   <DropdownMenuItem asChild>
                     <Link href={`/prevencion/pdtp/${programId}/editar`} className="flex items-center gap-2">

@@ -46,7 +46,10 @@ describe("«¿Qué se exige?»", () => {
     expect(screen.queryByRole("checkbox")).toBeNull()
     fireEvent.click(within(group()).getByRole("radio", { name: "Llegar a un % de personas" }))
     expect(screen.getByRole("combobox", { name: /¿Qué personas\?/ })).toBeInTheDocument()
-    expect(screen.getByLabelText(/Meta \(%\)/)).toHaveValue(100)
+    // Ni el grupo ni la meta vienen puestos.
+    expect(screen.getByLabelText(/Meta \(%\)/)).toHaveValue(null)
+    fireEvent.click(screen.getByRole("combobox", { name: /¿Qué personas\?/ }))
+    fireEvent.click(screen.getByRole("option", { name: "Dotación de la faena" }))
     const once = screen.getByRole("checkbox", { name: "Contar a cada persona una sola vez en el ciclo" })
     expect(once).toBeChecked()
     fireEvent.click(once)

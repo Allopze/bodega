@@ -29,6 +29,9 @@ const UNIT_LABELS: Record<FrequencyUnit, string> = { day: "días", week: "semana
 
 const TOUCH = "pointer-coarse:min-h-11"
 
+/** Módulos cuyos hechos gatillan más actividades: van primero en «¿Qué tiene que ocurrir?». */
+const FREQUENT_TRIGGERS = new Set(["worker", "incidents"])
+
 const numberFrom = (text: string) => (text === "" ? 0 : Number(text))
 
 /** «¿En cuánto tiempo hay que resolverlo?»: cantidad y unidad (días u horas). */
@@ -102,6 +105,7 @@ function RepeatFields({ value, onChange, errors }: Pick<ScheduleSectionProps, "v
       {value.recurrenceUnit === "week" && (
         <Field label="¿Qué días?" helper="Si no marcas ninguno, se repite el mismo día de la semana en que parte.">
           <ChoiceChips
+            mono={false}
             options={WEEKDAYS}
             value={value.weekdays.map(String)}
             onChange={(days) => onChange("weekdays", days.map(Number))}
@@ -117,6 +121,8 @@ function EventFields({ value, onChange, connectors, errors }: Pick<ScheduleSecti
   // El servidor rechaza un disparador de un módulo que la persona no puede configurar. El ya guardado se muestra, sin poder elegirse.
   const groups = connectors.filter((connector) => connector.supportedEvents.length > 0
     && (connector.canConfigure !== false || connector.key === value.triggerConnectorKey))
+    // Primero lo más habitual: el ingreso de un trabajador era el último de la lista.
+    .sort((a, b) => Number(FREQUENT_TRIGGERS.has(b.key)) - Number(FREQUENT_TRIGGERS.has(a.key)))
   const current = connectors.find((connector) => connector.key === value.triggerConnectorKey)
 
   function choose(next: string) {
