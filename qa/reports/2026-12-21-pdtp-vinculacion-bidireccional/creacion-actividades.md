@@ -87,7 +87,9 @@ Estos últimos arreglos los comprobó el coordinador en pantalla; el subagente n
 
 ## Antes de desplegar
 
-El defecto alto ya existía, así que en producción puede haber actividades con semanas planificadas de más. Esta consulta, de sólo lectura, las lista. **No se ejecutó: requiere autorización.**
+El defecto alto ya existía, así que en producción podía haber actividades con semanas planificadas de más. Esta consulta, de sólo lectura, las lista. **Se ejecutó en producción el 22-12-2026, con autorización: 0 filas.** No hay nada que corregir.
+
+El defecto sigue en producción hasta desplegar esta rama: editar allí una actividad con fecha propia puede crear un caso. Conviene repetir la consulta justo antes del despliegue.
 
 ```sql
 BEGIN TRANSACTION READ ONLY;
@@ -105,6 +107,8 @@ GROUP BY p.year, p.version, p.status, a.program_id, a.n, a.id, a.status, a.sched
 ORDER BY p.year, a.program_id, a.n;
 ROLLBACK;
 ```
+
+Si aparece alguno:
 
 - En un **borrador**, se limpian al volver a guardar la actividad.
 - En un programa **activo o firmado**, corregirlas cambia el indicador y la huella: hay que decidirlo caso a caso.
