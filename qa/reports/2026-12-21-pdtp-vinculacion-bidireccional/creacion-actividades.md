@@ -144,6 +144,28 @@ Estas tres vistas seguían leyendo sólo la grilla: con 6 de 9 fechas cumplidas,
 - **Un choque entre specs, corregido.** `pdtp-no-aplica-revision` usaba la N°78 y la N°79 del mismo programa que `pdtp-asignacion-nominal` y `pdtp-cierre-mes`: si corrían a la vez, fallaba. Ya pasaba en `main`. Ahora usa la 84 y la 85.
 - **Sin corregir.** En la vista anual, «Ver programa y responsables» y «ejecuciones con evidencia» quedan a 23,4 px uno del otro y el mínimo es 24. Viene de `main`.
 
+## «Registrar ejecución» conserva lo escrito (F133)
+
+Si se olvidaba adjuntar el archivo, o el servidor rechazaba por otra razón, la cantidad volvía a 1, la observación se borraba y el archivo se soltaba. El reintento podía registrar otra cantidad. Pasaba en los tres diálogos de la planilla que se envían de esa forma, y se corrigió en todos:
+
+| Diálogo | Antes, tras un rechazo | Ahora |
+|---|---|---|
+| Registrar ejecución | Cantidad en 1, sin observación ni archivo | Todo sigue puesto |
+| Asignar a… | La persona se veía desmarcada, pero seguía en la lista que se envía | La casilla muestra lo que se envía |
+| Retirar desvío | Sin motivo | El motivo sigue escrito |
+
+Si se corta la señal al enviar, los tres avisan dentro del diálogo en vez de mostrar la página de error.
+
+| Revisión | Resultado |
+|---|---|
+| Cuatro pruebas de componente escritas antes del arreglo | Fallaban las cuatro; ahora pasan |
+| Unitarias de PDTP y de los hooks | 64 archivos, 553 pruebas en verde |
+| `npm run typecheck`, `npm run lint` y compilación de producción | En verde |
+| E2E: evidencia (con un caso nuevo: olvidar el archivo), asignación, desvíos, cierre del mes, revisión a mitad de año, registro desde el teléfono y propio, «No aplica» | 37 en verde |
+| Navegador a 1366 y 390 px: registrar sin archivo y sin señal; asignar sin señal | Todo lo escrito sigue puesto; axe sin violaciones en «Registrar ejecución»; sin errores de consola fuera del corte de señal |
+
+«Retirar desvío» sólo se comprobó con pruebas de componente.
+
 ## Verificación del formulario
 
 | Revisión | Resultado |
@@ -165,7 +187,6 @@ Estas tres vistas seguían leyendo sólo la grilla: con 6 de 9 fechas cumplidas,
 - **El contenido mínimo sigue diciendo «Falta»** en conducción de vehículos aunque ella cree una capacitación para conductores (F126). También es anterior, y no se cambió.
 - **A 1366 px el título del programa en borrador se corta** por los botones de la cabecera (F127).
 - **En el RE-20, el salto al primer error puede no enfocar el campo** si está en un bloque plegado (F128). Se leyó en el código; falta verlo en pantalla.
-- **«Registrar ejecución» pierde lo escrito si el servidor rechaza** (F133, nuevo). La cantidad vuelve a 1 y la observación se borra, así que el reintento puede registrar otra cantidad. Se comprobó con una prueba de componente. Es anterior a la rama y tiene el mismo arreglo que se hizo en «Declarar desvío».
 
 ## Antes de desplegar
 
