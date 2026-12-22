@@ -4,6 +4,8 @@
 
 Este informe distingue lo **implementado**, lo que **ya funcionaba** y lo **pendiente de verificación**. Los resultados de pruebas están en `verificacion.md`; la matriz completa de submódulos en `matriz-submodulos.md`; la conservación de funciones en `conservacion-funciones.md`.
 
+El formulario para crear actividades se rediseñó después para que la jefa de prevención pueda usarlo sola. Eso está en `creacion-actividades.md`, y reemplaza lo que aquí se dice sobre el aspecto del creador («¿Cómo se acredita?», «Vincular ahora», «¿Cómo se mide?»). Las opciones y lo que se guarda son los mismos.
+
 ## 1. Qué puede hacer ahora Prevención
 
 1. **Planificar antes de tener el instrumento.** En el creador del PDTP, «¿Cómo se acredita?» ofrece *Vincular ahora*, *Vincular más adelante*, *Usar evento del sistema* y *Registrar constancia* según lo que admite el submódulo. «¿Cómo se mide?» ofrece cantidad planificada, cobertura de personas (población por dotación o por capacidades, meta %, una vez por persona) o casos cerrados a tiempo, con una vista previa en lenguaje natural. La actividad sin curso queda «Pendiente de vinculación» y **no bloquea** enviar a revisión ni activar (`link_required` no bloqueante).
@@ -82,5 +84,5 @@ Después vinieron la E2E completa del repositorio, una E2E dirigida a las pantal
 - **Despliegue.**
   - Migración 0434 sin backfill: los valores por omisión conservan el comportamiento histórico.
   - No hay permisos nuevos (no hace falta `sync-rbac`).
-  - Si `main` incorpora antes otra 0434, hay que regenerar esta migración sobre `main`.
+  - **Choque de numeración con peajes.** El 22-12-2026 el checkout de `main` tenía, sin commitear y de otro trabajo, `0434_fleet_tolls` y `0435_fleet_toll_time_known`. Si peajes entra primero, hay que regenerar esta migración sobre `main`. No basta con renumerarla: su marca de tiempo es anterior a las de peajes y Drizzle la omitiría sin avisar en una base que ya las tenga.
 - **Tipografía de las capacidades.** Los chips de capacidades usan la tipografía del primitivo compartido (monoespaciada). No se cambió el primitivo.

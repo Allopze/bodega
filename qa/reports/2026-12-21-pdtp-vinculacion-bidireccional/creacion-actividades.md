@@ -1,0 +1,110 @@
+# Crear una actividad en cuatro preguntas
+
+**Fecha:** 2026-12-21 y 22 · **Rama:** `feat/pdtp-vinculacion-bidireccional` · **Commits:** `4bb884d8b` a `8c6e2ac5b` · **Sin migraciones** ni cambios en el motor de cálculo o la huella firmada.
+
+## Por qué
+
+El formulario funcionaba, pero la jefa de prevención no podía usarlo sola. Un recorrido con su perfil (no es muy tecnológica; espera claridad y mínima fricción) dejó 10 hallazgos, F114 a F123. Los más graves le hacían guardar algo distinto de lo que creía.
+
+## Qué cambió para ella
+
+| Antes | Ahora |
+|---|---|
+| 27 controles en casi dos pantallas | Cuatro preguntas: qué hay que hacer, quién responde, para cuándo y cómo sabremos que se cumplió |
+| Hasta tres «Más opciones» | Un solo «Ajustar detalles» |
+| Responsable, calendario y submódulo ya elegidos en silencio | Parten vacíos y se piden junto a su campo |
+| «90 % de los conductores» exigido completo cada mes desde enero | Una fecha límite, con aviso. Si elige que se repita, se le advierte |
+| «Código de catálogo» obligatorio | Se genera desde el título |
+| El título no se podía corregir desde el programa | Se corrige en «Editar», y los demás programas conservan el suyo |
+| La lista no mostraba responsable, fecha ni meta | Cada fila lo dice en una frase |
+| «Ninguna semana planificada» acusaba a actividades con fechas | Sólo nombra a las que de verdad no tienen |
+| «Editar programa» escondido en «⋯» | «Agregar actividades» visible en la tarjeta y en la página del borrador |
+
+## Defectos que se encontraron en el camino
+
+La revisión independiente (Opus, sólo lectura) encontró 1 alto, 7 medios y 7 bajos. Se corrigieron todos.
+
+- **Alto: guardar sin tocar nada volvía a exigir la meta los 12 meses.** Al editar, el servidor reponía la grilla de semanas antigua y el indicador sumaba esas semanas a la fecha límite. **El código es anterior a esta rama.** Ahora una actividad con fecha o frecuencia propia no escribe en la grilla y limpia lo que haya sobrado, y el formulario sólo envía lo que cambió. Tiene pruebas de ida y vuelta en PGlite y en E2E.
+- **Una meta de personas sin calendario se prometía y no se medía.** Ya no se ofrece.
+- **Corregir un título bloqueaba la importación de Excel de otros programas.** Las coincidencias se agrupan por actividad.
+- **Otro borrador mostraba el título corregido como propio.** Cada programa muestra el que adoptó.
+
+La E2E encontró dos más: «Editar» no recibía el permiso para corregir el texto, y al corregir un título la falta seguía escrita en la descripción que se había copiado de él.
+
+## Recorrido como la jefa de prevención
+
+Lo hizo un subagente que no participó en la construcción, con los permisos reales del rol `prevencionista`, a 1366×768 y 390×844. Veredicto sobre `321ddf757`: **«Sí, la crearía sola»**.
+
+| Medida | Antes | Meta | Resultado |
+|---|---|---|---|
+| Controles visibles al abrir | 27 | ≤ 12 | 12 |
+| Bloques plegados | hasta 3 | 1 | 1 |
+| Clics desde Inicio | 8 | ≤ 6 | 6 |
+| Actividad del 90 % sin código ni curso | rechazada | se guarda al primer intento | se guarda |
+| Meta del 90 % exigida | cada mes desde enero | una vez | una vez, en la fecha límite |
+| Aviso falso de semanas sin planificar | aparece | no aparece | no aparece |
+| Responsable, fecha y meta en la lista | no | sí | sí |
+
+El recorrido dejó observaciones nuevas, corregidas en `452ce921b` y `df17f2af3`:
+
+- En «Actividades» la actividad aparecía con otro nombre y, si tenía fecha propia, decía «No programada este mes».
+- Un error dentro de «Ajustar detalles» podía quedar fuera de la vista.
+- Al elegir una conocida no se sabía cuáles ya estaban en el programa.
+- La meta de personas partía con grupo y porcentaje ya elegidos.
+- Al recuperar un formulario a medias no se avisaba.
+- «Crear curso» desaparecía si la lista ya tenía cursos.
+- Quedaban palabras del sistema, como «instrumento».
+
+Repitió sólo lo afectado sobre `df17f2af3`. El veredicto siguió en «sí», con un caso que la trababa: si dejaba un dato inválido en «Ajustar detalles», lo plegaba y volvía a guardar, leía «Revisa los campos marcados.» sin ver ninguno. La apertura de ese bloque está animada, y en el primer cuadro el navegador ignora el foco. Se corrigió en `8c6e2ac5b`, junto con lo demás que apareció:
+
+- «Recuperamos lo que habías dejado a medias» salía sobre un formulario en blanco.
+- La explicación de la meta decía otra cosa antes de elegir el grupo.
+- «Crear curso» proponía 2026 viniendo del programa 2027.
+- «Actividades» no nombraba el hecho que dispara la actividad ni marcaba las retiradas.
+
+Estos últimos arreglos los comprobó el coordinador en pantalla; el subagente no repitió el recorrido.
+
+## Verificación
+
+| Revisión | Resultado |
+|---|---|
+| `npm run typecheck`, `npm run lint` y compilación de producción sobre `8c6e2ac5b` | En verde |
+| Unitarias de las carpetas tocadas (`452ce921b`) | 442 archivos, 4.473 pruebas en verde |
+| Unitarias tras los últimos arreglos (`8c6e2ac5b`): PDTP, capacitación, `lib/prevention` y el creador | 162 archivos, 1.805 pruebas en verde |
+| PGlite: creación y texto, configuración, vínculos, cobertura, patrones en lote, importación, planilla (`452ce921b`) | 7 archivos, 286 pruebas en verde |
+| E2E sobre `df17f2af3`: todos los `pdtp-*`, `densidad-kpi*`, `matriz-estados` y `accessibility` | 414 en verde, 1 omitida por diseño, 1 falla por interferencia entre specs (ver abajo) |
+| E2E sobre `8c6e2ac5b`: creación, vinculación, ajustes anuales, objetivos, planificación, flujo, habilitación, aprobaciones, `densidad-kpi` y `matriz-estados` | 70 en verde, 1 omitida por diseño, 0 fallas |
+| Accesibilidad (axe, WCAG 2.2 AA) de la lista y del formulario en blanco, con errores y contestado, a 1366 y 390 px (`8c6e2ac5b`) | 0 violaciones |
+
+- **La falla de la E2E.** `pdtp-reporte-gestion` espera una tabla vacía al filtrar «En desviación». Mientras corría, `pdtp-registrar-movil` había insertado sus actividades de prueba en el mismo programa. Corrido solo, pasa 3 de 3. Ninguno de los dos specs se tocó en esta rama; puede repetirse en el CI si coinciden.
+- **Sin correr:** las suites completas del repositorio (`test:fast`, `test:pglite`, `test:e2e`). Las cubre el CI.
+
+## Queda por decidir
+
+- **La planilla y el Excel no suman las actividades con fecha propia.** Sólo conocen la grilla de semanas, así que esas filas muestran cuándo se hacen pero dejan «–» en los meses y en los totales. El indicador de cumplimiento sí las cuenta. Es anterior a esta rama, pero ahora se notará más, porque el formulario propone fechas propias. Se leyó en el código; no se probó en un programa activo.
+- **Una actividad retirada conserva «Registrar» y «Asignar a…»** en la vista por faena de «Actividades». El servidor rechaza el registro en el período retirado. Es anterior a esta rama.
+- **El contenido mínimo sigue diciendo «Falta»** en conducción de vehículos aunque ella cree una capacitación para conductores. También es anterior, y no se cambió.
+
+## Antes de desplegar
+
+El defecto alto ya existía, así que en producción puede haber actividades con semanas planificadas de más. Esta consulta, de sólo lectura, las lista. **No se ejecutó: requiere autorización.**
+
+```sql
+BEGIN TRANSACTION READ ONLY;
+SELECT p.year, p.version, p.status AS programa, a.program_id, a.n, a.id, a.status,
+       a.schedule_definition->>'kind' AS tipo,
+       count(*) AS celdas, sum(s.planned_quantity) AS cantidad_en_celdas,
+       (SELECT count(*) FROM pdtp_scheduled_instances i
+         WHERE i.activity_id = a.id AND i.status NOT IN ('cancelled','not_applicable')) AS ocurrencias
+FROM pdtp_activities a
+JOIN pdtp_programs p ON p.id = a.program_id
+JOIN pdtp_activity_schedule s ON s.activity_id = a.id AND s.year = p.year AND s.planned_quantity > 0
+WHERE jsonb_typeof(a.schedule_definition) = 'object'
+  AND a.schedule_definition->>'kind' IS DISTINCT FROM 'legacy_grid'
+GROUP BY p.year, p.version, p.status, a.program_id, a.n, a.id, a.status, a.schedule_definition
+ORDER BY p.year, a.program_id, a.n;
+ROLLBACK;
+```
+
+- En un **borrador**, se limpian al volver a guardar la actividad.
+- En un programa **activo o firmado**, corregirlas cambia el indicador y la huella: hay que decidirlo caso a caso.
