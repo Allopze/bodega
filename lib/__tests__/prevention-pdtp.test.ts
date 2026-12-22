@@ -2454,7 +2454,8 @@ describe("prevention PDTP service", () => {
   it("listPendingPdtpExecutions: only submitted rows, scope filtering, joined names", async () => {
     const { markPdtpExecution, approvePdtpExecution, listPendingPdtpExecutions } =
       await import("@/lib/services/prevention-pdtp")
-    await loadActiveCatalog()
+    const { countPendingPdtpExecutions } = await import("@/lib/services/pdtp/executions")
+    const program = await loadActiveCatalog()
     await inMemoryDb.insert(schema.worksites).values({ id: "ws-2", name: "Faena B", code: "FB", isActive: true })
 
     const [act1] = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.n, 1))
@@ -2494,6 +2495,16 @@ describe("prevention PDTP service", () => {
 
     const scopedToNone = await listPendingPdtpExecutions([], { year: 2026 })
     expect(scopedToNone).toHaveLength(0)
+
+    // PRG-12: el aviso de la ficha cuenta lo mismo que lista la bandeja que enlaza.
+    const filter = { programId: program.id }
+    for (const scope of ["all", ["ws-1", "ws-2"], ["ws-1"], []] as Array<"all" | string[]>) {
+      expect(await countPendingPdtpExecutions(scope, filter)).toBe((await listPendingPdtpExecutions(scope, filter)).length)
+    }
+    expect(await countPendingPdtpExecutions("all", filter)).toBe(2)
+    expect(await countPendingPdtpExecutions("all", { ...filter, worksiteId: "ws-2" })).toBe(1)
+    // Pedir una faena ajena no amplía el alcance.
+    expect(await countPendingPdtpExecutions(["ws-1"], { ...filter, worksiteId: "ws-2" })).toBe(0)
   })
 
   it("updatePdtpActivity: edits fields and writes change log", async () => {

@@ -53,6 +53,7 @@ import { MiperCoverageCard } from "./miper-coverage-card"
 import { FulfillmentBacklogPanel, shouldOfferPdtpRevision } from "./fulfillment-backlog-panel"
 import { ProgramLifecycleControls } from "./program-lifecycle-controls"
 import { ReconcileDeclaredActorButton } from "./reconcile-declared-actor-button"
+import { AwaitingApprovalNotice } from "./awaiting-approval-notice"
 import { PdtpPeriodCloseButton, type PdtpCloseExpertStatus } from "./period-close-button"
 import { ProgramMoreMenu } from "./program-more-menu"
 import { ProgramVersionHistoryCard } from "./program-version-history"
@@ -63,7 +64,8 @@ import { getPdtpProgramDiffusionRecords, getPdtpProgramDiffusionStatus } from "@
 import { programDiffusionGaps } from "@/lib/prevention/pdtp/program-diffusion"
 import { WhoCanApprove } from "@/components/prevention/who-can-approve"
 import { getActiveExpert } from "@/lib/services/prevention-experts"
-import { countPdtpExecutionsAwaitingApproval, getPdtpPeriodCloseBlockers } from "@/lib/services/pdtp/period-closures"
+import { countPendingPdtpExecutions } from "@/lib/services/pdtp/executions"
+import { getPdtpPeriodCloseBlockers } from "@/lib/services/pdtp/period-closures"
 import { listPdtpProgramVersionHistory } from "@/lib/services/pdtp/program-history"
 import { buildPdtpChangeLogView } from "@/lib/services/pdtp/change-log-view"
 import { PDTP_EXPERT_REGISTRY_HREF, PDTP_NO_EXPERT_NOTICE } from "@/lib/services/pdtp/period-closure-notice"
@@ -210,8 +212,9 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
       : Promise.resolve([]),
     getPdtpProgramCounters(programId),
     listPdtpProgramVersionHistory(programId),
-    selectedWorksiteId && (program.status === "active" || acceptsLateWork)
-      ? countPdtpExecutionsAwaitingApproval(programId, [selectedWorksiteId])
+    // Con el alcance de la sesión, como la bandeja que enlaza: así dan el mismo número.
+    program.status === "active" || acceptsLateWork
+      ? countPendingPdtpExecutions(worksiteIds, { programId, worksiteId: selectedWorksiteId })
       : Promise.resolve(0),
   ])
   const closeExpertStatus: PdtpCloseExpertStatus | undefined = !canOfferClose
@@ -359,7 +362,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             <ProgramMoreMenu
               importExcel={canManageProgram && program.status === "active" ? { programId, visibleWorksites: worksites } : undefined}
             >
-              {/* Cuando hay ejecuciones esperando en la faena, la página lo avisa con su enlace (PRG-12). */}
+              {/* Cuando hay ejecuciones esperando, la página lo avisa con su enlace (PRG-12). */}
               {canApprove && (
                 <DropdownMenuItem asChild>
                   <Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`} className="flex items-center gap-2">
@@ -509,16 +512,13 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
 
         <ProgramVersionHistoryCard rows={versionHistory} currentProgramId={programId} />
 
-        {/* PRG-12: el cumplimiento formal cuenta sólo las ejecuciones aprobadas; lo que
-            espera aprobación explica un indicador bajo y dice quién puede aprobarlo. */}
-        {awaitingApproval > 0 && selectedWorksiteId && (
-          <Callout tone="info" title={`${countOf(awaitingApproval, "ejecución")} ${awaitingApproval === 1 ? "espera" : "esperan"} aprobación en esta faena`}>
-            <p>
-              El cumplimiento formal cuenta sólo las ejecuciones aprobadas, y nadie aprueba lo propio.
-              {canApprove && (
-                <>{" "}<Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`} className="font-medium underline">Aprobar ejecuciones</Link></>
-              )}
-            </p>
+        <AwaitingApprovalNotice
+          count={awaitingApproval}
+          reach={selectedWorksiteId ? "worksite" : worksiteIds === "all" ? "all" : "own"}
+          approveHref={canApprove ? `/prevencion/pdtp/aprobaciones?programId=${programId}` : null}
+          canChooseWorksite={worksites.length > 1}
+        >
+          {selectedWorksiteId && (
             <WhoCanApprove
               className="mt-1"
               permission="prevention:pdtp:approve"
@@ -526,8 +526,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
               currentUserId={session.user.id}
               subject="estas ejecuciones"
             />
-          </Callout>
-        )}
+          )}
+        </AwaitingApprovalNotice>
 
         <MiperCoverageCard
           rows={miper.rows}

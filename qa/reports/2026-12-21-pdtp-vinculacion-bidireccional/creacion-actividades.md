@@ -270,7 +270,7 @@ El nombre cambia también en la pestaña del navegador y mientras la página car
 Pedido por el usuario el 22-12-2026. Dos botones pasan al menú «⋯», en todos los anchos:
 
 - **Importar Excel**, sólo con el programa activo: ahí se usa rara vez y era el botón más llamativo. En un borrador sigue a la vista, porque antes nadie lo encontraba.
-- **Aprobar ejecuciones**: en los borradores ya estaba en el menú. Con una faena elegida, la página avisa cuántas esperan y enlaza a aprobarlas; «Aprobaciones» sigue además en el menú lateral.
+- **Aprobar ejecuciones**: en los borradores ya estaba en el menú. La página avisa cuántas esperan y enlaza a aprobarlas, con o sin faena elegida (ver la sección siguiente); «Aprobaciones» sigue además en el menú lateral.
 
 Se quedan a la vista «Cerrar mes», «Descargar RE-36» y «Descargar para fiscalización (Excel)» (PRG-15), y «Crear revisión v+1», que sólo aparece cuando hace falta.
 
@@ -285,6 +285,30 @@ Se quedan a la vista «Cerrar mes», «Descargar RE-36» y «Descargar para fisc
 | `npm run typecheck` y compilación de producción | En verde |
 | Navegador a 390, 1024, 1280 y 1366 px: menú, diálogo de importación y foco de vuelta en «⋯» | Correcto, sin errores de consola ni desbordes |
 | E2E de la ficha: importación, ciclo de vida, cierre de mes, revisión, aprobación, creación, flujo, móvil y anchos | 68 en verde |
+
+## Aviso de ejecuciones por aprobar sin faena elegida
+
+Pedido por el usuario el 22-12-2026. La ficha sólo avisaba con una faena elegida, así que al abrir el programa no se veía que hubiera trabajo esperando.
+
+| Situación | Título del aviso | Quién puede aprobar |
+|---|---|---|
+| Con faena elegida (sin cambios) | 2 ejecuciones esperan aprobación en esta faena | Los nombra |
+| Sin faena, persona con todas las faenas | 4 ejecuciones esperan aprobación, sumando todas las faenas | Pide elegir una faena |
+| Sin faena, persona con algunas faenas | 3 ejecuciones esperan aprobación, sumando tus faenas | Pide elegir una faena |
+
+- **Mismo número que la bandeja.** El aviso cuenta con el alcance de la sesión, igual que la bandeja que enlaza. Se retiró un segundo conteo que hacía lo mismo.
+- **Sin nombres cuando no hay faena.** La lista mezclaría personas de faenas distintas y nombraría a quien no puede aprobar esas ejecuciones.
+- **El enlace «Aprobar ejecuciones»** sigue apareciendo sólo a quien tiene el permiso.
+
+| Revisión | Resultado |
+|---|---|
+| Unitarias de PDTP y `components/prevention`, con cinco pruebas nuevas del aviso | 80 archivos, 839 pruebas en verde |
+| PGlite: el conteo coincide con la lista en cuatro alcances; cierres de mes | 2 archivos, 130 pruebas en verde |
+| `npm run typecheck` y compilación de producción | En verde |
+| E2E de la ficha, aprobaciones, evidencia, cierre de mes y flujo, con un caso nuevo | 24 en verde |
+| Navegador a 390 y 1366 px, con pendientes en tres faenas | Administrador: 4 en el aviso y 4 en la bandeja. Jefe de faena con dos faenas: 3, sin la ajena. Sin desbordes ni errores de consola |
+
+**Encontrado al revisar, sin corregir (F138).** Por debajo de 640 px el botón «⋯» mide 18 × 44 px, menos que los 24 px de ancho que pide WCAG 2.2 (2.5.8). Es del componente compartido `OverflowTrigger` y ya estaba así antes de esta rama. La revisión a 390 px de la sección anterior no lo detectó.
 
 ## Verificación del formulario
 

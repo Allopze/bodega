@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import postgres from "postgres"
 import { login } from "./helpers"
 
 /**
@@ -15,6 +16,15 @@ import { login } from "./helpers"
  */
 
 const PROGRAM_ID = "pdtp-prog-e2e"
+// Fila propia: las del fixture las aprueban o rechazan otros specs. Diciembre no lo usa ninguno.
+const WAITING_EXECUTION_ID = "pdtp-exec-aviso-e2e"
+
+async function withDb(run: (sql: postgres.Sql) => Promise<unknown>) {
+  const databaseUrl = process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL
+  if (!databaseUrl) throw new Error("E2E_DATABASE_URL es requerido")
+  const sql = postgres(databaseUrl, { max: 1 })
+  try { await run(sql) } finally { await sql.end() }
+}
 
 test("el programa activo ofrece importar Excel y explica que crea una revisión pendiente", async ({ page }) => {
   await login(page)
@@ -58,4 +68,32 @@ test("en un borrador «Importar Excel» sigue a la vista", async ({ page }) => {
   await expect(barra.getByRole("button", { name: "Importar Excel" })).toBeVisible()
   await barra.getByRole("button", { name: "Más acciones", exact: true }).click()
   await expect(page.getByRole("menuitem", { name: "Importar Excel" })).toHaveCount(0)
+})
+
+test.describe("ejecuciones que esperan aprobación", () => {
+  test.beforeAll(() => withDb((sql) => {
+    const now = new Date().toISOString()
+    return sql`
+      insert into pdtp_executions (id, activity_id, worksite_id, year, month, week, executed_quantity, status, created_at, updated_at)
+      values (${WAITING_EXECUTION_ID}, 'pdtp-act-e2e', 'ws-e2e', 2026, 12, 4, 1, 'submitted', ${now}, ${now})
+      on conflict (id) do nothing
+    `
+  }))
+  test.afterAll(() => withDb((sql) => sql`delete from pdtp_executions where id = ${WAITING_EXECUTION_ID}`))
+
+  test("la ficha avisa sin faena elegida y con ella, y enlaza a aprobarlas", async ({ page }) => {
+    await login(page)
+    // El número no se fija: otros specs aprueban o registran en el mismo programa.
+    await page.goto(`/prevencion/pdtp/${PROGRAM_ID}?faena=ws-e2e`)
+    const enFaena = page.getByRole("status").filter({ hasText: /esperan? aprobación en esta faena/ })
+    await expect(enFaena).toBeVisible()
+    await expect(enFaena).not.toContainText("Elige una faena")
+
+    await page.goto(`/prevencion/pdtp/${PROGRAM_ID}`)
+    const enTodas = page.getByRole("status").filter({ hasText: /esperan? aprobación, sumando todas las faenas/ })
+    await expect(enTodas).toBeVisible()
+    await expect(enTodas).toContainText("Elige una faena para ver quién puede aprobar en ella")
+    await enTodas.getByRole("link", { name: "Aprobar ejecuciones" }).click()
+    await expect(page).toHaveURL(new RegExp(`/prevencion/pdtp/aprobaciones\\?programId=${PROGRAM_ID}`))
+  })
 })

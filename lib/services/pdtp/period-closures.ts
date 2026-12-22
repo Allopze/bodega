@@ -48,7 +48,7 @@
  */
 
 import { createHash } from "node:crypto"
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
   pdtpActivities,
@@ -463,24 +463,6 @@ async function assertNoPendingSubmissions(client: DB | Tx, programId: string, wo
     const label = pending === 1 ? "1 envío pendiente de aprobación" : `${pending} envíos pendientes de aprobación`
     throw new Error(`El mes de ${monthLabel(year, month)} tiene ${label} en esta faena. Apruébalos o recházalos antes de cerrarlo.`)
   }
-}
-
-/**
- * PRG-12: cuántas ejecuciones esperan aprobación (de todos los meses) en las
- * faenas dadas. El cumplimiento formal sólo cuenta las aprobadas, así que este
- * número explica por qué el indicador puede marcar 0 % con trabajo cargado.
- */
-export async function countPdtpExecutionsAwaitingApproval(programId: string, worksiteIds: string[]): Promise<number> {
-  if (worksiteIds.length === 0) return 0
-  const [row] = await db.select({ pending: sql<number>`count(*)::int` })
-    .from(pdtpExecutions)
-    .innerJoin(pdtpActivities, eq(pdtpActivities.id, pdtpExecutions.activityId))
-    .where(and(
-      eq(pdtpActivities.programId, programId),
-      inArray(pdtpExecutions.worksiteId, worksiteIds),
-      eq(pdtpExecutions.status, "submitted"),
-    ))
-  return Number(row?.pending ?? 0)
 }
 
 /**

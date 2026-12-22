@@ -813,14 +813,4 @@ describe("getPdtpPeriodCloseBlockers: lo que impide cerrar, a la vista antes de 
     const current = await getPdtpPeriodCloseBlockers({ programId: program.id, worksiteId: "ws-1", year: YEAR, month: CURRENT_MONTH })
     expect(current.map((blocker) => blocker.key)).toContain("not_ended")
   })
-
-  it("cuenta las ejecuciones que esperan aprobación (PRG-12)", async () => {
-    const { countPdtpExecutionsAwaitingApproval } = await import("@/lib/services/pdtp/period-closures")
-    const { program, activity } = await createActiveProgram()
-    expect(await countPdtpExecutionsAwaitingApproval(program.id, ["ws-1"])).toBe(0)
-    await insertSubmittedExecution(activity.id, "ws-1")
-    expect(await countPdtpExecutionsAwaitingApproval(program.id, ["ws-1"])).toBe(1)
-    expect(await countPdtpExecutionsAwaitingApproval(program.id, ["ws-2"])).toBe(0)
-    expect(await countPdtpExecutionsAwaitingApproval(program.id, [])).toBe(0)
-  })
 })
