@@ -166,6 +166,32 @@ Si se corta la señal al enviar, los tres avisan dentro del diálogo en vez de m
 
 «Retirar desvío» sólo se comprobó con pruebas de componente.
 
+## Retiradas, contenido mínimo, título y salto al campo (F125 a F128)
+
+- **Actividad retirada (F125).** «Registrar» y «Declarar desvío» sólo aparecen si hubo semanas exigibles antes del retiro, y sus formularios ofrecen únicamente esos meses y semanas. «Asignar a…» no se ofrece. La meta por faena tampoco se ofrece en un período retirado, y ahora el servidor también la rechaza.
+- **Contenido mínimo (F126).** Junto a «Falta» y «Verificar» hay un botón «Ya está en el programa» que deja elegir la actividad que lo cubre. La fila pasa a «Incluido» y dice cuál es. Al enviar a revisión, el servidor comprueba que la actividad siga vigente y lo deja en el historial como declarado por quien envió. No se interpretan títulos y sigue sin impedir el envío.
+- **Título del programa (F127).** Se lee completo a 1366 px, en borrador y activo. Acortar el rótulo del RE-36, que era la idea inicial, no bastaba: el título seguía cortado aun sin ese botón. Los botones tienen ahora un tope de ancho y envuelven. Salieron de la barra el buscador, que en esta página no filtraba nada, y el aviso de la faena, que repetía el selector de la página.
+- **Salto al campo en el RE-20 (F128).** Se confirmó en el navegador: «Ver todo» y «Terminar el informe preliminar» abrían el bloque y dejaban el cursor en el botón. Ahora el cursor queda en el campo y el campo a la vista.
+
+**Límites de la respuesta del contenido mínimo:**
+
+- Se guarda en el navegador de quien la escribe hasta que envía a revisión. Otra persona, u otro computador, no la ve antes.
+- La detección automática sigue siendo por el N° del programa base. Un programa creado desde cero que llegue a esos números (el primero es el 56) puede decir «Incluido» sin serlo. Es anterior a esta rama.
+
+**Un defecto que se detectó al probar, corregido.** La consulta del título de la actividad fallaba con dos actividades en la misma revisión de catálogo, y la página del programa mostraba «Algo salió mal». Sólo pasaba en el uso nuevo de F126; las consultas anteriores no estaban afectadas. Tiene prueba de regresión.
+
+| Revisión | Resultado |
+|---|---|
+| Antes del arreglo, en el navegador | F125 ofrecía «Registrar» y «Asignar»; F126 decía «Falta»; F127 mostraba 128 de 245 px del título; F128 no enfocaba |
+| Unitarias de PDTP, incidentes, `lib/prevention`, creador y cabecera | 240 archivos, 2.615 pruebas en verde. Tras los últimos arreglos se repitieron 53 archivos, 761 pruebas |
+| PGlite: planilla, ciclo de vida, cierres, vínculos, creación y texto | 14 archivos, 414 pruebas en verde |
+| `npm run typecheck`, `npm run lint` y compilación de producción | En verde |
+| E2E: 14 specs del PDTP y `reflow-anchos`, antes del último ajuste de la animación | En verde |
+| E2E del RE-20 completo y de la creación de actividades, sobre la versión final | 43 en verde |
+| Navegador a 1366 y 390 px: título, contenido mínimo, actividad retirada todo el año y desde julio | Correcto; sin errores de consola ni desborde; axe sin violaciones en el contenido mínimo ni en «Registrar ejecución» |
+
+«Declarar desvío» y la meta en una actividad retirada se comprobaron sólo con pruebas de componente y de base de datos.
+
 ## Verificación del formulario
 
 | Revisión | Resultado |
@@ -183,10 +209,7 @@ Si se corta la señal al enviar, los tres avisan dentro del diálogo en vez de m
 
 ## Queda por decidir
 
-- **Una actividad retirada conserva «Registrar» y «Asignar a…»** en la vista por faena de «Actividades» (F125). El servidor rechaza el registro en el período retirado. Es anterior a esta rama.
-- **El contenido mínimo sigue diciendo «Falta»** en conducción de vehículos aunque ella cree una capacitación para conductores (F126). También es anterior, y no se cambió.
-- **A 1366 px el título del programa en borrador se corta** por los botones de la cabecera (F127).
-- **En el RE-20, el salto al primer error puede no enfocar el campo** si está en un bloque plegado (F128). Se leyó en el código; falta verlo en pantalla.
+- **A 1366 px, con una faena elegida, el título de «Actividades» se corta** («Actividades del programa pr…»). Es la misma causa que F127, en otra página (F134). No se tocó.
 
 ## Antes de desplegar
 
