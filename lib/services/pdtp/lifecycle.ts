@@ -16,7 +16,8 @@ import {
   ensureDefaultPdtpApprovalSteps,
   listPdtpApprovalProgress,
 } from "./approval-flow"
-import { materializePdtpScheduledInstances } from "./scheduled-instances"
+import { materializePdtpScheduledInstances, programRange } from "./scheduled-instances"
+import { expandPdtpScheduleDefinition } from "./schedule-definition"
 import { isPdtpLegalFolderActivity, listPdtpActivityDocumentRequirements } from "./document-requirements"
 import { sweepPdtpLegalFolders } from "@/lib/services/pdtp-adapters/legal-folder-connector"
 import { reconcilePdtpTriggerEvents } from "./trigger-events"
@@ -188,10 +189,29 @@ export async function getPdtpUnplannedScheduledWarnings(programId: string, clien
     .from(pdtpActivitySchedule)
     .where(and(inArray(pdtpActivitySchedule.activityId, scheduled.map((activity) => activity.id)), gt(pdtpActivitySchedule.plannedQuantity, 0)))
   const withPlan = new Set(planned.map((row) => row.activityId))
-  const unplanned = scheduled.filter((activity) => !withPlan.has(activity.id))
+  let unplanned = scheduled.filter((activity) => !withPlan.has(activity.id))
+  if (unplanned.length === 0) return []
+  // El creador planifica con `schedule_definition`, sin celdas en la grilla.
+  const [program] = await client.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1)
+  if (program) {
+    const range = programRange(program)
+    unplanned = unplanned.filter((activity) => !hasPdtpScheduledDates(activity, range))
+  }
   if (unplanned.length === 0) return []
   const list = unplanned.slice(0, 10).map((activity) => `N°${activity.n}`).join(", ")
   return [`${countOf(unplanned.length, "actividad periódica", "actividades periódicas")} no ${unplanned.length === 1 ? "tiene" : "tienen"} ninguna semana planificada (${list}${unplanned.length > 10 ? ", …" : ""}). Planifícalas o clasifícalas como a demanda antes de enviar el programa a revisión.`]
+}
+
+/** Una definición guardada que no se puede leer cuenta como «sin fechas»: este aviso no puede tumbar la página. */
+function hasPdtpScheduledDates(activity: PdtpActivityRow, range: { startDate: string; endDate: string }): boolean {
+  if (!activity.scheduleDefinition) return false
+  try {
+    return expandPdtpScheduleDefinition(activity.scheduleDefinition, range)
+      .some((occurrence) => occurrence.plannedQuantity > 0)
+  } catch (error) {
+    logger.warn("[pdtp] Programación ilegible al revisar actividades sin fechas", { activityId: activity.id, error })
+    return false
+  }
 }
 
 /**

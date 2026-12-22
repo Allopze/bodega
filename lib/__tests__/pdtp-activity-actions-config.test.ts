@@ -130,6 +130,22 @@ describe("savePdtpProgramActivityAction", () => {
     expect(mockCreatePublished).not.toHaveBeenCalled()
   })
 
+  it("acepta una actividad nueva sólo con el título: el servicio completa lo demás", async () => {
+    const result = await savePdtpProgramActivityAction(createPayload({
+      source: { kind: "new", code: "", title: "Capacitar", description: "  " },
+    }))
+    expect(result.ok).toBe(true)
+    const call = mockCreatePublished.mock.calls[0] as unknown as [{ definition: Record<string, unknown> }]
+    expect(call[0].definition.title).toBe("Capacitar")
+    for (const field of ["code", "description", "executionGuidance"]) expect(call[0].definition[field]).toBeUndefined()
+  })
+
+  it("un código escrito con mal formato sigue marcando el campo", async () => {
+    const result = await savePdtpProgramActivityAction(createPayload({ source: { kind: "new", code: "PDT-", title: "Capacitar" } }))
+    expect(result.fieldErrors?.code?.[0]).toBe("Usa el formato PDT-AREA-ACCION")
+    expect(mockCreatePublished).not.toHaveBeenCalled()
+  })
+
   it("devuelve cada error junto a su campo", async () => {
     const result = await savePdtpProgramActivityAction(createPayload({
       measurement: { indicatorMode: "coverage" },
@@ -185,5 +201,19 @@ describe("updatePdtpActivityAction", () => {
     expect(result.ok).toBe(false)
     expect(result.fieldErrors?.initialLink?.[0]).toMatch(/usa «Vincular»/)
     expect(mockUpdatePdtpActivity).not.toHaveBeenCalled()
+  })
+
+  it("corregir el texto exige además admin:pdtp_catalog", async () => {
+    const text = { title: "Capacitar", description: "Descripción", executionGuidance: "Guía" }
+    useSession(["prevention:pdtp:program:manage"])
+    const denied = await updatePdtpActivityAction({ activityId: "act-1", text })
+    expect(denied).toMatchObject({ ok: false, message: expect.stringMatching(/No tienes permiso para corregir el texto/) })
+    expect(mockUpdatePdtpActivity).not.toHaveBeenCalled()
+
+    useSession(["prevention:pdtp:program:manage", "admin:pdtp_catalog"])
+    const allowed = await updatePdtpActivityAction({ activityId: "act-1", text })
+    expect(allowed.ok).toBe(true)
+    expect(mockUpdatePdtpActivity).toHaveBeenCalledWith(expect.objectContaining({ text }), "user-1")
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/admin/pdtp-catalogos")
   })
 })

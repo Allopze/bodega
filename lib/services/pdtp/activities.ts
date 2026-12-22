@@ -33,6 +33,7 @@ import type {
 import { assertPdtpScheduleDefinitionWithinPeriod, type PdtpScheduleDefinition } from "./schedule-definition"
 import { pdtpAnnualMinimumAllowed } from "./annual-minimum"
 import { nanoid } from "@/lib/id"
+import { adoptLatestCatalogRevision, createCatalogActivityRevision } from "./catalog-activities"
 import { recordAudit } from "@/lib/audit"
 import { countOf, pluralize } from "@/lib/utils"
 
@@ -310,7 +311,73 @@ export async function listPdtpProgramScheduleForYear(activityIds: string[], year
     .where(and(inArray(pdtpActivitySchedule.activityId, activityIds), eq(pdtpActivitySchedule.year, year)))
 }
 
+export type PdtpActivityTextInput = { title: string; description: string; executionGuidance: string }
+
+/**
+ * Corrige el texto dentro de la transacción de `updatePdtpActivity`. Devuelve la
+ * fila ya adoptada, o `null` si lo enviado es lo que este programa ya muestra.
+ */
+async function correctPdtpActivityText(
+  tx: Tx,
+  activity: typeof pdtpActivities.$inferSelect,
+  text: PdtpActivityTextInput,
+  program: { title: string },
+  userId: string,
+) {
+  const catalogActivityId = activity.catalogActivityId!
+  // El candado serializa a quienes corrigen la misma actividad desde otros programas.
+  await tx.execute(sql`SELECT id FROM ${pdtpCatalogActivities} WHERE ${pdtpCatalogActivities.id} = ${catalogActivityId} FOR UPDATE`)
+  const [catalog] = await tx.select().from(pdtpCatalogActivities).where(eq(pdtpCatalogActivities.id, catalogActivityId)).limit(1)
+  if (!catalog) throw new Error("Actividad de catálogo no encontrada.")
+  const [adopted] = await tx.select().from(pdtpCatalogActivityRevisions).where(and(
+    eq(pdtpCatalogActivityRevisions.catalogActivityId, catalogActivityId),
+    eq(pdtpCatalogActivityRevisions.revision, activity.catalogRevision ?? 0),
+  )).limit(1)
+
+  const title = text.title.trim()
+  const description = text.description.trim()
+  const executionGuidance = text.executionGuidance.trim()
+  // Se compara con lo que la persona ve en este programa (mismo criterio que
+  // `pdtpActivityDisplayTitleSql` para el título).
+  const shownTitle = adopted?.title ?? activity.activity
+  if (title === shownTitle.trim() && description === activity.activity.trim() && executionGuidance === activity.program.trim()) {
+    return null
+  }
+  if (catalog.currentRevision !== activity.catalogRevision) {
+    throw new Error("El catálogo tiene una versión más nueva del texto de esta actividad. Elige «Usar el texto nuevo» en el menú de la actividad y después corrige lo que falte.")
+  }
+
+  const revision = await createCatalogActivityRevision({
+    catalogActivityId,
+    title,
+    description,
+    executionGuidance,
+    changeNote: `Corrección del texto desde el programa «${program.title}»`,
+    createdByUserId: userId,
+  }, tx)
+  const row = await adoptLatestCatalogRevision(activity.id, tx)
+  await recordAudit({
+    userId,
+    action: "update",
+    entityType: "pdtp_catalog_activity",
+    entityId: catalogActivityId,
+    entityCode: catalog.code,
+    oldState: { revision: adopted?.revision ?? null, title: shownTitle },
+    newState: { revision: revision.revision, title, annualActivityId: activity.id, programId: activity.programId },
+  }, tx)
+  return {
+    row,
+    before: { title: shownTitle, activity: activity.activity, program: activity.program, catalogRevision: activity.catalogRevision },
+    after: { title, activity: row.activity, program: row.program, catalogRevision: row.catalogRevision },
+  }
+}
+
 export type PdtpActivityUpdateInput = {
+  /**
+   * Título, descripción y guía de una actividad de catálogo: publica una
+   * revisión y este programa la adopta. Los demás conservan la suya.
+   */
+  text?: PdtpActivityTextInput
   activityId: string
   activity?: string
   program?: string
@@ -669,6 +736,9 @@ export async function updatePdtpActivity(rawInput: PdtpActivityUpdateInput, user
   const [program] = await db.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, activity.programId)).limit(1)
   if (!program) throw new Error("Programa PDTP no encontrado.")
   assertPdtpProgramEditableState(program)
+  if (input.text && !activity.catalogActivityId) {
+    throw new Error("Esta actividad no viene del catálogo: corrige su descripción y su guía directamente.")
+  }
 
   const nextSubjectSource = input.subjectSource !== undefined ? input.subjectSource : activity.subjectSource
   // Cambiar de fuente arrastraba los códigos anteriores, y la validación los
@@ -743,10 +813,11 @@ export async function updatePdtpActivity(rawInput: PdtpActivityUpdateInput, user
     }
   }
 
-  if (input.activity !== undefined && input.activity !== activity.activity) {
+  // Con `text`, la descripción y la guía salen sólo de la revisión nueva.
+  if (!input.text && input.activity !== undefined && input.activity !== activity.activity) {
     before.activity = activity.activity; after.activity = input.activity; updates.activity = input.activity
   }
-  if (input.program !== undefined && input.program !== activity.program) {
+  if (!input.text && input.program !== undefined && input.program !== activity.program) {
     before.program = activity.program; after.program = input.program; updates.program = input.program
   }
   if (input.notes !== undefined && input.notes !== activity.notes) {
@@ -885,6 +956,12 @@ export async function updatePdtpActivity(rawInput: PdtpActivityUpdateInput, user
 
     const [updated] = await tx.update(pdtpActivities).set(updates).where(eq(pdtpActivities.id, input.activityId)).returning()
     if (!updated) throw new Error("No se pudo actualizar la actividad PDTP.")
+    // Después de la escritura de la fila: nada posterior vuelve a tocar el texto.
+    const textCorrection = input.text ? await correctPdtpActivityText(tx, activity, input.text, lockedProgram, userId) : null
+    if (textCorrection) {
+      Object.assign(before, textCorrection.before)
+      Object.assign(after, textCorrection.after)
+    }
 
     if (input.executionConfig !== undefined || input.accreditation !== undefined) {
       const [beforeConfig] = await tx.select().from(pdtpActivityExecutionConfigs)
@@ -987,7 +1064,7 @@ export async function updatePdtpActivity(rawInput: PdtpActivityUpdateInput, user
         newState: after,
       }, tx)
     }
-    return updated
+    return textCorrection?.row ?? updated
   })
 }
 

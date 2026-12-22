@@ -120,6 +120,10 @@ export async function updatePdtpActivityAction(input: unknown): Promise<ActionSt
   const session = guard.session
   try {
     const parsed = pdtpActivityUpdateSchema.parse(input)
+    // Corregir el texto publica una revisión del catálogo corporativo.
+    if (parsed.text && !can(session, "admin:pdtp_catalog")) {
+      return { ok: false, message: "No tienes permiso para corregir el texto de la actividad. Pídelo a quien administra el catálogo." }
+    }
     // Cambiar cómo se acredita sin tocar el destino también es configurar ese
     // submódulo: se exige el permiso del destino que la actividad ya tiene.
     const destinationConnectorKey = parsed.executionConfig?.destinationConnectorKey
@@ -134,6 +138,7 @@ export async function updatePdtpActivityAction(input: unknown): Promise<ActionSt
     revalidatePath(`${REVALIDATE}/${updated.programId}`)
     revalidatePath(`${REVALIDATE}/${updated.programId}/editar`)
     revalidatePath(`${REVALIDATE}/${updated.programId}/habilitacion`)
+    if (parsed.text) revalidatePath("/admin/pdtp-catalogos")
     return { ok: true }
   } catch (e) {
     return fail(e)

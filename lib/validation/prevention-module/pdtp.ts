@@ -337,8 +337,17 @@ function validateAccreditationAndMeasurement(
   }
 }
 
+/** Título, descripción y guía de una actividad de catálogo, corregidos desde el programa en borrador. */
+const pdtpActivityTextSchema = z.object({
+  title: z.string().trim().min(3, "El título debe tener al menos 3 caracteres").max(80, "El título admite hasta 80 caracteres"),
+  description: z.string().trim().min(3, "La descripción es obligatoria").max(4000),
+  executionGuidance: z.string().trim().min(2, "La guía de ejecución es obligatoria").max(2000),
+})
+
 export const pdtpActivityUpdateSchema = z.object({
   activityId: z.string().min(1, "Actividad requerida"),
+  /** Ausente = no se toca el texto. Exige además `admin:pdtp_catalog`. */
+  text: pdtpActivityTextSchema.optional(),
   activity: z.string().trim().max(4000).optional(),
   program: z.string().trim().max(2000).optional(),
   notes: z.string().max(5000).optional().or(z.literal("")),
@@ -422,6 +431,11 @@ export const pdtpActivityAddSchema = z.object({
   validateScheduleDefinitionMode(value, ctx)
 })
 
+/** Un campo en blanco equivale a no enviarlo: el servidor lo completa. */
+function blankAsAbsent<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => typeof value === "string" && !value.trim() ? undefined : value, schema.optional())
+}
+
 const pdtpProgramActivitySourceSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("catalog"),
@@ -429,11 +443,11 @@ const pdtpProgramActivitySourceSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("new"),
-    code: z.string().trim().toUpperCase()
-      .regex(/^PDT-[A-Z0-9][A-Z0-9-]{2,116}[A-Z0-9]$/, "Usa el formato PDT-AREA-ACCION"),
+    code: blankAsAbsent(z.string().trim().toUpperCase()
+      .regex(/^PDT-[A-Z0-9][A-Z0-9-]{2,116}[A-Z0-9]$/, "Usa el formato PDT-AREA-ACCION")),
     title: z.string().trim().min(3, "El título debe tener al menos 3 caracteres").max(80),
-    description: z.string().trim().min(3, "La descripción es obligatoria").max(4000),
-    executionGuidance: z.string().trim().min(2, "La guía de ejecución es obligatoria").max(2000),
+    description: blankAsAbsent(z.string().trim().min(3, "La descripción es obligatoria").max(4000)),
+    executionGuidance: blankAsAbsent(z.string().trim().min(2, "La guía de ejecución es obligatoria").max(2000)),
   }),
 ])
 

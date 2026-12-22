@@ -295,6 +295,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/pdtp-lifecycle-instrument-gate.test.ts",
   // Configuración de actividad: cómo se acredita y cómo se mide (instrumento, evento, constancia; cobertura por personas).
   "lib/__tests__/pdtp-activity-accreditation-config.test.ts",
+  // Alta sólo con título (código generado), corrección de texto en borrador y aviso de actividades sin fechas.
+  "lib/__tests__/pdtp-activity-creation-texto.test.ts",
   "lib/__tests__/pdtp-approval-notices-pglite.test.ts",
   // Red de caracterización del rediseño "bandeja de habilitación": afirma el
   // conjunto exacto de (n, status) que emite la compuerta, que es lo que el

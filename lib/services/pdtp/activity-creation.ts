@@ -1,11 +1,12 @@
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm"
+import { and, asc, eq, isNull, like, or, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
-import { pdtpResponsibleCatalog, pdtpSheets } from "@/db/schema"
+import { pdtpCatalogActivities, pdtpResponsibleCatalog, pdtpSheets } from "@/db/schema"
+import { isUniqueViolation } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { addPdtpActivity, type PdtpActivityAddInput } from "./activities"
 import { historicalPdtpMeasurement } from "./activity-config-rules"
 import { createCatalogActivity, publishCatalogActivity } from "./catalog-activities"
-import { isUniqueViolation, resolveSheetForProgram } from "./helpers"
+import { resolveSheetForProgram } from "./helpers"
 import { linkPdtpInstrumentInTransaction, type PdtpLinkAccess } from "./instrument-links"
 import type { PdtpActivityAccreditationInput, PdtpLinkOperationResult } from "./instrument-links-contract"
 
@@ -16,10 +17,37 @@ function isTransactionHost(client: Client): client is DB {
 }
 
 export type PdtpActivityDefinitionInput = {
-  code: string
+  /** Ausente o vacío = se genera desde el título. */
+  code?: string
   title: string
-  description: string
-  executionGuidance: string
+  /** Ausente o vacía = el título. */
+  description?: string
+  /** Ausente o vacía = la descripción. */
+  executionGuidance?: string
+}
+
+const CODE_UNIQUE_INDEX = "pdtp_catalog_activities_code_unique"
+const GENERATED_CODE_ATTEMPTS = 5
+
+/** `PDT-` + el título sin tildes. Siempre cumple el formato del catálogo, con espacio para el sufijo. */
+export function pdtpCatalogCodeFromTitle(title: string): string {
+  const slug = title.normalize("NFKD").replace(/\p{M}/gu, "").toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-").replace(/^-+/, "").slice(0, 100).replace(/-+$/, "")
+  // El formato exige cuatro caracteres después de «PDT-».
+  if (!slug) return "PDT-ACTIVIDAD"
+  return `PDT-${slug.length < 4 ? `ACT-${slug}` : slug}`
+}
+
+async function nextFreeCatalogCode(title: string, client: Client): Promise<string> {
+  const base = pdtpCatalogCodeFromTitle(title)
+  // `base` sólo tiene letras, números y guiones: no hay comodines que escapar.
+  const rows = await client.select({ code: pdtpCatalogActivities.code }).from(pdtpCatalogActivities)
+    .where(like(pdtpCatalogActivities.code, `${base}%`))
+  const taken = new Set(rows.map((row) => row.code))
+  if (!taken.has(base)) return base
+  let suffix = 2
+  while (taken.has(`${base}-${suffix}`)) suffix += 1
+  return `${base}-${suffix}`
 }
 
 export type PdtpProgramActivityExecutionInput = Omit<
@@ -97,7 +125,7 @@ async function resolveResponsible(slug: string, client: Client) {
 function annualInput(
   programId: string,
   catalogActivityId: string,
-  definition: Pick<PdtpActivityDefinitionInput, "description" | "executionGuidance">,
+  definition: { description: string; executionGuidance: string },
   execution: PdtpProgramActivityExecutionInput,
   responsible: { slug: string; displayName: string },
   sheetCode: string,
@@ -150,6 +178,13 @@ export async function createPublishedCatalogActivityAndAddToProgram(
   actor: PdtpActivityCreationActor,
   client: Client = db,
 ): Promise<{ catalogActivityId: string; annualActivityId: string; code: string; link: PdtpLinkOperationResult | null }> {
+  const writtenCode = input.definition.code?.trim()
+  const title = input.definition.title.trim()
+  const description = input.definition.description?.trim() || title
+  // La guía admite menos texto que la descripción.
+  const executionGuidance = input.definition.executionGuidance?.trim() || description.slice(0, 2000).trim()
+  const content = { title, description, executionGuidance }
+
   const create = async (tx: Client) => {
     // Resolver todas las dependencias antes de la primera escritura mantiene el
     // error operativo cerca de su causa y evita trabajo que terminará en rollback.
@@ -157,12 +192,13 @@ export async function createPublishedCatalogActivityAndAddToProgram(
     const sheetCode = await resolveDefaultSheetCode(input.programId, input.execution.sheetCode, tx)
 
     const catalog = await createCatalogActivity({
-      ...input.definition,
+      ...content,
+      code: writtenCode || await nextFreeCatalogCode(title, tx),
       createdByUserId: actor.userId,
     }, tx)
     await publishCatalogActivity(catalog.id, tx)
     const annual = await addPdtpActivity(
-      annualInput(input.programId, catalog.id, input.definition, input.execution, responsible, sheetCode),
+      annualInput(input.programId, catalog.id, content, input.execution, responsible, sheetCode),
       actor.userId,
       tx,
       true,
@@ -182,11 +218,20 @@ export async function createPublishedCatalogActivityAndAddToProgram(
     return { catalogActivityId: catalog.id, annualActivityId: annual.id, code: catalog.code, link }
   }
 
-  try {
-    return await (isTransactionHost(client) ? client.transaction((tx) => create(tx)) : create(client))
-  } catch (error) {
-    if (isUniqueViolation(error)) throw new PdtpCatalogCodeConflictError()
-    throw error
+  // Sólo se reintenta si la transacción es nuestra: Postgres la deja abortada
+  // tras un choque, y con la de quien llama es él quien debe repetirla entera.
+  const attempts = !writtenCode && client === db ? GENERATED_CODE_ATTEMPTS : 1
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await (isTransactionHost(client) ? client.transaction((tx) => create(tx)) : create(client))
+    } catch (error) {
+      if (!isUniqueViolation(error, CODE_UNIQUE_INDEX)) throw error
+      if (writtenCode) throw new PdtpCatalogCodeConflictError()
+      // Nadie escribió el código: no se le puede pedir que lo corrija.
+      if (attempt >= attempts) {
+        throw new Error("Otra persona guardó al mismo tiempo una actividad con este título. Vuelve a guardar.")
+      }
+    }
   }
 }
 
