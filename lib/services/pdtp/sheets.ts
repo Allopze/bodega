@@ -191,6 +191,7 @@ export type PdtpSheetView = {
       week: number
       executedQuantity: number
       status: string
+      rejectionReason: string | null
       evidenceText: string | null
       evidenceUrl: string | null
       evidencePhotos: string[]
@@ -687,6 +688,7 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
           week: e.week,
           executedQuantity: e.executedQuantity,
           status: e.status,
+          rejectionReason: e.rejectionReason,
           evidenceText: e.evidenceText,
           evidenceUrl: e.evidenceUrl,
           evidencePhotos: Array.isArray(e.evidencePhotos) ? e.evidencePhotos : [],

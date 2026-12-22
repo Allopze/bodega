@@ -28,10 +28,11 @@ test.describe("PDTP — evaluación anual", () => {
 
       await conclusions.fill("Se cumplió el programa del año; queda reforzar la capacitación en terreno.")
       await page.getByRole("button", { name: /Firmar evaluación/ }).click()
+      await page.getByRole("button", { name: "Firmar 2024", exact: true }).click()
     }
 
     await expect(page.getByText(/Evaluación firmada/).first()).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole("textbox", { name: "Conclusiones" })).toHaveCount(0)
-    await expect(page.getByRole("link", { name: /Crear el programa 2025/ })).toBeVisible()
+    await expect(page.getByRole("link", { name: /(Crear|Abrir) el programa 2025/ })).toBeVisible()
   })
 })

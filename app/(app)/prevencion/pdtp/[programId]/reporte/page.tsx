@@ -6,17 +6,17 @@ import { requireAuth, can } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { getPdtpManagementReport, getPdtpProgram } from "@/lib/services/prevention-pdtp"
 import { listAccessiblePdtpProgramWorksites } from "@/lib/services/pdtp"
-import { resolveSelectedWorksiteId } from "../../pdtp-context"
+import { buildPdtpActivitiesHref, pdtpWorksiteNotice, resolveSelectedWorksiteId } from "../../pdtp-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
-import { pdtpActivityCountsLabel } from "@/lib/services/pdtp/management-report"
+import { getPdtpActivityIdsByNumber, pdtpActivityCountsLabel } from "@/lib/services/pdtp/management-report"
 import { Table, TableBody, TableCell, TableCellNum, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { PDTP_REPORT_ACTIVITY_STATUS_LABELS, pdtpReportActivityStatus, type PdtpReportActivityStatus } from "@/lib/prevention/pdtp"
-import { countOf } from "@/lib/utils"
+import { countOf, formatQty, MONTH_LABELS } from "@/lib/utils"
 import { ReporteGestionFilters } from "./reporte-gestion-filters"
 
 export const metadata: Metadata = { title: "Reporte de gestión PDTP" }
@@ -64,8 +64,8 @@ type PageProps = {
 export default async function PdtpManagementReportPage({ params, searchParams }: PageProps) {
   let session
   try { session = await requireAuth() }
-  catch { redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp/[programId]/reporte")}`) }
-  if (!can(session, "prevention:pdtp:view")) redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp/[programId]/reporte")}`)
+  catch { redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp")}`) }
+  if (!can(session, "prevention:pdtp:view")) redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp")}`)
 
   const [{ programId }, query] = await Promise.all([params, searchParams])
   const program = await getPdtpProgram(programId)
@@ -76,8 +76,11 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
   const worksites = await listAccessiblePdtpProgramWorksites(programId, worksiteIds)
   const selectedWorksiteId = resolveSelectedWorksiteId(query.faena, worksites)
 
-  const monthFrom = Number.parseInt(query.desde ?? "", 10)
-  const monthTo = Number.parseInt(query.hasta ?? "", 10)
+  let monthFrom = Number.parseInt(query.desde ?? "", 10)
+  let monthTo = Number.parseInt(query.hasta ?? "", 10)
+  // Un rango al revés dejaba todo «sin plan»: se ordena, igual que en el Excel.
+  const reversed = monthFrom > monthTo
+  if (reversed) [monthFrom, monthTo] = [monthTo, monthFrom]
   const activityNumber = Number.parseInt(query.actividad ?? "", 10)
   const status: "meets" | "deviates" | undefined = query.estado === "meets" || query.estado === "deviates" ? query.estado : undefined
   const filters = {
@@ -92,6 +95,17 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
     ? await getPdtpManagementReport({ programId, worksiteId: selectedWorksiteId, scope: worksiteIds, filters })
     : null
 
+  const worksiteName = worksites.find((worksite) => worksite.id === selectedWorksiteId)?.name
+  const worksiteNotice = pdtpWorksiteNotice(query.faena, selectedWorksiteId, worksites, worksiteIds)
+  const activityIds = report ? await getPdtpActivityIdsByNumber(programId) : new Map<number, string>()
+  const recordsHref = (activityNumber: number) => buildPdtpActivitiesHref({
+    programa: programId,
+    anio: report ? String(report.year) : undefined,
+    faena: selectedWorksiteId,
+    vista: "anual",
+    actividad: activityIds.get(activityNumber),
+  })
+
   const downloadParams = new URLSearchParams({ programId, ...(selectedWorksiteId ? { faena: selectedWorksiteId } : {}) })
   if (filters.responsibleSlug) downloadParams.set("responsable", filters.responsibleSlug)
   if (filters.activityNumber !== undefined) downloadParams.set("actividad", String(filters.activityNumber))
@@ -105,7 +119,7 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
         title="Reporte de gestión"
         // PREV-C05-C: el reporte mide una versión; tras una revisión v+1 se dice
         // cuál y qué semanas cubre.
-        description={`Avance, desviaciones y responsables por actividad, igual que en la descarga Excel.${report?.versionLabel ? ` Versión ${report.versionLabel}.` : ""}${report ? ` ${pdtpActivityCountsLabel(report.counts)}.` : ""}`}
+        description={`Avance, desviaciones y responsables por actividad, igual que en la descarga Excel.${worksiteName ? ` Faena ${worksiteName}.` : ""}${report?.versionLabel ? ` Versión ${report.versionLabel}.` : ""}${report ? ` ${pdtpActivityCountsLabel(report.counts)}.` : ""}`}
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
@@ -128,6 +142,8 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
         activityOptions={report?.activityOptions ?? []}
         current={{ faena: selectedWorksiteId, actividad: filters.activityNumber, responsable: filters.responsibleSlug, estado: filters.status, desde: filters.monthFrom, hasta: filters.monthTo }}
       />
+      {worksiteNotice && <p role="status" className="mt-2 text-sm text-[var(--color-text)]">{worksiteNotice}</p>}
+      {reversed && <p className="mt-2 text-sm text-[var(--color-text-muted)]">El rango estaba al revés: se muestra de {MONTH_LABELS[monthFrom - 1]} a {MONTH_LABELS[monthTo - 1]}.</p>}
 
       {!selectedWorksiteId ? (
         <EmptyState
@@ -159,17 +175,17 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
           {report.activities.map((row) => (
             <li key={row.activityNumber}>
               <ResponsiveDataListCard
-                title={row.activity}
+                title={<span className="line-clamp-3 whitespace-normal">{row.activity}</span>}
                 description={`Actividad ${row.activityNumber}`}
                 status={<ActivityStatusBadge status={pdtpReportActivityStatus(row)} />}
                 actions={
                   <Button asChild size="sm" variant="ghost" className="min-h-11">
-                    <Link href={`/prevencion/pdtp/${programId}?faena=${selectedWorksiteId}#registros-pdtp`}>Ver registros</Link>
+                    <Link href={recordsHref(row.activityNumber)} aria-label={`Ver registros de la actividad N°${row.activityNumber}`}>Ver registros</Link>
                   </Button>
                 }
               >
                 <ResponsiveDataListField label="Avance">
-                  {row.percent !== null ? `${Math.round(row.percent * 100)} %` : "—"} ({row.executed} de {row.planned})
+                  {row.percent !== null ? `${Math.round(row.percent * 100)} %` : "—"} ({formatQty(row.executed)} de {formatQty(row.planned)})
                   {row.peopleGoal && <span className="block text-xs text-[var(--color-text-muted)]">{peopleGoalLabel(row.peopleGoal)}</span>}
                 </ResponsiveDataListField>
                 <ResponsiveDataListField label="Responsables">{row.responsibles.join(", ") || "Sin responsable"}</ResponsiveDataListField>
@@ -221,7 +237,7 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
                   <TableCell className="max-w-xs text-xs text-[var(--color-text-muted)]">{row.responsibles.join(", ") || "Sin responsable"}</TableCell>
                   <TableCell>
                     <Button asChild size="sm" variant="ghost">
-                      <Link href={`/prevencion/pdtp/${programId}?faena=${selectedWorksiteId}#registros-pdtp`}>Ver registros</Link>
+                      <Link href={recordsHref(row.activityNumber)} aria-label={`Ver registros de la actividad N°${row.activityNumber}`}>Ver registros</Link>
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -234,7 +250,7 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
 
       {report && (
         <details className="mt-6 rounded-lg border border-[var(--color-border)] px-4 py-3">
-          <summary className="cursor-pointer text-sm font-medium text-[var(--color-text)]">Definición de indicadores</summary>
+          <summary className="cursor-pointer py-1 pointer-coarse:py-3.5 text-sm font-medium text-[var(--color-text)]">Definición de indicadores</summary>
           <dl className="mt-3 space-y-2 text-sm">
             {report.indicatorDefinitions.map((definition) => (
               <div key={definition.code}>

@@ -237,8 +237,15 @@ export const PDTP_RESPONSIBLE_KIND_LABELS: Record<PdtpResponsibleKind, string> =
   otro: "Otro",
 }
 
+// La carga inicial del catálogo (`responsible-catalog-2026.ts`) escribe estas dos claves. Van aparte
+// para que se lean en español sin ofrecerlas como opciones nuevas en el formulario.
+const PDTP_SEEDED_RESPONSIBLE_KIND_LABELS: Record<string, string> = {
+  rbac_role: "Rol del sistema",
+  worker_group: "Grupo de personas",
+}
+
 export function pdtpResponsibleKindLabel(kind: string): string {
-  return PDTP_RESPONSIBLE_KIND_LABELS[kind as PdtpResponsibleKind] ?? kind
+  return PDTP_RESPONSIBLE_KIND_LABELS[kind as PdtpResponsibleKind] ?? PDTP_SEEDED_RESPONSIBLE_KIND_LABELS[kind] ?? kind
 }
 
 /**

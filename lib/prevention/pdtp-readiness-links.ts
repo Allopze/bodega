@@ -136,6 +136,18 @@ export function programEditorLink(programId: string, n: number, seccion: "activi
   }
 }
 
+/**
+ * «Corregir» el contenido de una actividad en un borrador: `corregir` abre su formulario completo
+ * en la pestaña «Actividades» del editor (lo lee `actividades-tab.tsx`), que es donde se fijan el
+ * responsable y cómo se comprueba. «Editar» de las actividades anteriores no tiene esos campos.
+ */
+export function programFixLink(programId: string, n: number, activityId: string): PdtpReadinessLink {
+  return {
+    href: `/prevencion/pdtp/${encode(programId)}/editar?seccion=actividades&corregir=${encode(activityId)}#actividad-${n}`,
+    label: "Corregir",
+  }
+}
+
 /** La matriz de aplicabilidad, donde se declara el padrón por faena. */
 export function applicabilityLink(): PdtpReadinessLink {
   return { href: "/prevencion/pdtp/aplicabilidad", label: "Declarar el padrón" }

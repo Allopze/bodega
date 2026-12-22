@@ -124,6 +124,12 @@ export default async function PdtpLinkCenterPage({ params }: { params: Promise<{
           canManage={canManageProgram}
           canLinkAllWorksites={linkScope === "all"}
           manageHint={canManageProgram ? null : "Pídeselo a quien administra el programa."}
+          programStatus={program.status}
+          // Lo mismo que exige la página de constancias para registrar una.
+          canRecordManual={can(session, "prevention:constancias:view")
+            && (can(session, "prevention:pdtp:execute") || can(session, "prevention:constancias:execute"))}
+          blockingStatus={Object.fromEntries(report.groups.flatMap((group) =>
+            group.blocks ? group.issues.map((issue) => [issue.activityId, issue.status]) : []))}
           problemRows={problemRows}
           total={report.total}
           ready={report.ready}

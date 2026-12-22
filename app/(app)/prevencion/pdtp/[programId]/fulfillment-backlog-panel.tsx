@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { Callout } from "@/components/ui/callout"
 import { Card } from "@/components/ui/card"
 import { MetaBadge } from "@/components/states/state-badge"
 import { countPdtpFulfillmentBacklog } from "@/lib/services/pdtp/backlog"
@@ -37,8 +38,6 @@ function hasVisibleBacklog(backlog: FulfillmentBacklog) {
   return backlog.pending > 0
     || backlog.errored > 0
     || backlog.rejected > 0
-    || backlog.digestDrift
-    || backlog.digestVerificationUnavailable
 }
 
 export function BacklogStatusList({ backlog }: { backlog: FulfillmentBacklog }) {
@@ -80,35 +79,32 @@ export function BacklogStatusList({ backlog }: { backlog: FulfillmentBacklog }) 
           </span>
         </div>
       )}
-      {backlog.digestDrift && (
-        <div className="flex items-center gap-2">
-          <MetaBadge meta={{ label: "1", variant: "warning" }} dot />
-          <span className="text-sm text-[var(--color-text-muted)]">
-            el contenido vigente ya no coincide con lo firmado
-          </span>
-        </div>
-      )}
-      {backlog.digestVerificationUnavailable && (
-        <div className="flex items-center gap-2">
-          <MetaBadge meta={{ label: "1", variant: "warning" }} dot />
-          <span className="text-sm text-[var(--color-text-muted)]">
-            la huella firmada no se puede verificar con seguridad
-          </span>
-        </div>
-      )}
     </div>
+  )
+}
+
+/**
+ * El programa vigente ya no es el que se firmó. Iba dentro de «Registros que no
+ * cuentan», como «1 el contenido vigente ya no coincide…»: no es un registro y
+ * no decía qué hacer.
+ */
+export function SignedContentNotice({ backlog, canCreateRevision }: { backlog: Pick<FulfillmentBacklog, "digestDrift" | "digestVerificationUnavailable">; canCreateRevision: boolean }) {
+  if (!backlog.digestDrift && !backlog.digestVerificationUnavailable) return null
+  return (
+    <Callout tone="warning" title={backlog.digestDrift ? "El programa cambió después de firmarse" : "No se puede comprobar la firma del programa"}>
+      {backlog.digestDrift
+        ? "Lo que está vigente no es igual a lo que se firmó."
+        : "Se firmó con un formato anterior que la plataforma ya no puede comparar."}
+      {canCreateRevision
+        ? " Crea una revisión para volver a firmarlo."
+        : " Pide a quien administra el programa que cree una revisión."}
+    </Callout>
   )
 }
 
 export function BacklogDetails({ backlog, context }: { backlog: FulfillmentBacklog; context?: UnaccreditedContext }) {
   return (
     <>
-      {backlog.digestVerificationMessage && (
-        <p className="mt-2 text-xs text-[var(--color-text-subtle)]">
-          {backlog.digestVerificationMessage}
-        </p>
-      )}
-
       {backlog.recentRejected.length > 0 && (
         <ul className="mt-3 space-y-2 text-xs text-[var(--color-text-subtle)]">
           {backlog.recentRejected.map((event) => {
@@ -164,9 +160,12 @@ export async function FulfillmentBacklogPanel({ programId, worksiteIds, backlog:
   // `pending` y `error`, así que un hecho que la plataforma decidió no
   // acreditar —fecha retroactiva fuera del año del programa, actividad
   // excluida de la faena, número inexistente— no aparecía en ninguna pantalla.
-  if (!hasVisibleBacklog(backlog)) return null
+  const signedContent = <SignedContentNotice backlog={backlog} canCreateRevision={Boolean(context?.canManageProgram)} />
+  if (!hasVisibleBacklog(backlog)) return signedContent
 
   return (
+    <>
+    {signedContent}
     <Card as="section" className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-[var(--color-text)]">Registros que no cuentan en el programa</h2>
@@ -175,5 +174,6 @@ export async function FulfillmentBacklogPanel({ programId, worksiteIds, backlog:
       <BacklogStatusList backlog={backlog} />
       <BacklogDetails backlog={backlog} context={context} />
     </Card>
+    </>
   )
 }

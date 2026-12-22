@@ -255,9 +255,9 @@ const TopBarInner = React.memo(function TopBarInner({
                     1.55 del cuerpo: con la descripción debajo, el bloque de
                     dos líneas cabe en el `min-h` del header sin estirarlo.
                     El `max-w` cubre el caso patológico de un título larguísimo.
-                    Entre 1024 y 1279 px la barra lateral, los botones y el chip pueden
-                    dejarle 128 px: ahí usa una segunda línea antes que «…» (F136). */}
-                <p title={header.title} className="max-w-[min(36rem,100%)] break-words max-xl:line-clamp-2 xl:truncate font-display text-lg font-semibold leading-snug text-(--color-text)">
+                    La barra lateral, los botones y el chip pueden dejarle poco ancho (128 px a
+                    1024, 240 a 1366): usa una segunda línea antes que «…» (F136, F139). */}
+                <p title={header.title} className="max-w-[min(36rem,100%)] break-words line-clamp-2 font-display text-lg font-semibold leading-snug text-(--color-text)">
                   {header.title}
                 </p>
                 {/* Va debajo del título y no a su lado (auditoría UX-11,

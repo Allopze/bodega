@@ -68,6 +68,31 @@ describe("MiperCoverageCard", () => {
     expect(screen.getByText("Completa")).toBeInTheDocument()
   })
 
+  it("sin riesgos exigidos no presume cobertura: dice que no hay nada que vincular", () => {
+    render(<MiperCoverageCard rows={[{ ...partial, required: 0, covered: 0, uncovered: [] }]} activities={activities} canManage canLink />)
+    expect(screen.getByText(/no tiene riesgos Importantes ni Intolerables/)).toBeInTheDocument()
+    expect(screen.queryByText("Completa")).toBeNull()
+    expect(screen.queryByText(/Todos los riesgos exigidos/)).toBeNull()
+  })
+
+  it("pliega las faenas sin nada que hacer y deja a la vista la que tiene brechas o plazo", () => {
+    const done = { ...partial, covered: 3, uncovered: [] }
+    render(<MiperCoverageCard
+      rows={[partial, { ...done, worksiteId: "ws-2", worksiteName: "Faena Dos", matrixId: "m-2" }, { ...done, worksiteId: "ws-3", worksiteName: "Faena Tres", matrixId: "m-3" }, { ...done, worksiteId: "ws-4", worksiteName: "Faena Cuatro", matrixId: "m-4" }]}
+      clocks={[
+        { ...clock, obligationId: "o3", worksiteId: "ws-3", matrixId: "m-3" },
+        { ...clock, obligationId: "o4", worksiteId: "ws-4", matrixId: "m-4", status: "addressed" },
+      ]}
+      activities={activities} canManage canLink
+    />)
+    const folded = screen.getByText("Ver las 2 faenas sin pendientes").closest("details")!
+    expect(folded.open).toBe(false)
+    expect(within(folded).getByText("Faena Dos")).toBeInTheDocument()
+    expect(within(folded).getByText("Faena Cuatro")).toBeInTheDocument()
+    expect(folded).not.toContainElement(screen.getByText("Faena Uno"))
+    expect(folded).not.toContainElement(screen.getByText("Faena Tres"))
+  })
+
   it("sin permiso de gestión o con el programa en revisión no ofrece «Vincular»", () => {
     const { rerender } = render(<MiperCoverageCard rows={[partial]} activities={activities} canManage={false} canLink />)
     expect(screen.queryByRole("button", { name: "Vincular" })).not.toBeInTheDocument()

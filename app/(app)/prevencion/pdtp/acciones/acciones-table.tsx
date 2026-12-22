@@ -13,15 +13,16 @@ import {
 } from "@/components/ui/select"
 import type { listActionsByProgram } from "@/lib/services/prevention-pdtp"
 import { PDTP_ACTION_STATUS_LABELS, pdtpActionStatusVariant, pdtpPriorityPresentation } from "@/lib/prevention/pdtp"
-import { formatDateSafe } from "@/lib/utils"
+import { formatDate, formatDateSafe } from "@/lib/utils"
 
 type ActionRow = Awaited<ReturnType<typeof listActionsByProgram>>[number]
 
 // Orden y rótulos del Anexo 15 ("Seguimiento y Control de Inspecciones /
-// Observaciones"): N° · Fecha · AREA · Desviación Detectada · Medidas
+// Observaciones"): Fecha · AREA · Desviación Detectada · Medidas
 // Correctivas · Responsable Mejora · Fecha Ejecución MC · Status.
+// Sin la columna N°: `item.n` numera dentro de cada ejecución (casi siempre 1);
+// el número que se reconoce es el de la actividad, y va en «Actividad».
 const COLUMNS = [
-  { key: "n", label: "N°", width: "w-12" },
   { key: "fecha", label: "Fecha", width: "w-28" },
   { key: "hallazgo", label: "Hallazgo" },
   { key: "accion", label: "Medidas correctivas" },
@@ -64,9 +65,10 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Select value={filters.estado ?? "__all"} onValueChange={(v) => updateFilter("estado", v === "__all" ? null : v)}>
-          <SelectTrigger aria-label="Filtrar por estado" className="w-40"><SelectValue placeholder="Estado" /></SelectTrigger>
+          <SelectTrigger aria-label="Filtrar por estado" className="w-44"><SelectValue placeholder="Estado" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="__all">Todos los estados</SelectItem>
+            <SelectItem value="abiertas">Sin completar</SelectItem>
             {Object.entries(PDTP_ACTION_STATUS_LABELS).map(([value, label]) => (
               <SelectItem key={value} value={value}>{label}</SelectItem>
             ))}
@@ -94,7 +96,7 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
         </Select>
 
         <Select value={filters.soloVencidas ? "1" : "0"} onValueChange={(v) => updateFilter("vencidas", v === "1" ? "1" : null)}>
-          <SelectTrigger aria-label="Filtrar por vencimiento" className="w-48"><SelectValue placeholder="Vencimiento" /></SelectTrigger>
+          <SelectTrigger aria-label="Filtrar por vencimiento" className="w-52"><SelectValue placeholder="Vencimiento" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="0">Cualquier vencimiento</SelectItem>
             <SelectItem value="1">Solo vencidas</SelectItem>
@@ -110,16 +112,18 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
         columns={COLUMNS}
         rows={rows}
         searchKeys={["hallazgo", "accion", "responsable", "activity", "worksite"]}
+        explainEmptySearch
         emptyTitle="Sin acciones"
-        emptyDescription="No hay acciones correctivas que coincidan con los filtros."
+        emptyDescription={filters.estado || filters.prioridad || filters.worksiteId || filters.soloVencidas
+          ? "No hay acciones correctivas que coincidan con los filtros."
+          : "Todavía no hay acciones por hallazgo en este programa. Se agregan desde la verificación de una actividad."}
         renderRow={(item) => {
           return (
             <TableRow key={item.id}>
-              <TableCell className="text-(--color-text-muted)">{item.n}</TableCell>
-              <TableCell className="tabular-nums text-xs text-(--color-text-muted)">
+              <TableCell nowrap className="text-xs text-(--color-text-muted)">
                 {formatDateSafe(item.createdAt)}
               </TableCell>
-              <TableCell>
+              <TableCell className="min-w-[12rem]">
                 <Link
                   href={`/prevencion/pdtp/${programId}/ejecucion/${item.executionId}`}
                   className="font-medium text-(--color-text) hover:underline"
@@ -127,13 +131,13 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
                   {item.hallazgo}
                 </Link>
               </TableCell>
-              <TableCell title={item.accion} className="max-w-64 truncate text-xs text-(--color-text-muted)">
-                {item.accion}
+              <TableCell title={item.accion} className="min-w-[10rem] max-w-64 text-xs text-(--color-text-muted)">
+                <span className="line-clamp-3">{item.accion}</span>
               </TableCell>
-              <TableCell className="text-xs text-(--color-text-muted)">{item.activity}</TableCell>
+              <TableCell title={item.activity} className="min-w-[10rem] text-xs text-(--color-text-muted)"><span className="line-clamp-3">{item.activity}</span></TableCell>
               <TableCell className="text-xs text-(--color-text-muted)">{item.worksite}</TableCell>
               <TableCell>{item.responsable}</TableCell>
-              <TableCell className="tabular-nums">{item.plazo}</TableCell>
+              <TableCell nowrap>{formatDate(item.plazo)}</TableCell>
               <TableCell><PriorityBadge {...pdtpPriorityPresentation(item.prioridad)} /></TableCell>
               <TableCell>
                 <MetaBadge meta={{ label: `${item.vencida ? "Vencida" : PDTP_ACTION_STATUS_LABELS[item.estado as keyof typeof PDTP_ACTION_STATUS_LABELS] ?? item.estado}`, variant: pdtpActionStatusVariant(item.estado, item.vencida) }} />
@@ -151,13 +155,13 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
               className="block rounded-[var(--radius-lg)] border border-(--color-border) bg-(--color-surface) p-4 transition-colors duration-(--duration-fast) hover:bg-(--color-primary-tint)"
             >
               <div className="flex items-start justify-between gap-3">
-                <p title={item.hallazgo} className="min-w-0 flex-1 truncate text-sm font-medium text-(--color-text)">{item.hallazgo}</p>
+                <p title={item.hallazgo} className="line-clamp-3 min-w-0 flex-1 text-sm font-medium text-(--color-text)">{item.hallazgo}</p>
                 <MetaBadge meta={{ label: `${item.vencida ? "Vencida" : PDTP_ACTION_STATUS_LABELS[item.estado as keyof typeof PDTP_ACTION_STATUS_LABELS] ?? item.estado}`, variant: pdtpActionStatusVariant(item.estado, item.vencida) }} />
               </div>
-              <p title={item.activity} className="mt-0.5 truncate text-xs text-(--color-text-muted)">{item.activity}</p>
+              <p title={item.activity} className="mt-0.5 line-clamp-2 text-xs text-(--color-text-muted)">{item.activity}</p>
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
                 <dt className="text-(--color-text-subtle)">Plazo</dt>
-                <dd className="text-right font-mono tabular-nums text-(--color-text)">{item.plazo}</dd>
+                <dd className="text-right font-mono tabular-nums text-(--color-text)">{formatDate(item.plazo)}</dd>
                 <dt className="text-(--color-text-subtle)">Responsable</dt>
                 <dd className="truncate text-right text-(--color-text)">{item.responsable}</dd>
                 <dt className="text-(--color-text-subtle)">Faena</dt>

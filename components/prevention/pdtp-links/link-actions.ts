@@ -83,8 +83,9 @@ export function needsAttention(overview: PdtpActivityLinkOverview, options: Pdtp
  * - `canFix`: corregir la configuración de la actividad (administrar el programa).
  * - `canEnable`: habilitar el instrumento: el permiso del módulo del instrumento, el mismo con que
  *   «Problemas» ofrece su remedio.
+ * - `canRecordManual`: registrar la constancia: programa activo y los permisos de Constancias.
  */
-export type PdtpActionPermissions = { canLink?: boolean; canFix?: boolean; canEnable?: boolean }
+export type PdtpActionPermissions = { canLink?: boolean; canFix?: boolean; canEnable?: boolean; canRecordManual?: boolean }
 
 /**
  * Si la persona puede resolver esta acción. Una que no puede no se ofrece como botón (queda el
@@ -97,6 +98,6 @@ export function canTakeAction(action: PdtpPrimaryAction, permissions: PdtpAction
     case "link": return permissions.canLink !== false
     case "fix": return permissions.canFix !== false
     case "enable": return permissions.canEnable !== false
-    case "manual": return true
+    case "manual": return permissions.canRecordManual !== false
   }
 }

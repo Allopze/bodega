@@ -57,7 +57,7 @@ describe("hechos sin acreditar (PRG-11/19)", () => {
   })
 
   it("programa activo: la acción pasa por una revisión v+1", () => {
-    expect(explainUnaccreditedFact(reasons[0]!, ctx).action).toMatch(/Crear revisión v\+1/)
+    expect(explainUnaccreditedFact(reasons[0]!, ctx).action).toMatch(/Crear revisión/)
   })
 })
 

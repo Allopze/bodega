@@ -1,4 +1,3 @@
-import { Card } from "@/components/ui/card"
 import type { Metadata } from "next"
 import { EXPORT_ICON } from "@/components/ui/export-button"
 import Link from "next/link"
@@ -39,13 +38,13 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { EmptyState } from "@/components/ui/empty-state"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { ChartBar, ClipboardText, ListChecks, LockKey, PencilSimple, Plus, Wrench } from "@phosphor-icons/react/dist/ssr"
-import { MONTH_LABELS, chileDateParts, countOf, formatDate, formatDateSafe } from "@/lib/utils"
+import { cn, MONTH_NAMES, chileDateParts, countOf, formatDate, formatDateSafe } from "@/lib/utils"
 import { PdtpSheetTable } from "../pdtp-sheet-table"
 import { PdtpSheetPicker, PdtpViewToggle, PdtpWorksitePicker } from "../pdtp-sheet-table-ui"
 import { PdtpIndicatorsPanel } from "../pdtp-indicators-panel"
 import { PdtpImportExcelDialog } from "../pdtp-import-excel-dialog"
 import { countPdtpFulfillmentBacklog } from "@/lib/services/pdtp/backlog"
-import { buildPdtpProgramHref, resolveSelectedWorksiteId, withYearCloseDeactivatedWorksites } from "../pdtp-context"
+import { buildPdtpProgramHref, parsePdtpCloseMonth, resolveSelectedWorksiteId, withYearCloseDeactivatedWorksites } from "../pdtp-context"
 import type { PdtpActivityStatusFilter } from "@/lib/services/pdtp/period"
 import { pdtpChangeLogCategory } from "@/lib/services/pdtp/change-log-labels"
 import { CoverageSummaryCard } from "./coverage-summary-card"
@@ -54,6 +53,7 @@ import { FulfillmentBacklogPanel, shouldOfferPdtpRevision } from "./fulfillment-
 import { ProgramLifecycleControls } from "./program-lifecycle-controls"
 import { ReconcileDeclaredActorButton } from "./reconcile-declared-actor-button"
 import { AwaitingApprovalNotice } from "./awaiting-approval-notice"
+import { CloseBlockerList } from "./close-blocker-list"
 import { PdtpPeriodCloseButton, type PdtpCloseExpertStatus } from "./period-close-button"
 import { ProgramMoreMenu } from "./program-more-menu"
 import { ProgramVersionHistoryCard } from "./program-version-history"
@@ -65,7 +65,7 @@ import { programDiffusionGaps } from "@/lib/prevention/pdtp/program-diffusion"
 import { WhoCanApprove } from "@/components/prevention/who-can-approve"
 import { getActiveExpert } from "@/lib/services/prevention-experts"
 import { countPendingPdtpExecutions } from "@/lib/services/pdtp/executions"
-import { getPdtpPeriodCloseBlockers } from "@/lib/services/pdtp/period-closures"
+import { getPdtpPeriodCloseBlockers, isPdtpPeriodAlreadyClosed, pdtpPeriodClosureId } from "@/lib/services/pdtp/period-closures"
 import { listPdtpProgramVersionHistory } from "@/lib/services/pdtp/program-history"
 import { buildPdtpChangeLogView } from "@/lib/services/pdtp/change-log-view"
 import { PDTP_EXPERT_REGISTRY_HREF, PDTP_NO_EXPERT_NOTICE } from "@/lib/services/pdtp/period-closure-notice"
@@ -76,7 +76,7 @@ const RE36_DOWNLOAD_NAME = "Descargar RE-36 (formato de programa de trabajo prev
 
 type PdtpPageProps = {
   params: Promise<{ programId: string }>
-  searchParams: Promise<{ hoja?: string | string[]; faena?: string | string[]; vista?: string | string[]; anio?: string | string[]; estado?: string | string[]; overrideError?: string | string[]; overrideNotice?: string | string[]; cambios?: string | string[]; eventos?: string | string[] }>
+  searchParams: Promise<{ hoja?: string | string[]; faena?: string | string[]; vista?: string | string[]; anio?: string | string[]; estado?: string | string[]; overrideError?: string | string[]; overrideNotice?: string | string[]; cambios?: string | string[]; eventos?: string | string[]; cerrarMes?: string | string[] }>
 }
 
 export default async function PdtpDetailPage({ params, searchParams }: PdtpPageProps) {
@@ -88,7 +88,6 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
   const { programId } = await params
   const program = await getPdtpProgram(programId)
   if (!program) notFound()
-  const sourceProgram = program.sourceProgramId ? await getPdtpProgram(program.sourceProgramId) : null
 
   // Vistas reales del programa (plantillas globales + copias program-scoped,
   // dedupe por código con la copia program-scoped ganando). No asumen las
@@ -190,6 +189,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
 
   const canApprove = can(session, "prevention:pdtp:approve")
   const canClosePeriod = can(session, "prevention:pdtp:close_period")
+  // Los mismos permisos que exige /prevencion/departamento.
+  const canOpenExpertRegistry = can(session, "prevention:cphs:view") || can(session, "prevention:department:manage")
   // PREV-C05-B (D24): una versión reemplazada por una revisión sigue
   // admitiendo, en sus propias semanas, registros tardíos, aprobaciones,
   // desvíos y cierres de mes. La página lo dice y ofrece el cierre.
@@ -200,15 +201,16 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
   const canOfferClose = canClosePeriod && Boolean(selectedWorksiteId) && (program.status === "active" || acceptsLateWork)
 
   // PRG-06: quién firma el informe mensual (experto vigente, art. 52 N°15 DS 44).
-  // PRG-13: lo que impide cerrar el mes por defecto (el anterior), a la vista
+  // PRG-13: lo que impide cerrar el mes (el anterior, o el que pide la URL), a la vista
   // en la ficha antes de abrir el diálogo. PRG-17: conteo de actividades con la
   // misma función que el reporte de gestión. PRG-18: versiones y firmas.
   const closeNow = chileDateParts(new Date())
-  const defaultCloseMonth = closeNow.month === 1 ? 12 : closeNow.month - 1
+  const requestedCloseMonth = parsePdtpCloseMonth(query.cerrarMes)
+  const closeMonth = requestedCloseMonth ?? (closeNow.month === 1 ? 12 : closeNow.month - 1)
   const [expert, closeBlockers, programCounters, versionHistory, awaitingApproval] = await Promise.all([
     canOfferClose ? getActiveExpert() : Promise.resolve(null),
     canOfferClose && selectedWorksiteId
-      ? getPdtpPeriodCloseBlockers({ programId, worksiteId: selectedWorksiteId, year: program.year, month: defaultCloseMonth })
+      ? getPdtpPeriodCloseBlockers({ programId, worksiteId: selectedWorksiteId, year: program.year, month: closeMonth })
       : Promise.resolve([]),
     getPdtpProgramCounters(programId),
     listPdtpProgramVersionHistory(programId),
@@ -276,6 +278,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
   // aprueba el programa: el padrón nombra personas y no es para cualquiera que
   // pueda ver la planilla.
   const diffusionStatus = canApprove ? await getPdtpProgramDiffusionStatus(programId) : null
+  // Con la faena elegida, la bandeja abre lo mismo que cuenta el aviso.
+  const approvalsHref = `/prevencion/pdtp/aprobaciones?programId=${programId}${selectedWorksiteId ? `&faena=${selectedWorksiteId}` : ""}`
   const exportPlanoHref = `${exportBaseHref}&formato=plano`
 
   return (
@@ -295,7 +299,9 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           // Tope de ancho: en la barra, los botones en una sola línea reclaman todo el
           // espacio y el título queda en su mínimo aunque después envuelvan (F127).
           // Entre 1024 y 1279 px el tope es menor: el nombre del programa lo escribe la persona (F136).
-          <div className="flex max-w-xl flex-wrap items-center gap-1.5 lg:max-w-xs lg:justify-end xl:max-w-xl">
+          // Quien no administra el programa tiene menos botones y la barra le muestra además «Tu faena»:
+          // con el mismo tope sobraba hueco y el título y las migas quedaban cortados.
+          <div className={cn("flex max-w-xl flex-wrap items-center gap-1.5 lg:max-w-xs lg:justify-end 2xl:max-w-xl", canManageProgram ? "xl:max-w-sm" : "lg:max-w-[11.5rem] xl:max-w-[17rem]")}>
             {showRevisionCta && <CreatePdtpRevisionButton sourceProgramId={programId} />}
             {canManageProgram && program.status === "draft" && (
               <Button asChild size="sm">
@@ -332,8 +338,12 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                 programId={programId}
                 worksiteId={selectedWorksiteId}
                 year={program.year}
+                initialMonth={closeMonth}
+                initialOpen={requestedCloseMonth !== null && !isPdtpPeriodAlreadyClosed(closeBlockers)}
                 expert={closeExpertStatus}
                 initialBlockers={closeBlockers}
+                canApprove={canApprove}
+                canOpenExpertRegistry={canOpenExpertRegistry}
               />
             )}
             {/* PRG-15: los dos exportes que se entregan al fiscalizador van a la
@@ -353,7 +363,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
               <a
                 href={`/api/prevencion/pdtp/expediente-auditor?programId=${programId}&faena=${selectedWorksiteId}`}
                 download
-                className={buttonVariants({ variant: "secondary", size: "sm" })}
+                // Bajo 1280 px va en «⋯»: en la barra dejaba el nombre del programa en una línea y media.
+                className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "hidden xl:inline-flex")}
               >
                 <EXPORT_ICON size={14} aria-hidden />
                 Descargar para fiscalización (Excel)
@@ -362,10 +373,18 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             <ProgramMoreMenu
               importExcel={canManageProgram && program.status === "active" ? { programId, visibleWorksites: worksites } : undefined}
             >
+              {selectedWorksiteId && (
+                <DropdownMenuItem asChild className="xl:hidden">
+                  <a href={`/api/prevencion/pdtp/expediente-auditor?programId=${programId}&faena=${selectedWorksiteId}`} download className="flex items-center gap-2">
+                    <EXPORT_ICON size={14} aria-hidden />
+                    Descargar para fiscalización (Excel)
+                  </a>
+                </DropdownMenuItem>
+              )}
               {/* Cuando hay ejecuciones esperando, la página lo avisa con su enlace (PRG-12). */}
               {canApprove && (
                 <DropdownMenuItem asChild>
-                  <Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`} className="flex items-center gap-2">
+                  <Link href={approvalsHref} className="flex items-center gap-2">
                     <ListChecks size={14} />
                     Aprobar ejecuciones
                   </Link>
@@ -430,22 +449,21 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
       />
 
       <div className="space-y-4">
-        {canOfferClose && closeBlockers.length > 0 && (
-          <Callout tone="warning" role="alert" title={`Falta resolver antes de cerrar ${MONTH_LABELS[defaultCloseMonth - 1] ?? "el mes"}`}>
-            <ul className="space-y-1">
-              {closeBlockers.map((blocker) => (
-                <li key={blocker.key} className="flex flex-wrap items-baseline gap-x-2">
-                  <span>{blocker.message}</span>
-                  {blocker.href && <Link href={blocker.href} className="font-medium underline">{blocker.actionLabel ?? "Resolver"}</Link>}
-                </li>
-              ))}
-            </ul>
+        {canOfferClose && selectedWorksiteId && isPdtpPeriodAlreadyClosed(closeBlockers) ? (
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-[var(--color-text-muted)]">
+            <span>El mes de {MONTH_NAMES[closeMonth - 1]} ya está cerrado en esta faena.</span>
+            <Link href={`/prevencion/pdtp/${programId}/cierres/${pdtpPeriodClosureId(programId, selectedWorksiteId, program.year, closeMonth)}`} className="inline-flex min-h-6 items-center font-medium underline pointer-coarse:min-h-11">Ver informe</Link>
+          </p>
+        ) : canOfferClose && closeBlockers.length > 0 && (
+          <Callout tone="warning" role="alert" title={`Falta resolver antes de cerrar ${MONTH_NAMES[closeMonth - 1] ?? "el mes"}`}>
+            <CloseBlockerList blockers={closeBlockers} canApprove={canApprove} />
           </Callout>
         )}
         {canOfferClose && closeExpertStatus?.kind === "none" && (
           <Callout tone="info">
-            {PDTP_NO_EXPERT_NOTICE}.{" "}
-            <Link href={PDTP_EXPERT_REGISTRY_HREF} className="font-medium underline">Ir al Departamento de Prevención</Link>
+            {canOpenExpertRegistry
+              ? <>{PDTP_NO_EXPERT_NOTICE}. <Link href={PDTP_EXPERT_REGISTRY_HREF} className="font-medium underline">Ir al Departamento de Prevención</Link></>
+              : "Sin experto registrado. Pide a Prevención que lo registre."}
           </Callout>
         )}
         {versionWindow?.successor && (
@@ -455,22 +473,13 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             Esta versión sigue admitiendo registros tardíos, aprobaciones, desvíos y cierres de sus propias semanas; lo posterior se registra en la versión vigente.
           </Callout>
         )}
-        {sourceProgram && (
-          <Card as="section" className="px-4 py-3">
-            <p className="text-eyebrow">Linaje de revisión</p>
-            <p className="mt-1 text-sm text-[var(--color-text)]">
-              <Link className="font-medium text-[var(--color-primary-ink)] hover:underline" href={`/prevencion/pdtp/${sourceProgram.id}`}>v{sourceProgram.version}</Link>
-              {" → "}v{program.version}. La evidencia y las firmas de v{sourceProgram.version} permanecen en su versión de origen.
-            </p>
-          </Card>
-        )}
         {hasUndeclaredActiveScope && (
           <section className="rounded-xl border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] px-4 py-3" role="alert">
             <p className="text-sm font-semibold text-[var(--color-warning-ink)]">Alcance de faenas no declarado</p>
             <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-              Esta versión activa no tiene faenas asignadas ni declara alcance corporativo. No recibirá nuevas acreditaciones hasta que una revisión v+1 defina su cobertura.
+              Esta versión activa no tiene faenas asignadas ni declara alcance corporativo. No recibirá nuevas acreditaciones hasta que una revisión defina su cobertura.
             </p>
-            {!canManageProgram && <p className="mt-3 text-xs text-[var(--color-text-subtle)]">Solicita a quien administra el programa que cree la revisión v+1.</p>}
+            {!canManageProgram && <p className="mt-3 text-xs text-[var(--color-text-subtle)]">Solicita a quien administra el programa que cree la revisión.</p>}
           </section>
         )}
         {/* Program lifecycle status block, con la metadata del documento importado plegada dentro.
@@ -515,7 +524,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
         <AwaitingApprovalNotice
           count={awaitingApproval}
           reach={selectedWorksiteId ? "worksite" : worksiteIds === "all" ? "all" : "own"}
-          approveHref={canApprove ? `/prevencion/pdtp/aprobaciones?programId=${programId}` : null}
+          approveHref={canApprove ? approvalsHref : null}
           canChooseWorksite={worksites.length > 1}
         >
           {selectedWorksiteId && (
@@ -524,6 +533,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
               permission="prevention:pdtp:approve"
               worksiteId={selectedWorksiteId}
               currentUserId={session.user.id}
+              viewerCanApprove={canApprove}
               subject="estas ejecuciones"
             />
           )}
@@ -536,8 +546,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           canManage={canManageProgram}
           canLink={program.status !== "in_review" && program.status !== "closed" && program.status !== "archived"}
         />
-        <CoverageSummaryCard report={coverageReport} programId={programId} programStatus={program.status} />
-        {diffusionStatus && <ProgramDiffusionCard status={diffusionStatus} canManageUsers={can(session, "admin:users")} />}
+        <CoverageSummaryCard report={coverageReport} programId={programId} programStatus={program.status} canResolve={canManageProgram} />
+        {diffusionStatus && <ProgramDiffusionCard status={diffusionStatus} canManageUsers={can(session, "admin:users")} canRecord={!["draft", "rejected", "archived"].includes(program.status)} />}
         <FulfillmentBacklogPanel
           programId={programId}
           worksiteIds={backlogWorksiteIds}
@@ -589,7 +599,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             tone="warning"
             title="Selecciona una faena para ver ejecución y cumplimiento"
             description="El programa se calcula por faena, por eso las actividades y métricas no se mezclan entre contratos."
-            action={<div className="flex flex-wrap gap-2">{worksites.map((worksite) => <Button key={worksite.id} asChild size="sm"><Link href={`/prevencion/pdtp/${programId}?hoja=${sheetCode}&faena=${worksite.id}&vista=${viewMode}`}>{worksite.name}</Link></Button>)}</div>}
+            action={<div className="flex flex-wrap gap-2">{worksites.map((worksite) => <Button key={worksite.id} asChild size="sm" variant="secondary"><Link href={`/prevencion/pdtp/${programId}?hoja=${sheetCode}&faena=${worksite.id}&vista=${viewMode}`}>{worksite.name}</Link></Button>)}</div>}
           />
         ) : view ? (
           <div id="registros-pdtp" className="scroll-mt-4">
@@ -726,7 +736,7 @@ async function PdtpChangeLogSection({ programId, query }: { programId: string; q
     <div id="control-de-cambios" className="scroll-mt-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3">
         <h3 className="text-sm font-semibold text-[var(--color-text)]">Control de cambios</h3>
-        <Link href={`${toggleHref}#control-de-cambios`} className="text-xs font-medium text-[var(--color-primary-ink)] underline">
+        <Link href={`${toggleHref}#control-de-cambios`} className="inline-flex min-h-6 items-center text-xs font-medium text-[var(--color-primary-ink)] underline pointer-coarse:min-h-11">
           {includeOperational ? "Ver sólo cambios del programa" : "Ver también eventos operativos"}
         </Link>
       </div>

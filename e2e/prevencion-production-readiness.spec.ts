@@ -135,9 +135,9 @@ test.describe.serial("PDTP — aprobación de una integración sin evidencia ver
     await login(page)
     await page.goto("/prevencion/pdtp/aprobaciones")
     await page.waitForLoadState("networkidle").catch(() => undefined)
-    // Otro spec puede tener pendiente la misma semana: se busca en la fila de esta actividad.
-    await page.getByRole("row").filter({ hasText: ACTIVITY_NAME })
-      .getByRole("button", { name: `Aprobar ejecución Jul semana ${WEEK}`, exact: true }).click()
+    // Otro spec puede tener pendiente la misma semana: se busca en el bloque de esta actividad.
+    await page.getByRole("list", { name: "Ejecuciones por aprobar" }).getByRole("listitem").filter({ hasText: ACTIVITY_NAME })
+      .getByRole("button", { name: new RegExp(`^Aprobar ejecución Jul semana ${WEEK},`) }).click()
 
     const dialog = page.getByRole("dialog", { name: "Aprobar sin evidencia verificada" })
     await expect(dialog).toBeVisible()

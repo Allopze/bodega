@@ -76,7 +76,7 @@ export function assertPdtpProgramEditableState(program: EditableProgramState): v
     || program.contentDigest
     || program.reviewStartedAt
   ) {
-    throw new Error("El programa ya entró a revisión y su contenido está bloqueado. Crea una nueva versión o reábrelo formalmente.")
+    throw new Error("El programa ya se envió a revisión y su contenido está bloqueado. Para cambiarlo, crea una revisión o reábrelo.")
   }
 }
 

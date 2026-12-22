@@ -84,5 +84,5 @@ Después vinieron la E2E completa del repositorio, una E2E dirigida a las pantal
 - **Despliegue.**
   - Migración 0434 sin backfill: los valores por omisión conservan el comportamiento histórico.
   - No hay permisos nuevos (no hace falta `sync-rbac`).
-  - **Choque de numeración con peajes.** El 22-12-2026 el checkout de `main` tenía, sin commitear y de otro trabajo, `0434_fleet_tolls` y `0435_fleet_toll_time_known`. Si peajes entra primero, hay que regenerar esta migración sobre `main`. No basta con renumerarla: su marca de tiempo es anterior a las de peajes y Drizzle la omitiría sin avisar en una base que ya las tenga.
+  - **Choque de numeración con peajes.** Desde el 22-12-2026 `main` tiene `0434_fleet_tolls` y `0435_fleet_toll_time_known`, de otro trabajo. Antes de fusionar hay que regenerar esta migración sobre `main`. No basta con renumerarla: su marca de tiempo es anterior a las de peajes y Drizzle la omitiría sin avisar en una base que ya las tenga.
 - **Tipografía de las capacidades.** Los chips de capacidades usan la tipografía del primitivo compartido (monoespaciada). No se cambió el primitivo.

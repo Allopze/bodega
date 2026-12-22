@@ -30,7 +30,7 @@ function classify(url: string): "image" | "pdf" | "other" {
   return "other"
 }
 
-const CHIP_CLASS = "inline-flex items-center gap-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 py-0.5 text-2xs text-[var(--color-text-muted)]"
+const CHIP_CLASS = "inline-flex min-h-6 items-center gap-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 py-0.5 text-2xs text-[var(--color-text-muted)]"
 
 export function PdtpEvidenceThumbs({
   evidenceUrl,

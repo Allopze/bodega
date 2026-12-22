@@ -82,7 +82,7 @@ export async function createPdtpTemplateVersion(input: {
         eq(pdtpActivities.scheduleClassificationStatus, "needs_review"),
       )).limit(1)
     if (unclassified && !input.allowUnclassifiedBaseActivities) {
-      throw new Error("No se puede publicar la plantilla mientras existan actividades sin modalidad confirmada.")
+      throw new Error("No se puede publicar la plantilla mientras haya actividades sin confirmar cuándo se realizan.")
     }
     const { digest, snapshot } = await computePdtpProgramContentDigest(program.id, tx)
     const now = new Date().toISOString()

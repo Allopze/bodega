@@ -373,6 +373,24 @@ export function ActividadesTab({
     setConfigureFocus(focus)
     setModernEditing(activity)
   }
+  // «Corregir» del Centro llega como `?corregir=<id>`: abre el formulario completo también en las
+  // actividades anteriores, porque el diálogo histórico no tiene responsable ni cómo se comprueba.
+  React.useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("corregir")
+    const activity = id ? activities.find((item) => item.id === id && item.status !== "retired") : undefined
+    if (activity) setModernEditing(activity)
+    // Sólo al llegar: un refresco de los datos no debe reabrir lo que la persona cerró.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  function closeConfigure() {
+    setModernEditing(null)
+    setConfigureFocus(undefined)
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has("corregir")) return
+    params.delete("corregir")
+    const query = params.toString()
+    router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, { scroll: false })
+  }
 
   function modernInitialValue(activity: PdtpActivityRow): PdtpActivityCreatorInitialValue {
     const config = configByActivity.get(activity.id)
@@ -452,7 +470,7 @@ export function ActividadesTab({
           />
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+        <div className="relative overflow-x-auto rounded-lg border border-[var(--color-border)]">
           <TableRoot framed={false}>
           <Table className="text-sm max-sm:block">
             <caption className="sr-only">Actividades del programa PDTP</caption>
@@ -573,7 +591,7 @@ export function ActividadesTab({
         onClose={() => setEditing(null)}
         onSaved={() => router.refresh()}
       />
-      <Dialog open={modernEditing !== null} onOpenChange={(open) => { if (!open) { setModernEditing(null); setConfigureFocus(undefined) } }}>
+      <Dialog open={modernEditing !== null} onOpenChange={(open) => { if (!open) closeConfigure() }}>
         {/* Alto estable: «¿Cómo se acredita?» y «¿Cómo se mide?» alternan
             secciones según la opción elegida; sin esto la caja salta de alto. */}
         <DialogContent stableHeight className={`max-w-3xl ${CREATOR_DIALOG_CLASS}`} onInteractOutside={(event) => event.preventDefault()}>
@@ -599,8 +617,8 @@ export function ActividadesTab({
               populationHints={populationHints}
               initialActivity={modernInitialValue(modernEditing)}
               focusSection={configureFocus}
-              onSaved={() => { setModernEditing(null); setConfigureFocus(undefined); onSaved?.() }}
-              onCancel={() => { setModernEditing(null); setConfigureFocus(undefined) }}
+              onSaved={() => { closeConfigure(); onSaved?.() }}
+              onCancel={closeConfigure}
             />
           )}
         </DialogContent>
@@ -707,7 +725,7 @@ function BatchEditActivitiesDialog({ open, onOpenChange, programId, activityIds,
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Editar {activityIds.length} actividades</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Editar {countOf(activityIds.length, "actividad", "actividades")}</DialogTitle></DialogHeader>
         <FieldGroup className="gap-4">
           <Field label="Cambiar responsable" htmlFor="batch-responsible">
             <Select value={responsible} onValueChange={setResponsible}>
@@ -759,6 +777,8 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
   const [weekOfMonth, setWeekOfMonth] = React.useState(1)
   const [months, setMonths] = React.useState<number[]>([])
   const [replaceConfirmed, setReplaceConfirmed] = React.useState(false)
+  /** El calendario sólo se reescribe si la persona lo tocó: corregir una nota no planifica nada. */
+  const [scheduleTouched, setScheduleTouched] = React.useState(false)
   const [triggerDescription, setTriggerDescription] = React.useState("")
   const [dueDays, setDueDays] = React.useState(5)
   /** Texto del input: vacío = sin mínimo anual. */
@@ -785,6 +805,7 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
       // por tanto ineditable incluso para corregir su texto.
       setMonths(rule?.months ?? [])
       setReplaceConfirmed(false)
+      setScheduleTouched(false)
       setTriggerDescription(activity.triggerDescription ?? "")
       setDueDays(activity.dueDays ?? 5)
       setMinAnnualExecutions(activity.minAnnualExecutions != null ? String(activity.minAnnualExecutions) : "")
@@ -817,6 +838,23 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
     ? { frequency, interval, plannedQuantity, weekOfMonth, ...(frequency === "custom" ? { months } : {}) }
     : null
 
+  // Sin frecuencia guardada no hay «Mensual» que mostrar: se dice lo que tiene hoy.
+  const keepsCurrentPlan = activity !== null && !scheduleTouched
+    && (activity.scheduleMode ?? "scheduled") === "scheduled" && !activity.recurrenceRule
+  const plannedWeeks = currentCells.filter((cell) => cell.plannedQuantity > 0).length
+  const currentPlanLabel = plannedWeeks > 0 ? "Semanas marcadas a mano" : "Sin semanas todavía"
+  const offersCurrentPlan = activity !== null
+    && (activity.scheduleMode ?? "scheduled") === "scheduled" && !activity.recurrenceRule
+  // La importada sin programación llega «por confirmar» y así no se puede enviar
+  // a revisión. Lo que muestra el diálogo se confirma al guardar, y se dice:
+  // si ya estaba bien no hay ningún cambio que hacer para dejarla lista.
+  const awaitsConfirmation = !modernSchedule && !scheduleTouched
+    && activity?.scheduleClassificationStatus === "needs_review"
+  const changeSchedule = <T,>(set: (value: T) => void) => (value: T) => {
+    setScheduleTouched(true)
+    set(value)
+  }
+
   // Qué pasaría con la planificación vigente si se guarda esto. Se calcula con
   // los mismos helpers que usa el servidor, así que el aviso y la puerta de
   // confirmación del servicio no pueden discrepar.
@@ -836,7 +874,7 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
   // (mismo criterio que resolveScheduleWrite en el servicio). Sin esta guarda,
   // abrir el diálogo para corregir un texto ya avisaría y bloquearía Guardar en
   // toda actividad con matriz manual.
-  const scheduleWouldBeRewritten = activity !== null
+  const scheduleWouldBeRewritten = activity !== null && scheduleTouched
     && (scheduleMode !== (activity.scheduleMode ?? "scheduled")
       || !recurrenceRulesEqual(nextRule, activity.recurrenceRule as PdtpRecurrenceRule | null))
   const wouldReplaceManualSchedule = scheduleWouldBeRewritten
@@ -856,10 +894,11 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
         notes,
         // Fuera del modo que lo admite no se envía: el servicio lo limpia solo.
         ...(annualMinimumAllowed ? { minAnnualExecutions: parsedAnnualMinimum } : {}),
-        ...(modernSchedule ? {} : {
+        ...(modernSchedule || !(scheduleTouched || awaitsConfirmation) ? {} : {
           scheduleMode,
           scheduleClassificationStatus: "confirmed" as const,
-          recurrenceRule: nextRule,
+          // Confirmar no planifica: sin tocar el calendario, la frecuencia y las semanas quedan como están.
+          ...(awaitsConfirmation ? {} : { recurrenceRule: nextRule }),
           triggerDescription: scheduleMode === "triggered" ? triggerDescription : null,
           dueDays: scheduleMode === "scheduled" ? null : dueDays,
           ...(replaceConfirmed ? { scheduleReplaceConfirmed: true } : {}),
@@ -902,20 +941,37 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
               instrumento, evidencia y recordatorios. El editor histórico no la reemplaza por la grilla de cuatro semanas.
             </Callout>
           ) : (<>
-          <Field label="Cuándo se realiza" htmlFor="edit-schedule-mode">
-            <Select value={scheduleMode} onValueChange={(value) => setScheduleMode(value as typeof scheduleMode)}>
+          <Field
+            label="Cuándo se realiza"
+            htmlFor="edit-schedule-mode"
+            helper={awaitsConfirmation
+              ? "Falta confirmarlo. Si es correcto, guarda; si no, cámbialo."
+              : keepsCurrentPlan
+              ? plannedWeeks > 0
+                ? `${countOf(plannedWeeks, "semana marcada", "semanas marcadas")}. Se conservan si no cambias esto.`
+                : "Queda así si no cambias esto."
+              : undefined}
+          >
+            <Select
+              value={keepsCurrentPlan ? "keep" : scheduleMode}
+              onValueChange={(value) => {
+                setScheduleTouched(value !== "keep")
+                setScheduleMode(value === "keep" ? "scheduled" : value as typeof scheduleMode)
+              }}
+            >
               <SelectTrigger id="edit-schedule-mode"><SelectValue /></SelectTrigger>
               <SelectContent>
+                {offersCurrentPlan && <SelectItem value="keep">{currentPlanLabel}</SelectItem>}
                 <SelectItem value="scheduled">Con frecuencia</SelectItem>
                 <SelectItem value="on_demand">Cuando se necesite</SelectItem>
                 <SelectItem value="triggered">Cuando ocurra un evento</SelectItem>
               </SelectContent>
             </Select>
           </Field>
-          {scheduleMode === "scheduled" ? (
+          {keepsCurrentPlan ? null : scheduleMode === "scheduled" ? (
             <div className="grid gap-3 sm:grid-cols-4">
               <Field label="Frecuencia" htmlFor="edit-frequency">
-                <Select value={frequency} onValueChange={(value) => setFrequency(value as PdtpRecurrenceFrequency)}>
+                <Select value={frequency} onValueChange={(value) => changeSchedule(setFrequency)(value as PdtpRecurrenceFrequency)}>
                   <SelectTrigger id="edit-frequency"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="weekly">Semanal</SelectItem>
@@ -927,12 +983,12 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Cada" htmlFor="edit-interval"><Input id="edit-interval" type="number" min={1} max={52} value={interval} onChange={(event) => setRecurrenceInterval(Number(event.target.value))} /></Field>
-              <Field label="Cantidad" htmlFor="edit-planned-quantity"><Input id="edit-planned-quantity" type="number" min={0.01} step={0.25} value={plannedQuantity} onChange={(event) => setPlannedQuantity(Number(event.target.value))} /></Field>
-              <Field label="Semana" htmlFor="edit-week"><Input id="edit-week" type="number" min={1} max={4} value={weekOfMonth} onChange={(event) => setWeekOfMonth(Number(event.target.value))} /></Field>
+              <Field label="Cada" htmlFor="edit-interval"><Input id="edit-interval" type="number" min={1} max={52} value={interval} onChange={(event) => changeSchedule(setRecurrenceInterval)(Number(event.target.value))} /></Field>
+              <Field label="Cantidad" htmlFor="edit-planned-quantity"><Input id="edit-planned-quantity" type="number" min={0.01} step={0.25} value={plannedQuantity} onChange={(event) => changeSchedule(setPlannedQuantity)(Number(event.target.value))} /></Field>
+              <Field label="Semana" htmlFor="edit-week"><Input id="edit-week" type="number" min={1} max={4} value={weekOfMonth} onChange={(event) => changeSchedule(setWeekOfMonth)(Number(event.target.value))} /></Field>
             </div>
           ) : null}
-          {scheduleMode === "scheduled" && frequency === "custom" ? (
+          {!keepsCurrentPlan && scheduleMode === "scheduled" && frequency === "custom" ? (
             <fieldset className="rounded-[var(--radius)] border border-[var(--color-border)] p-3">
               <legend className="px-1 text-xs font-medium text-[var(--color-text-muted)]">Meses en que se realiza</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-2">
@@ -943,9 +999,9 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
                       key={month}
                       label={label}
                       checked={months.includes(month)}
-                      onChange={(event) => setMonths((prev) => (
-                        event.target.checked ? [...prev, month].sort((a, b) => a - b) : prev.filter((m) => m !== month)
-                      ))}
+                      onChange={(event) => changeSchedule(setMonths)(
+                        event.target.checked ? [...months, month].sort((a, b) => a - b) : months.filter((m) => m !== month),
+                      )}
                     />
                   )
                 })}
@@ -954,22 +1010,22 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
           ) : null}
           {scheduleMode === "triggered" ? (
             <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
-              <Field label="Evento disparador" htmlFor="edit-trigger" required><Input id="edit-trigger" value={triggerDescription} onChange={(event) => setTriggerDescription(event.target.value)} required /></Field>
-              <Field label="Plazo (días)" htmlFor="edit-trigger-days"><Input id="edit-trigger-days" type="number" min={0} max={3650} value={dueDays} onChange={(event) => setDueDays(Number(event.target.value))} /></Field>
+              <Field label="Evento disparador" htmlFor="edit-trigger" required><Input id="edit-trigger" value={triggerDescription} onChange={(event) => changeSchedule(setTriggerDescription)(event.target.value)} required /></Field>
+              <Field label="Plazo (días)" htmlFor="edit-trigger-days"><Input id="edit-trigger-days" type="number" min={0} max={3650} value={dueDays} onChange={(event) => changeSchedule(setDueDays)(Number(event.target.value))} /></Field>
             </div>
           ) : scheduleMode === "on_demand" ? (
-            <Field label="Plazo objetivo cuando haya un caso" htmlFor="edit-demand-days"><Input id="edit-demand-days" type="number" min={0} max={3650} value={dueDays} onChange={(event) => setDueDays(Number(event.target.value))} /></Field>
+            <Field label="Plazo objetivo cuando haya un caso" htmlFor="edit-demand-days"><Input id="edit-demand-days" type="number" min={0} max={3650} value={dueDays} onChange={(event) => changeSchedule(setDueDays)(Number(event.target.value))} /></Field>
           ) : null}
-          {activity && <RecurrenceImpactPreview
+          {activity && !keepsCurrentPlan && <RecurrenceImpactPreview
             activity={activity}
             horizon={horizon}
             nextMode={scheduleMode}
-            nextRule={nextRule}
+            nextRule={scheduleTouched ? nextRule : activity.recurrenceRule as PdtpRecurrenceRule | null}
           />}
           {wouldReplaceManualSchedule && (
             <Callout tone="warning" className="text-xs">
               <p>
-                Esta actividad tiene {countOf(currentCells.length, "semana planificada", "semanas planificadas")} que no vienen de esta frecuencia.
+                Esta actividad tiene {countOf(currentCells.length, "semana planificada que no viene", "semanas planificadas que no vienen")} de esta frecuencia.
                 Guardar las reemplaza: {countOf(scheduleDiff.removedCells.length, "semana", "semanas")} {scheduleDiff.removedCells.length === 1 ? "se elimina" : "se eliminan"} y la cantidad planificada
                 pasa de {scheduleDiff.currentPlannedTotal} a {scheduleDiff.nextPlannedTotal}.
               </p>

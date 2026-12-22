@@ -133,7 +133,7 @@ describe("qué se envía en «accreditation»", () => {
 
   it("pide elegir el instrumento o el evento antes de guardar", () => {
     expect(validateAccreditationDraft({ choice: "link_now", eventKey: "", instrument: null }, TRAINING).instrument)
-      .toBe("Elige el curso o marca «Todavía no, lo elijo después».")
+      .toBe("Elige el curso o marca «Todavía no, elijo después».")
     expect(validateAccreditationDraft({ choice: "link_later", eventKey: "", instrument: null }, TRAINING)).toEqual({})
     expect(validateAccreditationDraft({ choice: "native_event", eventKey: "", instrument: null }, INCIDENTS).event)
       .toBe("Elige qué tiene que ocurrir para darla por cumplida.")
@@ -161,7 +161,7 @@ describe("al cambiar de submódulo no se borra nada en silencio", () => {
     expect(result.draft.choice).toBe("manual")
     expect(result.notices).toEqual([
       "Quitamos «Conducción segura» porque en Incidentes no hay nada que elegir.",
-      "«Sí, elegirlo ahora» no se puede con Incidentes; quedó «Alguien deja constancia».",
+      "«Sí, elegir ahora» no se puede con Incidentes; quedó «Alguien deja constancia».",
     ])
   })
 
@@ -471,7 +471,7 @@ describe("las palabras de la persona", () => {
 
   it("dejar el curso para después conserva el nombre del estado y lo explica", () => {
     const later = accreditationChoiceOptions(TRAINING, { editing: false, canLinkNow: true }).find((option) => option.value === "link_later")!
-    expect(later.title).toBe("Todavía no, lo elijo después")
+    expect(later.title).toBe("Todavía no, elijo después")
     expect(later.description).toBe("Queda «Pendiente de vinculación»: falta elegir el curso.")
   })
 })

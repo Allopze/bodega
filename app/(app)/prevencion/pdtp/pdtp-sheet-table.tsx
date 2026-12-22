@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/table"
 import { Pagination } from "@/components/ui/pagination"
 import { MetaBadge } from "@/components/states/state-badge"
+import { Button } from "@/components/ui/button"
+import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { describePdtpWhen } from "@/lib/prevention/pdtp/activity-summary"
 import { pdtpTriggerEventLabel } from "@/lib/prevention/pdtp/creator-connectors"
 import { pdtpHasOwnDates, type PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
@@ -24,15 +26,14 @@ import type { PdtpAggregateActivityWorksite, PdtpSheetView } from "@/lib/service
 import { isPdtpActivityZeroThisMonth, pdtpActivationPeriod, pdtpPeriodFromChileDate, pdtpSheetActivityStatus, type PdtpActivityStatusFilter, type PdtpPeriod, type PdtpSheetActivityStatus } from "@/lib/services/pdtp/period"
 import { isPdtpActivityEffectiveForPeriod, listPdtpEffectiveWeeks } from "@/lib/services/pdtp/retirement"
 import { PdtpExecutionForm } from "./pdtp-execution-form"
+import { PdtpExecutionRecords } from "./pdtp-execution-records"
 import { PdtpApprovalButtons } from "./pdtp-approval-buttons"
 import { PdtpOverrideForm } from "./pdtp-override-form"
 import { PdtpDeviationForm, PdtpDeviationList, type PdtpOccurrencePermissions } from "./pdtp-deviation-form"
 import { PdtpAssigneeChip, PdtpAssigneePicker } from "./pdtp-assignee-picker"
-import { PdtpEvidenceThumbs } from "./pdtp-evidence-thumbs"
 import {
   PdtpActivityName,
   PdtpStatusBadge,
-  PdtpExecutionStatusBadge,
   PdtpResponsibleChips,
   PdtpActivitySummary,
   PdtpDensityToggle,
@@ -53,26 +54,6 @@ const PDTP_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
 const EMPTY_PENDING_APPROVALS: PendingApproval[] = []
 
 type PendingApproval = { id: string; activityId: string; month: number; week: number }
-
-type ExecutionForBadges = { noCumpleCount: number; actionsPending: number; actionsOverdue: number }
-
-/** Badges de checklist/plan de acción por ejecución (no_cumple, pendientes, vencidas). */
-function PdtpExecutionBadges({ exec }: { exec: ExecutionForBadges }) {
-  if (exec.noCumpleCount === 0 && exec.actionsPending === 0 && exec.actionsOverdue === 0) return null
-  return (
-    <>
-      {exec.noCumpleCount > 0 && (
-        <MetaBadge meta={{ label: `${exec.noCumpleCount} no cumple`, variant: "warning" }} />
-      )}
-      {exec.actionsOverdue > 0 && (
-        <MetaBadge meta={{ label: `${exec.actionsOverdue} vencidas`, variant: "danger" }} />
-      )}
-      {exec.actionsPending > 0 && (
-        <MetaBadge meta={{ label: `${exec.actionsPending} pendientes`, variant: "outline" }} />
-      )}
-    </>
-  )
-}
 
 /** La fecha del retiro, para que los formularios de la fila sólo ofrezcan semanas anteriores. */
 function retiredFromOf(activity: SheetActivity): string | null {
@@ -115,7 +96,7 @@ function PdtpAggregateBreakdown({ summaries, worksiteNames, planViewMode, when =
   // `bare`: sin <details> propio, para vivir dentro del expander único de la
   // vista anual (UI/UX 2026-08-05, B1b — antes había dos expanders por fila).
   if (bare) return chips
-  return <details className="mt-2 text-2xs text-[var(--color-text-muted)]"><summary className="cursor-pointer">Desglose por faena ({summaries.length})</summary>{chips}</details>
+  return <details className="mt-2 text-2xs text-[var(--color-text-muted)]"><summary className="cursor-pointer py-1 pointer-coarse:py-3.5">Desglose por faena ({summaries.length})</summary>{chips}</details>
 }
 
 function aggregateSummaries(activity: PdtpSheetView["activities"][number]): PdtpAggregateActivityWorksite[] | null {
@@ -154,12 +135,6 @@ type SheetActivity = PdtpSheetView["activities"][number]
 type SheetDeviation = SheetActivity["deviations"][number]
 
 /**
- * Celda en la que abre "Registrar": la primera semana planificada del primer
- * mes vencido e impago (PREV-C06), o el período mirado si no hay atraso. La
- * deuda más antigua es la que se salda primero, y abrir en la semana de hoy
- * obligaba a buscarla a mano.
- */
-/**
  * PRV-08 (auditoría 2026-09-28): semanas con una ejecución aprobada que no
  * alcanzó lo planificado. Registrar ahí crea un complemento revisable, y el
  * formulario lo dice en vez de parecer que reescribe lo aprobado.
@@ -179,12 +154,81 @@ function partialApprovedCellsFor(activity: SheetActivity): Array<{ month: number
   })
 }
 
-function registerCellFor(activity: SheetActivity, status: PdtpSheetActivityStatus, currentPeriod: PdtpPeriod): { month: number; week: number } {
-  if (status.status !== "overdue" || status.firstOverdueMonth === null) return { month: currentPeriod.month, week: currentPeriod.week }
-  const weeks = activity.effectiveSchedule
-    .filter((cell) => cell.month === status.firstOverdueMonth && cell.plannedQuantity > 0)
-    .map((cell) => cell.week)
-  return { month: status.firstOverdueMonth, week: weeks.length > 0 ? Math.min(...weeks) : 1 }
+type Cell = { month: number; week: number }
+
+type CellWindow = { programYear: number; today: PdtpPeriod; effectiveFrom: PdtpPeriod | null }
+
+const cellOrder = (year: number, cell: Cell) => year * 10_000 + cell.month * 100 + cell.week
+
+/** Semana que se puede pedir: desde la activación, hasta hoy y antes del retiro. */
+function isRequestableCell(activity: SheetActivity, cell: Cell, { programYear, today, effectiveFrom }: CellWindow): boolean {
+  const order = cellOrder(programYear, cell)
+  return order <= cellOrder(today.year, today)
+    && (!effectiveFrom || order >= cellOrder(effectiveFrom.year, effectiveFrom))
+    && isPdtpActivityEffectiveForPeriod(activity, programYear, cell.month, cell.week)
+}
+
+/** Lo aprobado más lo enviado en una semana: lo enviado ya no hay que volver a registrarlo. */
+function coveredQuantity(activity: SheetActivity, programYear: number, cell: Cell): number {
+  return activity.executions
+    .filter((execution) => execution.year === programYear && execution.month === cell.month && execution.week === cell.week
+      && (execution.status === "approved" || execution.status === "submitted"))
+    .reduce((total, execution) => total + execution.executedQuantity, 0)
+}
+
+function plannedQuantityFor(activity: SheetActivity, cell: Cell): number {
+  return activity.effectiveSchedule
+    .filter((planned) => planned.month === cell.month && planned.week === cell.week)
+    .reduce((total, planned) => total + planned.plannedQuantity, 0)
+}
+
+/**
+ * `executions` sólo trae lo que tiene respaldo; el total del mes trae todo. Un
+ * mes completo con registros que no vienen en la lista no tiene semanas que pedir.
+ */
+function isSettledOutsideList(activity: SheetActivity, programYear: number, month: number): boolean {
+  const total = (activity.effectiveMonthlyExecuted[month - 1] ?? 0) + (activity.pendingMonthlyExecuted?.[month - 1] ?? 0)
+  const listed = activity.executions
+    .filter((execution) => execution.year === programYear && execution.month === month
+      && (execution.status === "approved" || execution.status === "submitted"))
+    .reduce((sum, execution) => sum + execution.executedQuantity, 0)
+  return total > listed && total >= (activity.effectiveMonthlyPlanned[month - 1] ?? 0)
+}
+
+const byCell = (a: Cell, b: Cell) => a.month - b.month || a.week - b.week
+
+/**
+ * La primera semana exigible a la que todavía le falta algo (PREV-C06): la deuda
+ * más antigua se salda primero. Una semana con motivo ya declarado («no
+ * realizada» o «no aplica») no se vuelve a proponer.
+ */
+function pendingCellFor(activity: SheetActivity, window: CellWindow): Cell | null {
+  const declared = (cell: Cell) => activity.deviations.some((deviation) =>
+    (deviation.kind === "not_performed" || deviation.kind === "not_applicable")
+    && deviation.month === cell.month && deviation.week === cell.week)
+  const pending = activity.effectiveSchedule
+    .filter((cell) => isRequestableCell(activity, cell, window)
+      && !declared(cell)
+      && !isSettledOutsideList(activity, window.programYear, cell.month)
+      && plannedQuantityFor(activity, cell) > coveredQuantity(activity, window.programYear, cell))
+    .sort(byCell)[0]
+  return pending ? { month: pending.month, week: pending.week } : null
+}
+
+/**
+ * La semana de una ejecución rechazada que nadie volvió a enviar: corregirla va
+ * primero, salvo que después se haya declarado un desvío sobre esa semana.
+ */
+function rejectedCellFor(activity: SheetActivity, window: CellWindow): Cell | null {
+  const rejected = activity.executions
+    .filter((execution) => {
+      if (execution.status !== "rejected" || execution.year !== window.programYear || !isRequestableCell(activity, execution, window)) return false
+      if (activity.deviations.some((deviation) => deviation.month === execution.month && deviation.week === execution.week)) return false
+      const planned = plannedQuantityFor(activity, execution)
+      return planned === 0 || coveredQuantity(activity, window.programYear, execution) < planned
+    })
+    .sort(byCell)[0]
+  return rejected ? { month: rejected.month, week: rejected.week } : null
 }
 
 /**
@@ -347,6 +391,12 @@ export function PdtpSheetTable({
     && hasEffectiveWeeks(activity, todayPeriod)
   const canSetGoal = (activity: SheetActivity) => canManageProgram && !plansByOwnDates(activity)
     && isPdtpActivityEffectiveForPeriod(activity, programYear, currentPeriod.month, currentPeriod.week)
+  const cellWindow: CellWindow = { programYear, today: todayPeriod, effectiveFrom }
+  const currentCell: Cell = { month: currentPeriod.month, week: currentPeriod.week }
+  // «Registrar» y «Declarar desvío» parten de la misma semana pendiente; sólo
+  // «Registrar» pone antes lo rechazado, que es lo que se corrige registrando.
+  const deviationCellFor = (activity: SheetActivity) => pendingCellFor(activity, cellWindow) ?? currentCell
+  const registerCellFor = (activity: SheetActivity) => rejectedCellFor(activity, cellWindow) ?? deviationCellFor(activity)
   const statusCache = new Map<string, PdtpSheetActivityStatus>()
   const statusOf = (activity: SheetActivity): PdtpSheetActivityStatus => {
     const cached = statusCache.get(activity.id)
@@ -382,9 +432,30 @@ export function PdtpSheetTable({
   const weeklyActivities = objectiveScopedActivities.filter(
     (activity) => plannedQuantityForCurrentWeek(activity) > 0 || statusOf(activity).status === "overdue",
   )
+  // Lo planificado en otra semana del mes no entra en la lista semanal y, hasta
+  // que termina el mes, tampoco está atrasado: sin decirlo, parece que no falta nada.
+  const pendingInOtherWeeks = objectiveScopedActivities.filter(
+    (activity) => plannedQuantityForCurrentWeek(activity) === 0 && statusOf(activity).status === "pending",
+  ).length
+  // `?actividad=<id>` (reporte y Constancias): sólo esa, aunque no toque esta
+  // semana ni pase los demás filtros. Un id que no está en la vista se ignora.
+  const focusedId = searchParams.get("actividad")
+  const focused = view.activities.find((activity) => activity.id === focusedId) ?? null
   // Derive status for all activities in the current view
   const viewActivities = viewMode === "semana" ? weeklyActivities : objectiveScopedActivities
-  const sourceActivities = viewActivities
+  const sourceActivities = focused ? [focused] : viewActivities
+  const hrefWithout = (...keys: string[]) => {
+    const params = new URLSearchParams(searchParams.toString())
+    for (const key of keys) params.delete(key)
+    return `${pathname}${params.size ? `?${params}` : ""}`
+  }
+  const pendingOfMonthHref = (() => {
+    const params = new URLSearchParams(searchParams.toString())
+    params.set("vista", "anual")
+    params.set("estado", "pending")
+    params.delete("page")
+    return `${pathname}?${params}`
+  })()
   // Las dos vistas paginan de a 30 con el mismo `Pagination` y la página en
   // `?page=`. W8: la semanal cortaba en 30 sin botón ni páginas, y la
   // actividad 31 en adelante no se podía ver ni registrar. La anual ofrecía en
@@ -425,7 +496,7 @@ export function PdtpSheetTable({
   // contra `deriveActivityStatus(...) === statusFilter`, y que mire
   // `approvedMonthlyExecuted` (solo `approved`) en vez de
   // `effectiveMonthlyExecuted` (cualquier estado, lo que la tabla muestra).
-  const filteredActivities = statusFilter === "all"
+  const filteredActivities = focused || statusFilter === "all"
     ? sourceActivities
     : statusFilter === "en_cero"
       ? sourceActivities.filter((activity) =>
@@ -459,12 +530,87 @@ export function PdtpSheetTable({
     : [{ label: "Actividades", activities: displayActivities }]
     const rowPy = density === "compact" ? "py-1.5" : "py-3"
 
+  // Fila (desde `md`) y tarjeta (teléfono) salen de acá: así ofrecen lo mismo y
+  // con los mismos permisos.
+  const renderWeeklyActions = (activity: SheetActivity) => {
+    if (!worksiteId) return null
+    const registerCell = registerCellFor(activity)
+    const deviationCell = deviationCellFor(activity)
+    return (
+      <>
+        {canRegister(activity) && <PdtpExecutionForm
+          activityId={activity.id}
+          activityN={activity.n}
+          activityName={activity.displayTitle ?? activity.activity}
+          worksiteId={worksiteId}
+          year={view.program.year}
+          defaultMonth={registerCell.month}
+          defaultWeek={registerCell.week}
+          effectiveFrom={effectiveFrom}
+          retiredFrom={retiredFromOf(activity)}
+          evidenceRequirement={activity.evidenceRequirement}
+          mechanism={activity.mechanism}
+          manualEvidencePolicy={activity.manualEvidencePolicy}
+          canMarkDeclarative={canManageProgram}
+          partialApprovedCells={partialApprovedCellsFor(activity)}
+        />}
+        {canSetGoal(activity) && <PdtpOverrideForm
+          programId={view.program.id}
+          activityId={activity.id}
+          activityN={activity.n}
+          activityName={activity.displayTitle ?? activity.activity}
+          worksiteId={worksiteId}
+          year={view.program.year}
+          defaultMonth={currentPeriod.month}
+          defaultWeek={currentPeriod.week}
+          globalQuantity={plannedQuantityForCurrentWeek(activity)}
+          hoja={sheetCode}
+        />}
+        {hasEffectiveWeeks(activity) && <PdtpDeviationForm
+          activityId={activity.id}
+          activityN={activity.n}
+          activityName={activity.displayTitle ?? activity.activity}
+          worksiteId={worksiteId}
+          year={view.program.year}
+          defaultMonth={deviationCell.month}
+          defaultWeek={deviationCell.week}
+          canDeclareNotPerformed={canExecute}
+          canManagePlanning={canManageProgram}
+          occurrence={plansByOwnDates(activity) ? occurrencePermissions ?? NO_OCCURRENCE_PERMISSIONS : undefined}
+          retiredFrom={retiredFromOf(activity)}
+        />}
+      </>
+    )
+  }
+  const responsibles = (activity: SheetActivity) => (
+    <>
+      <PdtpResponsibleChips display={activity.responsibleDisplay} />
+      <PdtpAssigneeChip names={(assigneesByActivity[activity.id] ?? EMPTY_ASSIGNEE_LIST).map((person) => person.name)} />
+    </>
+  )
+  // Los desvíos del mes viven bajo la actividad, no detrás de un ícono: explican
+  // por qué la semana se ve como se ve. Lo que espera revisión se ve siempre.
+  const renderWeeklyDeviations = (activity: SheetActivity) => (
+    <PdtpDeviationList
+      deviations={deviationsForMonth(activity, currentPeriod.month)}
+      canWithdraw={canOperate}
+      occurrences={(occurrenceOutcomes[activity.id] ?? EMPTY_OCCURRENCES).filter((outcome) => outcome.status === "pending_review" || pdtpPeriodFromChileDate(outcome.scheduledFor)?.month === currentPeriod.month)}
+    />
+  )
+
   return (
     <div className="space-y-4">
       {/* Activity status summary + density toggle */}
       {sourceActivities.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <PdtpActivitySummary
+          {focused ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm text-[var(--color-text-muted)]">Viendo sólo la actividad N°{focused.n}</p>
+              <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => router.replace(hrefWithout("actividad"), { scroll: false })}>
+                Ver todas
+              </Button>
+            </div>
+          ) : <PdtpActivitySummary
             counts={statusCounts}
             activeFilter={statusFilter}
             onFilter={(next) => {
@@ -476,7 +622,7 @@ export function PdtpSheetTable({
               params.delete("page")
               router.replace(`${pathname}${params.size ? `?${params}` : ""}`, { scroll: false })
             }}
-          />
+          />}
           {/* Densidad, semántica de las cifras y meses no recortan el
               conjunto: son cómo se lee la tabla. Estaban en la misma fila que
               los chips y las empujaban a dos líneas antes de la primera
@@ -509,8 +655,28 @@ export function PdtpSheetTable({
         </div>
       )}
 
-      {viewMode === "semana" ? (
-        weeklyActivities.length === 0 ? (
+      {viewMode === "semana" && !focused && statusFilter === "all" && pendingInOtherWeeks > 0 && (
+        <p className="text-sm text-[var(--color-text-muted)]">
+          {pendingInOtherWeeks === 1
+            ? "Este mes queda 1 actividad pendiente en otra semana."
+            : `Este mes quedan ${pendingInOtherWeeks} actividades pendientes en otras semanas.`}{" "}
+          <Link href={pendingOfMonthHref} scroll={false} className="inline-flex min-h-6 items-center font-medium text-[var(--color-primary-ink)] underline pointer-coarse:min-h-11">
+            {pendingInOtherWeeks === 1 ? "Verla" : "Verlas"}
+          </Link>
+        </p>
+      )}
+
+      {!focused && assigneeFilterUserId && viewActivities.length === 0 ? (
+        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-5">
+          <p className="font-medium text-[var(--color-text)]">
+            {objectiveScopedActivities.length === 0 ? "No tienes actividades asignadas" : "No tienes actividades asignadas esta semana"}
+          </p>
+          <Button type="button" size="sm" variant="secondary" className="mt-3 pointer-coarse:min-h-11" onClick={() => router.replace(hrefWithout("asignado", "page"), { scroll: false })}>
+            Ver todas las actividades
+          </Button>
+        </div>
+      ) : viewMode === "semana" ? (
+        !focused && weeklyActivities.length === 0 ? (
           <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-5">
             <p className="font-medium text-[var(--color-text)]">Sin actividades esta semana</p>
             <p className="mt-1 text-sm text-[var(--color-text-muted)]">
@@ -526,15 +692,18 @@ export function PdtpSheetTable({
           </div>
         ) : (
           <>
+          <div className="hidden md:block">
           <TableRoot ref={tableRef} stickyHeader>
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-12">N°</TableHead>
-                  <TableHead className="min-w-[22rem]">Actividad</TableHead>
-                  <TableHead className="min-w-[10rem]">Responsables</TableHead>
+                  {/* Bajo `xl` el responsable va con la actividad: con columna propia, el estado y
+                      «Registrar» quedaban fuera de la vista a 1024 px. */}
+                  <TableHead className="min-w-[16rem] xl:min-w-[22rem]">Actividad</TableHead>
+                  <TableHead className="hidden min-w-[10rem] xl:table-cell">Responsables</TableHead>
                   <TableHead>Estado</TableHead>
-                  {canOperate && worksiteId && <TableHead className="w-48">Registrar</TableHead>}
+                  {canOperate && worksiteId && <TableHead className="w-48 min-w-[11rem]">Registrar</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -552,8 +721,6 @@ export function PdtpSheetTable({
                     {group.activities.map((activity) => {
                       const resolvedStatus = statusOf(activity)
                       const { status, overdueMonths } = resolvedStatus
-                      const registerCell = registerCellFor(activity, resolvedStatus, currentPeriod)
-                      const outcomes = occurrenceOutcomes[activity.id] ?? EMPTY_OCCURRENCES
                       return (
                         <TableRow key={activity.id}>
                           <TableCell className={`font-mono text-xs text-[var(--color-text-faint)] ${rowPy}`}>
@@ -562,6 +729,7 @@ export function PdtpSheetTable({
                           <TableCell className={rowPy}>
                             <div className="max-w-[36rem]">
                               <PdtpActivityName title={activity.displayTitle} text={activity.activity} />
+                              <div className="mt-1 xl:hidden">{responsibles(activity)}</div>
                               {activity.notes && (
                                 <p
                                   className="mt-1 flex items-start gap-1 text-2xs text-[var(--color-text-subtle)]"
@@ -575,96 +743,17 @@ export function PdtpSheetTable({
                               {/* Los desvíos del mes viven bajo la actividad,
                                   no detrás de un ícono: explican por qué la
                                   celda de esta semana se ve como se ve. */}
-                              {worksiteId && (
-                                <PdtpDeviationList
-                                  deviations={deviationsForMonth(activity, currentPeriod.month)}
-                                  canWithdraw={canOperate}
-                                  // Lo que espera revisión se ve siempre; lo aprobado, en su mes.
-                                  occurrences={outcomes.filter((outcome) => outcome.status === "pending_review" || pdtpPeriodFromChileDate(outcome.scheduledFor)?.month === currentPeriod.month)}
-                                />
-                              )}
-                              {worksiteId && activity.executions.length > 0 && (
-                                <div className="mt-2 space-y-2">
-                                  {activity.executions.map((exec) => (
-                                    <div key={exec.id} className="rounded border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 py-1.5">
-                                      <div className="mb-1 flex items-center gap-2 text-2xs text-[var(--color-text-subtle)]">
-                                        <span className="font-mono">{MONTH_LABELS[exec.month - 1]} · Sem {exec.week}</span>
-                                        <span>·</span>
-                                        <span>{exec.executedQuantity}</span>
-                                        <PdtpExecutionStatusBadge status={exec.status} />
-                                      </div>
-                                      <PdtpEvidenceThumbs
-                                        evidenceUrl={exec.evidenceUrl}
-                                        evidencePhotos={exec.evidencePhotos}
-                                        evidenceText={exec.evidenceText}
-                                      />
-                                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                        <Link
-                                          href={`/prevencion/pdtp/${view.program.id}/ejecucion/${exec.id}`}
-                                          className="text-2xs font-medium text-[var(--color-primary)] hover:underline"
-                                        >
-                                          Ver verificación →
-                                        </Link>
-                                        <PdtpExecutionBadges exec={exec} />
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
+                              {worksiteId && renderWeeklyDeviations(activity)}
+                              {worksiteId && <PdtpExecutionRecords executions={activity.executions} programId={view.program.id} period={focused ? undefined : currentPeriod} defaultOpen={Boolean(focused)} />}
                             </div>
                           </TableCell>
-                          <TableCell className={rowPy}>
-                            <PdtpResponsibleChips display={activity.responsibleDisplay} />
-                            <PdtpAssigneeChip names={(assigneesByActivity[activity.id] ?? EMPTY_ASSIGNEE_LIST).map((person) => person.name)} />
-                          </TableCell>
+                          <TableCell className={`hidden xl:table-cell ${rowPy}`}>{responsibles(activity)}</TableCell>
                           <TableCell className={rowPy}>
                             <PdtpStatusBadge status={status} when={activityWhen(activity)} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} />
                           </TableCell>
                           {canOperate && worksiteId && (
                             <TableCell className={rowPy}>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {canRegister(activity) && <PdtpExecutionForm
-                                  activityId={activity.id}
-                                  activityN={activity.n}
-                                  activityName={activity.displayTitle ?? activity.activity}
-                                  worksiteId={worksiteId}
-                                  year={view.program.year}
-                                  defaultMonth={registerCell.month}
-                                  defaultWeek={registerCell.week}
-                                  effectiveFrom={effectiveFrom}
-                                  retiredFrom={retiredFromOf(activity)}
-                                  evidenceRequirement={activity.evidenceRequirement}
-                                  mechanism={activity.mechanism}
-                                  manualEvidencePolicy={activity.manualEvidencePolicy}
-                                  canMarkDeclarative={canManageProgram}
-                                  partialApprovedCells={partialApprovedCellsFor(activity)}
-                                />}
-                                {canSetGoal(activity) && <PdtpOverrideForm
-                                  programId={view.program.id}
-                                  activityId={activity.id}
-                                  activityN={activity.n}
-                                  activityName={activity.displayTitle ?? activity.activity}
-                                  worksiteId={worksiteId}
-                                  year={view.program.year}
-                                  defaultMonth={currentPeriod.month}
-                                  defaultWeek={currentPeriod.week}
-                                  globalQuantity={plannedQuantityForCurrentWeek(activity)}
-                                  hoja={sheetCode}
-                                />}
-                                {hasEffectiveWeeks(activity) && <PdtpDeviationForm
-                                  activityId={activity.id}
-                                  activityN={activity.n}
-                                  activityName={activity.displayTitle ?? activity.activity}
-                                  worksiteId={worksiteId}
-                                  year={view.program.year}
-                                  defaultMonth={currentPeriod.month}
-                                  defaultWeek={currentPeriod.week}
-                                  canDeclareNotPerformed={canExecute}
-                                  canManagePlanning={canManageProgram}
-                                  occurrence={plansByOwnDates(activity) ? occurrencePermissions ?? NO_OCCURRENCE_PERMISSIONS : undefined}
-                                  retiredFrom={retiredFromOf(activity)}
-                                />}
-                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">{renderWeeklyActions(activity)}</div>
                             </TableCell>
                           )}
                         </TableRow>
@@ -675,6 +764,54 @@ export function PdtpSheetTable({
               </TableBody>
             </Table>
           </TableRoot>
+          </div>
+          <ul className="space-y-3 md:hidden" aria-label="Actividades">
+            {displayActivities.map((activity) => {
+              const { status, overdueMonths } = statusOf(activity)
+              const name = activity.displayTitle ?? activity.activity
+              const weekPlanned = plannedQuantityForCurrentWeek(activity)
+              const weekExecutions = activity.executions.filter((execution) => execution.month === currentPeriod.month && execution.week === currentPeriod.week)
+              const weekQuantity = (executionStatus: string) => weekExecutions
+                .filter((execution) => execution.status === executionStatus)
+                .reduce((total, execution) => total + execution.executedQuantity, 0)
+              return (
+                <li key={activity.id} className="min-w-0">
+                  <ResponsiveDataListCard
+                    title={<span className="line-clamp-3 whitespace-normal">N°{activity.n} · {name}</span>}
+                    description={<div className="mt-1"><PdtpStatusBadge status={status} when={activityWhen(activity)} overdueMonths={overdueMonths} notPerformedReasons={notPerformedReasonsForMonth(activity, currentPeriod.month)} /></div>}
+                    actions={canOperate && worksiteId
+                      ? <div className="flex w-full flex-wrap justify-end gap-2 [&>button]:min-h-11">{renderWeeklyActions(activity)}</div>
+                      : undefined}
+                    footer={worksiteId ? (
+                      <>
+                        {renderWeeklyDeviations(activity)}
+                        <PdtpExecutionRecords executions={activity.executions} programId={view.program.id} period={focused ? undefined : currentPeriod} defaultOpen={Boolean(focused)} />
+                      </>
+                    ) : (
+                      <PdtpAggregateBreakdown summaries={aggregateSummaries(activity) ?? []} when={activityWhen(activity)} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />
+                    )}
+                  >
+                    {/* Una atrasada sin plan esta semana mostraba «Plan - · Ejecutado -»: dos líneas que no dicen nada. */}
+                    {(weekPlanned > 0 || weekExecutions.length > 0) && <ResponsiveDataListField label="Plan de la semana">{formatQuantity(weekPlanned)}</ResponsiveDataListField>}
+                    {worksiteId && (weekPlanned > 0 || weekExecutions.length > 0) && (
+                      <ResponsiveDataListField label="Ejecutado en la semana">
+                        {formatQuantity(weekQuantity("approved"))}
+                        {weekQuantity("submitted") > 0 && (
+                          <span className="block text-[var(--color-warning-ink)]">+{formatQuantity(weekQuantity("submitted"))} por aprobar</span>
+                        )}
+                      </ResponsiveDataListField>
+                    )}
+                    <ResponsiveDataListField label="Responsables" className="col-span-2">
+                      {responsibles(activity)}
+                    </ResponsiveDataListField>
+                    {activity.notes && (
+                      <ResponsiveDataListField label="Nota" className="col-span-2">{activity.notes}</ResponsiveDataListField>
+                    )}
+                  </ResponsiveDataListCard>
+                </li>
+              )
+            })}
+          </ul>
           <Pagination
             page={currentPage}
             total={totalActivityCount}
@@ -742,7 +879,8 @@ export function PdtpSheetTable({
                     {group.activities.map((activity) => {
                       const resolvedStatus = statusOf(activity)
                       const { status, overdueMonths } = resolvedStatus
-                      const registerCell = registerCellFor(activity, resolvedStatus, currentPeriod)
+                      const registerCell = registerCellFor(activity)
+                      const deviationCell = deviationCellFor(activity)
                       const outcomes = occurrenceOutcomes[activity.id] ?? EMPTY_OCCURRENCES
                       // `group` + `group-hover` en las celdas sticky: su fondo
                       // sólido tapaba el hover de la fila y el gris se veía solo
@@ -757,7 +895,7 @@ export function PdtpSheetTable({
                             <div className="max-w-[36rem]">
                               <PdtpActivityName title={activity.displayTitle} text={activity.activity} />
                               <details className="mt-1 text-2xs text-[var(--color-text-muted)]">
-                                <summary className="cursor-pointer hover:text-[var(--color-text)]">
+                                <summary className="cursor-pointer py-1 hover:text-[var(--color-text)] pointer-coarse:py-3.5">
                                   {worksiteId ? "Ver programa y responsables" : "Ver programa, responsables y faenas"}
                                 </summary>
                                 <div className="mt-1.5 space-y-1 border-l border-[var(--color-border)] pl-2">
@@ -770,39 +908,7 @@ export function PdtpSheetTable({
                               {/* Lo aprobado ya se lee en la marca del mes; lo que espera revisión va
                                   a la vista para poder seguirlo y retirarlo. */}
                               {worksiteId && <PdtpDeviationList deviations={EMPTY_DEVIATIONS} occurrences={outcomes.filter((outcome) => outcome.status === "pending_review")} />}
-                              {worksiteId && activity.executions.length > 0 && (
-                                <details className="mt-2 text-2xs">
-                                  <summary className="cursor-pointer text-[var(--color-text-muted)]">
-                                    {countOf(activity.executions.length, "ejecución con evidencia", "ejecuciones con evidencia")}
-                                  </summary>
-                                  <div className="mt-1 space-y-2">
-                                    {activity.executions.map((exec) => (
-                                      <div key={exec.id} className="rounded border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 py-1.5">
-                                        <div className="mb-1 flex items-center gap-2 text-2xs text-[var(--color-text-subtle)]">
-                                          <span className="font-mono">{MONTH_LABELS[exec.month - 1]} · Sem {exec.week}</span>
-                                          <span>·</span>
-                                          <span>{exec.executedQuantity}</span>
-                                          <PdtpExecutionStatusBadge status={exec.status} />
-                                        </div>
-                                        <PdtpEvidenceThumbs
-                                          evidenceUrl={exec.evidenceUrl}
-                                          evidencePhotos={exec.evidencePhotos}
-                                          evidenceText={exec.evidenceText}
-                                        />
-                                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                          <Link
-                                            href={`/prevencion/pdtp/${view.program.id}/ejecucion/${exec.id}`}
-                                            className="text-2xs font-medium text-[var(--color-primary)] hover:underline"
-                                          >
-                                            Ver verificación →
-                                          </Link>
-                                          <PdtpExecutionBadges exec={exec} />
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </details>
-                              )}
+                              {worksiteId && <PdtpExecutionRecords executions={activity.executions} programId={view.program.id} defaultOpen={Boolean(focused)} />}
                             </div>
                           </TableCell>
                           <TableCell className={rowPy}>
@@ -885,8 +991,8 @@ export function PdtpSheetTable({
                                   activityName={activity.displayTitle ?? activity.activity}
                                   worksiteId={worksiteId}
                                   year={view.program.year}
-                                  defaultMonth={currentPeriod.month}
-                                  defaultWeek={currentPeriod.week}
+                                  defaultMonth={deviationCell.month}
+                                  defaultWeek={deviationCell.week}
                                   occurrence={occurrencePermissions}
                                 />}
                                 {/* Asignar es por faena: sin faena seleccionada
@@ -906,7 +1012,7 @@ export function PdtpSheetTable({
                           )}
                           {canApprove && worksiteId && pendingApprovals.length > 0 && (
                             <TableCell className={rowPy}>
-                              <PdtpApprovalButtons activityId={activity.id} pendingApprovals={pendingApprovals} />
+                              <PdtpApprovalButtons activityId={activity.id} pendingApprovals={pendingApprovals} context={`actividad N°${activity.n}`} />
                             </TableCell>
                           )}
                         </TableRow>

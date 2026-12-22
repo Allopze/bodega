@@ -11,6 +11,7 @@ import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { DEFAULT_PAGE_SIZE } from "@/lib/constants"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { PdtpObligationsWorkbench } from "./pdtp-obligations-workbench"
+import { readPdtpReportContext } from "./report-context"
 
 export const metadata: Metadata = { title: "Actividades a demanda y por evento" }
 
@@ -81,6 +82,13 @@ export default async function PdtpObligationsPage({
       .map((row) => row.obligation.id)
   }
 
+  const openRows = result.rows.filter((row) => row.effectiveStatus === "pending" || row.effectiveStatus === "overdue")
+  const reportableSet = reportableObligationIds ? new Set(reportableObligationIds) : null
+  const { fileRequiredObligationIds, reporterByObligationId } = await readPdtpReportContext(
+    openRows,
+    reportableSet ? openRows.filter((row) => !reportableSet.has(row.obligation.id)) : [],
+  )
+
   return (
     <PdtpObligationsWorkbench
       worksites={worksites}
@@ -99,7 +107,10 @@ export default async function PdtpObligationsPage({
       filters={{ status: filter, worksiteId: worksiteId ?? "all", search }}
       canExecute={canExecute}
       canCancel={can(session, "prevention:pdtp:obligation:cancel")}
+      canApprove={can(session, "prevention:pdtp:approve")}
       reportableObligationIds={reportableObligationIds}
+      fileRequiredObligationIds={fileRequiredObligationIds}
+      reporterByObligationId={reporterByObligationId}
     />
   )
 }

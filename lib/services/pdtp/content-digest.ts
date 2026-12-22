@@ -587,7 +587,7 @@ export class PdtpContentSchemaVersionMissingError extends Error {
   constructor(public readonly programId: string) {
     super(
       `El programa ${programId} tiene una huella firmada sin versión de esquema declarada. `
-      + "No se puede verificar la firma histórica de forma segura; crea una revisión v+1 para recomponerla.",
+      + "No se puede verificar la firma histórica de forma segura; crea una revisión para recomponerla.",
     )
     this.name = "PdtpContentSchemaVersionMissingError"
   }

@@ -18,8 +18,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { MONTH_LABELS, chileDateParts } from "@/lib/utils"
+import { MONTH_LABELS, MONTH_NAMES, chileDateParts } from "@/lib/utils"
 import { closePdtpPeriodAction } from "../actions"
+import { CloseBlockerList } from "./close-blocker-list"
 import { getPdtpCloseBlockersAction } from "./cierres/actions"
 import {
   PDTP_EXPERT_REGISTRY_HREF,
@@ -40,12 +41,20 @@ type PdtpPeriodCloseButtonProps = {
   worksiteId: string
   /** Año del programa: el cierre siempre corresponde a ese año. */
   year: number
+  /** Mes con que parte el selector; sin él, el anterior. */
+  initialMonth?: number
+  /** «Volver a cerrar» trae a la ficha con el diálogo ya abierto. */
+  initialOpen?: boolean
   /** "Hoy" inyectable para fijar el mes por defecto en los tests. */
   now?: Date
   /** PRG-06: quién firma el informe mensual. Sin dato, no se muestra el aviso. */
   expert?: PdtpCloseExpertStatus
   /** PRG-13: bloqueos ya calculados en el servidor para el mes por defecto. */
   initialBlockers?: PdtpPeriodCloseBlocker[]
+  /** Quien cierra no siempre aprueba: sin este permiso no se enlaza la bandeja. */
+  canApprove?: boolean
+  /** Sin permiso en el Departamento de Prevención no se enlaza: se dice a quién pedirlo. */
+  canOpenExpertRegistry?: boolean
 }
 
 /**
@@ -71,9 +80,9 @@ export function defaultPdtpClosureMonth(now: Date = new Date()): number {
  * hasta que lo haya: el fundamento del cierre es lo que un fiscalizador lee
  * meses después junto a la foto, no un trámite.
  */
-export function PdtpPeriodCloseButton({ programId, worksiteId, year, now, expert, initialBlockers }: PdtpPeriodCloseButtonProps) {
-  const [open, setOpen] = React.useState(false)
-  const [month, setMonth] = React.useState(String(defaultPdtpClosureMonth(now)))
+export function PdtpPeriodCloseButton({ programId, worksiteId, year, initialMonth, initialOpen = false, now, expert, initialBlockers, canApprove = false, canOpenExpertRegistry = false }: PdtpPeriodCloseButtonProps) {
+  const [open, setOpen] = React.useState(initialOpen)
+  const [month, setMonth] = React.useState(String(initialMonth ?? defaultPdtpClosureMonth(now)))
   const [reason, setReason] = React.useState("")
   const [distribute, setDistribute] = React.useState(true)
   const [pending, startTransition] = React.useTransition()
@@ -114,7 +123,8 @@ export function PdtpPeriodCloseButton({ programId, worksiteId, year, now, expert
         distribute,
       })
       if (result.ok) {
-        toast.success("Mes cerrado.")
+        const name = MONTH_NAMES[Number(month) - 1]!
+        toast.success(`${name.charAt(0).toUpperCase()}${name.slice(1)} ${year} cerrado.`)
         setOpen(false)
         setReason("")
       } else {
@@ -158,16 +168,7 @@ export function PdtpPeriodCloseButton({ programId, worksiteId, year, now, expert
           {blockersError && <p role="status" className="text-xs text-[var(--color-text-muted)]">{blockersError}</p>}
           {blocked && (
             <Callout tone="warning" role="alert" title="Bloquea el cierre">
-              <ul className="space-y-1">
-                {blockers!.map((blocker) => (
-                  <li key={blocker.key} className="flex flex-wrap items-baseline gap-x-2">
-                    <span>{blocker.message}</span>
-                    {blocker.href && (
-                      <Link href={blocker.href} className="font-medium underline">{blocker.actionLabel ?? "Resolver"}</Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <CloseBlockerList blockers={blockers!} canApprove={canApprove} />
             </Callout>
           )}
 
@@ -182,7 +183,7 @@ export function PdtpPeriodCloseButton({ programId, worksiteId, year, now, expert
             />
           </Field>
 
-          {expert && <ExpertSignatureNote expert={expert} />}
+          {expert && <ExpertSignatureNote expert={expert} canOpenRegistry={canOpenExpertRegistry} />}
 
           <Checkbox
             id="pdtp-close-distribute"
@@ -203,7 +204,7 @@ export function PdtpPeriodCloseButton({ programId, worksiteId, year, now, expert
   )
 }
 
-function ExpertSignatureNote({ expert }: { expert: PdtpCloseExpertStatus }) {
+function ExpertSignatureNote({ expert, canOpenRegistry }: { expert: PdtpCloseExpertStatus; canOpenRegistry: boolean }) {
   if (expert.kind === "self") {
     return <p className="text-xs text-[var(--color-text-muted)]">Firmas el informe como experto en prevención ({expert.name}).</p>
   }
@@ -216,8 +217,12 @@ function ExpertSignatureNote({ expert }: { expert: PdtpCloseExpertStatus }) {
   }
   return (
     <p className="text-xs text-[var(--color-warning-ink)]">
-      {PDTP_NO_EXPERT_NOTICE}.{" "}
-      <Link href={PDTP_EXPERT_REGISTRY_HREF} className="font-medium underline">Ir al Departamento de Prevención</Link>
+      {canOpenRegistry ? (
+        <>
+          {PDTP_NO_EXPERT_NOTICE}.{" "}
+          <Link href={PDTP_EXPERT_REGISTRY_HREF} className="inline-flex min-h-6 items-center font-medium underline pointer-coarse:min-h-11">Ir al Departamento de Prevención</Link>
+        </>
+      ) : "Sin experto registrado. Pide a Prevención que lo registre."}
     </p>
   )
 }

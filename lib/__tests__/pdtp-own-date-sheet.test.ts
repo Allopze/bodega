@@ -290,11 +290,11 @@ describe("Excel", () => {
 
 describe("avance por eje", () => {
   it("suma las fechas propias de cada faena, sin las metas de personas", async () => {
-    const eje = "Prevención PDTP"
-    expect(await getPdtpComplianceByCategoryForScope(PROGRAM, [NORTE])).toEqual([{ category: eje, planned: 8, executed: 2, percent: 0.25 }])
+    const eje = { category: "Sin objetivo asignado", unassigned: true }
+    expect(await getPdtpComplianceByCategoryForScope(PROGRAM, [NORTE])).toEqual([{ ...eje, planned: 8, executed: 2, percent: 0.25 }])
     // Sur entró en julio y no tiene la actividad excluida: sólo sus cinco mensuales.
-    expect(await getPdtpComplianceByCategoryForScope(PROGRAM, [SUR])).toEqual([{ category: eje, planned: 5, executed: 0, percent: 0 }])
-    expect(await getPdtpComplianceByCategoryForScope(PROGRAM, [NORTE, SUR])).toEqual([{ category: eje, planned: 13, executed: 2, percent: 0.15 }])
+    expect(await getPdtpComplianceByCategoryForScope(PROGRAM, [SUR])).toEqual([{ ...eje, planned: 5, executed: 0, percent: 0 }])
+    expect(await getPdtpComplianceByCategoryForScope(PROGRAM, [NORTE, SUR])).toEqual([{ ...eje, planned: 13, executed: 2, percent: 0.15 }])
   })
 })
 

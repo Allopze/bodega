@@ -32,6 +32,15 @@ describe("PdtpApprovalButtons", () => {
     expect(screen.getByRole("button", { name: "Aprobar ejecución Mar semana 3" })).toBeInTheDocument()
   })
 
+  it("con contexto, el nombre del botón y el diálogo dicen de qué actividad y faena se trata", async () => {
+    render(<PdtpApprovalButtons activityId="a-1" context="actividad N°4, Faena Norte" pendingApprovals={[{ id: "e-1", activityId: "a-1", month: 3, week: 2 }]} />)
+    expect(screen.getByRole("button", { name: "Aprobar ejecución Mar semana 2, actividad N°4, Faena Norte" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Rechazar ejecución Mar semana 2, actividad N°4, Faena Norte" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("Mar semana 2, actividad N°4, Faena Norte")
+    expect(screen.getByLabelText(/Motivo del rechazo/)).toBeInTheDocument()
+  })
+
   it("aprueba directo una ejecución con evidencia verificada", async () => {
     render(<PdtpApprovalButtons activityId="a-1" pendingApprovals={[{ id: "e-1", activityId: "a-1", month: 3, week: 2 }]} />)
     fireEvent.click(screen.getByRole("button", { name: "Aprobar ejecución Mar semana 2" }))

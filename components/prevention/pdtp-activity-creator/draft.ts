@@ -196,7 +196,9 @@ export function draftFromInitial(
     responsibleSlug: initial.responsibleSlugs[0] ?? "",
     audienceRoles: initial.audienceRoles.join(", "),
     scheduleMode: initial.scheduleMode,
-    scheduleTouched: true,
+    // Las actividades de la grilla de semanas no guardan «cada cuánto»: se abren sin contestar, para
+    // no mostrar un «Se repite cada mes» que nadie eligió.
+    scheduleTouched: !(initial.scheduleMode === "scheduled" && (!definition || definition.kind === "legacy_grid")),
     frequency: recurrence?.frequency ?? "monthly",
     interval: recurrence?.interval ?? 1,
     plannedQuantity: definition?.kind === "recurring" ? definition.plannedQuantity ?? 1 : recurrence?.plannedQuantity ?? 1,

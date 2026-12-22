@@ -46,9 +46,21 @@ describe("resolveGeneralAction — vincular no necesita una revisión v+1", () =
 
   it("lo que sí cambia el catálogo firmado sigue pidiendo editor (borrador) o revisión v+1 (activo)", () => {
     const draft = resolveGeneralAction(issue({ status: "code_gap" }), access(), { ...CONTEXT, programStatus: "draft" })
-    expect(draft.kind === "open" && draft.href).toBe("/prevencion/pdtp/pdtp-2026/editar?seccion=revision#actividad-37")
+    expect(draft.kind === "open" && draft.href).toBe("/prevencion/pdtp/pdtp-2026/editar?seccion=actividades&corregir=act-37#actividad-37")
     expect(resolveGeneralAction(issue({ status: "code_gap" }), access(), CONTEXT)).toMatchObject({ kind: "revision", programId: "pdtp-2026" })
-    expect(resolveGeneralAction(issue({ status: "executor_required" }), access(), CONTEXT)).toMatchObject({ label: "Crear revisión v+1 y asignar ejecutor" })
+    expect(resolveGeneralAction(issue({ status: "executor_required" }), access(), CONTEXT)).toMatchObject({ label: "Crear revisión y asignar ejecutor" })
+  })
+
+  it("en borrador, cada brecha cae en la sección donde se arregla", () => {
+    const href = (status: PdtpFulfillmentCoverageIssue["status"]) => {
+      const resolution = resolveGeneralAction(issue({ status }), access(), { ...CONTEXT, programStatus: "draft" })
+      return resolution.kind === "open" ? resolution.href : null
+    }
+    expect(href("executor_required")).toBe("/prevencion/pdtp/pdtp-2026/editar?seccion=revision#actividad-37")
+    expect(href("instrument_required")).toBe("/prevencion/pdtp/pdtp-2026/editar?seccion=actividades#actividad-37")
+    for (const status of ["permission_gap", "destination_not_configured"] as const) {
+      expect(href(status), status).toContain("seccion=actividades&corregir=act-37")
+    }
   })
 
   it("el padrón se declara en aplicabilidad y lo respaldado por un tercero no tiene acción", () => {

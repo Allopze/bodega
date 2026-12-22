@@ -258,6 +258,55 @@ describe("closePdtpPeriod: la foto congelada", () => {
   })
 })
 
+describe("un mes ya cerrado no se cierra de nuevo sin reabrirlo", () => {
+  async function input() {
+    const { program } = await createActiveProgram()
+    return { programId: program.id, worksiteId: "ws-1", year: YEAR, month: MONTH, reason: REASON }
+  }
+
+  it("el segundo cierre se rechaza y la versión, la firma y el aviso quedan intactos", async () => {
+    const { closePdtpPeriod } = await import("@/lib/services/pdtp/period-closures")
+    const data = await input()
+    const first = await closePdtpPeriod(data, "user-1", "all")
+    const sentAt = new Date().toISOString()
+    await inMemoryDb.update(schema.pdtpPeriodClosures).set({ distributedAt: sentAt, deliveredToCphsAt: sentAt })
+    const before = await inMemoryDb.select().from(schema.pdtpPeriodClosures)
+
+    await expect(closePdtpPeriod(data, "user-1", "all")).rejects.toThrow(/ya está cerrado/i)
+
+    expect(await inMemoryDb.select().from(schema.pdtpPeriodClosures)).toEqual(before)
+    expect(before[0]).toMatchObject({ id: first.id, version: 1 })
+  })
+
+  it("dos primeros cierres a la vez: pasa uno solo", async () => {
+    const { closePdtpPeriod } = await import("@/lib/services/pdtp/period-closures")
+    const data = await input()
+
+    const results = await Promise.allSettled([closePdtpPeriod(data, "user-1", "all"), closePdtpPeriod(data, "user-1", "all")])
+
+    expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"])
+    expect(await inMemoryDb.select({ version: schema.pdtpPeriodClosures.version }).from(schema.pdtpPeriodClosures)).toEqual([{ version: 1 }])
+  })
+
+  it("el diálogo lo dice antes de pulsar, con el camino a Cierres; reabierto vuelve a poder cerrarse", async () => {
+    const { closePdtpPeriod, reopenPdtpPeriod, getPdtpPeriodCloseBlockers, isPdtpPeriodAlreadyClosed } = await import("@/lib/services/pdtp/period-closures")
+    const data = await input()
+    const closure = await closePdtpPeriod(data, "user-1", "all")
+
+    const blockers = await getPdtpPeriodCloseBlockers(data)
+    expect(isPdtpPeriodAlreadyClosed(blockers)).toBe(true)
+    expect(blockers).toEqual([{
+      key: "already_closed",
+      message: expect.stringMatching(new RegExp(`^[A-Z][a-z]+ ${YEAR} ya está cerrado\\. Para corregirlo, reábrelo desde Cierres\\.$`)),
+      href: `/prevencion/pdtp/${data.programId}/cierres`,
+      actionLabel: "Ver cierres",
+    }])
+
+    await reopenPdtpPeriod({ closureId: closure.id, reason: "Se corrige un registro del mes." }, "user-1", "all")
+    expect(await getPdtpPeriodCloseBlockers(data)).toEqual([])
+  })
+})
+
 describe("closePdtpPeriod: validaciones", () => {
   it("no cierra un mes futuro", async () => {
     const { closePdtpPeriod } = await import("@/lib/services/pdtp/period-closures")

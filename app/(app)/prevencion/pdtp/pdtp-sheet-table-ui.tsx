@@ -20,9 +20,9 @@ import { MONTH_LABELS } from "@/lib/utils"
 
 type StatusConfig = { label: string; variant: "default" | "success" | "danger" | "outline" | "warning" }
 const STATUS_BADGE: Record<PdtpActivityStatus, StatusConfig> = {
-  executed: { label: "Ejecutado", variant: "success" },
+  executed: { label: "Ejecutada", variant: "success" },
   pending: { label: "Pendiente", variant: "default" },
-  overdue: { label: "Atrasado", variant: "danger" },
+  overdue: { label: "Atrasada", variant: "danger" },
   not_scheduled: { label: "No programada este mes", variant: "outline" },
   // Ámbar, no rojo: hay un motivo declarado. Sigue sin ejecutarse y sigue
   // contando en cero para el indicador, pero no es lo mismo que una deuda
@@ -60,7 +60,8 @@ export function PdtpStatusBadge({
   const { label, variant } = STATUS_BADGE[status]
   let displayLabel = status === "not_scheduled" && when ? when : label
   if (status === "overdue" && overdueMonths > 0) {
-    displayLabel = `Atrasado · ${countOf(overdueMonths, "mes")}`
+    // Son los meses que quedaron sin cumplir, no la antigüedad del atraso.
+    displayLabel = `Atrasada · ${countOf(overdueMonths, "mes")} sin cumplir`
   }
   const showDot = status === "overdue" || status === "pending"
 
@@ -446,7 +447,7 @@ export function PdtpWorksitePicker({
       >
         <SelectTrigger className="w-56" aria-label="Seleccionar faena"><SelectValue /></SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">Todas las faenas autorizadas</SelectItem>
+          <SelectItem value="all">Todas tus faenas</SelectItem>
           {worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}
         </SelectContent>
       </Select>

@@ -293,6 +293,17 @@ describe("distributePdtpPeriodClosure", () => {
     expect(await read()).toMatchObject({ kind: "failed", label: "Falló el envío", recipients: 0 })
   })
 
+  it("un mes reabierto no se reenvía: la copia ya no es la que vale", async () => {
+    const { distributePdtpPeriodClosure } = await import("@/lib/services/pdtp/period-closure-distribution")
+    await inMemoryDb.update(schema.pdtpPeriodClosures)
+      .set({ status: "reopened", reopenedByUserId: "u-cierra", reopenedAt: new Date().toISOString(), reopenReason: "Faltaba cargar la evidencia." })
+      .where(eq(schema.pdtpPeriodClosures.id, "close-1"))
+
+    await expect(distributePdtpPeriodClosure({ closureId: "close-1" }, "u-cierra", "all"))
+      .rejects.toThrow(/reabierto/i)
+    expect(await inMemoryDb.select().from(schema.notifications)).toHaveLength(0)
+  })
+
   it("una faena fuera del alcance del usuario falla", async () => {
     const { distributePdtpPeriodClosure } = await import("@/lib/services/pdtp/period-closure-distribution")
 

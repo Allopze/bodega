@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { WorksiteTick, worksiteAdvanceDetail, type WorksiteComplianceData } from "./pdtp-dashboard-charts"
+import { PdtpDashboardCharts, WorksiteTick, worksiteAdvanceDetail, type WorksiteComplianceData } from "./pdtp-dashboard-charts"
 
 /**
  * A11 (PD-1): el avance anual por faena dice el denominador junto a la barra y rotula «Sin plan» a la faena a la
@@ -47,5 +47,27 @@ describe("WorksiteTick", () => {
     expect(container.querySelector("title")?.textContent).toBe("Oficina Central de Operaciones")
     expect(container.textContent).toContain("Oficina Central…")
     expect(container.querySelector("[data-worksite-detail]")?.textContent).toBe("2 de 8")
+  })
+})
+
+describe("Avance por objetivo", () => {
+  const unassigned = { category: "Sin objetivo asignado", unassigned: true, scheduled: 4, executed: 1, percent: 25 }
+  function charts(categoryBreakdown: React.ComponentProps<typeof PdtpDashboardCharts>["categoryBreakdown"]) {
+    return render(<PdtpDashboardCharts monthlyTrend={[]} worksiteCompliance={[]} categoryBreakdown={categoryBreakdown} operationalHref="/x" />)
+  }
+
+  it("respeta el orden de los objetivos y deja sin objetivo al final, sin cortar nombres", () => {
+    const { container } = charts([
+      { category: "Primer objetivo del programa", scheduled: 4, executed: 1, percent: 25 },
+      { category: "Segundo objetivo", scheduled: 4, executed: 4, percent: 100 },
+      unassigned,
+    ])
+    const names = [...container.querySelectorAll("ol li > span:first-child")]
+    expect(names.map((node) => node.textContent)).toEqual(["Primer objetivo del programa", "Segundo objetivo", "Sin objetivo asignado"])
+    expect(names[0]!.className).not.toContain("truncate")
+  })
+
+  it("no se muestra si ninguna actividad tiene objetivo", () => {
+    expect(charts([unassigned]).container.textContent).not.toContain("Avance por objetivo")
   })
 })

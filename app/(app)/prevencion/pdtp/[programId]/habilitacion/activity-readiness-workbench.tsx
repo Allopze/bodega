@@ -276,7 +276,7 @@ export function ActivityReadinessWorkbench({
         />
       ) : (
         <>
-          <div className="hidden overflow-x-auto md:block">
+          <div className="hidden relative overflow-x-auto md:block">
             <table className="w-full min-w-[900px] border-collapse text-sm">
               <caption className="sr-only">
                 Actividades del programa con algo pendiente, ordenadas por {SORTS[sort].toLocaleLowerCase("es-CL")}.

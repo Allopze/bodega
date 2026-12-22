@@ -42,7 +42,7 @@ function choose(triggerId: string, option: string) {
 }
 
 function answer(schedule: "Se repite" | "Cuando ocurra algo") {
-  fireEvent.click(screen.getByRole("button", { name: "Seleccionar actividad" }))
+  fireEvent.click(screen.getByRole("button", { name: /Seleccionar actividad$/ }))
   fireEvent.click(screen.getByRole("option", { name: /Verificar controles preventivos/ }))
   choose("guided-responsible", "Equipo de Prevención")
   fireEvent.click(screen.getByRole("radio", { name: schedule }))
@@ -134,7 +134,7 @@ describe("GuidedActivityForm", () => {
       />,
     )
 
-    expect(screen.getByRole("button", { name: /^Verificar controles preventivos$/ })).toBeDefined()
+    expect(screen.getByRole("button", { name: /Verificar controles preventivos$/ })).toBeDefined()
     expect(screen.getByText("Verificar controles antes de iniciar la tarea")).toBeDefined()
   })
 

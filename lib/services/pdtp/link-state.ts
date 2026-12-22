@@ -224,8 +224,8 @@ function evaluateWorksite(
   if (isManual) {
     return {
       state: "manual",
-      reason: "Se acredita con una constancia, sin instrumento.",
-      nextAction: { kind: "manual", href: MANUAL_HREF },
+      reason: "Alguien deja una constancia al cumplirla.",
+      nextAction: { kind: "manual", href: `${MANUAL_HREF}?actividad=${encodeURIComponent(input.activityId)}` },
     }
   }
 

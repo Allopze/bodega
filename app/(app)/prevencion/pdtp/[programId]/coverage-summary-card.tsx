@@ -24,12 +24,15 @@ export function CoverageSummaryCard({
   report,
   programId,
   programStatus = "draft",
+  canResolve = true,
 }: {
   report: PdtpCoverageReport
   programId: string
   /** PREV-I14: la firma sólo está por delante de un borrador; un programa
    * activo ya la tiene y el bloqueo significa que la actividad no acredita. */
   programStatus?: string
+  /** Falso para quien sólo mira: el Centro le muestra qué falta, sin poder vincular. */
+  canResolve?: boolean
 }) {
   // Un programa sin actividades activas no tiene nada que medir; la página ya
   // muestra su propio estado vacío.
@@ -116,14 +119,14 @@ export function CoverageSummaryCard({
       </ul>
 
       <div className="mt-4">
-        <Button asChild size="sm">
+        <Button asChild size="sm" variant={canResolve ? "primary" : "secondary"}>
           <Link href={`/prevencion/pdtp/${programId}/habilitacion`}>
-            Resolver lo que falta
+            {canResolve ? "Resolver lo que falta" : "Ver qué falta"}
             <ArrowRight size={14} />
           </Link>
         </Button>
         <p className="mt-2 text-xs text-[var(--color-text-subtle)]">
-          Abre el Centro de vinculaciones: ahí ves qué le falta a cada una y la vinculas con su instrumento.
+          Abre el Centro de vinculaciones: ahí ves qué le falta a cada una{canResolve ? " y la vinculas con su instrumento" : ""}.
         </p>
       </div>
     </Card>

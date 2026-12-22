@@ -1429,7 +1429,7 @@ describe("prevention PDTP service", () => {
     expect(report!.activities[0]!.planned).toBe(6)
 
     await expect(getPdtpComplianceByCategoryForScope(program.id, ["ws-1"]))
-      .resolves.toEqual([{ category: "Gestión preventiva", planned: 6, executed: 0, percent: 0 }])
+      .resolves.toEqual([{ category: "Sin objetivo asignado", unassigned: true, planned: 6, executed: 0, percent: 0 }])
     await expect(getPdtpIntegralCompliance(program.id, "ws-1"))
       .resolves.toMatchObject({ ejecucion: 0, verificacion: null, cierre: null })
     await expect(getPdtpIntegralComplianceForScope(program.id, ["ws-1"]))
@@ -1960,7 +1960,7 @@ describe("prevention PDTP service", () => {
     const blockers = await getPdtpSubmitReviewBlockers(program.id)
     expect(blockers).toHaveLength(2)
     expect(blockers[0]).toMatch(/requiere confirmar cuándo/i)
-    expect(blockers[1]).toMatch(/no tiene SLA, evidencia, disparador/i)
+    expect(blockers[1]).toMatch(/necesita plazo, evidencia/i)
 
     await updatePdtpActivity({
       activityId: activity.id,
@@ -2495,6 +2495,16 @@ describe("prevention PDTP service", () => {
 
     const scopedToNone = await listPendingPdtpExecutions([], { year: 2026 })
     expect(scopedToNone).toHaveLength(0)
+
+    // Quien aprueba ve quién la registró.
+    expect(row1?.executedByName).toBeTruthy()
+
+    // Sin respaldo, la bandeja lo dice en vez de ofrecer un «Aprobar» que el servidor siempre niega.
+    expect(row1?.lacksEvidence).toBe(false)
+    await inMemoryDb.update(schema.pdtpExecutions).set({ evidenceUrl: null, evidencePhotos: [] }).where(eq(schema.pdtpExecutions.id, row1!.id))
+    const [bare] = await listPendingPdtpExecutions(["ws-1"], { year: 2026 })
+    expect(bare?.lacksEvidence).toBe(true)
+    await expect(approvePdtpExecution(row1!.id, "user-approver", ["ws-1"])).rejects.toThrow(/sin evidencia verificable/)
 
     // PRG-12: el aviso de la ficha cuenta lo mismo que lista la bandeja que enlaza.
     const filter = { programId: program.id }
@@ -4008,7 +4018,7 @@ describe("prevention PDTP service", () => {
       name: "Referencia preventiva 2026",
       userId: "user-1",
       skipIfUnchanged: true,
-    })).rejects.toThrow(/modalidad confirmada/i)
+    })).rejects.toThrow(/sin confirmar cuándo se realizan/i)
     await inMemoryDb.update(schema.pdtpActivities).set({ scheduleClassificationStatus: "confirmed" })
       .where(eq(schema.pdtpActivities.programId, program.id))
     const firstTemplate = await publishPdtpBase2026Revision({
@@ -4320,7 +4330,7 @@ describe("prevention PDTP service", () => {
     // `on_demand` y no tienen celdas de cronograma. La unidad es el caso.
     const byCategory = await getPdtpComplianceByCategoryForScope(program.id, ["ws-1"])
     expect(byCategory).toEqual([
-      { category: "Abrir, investigar y cerrar cada caso", planned: 2, executed: 1, percent: 0.5 },
+      { category: "Sin objetivo asignado", unassigned: true, planned: 2, executed: 1, percent: 0.5 },
     ])
   })
 

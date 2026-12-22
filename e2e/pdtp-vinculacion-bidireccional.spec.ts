@@ -108,8 +108,8 @@ test.describe("PDTP — vinculación bidireccional con Capacitación", () => {
       title: titulo,
       description: "Capacitar al 90 % de los conductores en manejo defensivo",
     })
-    // Con un curso que elegir, «Todavía no, lo elijo después» viene marcado.
-    await expect(acredita.getByRole("radio", { name: /Todavía no, lo elijo después/ })).toHaveAttribute("aria-checked", "true")
+    // Con un curso que elegir, «Todavía no, elijo después» viene marcado.
+    await expect(acredita.getByRole("radio", { name: /Todavía no, elijo después/ })).toHaveAttribute("aria-checked", "true")
     await medirConductoresAl90(page)
     await creador.getByRole("button", { name: "Guardar actividad" }).click()
     await expect(creador).toBeHidden({ timeout: 20_000 })
@@ -162,7 +162,7 @@ test.describe("PDTP — vinculación bidireccional con Capacitación", () => {
       description: "Capacitar a la dotación en el uso de extintores",
     })
     await creador.getByRole("radio", { name: /Se repite/ }).click()
-    await acredita.getByRole("radio", { name: /Sí, elegirlo ahora/ }).click()
+    await acredita.getByRole("radio", { name: /Sí, elegir ahora/ }).click()
     await acredita.getByRole("button", { name: "Elegir curso" }).click()
     const selector = page.getByRole("dialog", { name: "Elegir curso" })
     await expect(selector).toBeVisible()

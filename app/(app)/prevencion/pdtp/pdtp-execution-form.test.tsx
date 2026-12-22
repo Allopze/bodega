@@ -108,6 +108,16 @@ describe("PdtpExecutionForm", () => {
     expect((screen.getByLabelText("Cantidad") as HTMLInputElement).max).toBe("100000")
   })
 
+  it("con cantidad 0 dice que no suma cumplimiento y ofrece el desvío; con otra no", () => {
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2026} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.queryByText(/Con 0 no suma cumplimiento/)).toBeNull()
+    fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "0" } })
+    expect(screen.getByText(/Con 0 no suma cumplimiento/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "2" } })
+    expect(screen.queryByText(/Con 0 no suma cumplimiento/)).toBeNull()
+  })
+
   it("en una actividad sin fuente automática no muestra el aviso de fuente única", () => {
     render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2026} mechanism="constancia" />)
     fireEvent.click(screen.getByRole("button", { name: "Registrar" }))

@@ -687,6 +687,16 @@ describe("Program CRUD actions", () => {
     expect(res.ok).toBe(false)
   })
 
+  it.each([
+    ["title", "   ", "Escribe el título del programa."],
+    ["title", "", "Escribe el título del programa."],
+    ["complianceTargetPercent", "", "Escribe la meta de cumplimiento."],
+  ])("updatePdtpProgramAction rechaza %s vacío en vez de darlo por guardado", async (field, value, message) => {
+    const res = await updatePdtpProgramAction(null, makeFormData({ programId: "prog-1", [field]: value }))
+    expect(res).toMatchObject({ ok: false, fieldErrors: { [field]: [message] } })
+    expect(mockUpdatePdtpProgram).not.toHaveBeenCalled()
+  })
+
   it("muestra el motivo de negocio por el que no se puede actualizar el programa", async () => {
     mockUpdatePdtpProgram.mockRejectedValueOnce(new Error("El programa está en revisión y su contenido está bloqueado."))
     const fd = makeFormData({ programId: "prog-1", title: "Título actualizado" })

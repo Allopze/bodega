@@ -362,3 +362,38 @@ describe("PdtpDeviationList", () => {
     expect(container).toBeEmptyDOMElement()
   })
 })
+
+describe("PdtpDeviationForm — destino y errores", () => {
+  const openReprogram = (overrides: Partial<React.ComponentProps<typeof PdtpDeviationForm>>) => {
+    renderForm(overrides)
+    openDialog()
+    fireEvent.click(screen.getByLabelText("Reprogramada"))
+  }
+  const target = () => [screen.getByRole("combobox", { name: "Mes de destino" }).textContent, screen.getByRole("combobox", { name: "Semana de destino" }).textContent]
+
+  it("desde la semana 4 propone la semana 1 del mes siguiente", () => {
+    openReprogram({ defaultMonth: 3, defaultWeek: 4 })
+    expect(target()).toEqual(["Abr", "1"])
+  })
+
+  it("desde la última semana del año propone la anterior", () => {
+    openReprogram({ defaultMonth: 12, defaultWeek: 4 })
+    expect(target()).toEqual(["Dic", "3"])
+  })
+
+  it("muestra bajo cada campo el error del servidor", async () => {
+    recordPdtpDeviationAction.mockResolvedValueOnce({ ok: false, message: "Revisa los campos marcados.", fieldErrors: { targetMonth: ["El destino no puede ser el origen"], reason: ["Motivo muy corto"] } } as never)
+    openReprogram({})
+    fireEvent.change(screen.getByRole("textbox", { name: "Motivo" }), { target: { value: "Motivo de prueba suficiente" } })
+    fireEvent.click(screen.getByRole("button", { name: "Registrar desvío" }))
+    expect(await screen.findByText("El destino no puede ser el origen")).toBeInTheDocument()
+    expect(screen.getByText("Motivo muy corto")).toBeInTheDocument()
+  })
+
+  it("«Cancelar» cierra sin declarar", () => {
+    openReprogram({})
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(recordPdtpDeviationAction).not.toHaveBeenCalled()
+  })
+})

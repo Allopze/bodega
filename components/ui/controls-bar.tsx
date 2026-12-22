@@ -105,7 +105,8 @@ export function OverflowTrigger({
       type="button"
       variant="secondary"
       size="sm"
-      className={cn("px-0 sm:w-[30px]", className)}
+      // En el teléfono el alto es de 44 px: sin ancho propio el botón quedaba en 18 px (F138).
+      className={cn("w-11 px-0 sm:w-[30px]", className)}
       aria-label="Más acciones"
       {...props}
     >

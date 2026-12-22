@@ -308,7 +308,71 @@ Pedido por el usuario el 22-12-2026. La ficha sólo avisaba con una faena elegid
 | E2E de la ficha, aprobaciones, evidencia, cierre de mes y flujo, con un caso nuevo | 24 en verde |
 | Navegador a 390 y 1366 px, con pendientes en tres faenas | Administrador: 4 en el aviso y 4 en la bandeja. Jefe de faena con dos faenas: 3, sin la ajena. Sin desbordes ni errores de consola |
 
-**Encontrado al revisar, sin corregir (F138).** Por debajo de 640 px el botón «⋯» mide 18 × 44 px, menos que los 24 px de ancho que pide WCAG 2.2 (2.5.8). Es del componente compartido `OverflowTrigger` y ya estaba así antes de esta rama. La revisión a 390 px de la sección anterior no lo detectó.
+**Encontrado al revisar (F138).** Por debajo de 640 px el botón «⋯» medía 18 × 44 px, menos que los 24 px de ancho que pide WCAG 2.2 (2.5.8). Es del componente compartido `OverflowTrigger` y ya estaba así antes de esta rama. Corregido en la revisión completa de la sección siguiente.
+
+## Revisión completa del PDTP
+
+Pedida por el usuario el 22-12-2026: revisar de una vez todas las pantallas del programa, en teléfono y escritorio, con los distintos perfiles, y corregir todo junto. Sin migraciones ni cambios en la huella firmada.
+
+### Lo que estaba mal
+
+| Pantalla | Qué pasaba | Ahora |
+|---|---|---|
+| Cerrar mes | Volver a cerrar un mes cerrado borraba su firma, la entrega al CPHS y el aviso | Primero hay que reabrirlo |
+| Catálogos | Se podía cambiar la hoja de un programa firmado, que forma parte de lo firmado | Sólo se cambian plantillas y borradores |
+| Ficha | «Fijar meta por faena» no abría nada | Abre su diálogo |
+| Ficha | «Crear revisión» creaba un borrador con un clic | Pide confirmación |
+| Aprobaciones | La evidencia no decía a qué semana ni a quién correspondía; en el teléfono los botones quedaban fuera de la vista | Un renglón por semana, con su evidencia, quién registró y sus botones, también en el teléfono |
+| Aprobaciones | Ofrecía aprobar registros sin respaldo, que el servidor siempre niega | Sólo ofrece rechazar y dice por qué |
+| Aplicabilidad | Con 25 trabajadores o menos decía que el Comité Paritario «no aplica», pero la actividad seguía contando y no se podía excluir | Lo dice y permite excluirla en un borrador |
+| Aplicabilidad | Con el programa vigente ofrecía cambios que el servidor rechaza | Sólo ofrece lo que se puede cambiar |
+| Obligaciones y ficha | «Ir a aprobar» llevaba a «Sin acceso» a quien no aprueba | Dice que espera aprobación |
+| Ejecución | No mostraba faena, estado ni evidencia | Los muestra |
+| Actividades | La jefa no tenía «No aplica», «Reprogramada» ni «Fijar meta», que sí tenía en la ficha | Las mismas opciones en las dos |
+| Actividades, semana | No avisaba lo pendiente en otras semanas del mes | Dice cuántas quedan y lleva a verlas |
+| Avance por objetivo | Agrupaba por la guía de cada actividad, casi un grupo por actividad | Agrupa por los objetivos del programa; sin objetivos asignados no se muestra |
+| Editor | Una actividad importada pedía confirmar cuándo se realiza y guardar no la confirmaba | Guardar la confirma |
+| Evaluación anual | Se podía firmar sin actividades y sin confirmar | Exige actividades y pide confirmación |
+| Excel del reporte | Los enlaces apuntaban a una dirección interna del servidor | Llevan a la actividad en la plataforma |
+
+También se corrigió, sin cambiar reglas:
+
+- **Tablas y tarjetas:** nombres de actividad cortados, fechas partidas en tres líneas, columnas fuera de la vista a 1024 px y registros del año plegados bajo cada actividad.
+- **Textos:** se reemplazaron términos internos («mecanismo de acreditación clasificado», «conector operativo», «re-anclada», «heredado», «override») y fechas o estados sin traducir.
+- **Botones:** los repetidos en cada fila dejan de ser verdes; «Descargar para fiscalización» pasa al menú «⋯» bajo 1280 px.
+- **Avisos:** la tarjeta de la MIPER ya no dice «Completa» si no hay riesgos que cubrir y pliega las faenas sin pendientes; quien sólo puede mirar ve «Ver qué falta» y no «Resolver lo que falta».
+- **Botón «⋯» en el teléfono (F138)** y título cortado a 1366 px (F139).
+
+Una revisión independiente (Opus, sin editar) encontró siete defectos en estas correcciones, H1 a H7. Los siete se corrigieron, cada uno con su prueba.
+
+### Verificación
+
+| Comprobación | Resultado |
+|---|---|
+| Typecheck y lint de los 214 archivos cambiados | Sin errores |
+| Pruebas unitarias | 586 archivos, 14.034 aprobadas; tras los últimos retoques de pantalla se repitieron las del PDTP y `components/prevention`: 98 archivos, 1.007 aprobadas |
+| PGlite (PDTP, constancias, cola de trabajo y catálogos) | 89 archivos, 1.644 aprobadas, 1 omitida; después sólo cambiaron pantallas |
+| Recorrido en navegador | 8 perfiles, 31 rutas y 4 anchos (390, 768, 1024 y 1366 px): 992 mediciones sin errores de carga, consola ni red, sin fallas de axe y sin desborde horizontal |
+| Recorrido sobre la versión final | 3 perfiles, 12 rutas cambiadas y 3 anchos: 108 mediciones, con el mismo resultado |
+| E2E (`pdtp-*`, anchos, accesibilidad y preparación de Prevención) | 390 aprobadas y 2 fallidas en la corrida en paralelo; las 2 pasan después, como se explica abajo |
+| `pdtp-reporte-gestion` y `pdtp-registro-propio`, aparte | 3 de 3 y 2 de 2 |
+
+Las dos que fallaron en paralelo:
+
+- `pdtp-lifecycle-approvals` buscaba la tabla de aprobaciones, que ahora es una lista. Se actualizó la prueba y pasa 6 de 6 con la base recién sembrada.
+- `pdtp-transicion-anual` usa el programa 2025, que otra prueba modifica al mismo tiempo. Sola pasa 4 de 4. La interferencia entre las dos sigue ahí.
+
+Lo que no se comprobó:
+
+- El aviso de Aplicabilidad para faenas con 25 trabajadores o menos no se vio en el navegador, porque ninguna faena de la base de prueba tiene dotación cargada. Lo cubren pruebas unitarias.
+- A 1024 px, el título de la ejecución se corta si el nombre de la actividad es muy largo.
+- Las suites completas quedan para el CI.
+
+### Queda para decidir
+
+1. **Avisar un rechazo.** A quien registró no le llega nada cuando le rechazan una ejecución: tiene que entrar a mirar. Propuesta: aviso en la campana, sin correo, con un enlace para corregir y reenviar.
+2. **Quién declara «No realizada».** Hoy, quien puede registrar en una faena puede declarar un desvío en actividades que no le corresponden y retirar los de otra persona. Propuesta: la misma regla que «Registrar», y retirar sólo los propios, salvo la jefa.
+3. **Aprobar varias a la vez.** Hoy se aprueba semana por semana. Propuesta: seleccionar varias de la misma faena, sólo las que tienen evidencia.
 
 ## Verificación del formulario
 

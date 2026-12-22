@@ -1870,6 +1870,7 @@ async function resolvePdtpActivityTargets(items: OperationalWorkItem[]): Promise
     const activity = byId.get(item.sourceId.split(":")[0] ?? "")
     if (!activity) return item
     const target = resolvePdtpFulfillmentTarget({
+      id: activity.id,
       mechanism: activity.mechanism,
       n: activity.n,
       programId: activity.programId,

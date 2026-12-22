@@ -33,9 +33,10 @@ export default async function PdtpTemplatesPage() {
     <PageContainer width="workbench">
       <PageHeader
         title="Plantillas de programas preventivos"
-        description="Versiones reutilizables y programas creados desde cada foto publicada."
+        description="Versiones reutilizables y los programas creados desde cada una."
         breadcrumb={<Breadcrumbs items={[
           { label: "Inicio", href: "/dashboard" },
+          { label: "Prevención", href: "/prevencion" },
           { label: "Programa de trabajo", href: "/prevencion/pdtp" },
           { label: "Plantillas" },
         ]} />}
@@ -88,7 +89,7 @@ export default async function PdtpTemplatesPage() {
                       {/* La huella SHA-256 identifica la foto para auditoría: va
                           en el detalle, no como texto de la tarjeta (UIUX-245). */}
                       <details className="mt-1">
-                        <summary className="cursor-pointer text-xs text-[var(--color-text-muted)]">Ver huella de contenido</summary>
+                        <summary className="cursor-pointer py-1 pointer-coarse:py-3.5 text-xs text-[var(--color-text-muted)]">Ver huella de contenido</summary>
                         <p className="mt-1 break-all font-mono text-2xs text-[var(--color-text-subtle)]">{version.contentDigest}</p>
                       </details>
                       <p className="mt-1 text-xs text-[var(--color-text-muted)]">
@@ -97,7 +98,7 @@ export default async function PdtpTemplatesPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-eyebrow">
-                        {countOf(version.programs.length, "programa fijado", "programas fijados")} a esta versión
+                        {countOf(version.programs.length, "programa creado", "programas creados")} desde esta versión
                       </p>
                       {version.programs.length === 0 ? (
                         <p className="mt-2 text-sm text-[var(--color-text-muted)]">Todavía no se ha creado ningún programa desde esta versión.</p>

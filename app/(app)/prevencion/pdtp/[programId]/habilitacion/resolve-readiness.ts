@@ -13,6 +13,7 @@ import {
   instrumentLink,
   linkCenterLink,
   programEditorLink,
+  programFixLink,
   rolesLink,
 } from "@/lib/prevention/pdtp-readiness-links"
 import { pdtpPermissionLabel } from "../pdtp-destination-labels"
@@ -143,7 +144,15 @@ export function resolveGeneralAction(
   // El resto se arregla en el editor del programa, y sólo sobre un borrador:
   // cambiar el catálogo de una versión firmada invalidaría su huella.
   if (context.canManageProgram && context.programStatus === "draft") {
-    return { kind: "open", ...programEditorLink(context.programId, issue.n) }
+    // Los ejecutores se asignan en «Revisión»; el resto, en la actividad. Sin decir la sección, el
+    // enlace caía en «Revisión» y ahí, en verde, decía que no había brechas.
+    const link = programEditorLink(context.programId, issue.n, issue.status === "executor_required" ? "revision" : "actividades")
+    const needsForm = issue.status === "code_gap" || issue.status === "destination_not_configured" || issue.status === "permission_gap"
+    return {
+      kind: "open",
+      ...link,
+      ...(needsForm ? { href: programFixLink(context.programId, issue.n, issue.activityId).href } : {}),
+    }
   }
   // Con el programa activo la corrección pasa por una revisión v+1: quien
   // puede administrar el programa la crea desde aquí, no se le dice que se lo
@@ -152,7 +161,7 @@ export function resolveGeneralAction(
     return {
       kind: "revision",
       programId: context.programId,
-      label: issue.status === "executor_required" ? "Crear revisión v+1 y asignar ejecutor" : "Crear revisión v+1 y corregir",
+      label: issue.status === "executor_required" ? "Crear revisión y asignar ejecutor" : "Crear revisión y corregir",
     }
   }
   return {

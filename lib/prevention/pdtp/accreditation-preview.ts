@@ -174,7 +174,7 @@ export function modeToChoice(mode: PdtpAccreditationMode | null | undefined, edi
 /**
  * Las opciones que el submódulo permite, en el orden en que se muestran.
  *
- * - «Sí, elegirlo ahora» y «Todavía no, lo elijo después» sólo si el destino declara
+ * - «Sí, elegir ahora» y «Todavía no, elijo después» sólo si el destino declara
  *   instrumentos (`instrumentKinds`); «ahora» además exige poder elegir una
  *   faena de alcance (`canLinkNow`).
  * - «Se marca sola cuando ocurre» sólo si el destino emite eventos propios.

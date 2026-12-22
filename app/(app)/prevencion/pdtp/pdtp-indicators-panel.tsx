@@ -1,5 +1,5 @@
 import { CheckCircle, Target, ChartBar } from "@phosphor-icons/react/dist/ssr"
-import { cn, countOf, formatDateTime, MONTH_LABELS, QUARTER_LABELS } from "@/lib/utils"
+import { cn, countOf, formatDateTime, formatQty, MONTH_LABELS, QUARTER_LABELS } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableCellNum, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { PersistedDetails } from "./persisted-details"
 import { buildPdtpActivitiesHref } from "./pdtp-context"
@@ -104,12 +104,12 @@ export function PdtpIndicatorsPanel({ data, integral, asOf, worksiteId, declared
                   {fmtPct(toDate.percent)}
                 </span>
                 <span className="mb-1 text-xs text-[var(--color-text-subtle)]">
-                  {toDate.throughMonth > 0 ? `hasta ${MONTH_LABELS[toDate.throughMonth - 1]} · ` : ""}plan {toDate.planned} · ejecutado {toDate.executed}
+                  {toDate.throughMonth > 0 ? `hasta ${MONTH_LABELS[toDate.throughMonth - 1]} · ` : ""}plan {formatQty(toDate.planned)} · ejecutado {formatQty(toDate.executed)}
                 </span>
               </div>
               <ComplianceBar value={toDate.percent} target={target} />
               <p className="mt-1.5 text-xs text-[var(--color-text-muted)]">
-                Avance anual {fmtPct(annual.percent)} · plan {annual.planned} · ejecutado {annual.executed}
+                Avance anual {fmtPct(annual.percent)} · plan {formatQty(annual.planned)} · ejecutado {formatQty(annual.executed)}
               </p>
               {declaredNotApplicable && (declaredNotApplicable.approved > 0 || declaredNotApplicable.pending > 0) && (
                 <p className="mt-1 text-xs text-[var(--color-text-muted)]">

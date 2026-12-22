@@ -18,6 +18,7 @@ import {
   comparePdtpRevisionToCurrentBase,
   listPdtpRevisionDiffDecisions,
   getPdtpCoverageReport,
+  getPdtpSubmitReviewBlockers,
   listPdtpActivityExecutorAssignments,
   listPdtpExecutorRoleOptions,
   listPdtpObjectives,
@@ -48,8 +49,8 @@ type Props = {
 export default async function PdtpEditProgramPage({ params, searchParams }: Props) {
   let session
   try { session = await requireAuth() }
-  catch { redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp/[programId]/editar")}`) }
-  if (!can(session, "prevention:pdtp:program:manage")) redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp/[programId]/editar")}`)
+  catch { redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp")}`) }
+  if (!can(session, "prevention:pdtp:program:manage")) redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp")}`)
 
   const { programId } = await params
   const query = await searchParams
@@ -62,7 +63,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
   if (program.status !== "draft") redirect(`/prevencion/pdtp/${programId}`)
 
   const worksiteScope = resolveWorksiteScope(session)
-  const [sheets, activities, responsibleCatalog, catalogActivities, visibleWorksites, programWorksites, baseComparison, coverageReport, executorAssignments, executorRoleOptions, objectives, workerCapabilities, adoptedTitles] = await Promise.all([
+  const [sheets, activities, responsibleCatalog, catalogActivities, visibleWorksites, programWorksites, baseComparison, coverageReport, executorAssignments, executorRoleOptions, objectives, workerCapabilities, adoptedTitles, submitBlockers] = await Promise.all([
     listPdtpProgramSheets(programId),
     listPdtpProgramActivities(programId),
     listPdtpResponsibleCatalog(),
@@ -87,6 +88,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
     listPdtpObjectives(programId),
     listWorkerCapabilities(),
     loadAdoptedCatalogTitles(programId),
+    getPdtpSubmitReviewBlockers(programId, worksiteScope.mode === "all" ? "all" : worksiteScope.mode === "some" ? worksiteScope.ids : []),
   ])
   const activityIds = activities.map((activity) => activity.id)
   const [activityWorksiteExclusions, schedule, activityWorksiteParams, activityScheduleOverrides, activityExecutionConfigs, activityReminderRules] = await Promise.all([
@@ -117,7 +119,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
       ]
   const documentCategoryName = new Map(documentCategories.map((category) => [category.slug, category.name]))
   const legalFolder = folderActivity ? {
-    activity: { id: folderActivity.id, n: folderActivity.n, activity: folderActivity.activity },
+    activity: { id: folderActivity.id, n: folderActivity.n, activity: adoptedTitles[folderActivity.id] ?? folderActivity.activity },
     requirements: folderRequirements.map((requirement) => ({
       documentTypeId: requirement.documentTypeId,
       scope: requirement.scope,
@@ -223,6 +225,8 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
         capabilities={capabilities}
         populationHints={populationHints}
         linkStates={linkStates}
+        submitBlockers={submitBlockers}
+        canViewProgram={can(session, "prevention:pdtp:view")}
       />
     </PageContainer>
   )

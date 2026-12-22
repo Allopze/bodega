@@ -27,6 +27,8 @@ export interface ProgramOption {
   version: number
   status: string
   title: string
+  /** Falso cuando el programa ya no admite cambios: no se ofrece como destino. */
+  editable?: boolean
 }
 
 interface SheetFormProps {
@@ -120,7 +122,7 @@ export function SheetForm({ open, onClose, editSheet, programs, roleOptions, rol
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={NONE}>Hoja plantilla global</SelectItem>
-                {programs.map((p) => (
+                {programs.filter((p) => p.editable !== false).map((p) => (
                   <SelectItem key={p.id} value={p.id}>{p.title} · v{p.version} ({pdtpProgramStatusLabel(p.status).toLowerCase()})</SelectItem>
                 ))}
               </SelectContent>

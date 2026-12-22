@@ -309,6 +309,17 @@ export async function getPdtpManagementReport(input: {
   }
 }
 
+/**
+ * Para enlazar cada fila a su actividad. Va aparte de las filas porque el
+ * reporte entero se congela en el cierre mensual: un campo más marcaría como
+ * desviados los cierres ya firmados.
+ */
+export async function getPdtpActivityIdsByNumber(programId: string): Promise<Map<number, string>> {
+  const rows = await db.select({ id: pdtpActivities.id, n: pdtpActivities.n }).from(pdtpActivities)
+    .where(eq(pdtpActivities.programId, programId))
+  return new Map(rows.map((row) => [row.n, row.id]))
+}
+
 /** Programa activo (o el más reciente) de un año, para resolver el reporte sin pedir un programId explícito. */
 export async function resolveActivePdtpProgramId(year: number): Promise<string | null> {
   const programs = await db.select({ id: pdtpPrograms.id, status: pdtpPrograms.status }).from(pdtpPrograms)

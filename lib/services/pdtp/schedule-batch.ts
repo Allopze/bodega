@@ -2,7 +2,8 @@ import { and, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { pdtpActivities, pdtpActivitySchedule, pdtpPrograms } from "@/db/schema"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState } from "./helpers"
-import { hasPdtpOwnCalendar, PdtpScheduleConflictError, writePdtpActivitySchedule } from "./activities"
+import { PdtpScheduleConflictError, writePdtpActivitySchedule } from "./activities"
+import { hasPdtpOwnCalendar } from "./schedule-definition"
 import {
   derivePdtpScheduleSource,
   deriveScheduleHorizon,

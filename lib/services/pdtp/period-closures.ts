@@ -64,6 +64,7 @@ import {
 import { recordAudit } from "@/lib/audit"
 import { getActiveExpert } from "@/lib/services/prevention-experts"
 import { closePdtpPeriodSchema, reopenPdtpPeriodSchema } from "@/lib/validation/prevention"
+import { MONTH_NAMES } from "@/lib/utils"
 import {
   addPdtpChangeLogEntry,
   assertWorksiteAccess,
@@ -471,11 +472,33 @@ async function assertNoPendingSubmissions(client: DB | Tx, programId: string, wo
  * `closePdtpPeriod`; cada bloqueo trae la acción para resolverlo.
  */
 export type PdtpPeriodCloseBlocker = {
-  key: "submissions" | "deviations" | "not_started" | "not_ended" | "no_program_month"
+  key: "submissions" | "deviations" | "not_started" | "not_ended" | "no_program_month" | "already_closed"
   message: string
   /** Enlace a donde se resuelve, si lo hay. */
   href?: string
   actionLabel?: string
+  /** El destino es la bandeja de aprobaciones: quien cierra no siempre puede abrirla. */
+  hrefRequiresApproval?: boolean
+}
+
+/** Un mes cerrado no es algo que «falte resolver»: la ficha lo dice de otra forma. */
+export function isPdtpPeriodAlreadyClosed(blockers: readonly PdtpPeriodCloseBlocker[]): boolean {
+  return blockers.some((blocker) => blocker.key === "already_closed")
+}
+
+/** Volver a cerrar borra la firma, la entrega al CPHS y la distribución: antes hay que reabrir. */
+function alreadyClosedMessage(year: number, month: number): string {
+  const name = MONTH_NAMES[month - 1] ?? String(month)
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${year} ya está cerrado. Para corregirlo, reábrelo desde Cierres.`
+}
+
+function closureOfPeriod(programId: string, worksiteId: string, year: number, month: number) {
+  return and(
+    eq(pdtpPeriodClosures.programId, programId),
+    eq(pdtpPeriodClosures.worksiteId, worksiteId),
+    eq(pdtpPeriodClosures.year, year),
+    eq(pdtpPeriodClosures.month, month),
+  )
 }
 
 export async function getPdtpPeriodCloseBlockers(input: {
@@ -485,6 +508,17 @@ export async function getPdtpPeriodCloseBlockers(input: {
   month: number
   now?: { year: number; month: number }
 }): Promise<PdtpPeriodCloseBlocker[]> {
+  const [existing] = await db.select({ status: pdtpPeriodClosures.status }).from(pdtpPeriodClosures)
+    .where(closureOfPeriod(input.programId, input.worksiteId, input.year, input.month)).limit(1)
+  // Cerrado: lo demás no importa hasta que se reabra.
+  if (existing?.status === "closed") {
+    return [{
+      key: "already_closed",
+      message: alreadyClosedMessage(input.year, input.month),
+      href: `/prevencion/pdtp/${input.programId}/cierres`,
+      actionLabel: "Ver cierres",
+    }]
+  }
   const blockers: PdtpPeriodCloseBlocker[] = []
   const label = monthLabel(input.year, input.month)
   const current = input.now ?? currentPdtpPeriod()
@@ -509,6 +543,7 @@ export async function getPdtpPeriodCloseBlockers(input: {
       message: `${submissions === 1 ? "1 envío sin aprobar" : `${submissions} envíos sin aprobar`} en ${label}.`,
       href: `/prevencion/pdtp/aprobaciones?programId=${input.programId}&faena=${input.worksiteId}`,
       actionLabel: "Ir a aprobar",
+      hrefRequiresApproval: true,
     })
   }
   if (deviations > 0) {
@@ -517,6 +552,7 @@ export async function getPdtpPeriodCloseBlockers(input: {
       message: `${deviations === 1 ? "1 desvío («no aplica» o reprogramación) por resolver" : `${deviations} desvíos («no aplica» o reprogramación) por resolver`} en ${label}.`,
       href: `/prevencion/pdtp/aprobaciones?programId=${input.programId}&faena=${input.worksiteId}`,
       actionLabel: "Ir a resolver",
+      hrefRequiresApproval: true,
     })
   }
   return blockers
@@ -552,7 +588,10 @@ export async function closePdtpPeriod(
     const expertId = expert?.id ?? null
     const expertSignedAt = expert && expert.userId === userId ? now : null
     const [previous] = await tx.select({ version: pdtpPeriodClosures.version, status: pdtpPeriodClosures.status, digest: pdtpPeriodClosures.digest })
-      .from(pdtpPeriodClosures).where(eq(pdtpPeriodClosures.id, id)).limit(1)
+      .from(pdtpPeriodClosures)
+      .where(closureOfPeriod(data.programId, data.worksiteId, data.year, data.month))
+      .limit(1).for("update")
+    if (previous?.status === "closed") throw new Error(alreadyClosedMessage(data.year, data.month))
 
     const [closure] = await tx.insert(pdtpPeriodClosures).values({
       id,
@@ -596,8 +635,11 @@ export async function closePdtpPeriod(
         deliveredToCphsAt: null,
         updatedAt: now,
       },
+      // La primera vez no hay fila que bloquear: si otro cierre la insertó
+      // mientras tanto, no se pisa.
+      setWhere: eq(pdtpPeriodClosures.status, "reopened"),
     }).returning()
-    if (!closure) throw new Error("No se pudo cerrar el mes del programa.")
+    if (!closure) throw new Error(alreadyClosedMessage(data.year, data.month))
 
     await addPdtpChangeLogEntry(
       data.programId, program.version, userId,

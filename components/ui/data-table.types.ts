@@ -71,6 +71,11 @@ export interface DataTableProps<T> {
   emptyDescription?: string
   emptyAction?: React.ReactNode
   /**
+   * Cuando la búsqueda (no la falta de datos) deja la tabla vacía, dice «Sin resultados» y ofrece
+   * limpiarla en vez del vacío propio. Quien ya redacta ese caso en `emptyTitle` no lo necesita.
+   */
+  explainEmptySearch?: boolean
+  /**
   * Filas por página del paginador **interno** (cliente). Cuando la página ya
    * pagina en el servidor, debe igualar ese tamaño de página: si es menor, la
    * tabla parte la página del servidor en dos y esconde el resto tras un

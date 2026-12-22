@@ -1,10 +1,12 @@
 import { and, asc, eq, inArray, isNotNull, ne } from "drizzle-orm"
 import { db } from "@/db"
 import {
+  pdtpActivities,
   pdtpActivityWorksiteExclusions,
   pdtpActivityPadronChanges,
   pdtpActivityWorksiteParams,
   pdtpExecutions,
+  pdtpObjectives,
   pdtpObligations,
   pdtpProgramWorksites,
   pdtpPrograms,
@@ -1546,21 +1548,29 @@ export async function getPdtpComplianceIndicatorsForScope(
   }
 }
 
+/** Grupo de lo que el programa no asoció a ningún objetivo. */
+const PDTP_UNASSIGNED_OBJECTIVE_LABEL = "Sin objetivo asignado"
+
 export type PdtpCategoryCompliance = {
-  /** Eje del sistema de gestión: `pdtpActivities.program`. */
+  /** Nombre del objetivo del programa (`pdtp_objectives`), o «Sin objetivo asignado». */
   category: string
+  /** Sólo en el grupo de lo que no tiene objetivo. */
+  unassigned?: true
   planned: number
   executed: number
   percent: number | null
 }
 
 /**
- * Avance por eje SG-SST sobre las faenas autorizadas. Se calcula con las mismas
- * reglas que el indicador mensual —solo ejecuciones aprobadas y techo de
- * sobrecumplimiento— pero agrupando por `program` en vez de por mes.
+ * Avance por objetivo del programa sobre las faenas autorizadas. Se calcula con
+ * las mismas reglas que el indicador mensual —solo ejecuciones aprobadas y techo
+ * de sobrecumplimiento— pero agrupando por objetivo en vez de por mes. No se
+ * agrupa por `program`: esa columna hoy guarda la guía de ejecución, casi una
+ * distinta por actividad. Los grupos salen en el orden de los objetivos y «Sin
+ * objetivo asignado» va al final.
  *
  * Las actividades de cobertura quedan **fuera**: su denominador es un padrón
- * (50 trabajadores) que se puntúa todo-o-nada, así que sumarlo a un eje que
+ * (50 trabajadores) que se puntúa todo-o-nada, así que sumarlo a un grupo que
  * cuenta instancias de actividad (12 inspecciones) dejaría que una sola
  * actividad de cobertura domine el eje completo. Esa es la mezcla de unidades
  * que se evita.
@@ -1589,7 +1599,16 @@ export async function getPdtpComplianceByCategoryForScope(
   // mezclarla con instancias de actividad es lo que este desglose evita.
   const scorable = activityRows.filter((row) => row.indicatorMode !== "coverage")
   if (scorable.length === 0) return []
-  const categoryByActivity = new Map(scorable.map((row) => [row.id, row.program || "General"]))
+  // Aparte: la carga de actividades del indicador no trae el objetivo.
+  const assigned = await db.select({ activityId: pdtpActivities.id, id: pdtpObjectives.id, name: pdtpObjectives.name })
+    .from(pdtpActivities)
+    .innerJoin(pdtpObjectives, eq(pdtpObjectives.id, pdtpActivities.objectiveId))
+    .where(eq(pdtpActivities.programId, program.id))
+    .orderBy(asc(pdtpObjectives.displayOrder), asc(pdtpObjectives.code))
+  const objectives = new Map(assigned.map((row) => [row.id, row.name]))
+  const assignedByActivity = new Map(assigned.map((row) => [row.activityId, row.id]))
+  // `""` junta lo que no tiene objetivo.
+  const objectiveByActivity = new Map(scorable.map((row) => [row.id, assignedByActivity.get(row.id) ?? ""]))
 
   // Las por plazo no se miden por calendario: se excluyen de la carga de
   // cronograma/ejecuciones y entran más abajo contando obligaciones.
@@ -1641,11 +1660,11 @@ export async function getPdtpComplianceByCategoryForScope(
   ])
   const totals = new Map<string, { planned: number; executed: number }>()
   const bump = (activityId: string, field: "planned" | "executed", amount: number) => {
-    const category = categoryByActivity.get(activityId)
-    if (!category) return
-    const entry = totals.get(category) ?? { planned: 0, executed: 0 }
+    const objectiveId = objectiveByActivity.get(activityId)
+    if (objectiveId === undefined) return
+    const entry = totals.get(objectiveId) ?? { planned: 0, executed: 0 }
     entry[field] += amount
-    totals.set(category, entry)
+    totals.set(objectiveId, entry)
   }
   // PREV-C01/C02: lo calendarizado se topa por faena, actividad y mes, con la
   // misma regla que el indicador (`pdtpCountedExecuted`): una actividad no
@@ -1717,18 +1736,19 @@ export async function getPdtpComplianceByCategoryForScope(
     }
   }
 
-  return [...totals.entries()]
-    .map(([category, { planned, executed }]) => {
-      // Mismo techo que el cálculo mensual: sobrecumplir no sube del 100 %.
-      const capped = Math.min(executed, planned)
-      return {
-        category,
-        planned,
-        executed: capped,
-        percent: planned > 0 ? Math.round((capped / planned) * 100) / 100 : null,
-      }
-    })
-    .sort((a, b) => b.planned - a.planned)
+  return [...objectives, ["", PDTP_UNASSIGNED_OBJECTIVE_LABEL] as const].flatMap(([id, name]) => {
+    const total = totals.get(id)
+    if (!total) return []
+    // Mismo techo que el cálculo mensual: sobrecumplir no sube del 100 %.
+    const capped = Math.min(total.executed, total.planned)
+    return [{
+      category: name,
+      ...(id === "" ? { unassigned: true as const } : {}),
+      planned: total.planned,
+      executed: capped,
+      percent: total.planned > 0 ? Math.round((capped / total.planned) * 100) / 100 : null,
+    }]
+  })
 }
 
 /* ── Cumplimiento integral (3 ejes: ejecución + verificación + cierre) ────── */

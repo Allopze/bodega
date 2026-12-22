@@ -114,8 +114,8 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
           tone="warning"
           title="Alcance de faenas no declarado"
           description={canManageProgram
-            ? "La versión activa no tiene faenas asignadas ni declara alcance corporativo. Crea una revisión v+1 para definir dónde se puede ejecutar."
-            : "La versión activa no tiene faenas asignadas ni declara alcance corporativo. Solicita a quien administra el programa que cree una revisión v+1."}
+            ? "La versión activa no tiene faenas asignadas ni declara alcance corporativo. Crea una revisión para definir dónde se puede ejecutar."
+            : "La versión activa no tiene faenas asignadas ni declara alcance corporativo. Solicita a quien administra el programa que cree una revisión."}
           action={canManageProgram ? <CreatePdtpRevisionButton sourceProgramId={program.id} /> : undefined}
         />
       ) : hasNoAccessibleWorksites ? (

@@ -120,7 +120,12 @@ export function PdtpDeviationForm({
   const weekIn = (value: string, wanted: number) => String(weeksOf(value).includes(wanted) ? wanted : weeksOf(value).at(-1) ?? wanted)
   const initialMonth = String(months.includes(defaultMonth) ? defaultMonth : months.at(-1) ?? defaultMonth)
   const initialWeek = weekIn(initialMonth, defaultWeek)
-  const initialTargetWeek = weekIn(initialMonth, Math.min(4, Number(initialWeek) + 1))
+  /** El destino que se propone: la semana siguiente; en la última del año, la anterior. */
+  const nextCell = (fromMonth: string, fromWeek: string) => {
+    const index = weeks.findIndex((cell) => cell.month === Number(fromMonth) && cell.week === Number(fromWeek))
+    const cell = weeks[index + 1] ?? weeks[index - 1]
+    return { month: String(cell?.month ?? fromMonth), week: String(cell?.week ?? fromWeek) }
+  }
   const availableKinds: DeviationOption[] = [
     ...(canDeclareNotPerformed ? (["not_performed"] as const) : []),
     ...(occurrence
@@ -147,10 +152,20 @@ export function PdtpDeviationForm({
   const instanceId = outcomeDates ? pdtpOutcomeDateFor(outcomeDates, chosenDate, { month: defaultMonth, week: defaultWeek }) : ""
   const [month, setMonth] = React.useState(initialMonth)
   const [week, setWeek] = React.useState(initialWeek)
-  const [targetMonth, setTargetMonth] = React.useState(initialMonth)
-  const [targetWeek, setTargetWeek] = React.useState(initialTargetWeek)
+  // `null`: sigue al origen. Cambiarlo a mano lo fija.
+  const [chosenTarget, setChosenTarget] = React.useState<{ month: string; week: string } | null>(null)
+  const { month: targetMonth, week: targetWeek } = chosenTarget ?? nextCell(month, week)
 
-  const [state, formAction, pending] = useFormAction<FormActionState>(
+  /** El diálogo sigue montado: cada apertura parte de la semana pendiente de ahora. */
+  const reset = () => {
+    setKind(availableKinds[0] ?? "not_performed")
+    setChosenDate(null)
+    setMonth(initialMonth)
+    setWeek(initialWeek)
+    setChosenTarget(null)
+  }
+
+  const [state, formAction, pending, fieldError] = useFormAction<FormActionState>(
     async (_prev, formData) => {
       const { toast } = await import("@/lib/toast")
       const result = outcome
@@ -171,13 +186,6 @@ export function PdtpDeviationForm({
             ? "Cancelación enviada a revisión. El cumplimiento no cambia hasta que otra persona la apruebe."
             : "Desvío registrado.")
         setOpen(false)
-        // El diálogo sigue montado: el desvío siguiente parte de la celda, no del último usado.
-        setKind(availableKinds[0] ?? "not_performed")
-        setChosenDate(null)
-        setMonth(initialMonth)
-        setWeek(initialWeek)
-        setTargetMonth(initialMonth)
-        setTargetWeek(initialTargetWeek)
       }
       return result
     },
@@ -186,7 +194,7 @@ export function PdtpDeviationForm({
   if (availableKinds.length === 0) return null
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => { if (next) reset(); setOpen(next) }}>
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="ghost" aria-label={`Declarar desvío en la actividad N°${activityN}`}>
           <WarningCircle size={13} className="mr-1" />
@@ -257,8 +265,8 @@ export function PdtpDeviationForm({
             />
           ) : (
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Mes" htmlFor="deviation-month">
-                <Select value={month} onValueChange={(value) => { setMonth(value); setWeek(weekIn(value, Number(week))) }}>
+              <Field label="Mes" htmlFor="deviation-month" error={fieldError("month")}>
+                <Select value={month} onValueChange={(value) => { setMonth(value); setWeek(weekIn(value, Number(week))); setChosenTarget(null) }}>
                   <SelectTrigger id="deviation-month" className="h-9 text-sm" aria-label="Mes">
                     <SelectValue />
                   </SelectTrigger>
@@ -269,8 +277,8 @@ export function PdtpDeviationForm({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Semana" htmlFor="deviation-week">
-                <Select value={week} onValueChange={setWeek}>
+              <Field label="Semana" htmlFor="deviation-week" error={fieldError("week")}>
+                <Select value={week} onValueChange={(value) => { setWeek(value); setChosenTarget(null) }}>
                   <SelectTrigger id="deviation-week" className="h-9 text-sm" aria-label="Semana">
                     <SelectValue />
                   </SelectTrigger>
@@ -286,8 +294,8 @@ export function PdtpDeviationForm({
 
           {kind === "reprogrammed" && (
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Mes de destino" htmlFor="deviation-target-month">
-                <Select value={targetMonth} onValueChange={(value) => { setTargetMonth(value); setTargetWeek(weekIn(value, Number(targetWeek))) }}>
+              <Field label="Mes de destino" htmlFor="deviation-target-month" error={fieldError("targetMonth")}>
+                <Select value={targetMonth} onValueChange={(value) => setChosenTarget({ month: value, week: weekIn(value, Number(targetWeek)) })}>
                   <SelectTrigger id="deviation-target-month" className="h-9 text-sm" aria-label="Mes de destino">
                     <SelectValue />
                   </SelectTrigger>
@@ -298,8 +306,8 @@ export function PdtpDeviationForm({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Semana de destino" htmlFor="deviation-target-week">
-                <Select value={targetWeek} onValueChange={setTargetWeek}>
+              <Field label="Semana de destino" htmlFor="deviation-target-week" error={fieldError("targetWeek")}>
+                <Select value={targetWeek} onValueChange={(value) => setChosenTarget({ month: targetMonth, week: value })}>
                   <SelectTrigger id="deviation-target-week" className="h-9 text-sm" aria-label="Semana de destino">
                     <SelectValue />
                   </SelectTrigger>
@@ -313,7 +321,7 @@ export function PdtpDeviationForm({
             </div>
           )}
 
-          <Field label="Motivo" htmlFor="deviation-reason">
+          <Field label="Motivo" htmlFor="deviation-reason" error={fieldError("reason")}>
             <Textarea
               id="deviation-reason"
               name="reason"
@@ -332,6 +340,9 @@ export function PdtpDeviationForm({
           )}
 
           <DialogFooter>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={pending}>
+              Cancelar
+            </Button>
             <Button type="submit" size="sm" disabled={pending || (outcome !== null && !instanceId)}>
               {outcome ? (pending ? "Enviando…" : "Enviar a revisión") : (pending ? "Registrando…" : "Registrar desvío")}
             </Button>
@@ -445,7 +456,7 @@ function PdtpDeviationWithdrawButton({ deviationId }: { deviationId: string }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="ghost" className="mt-1 h-6 px-1.5 text-2xs">
+        <Button type="button" size="sm" variant="ghost" className="mt-1 h-6 px-1.5 text-2xs pointer-coarse:h-11">
           Retirar
         </Button>
       </DialogTrigger>

@@ -30,7 +30,7 @@ import type {
   PdtpActivityMeasurementInput,
   PdtpCoverageCounting,
 } from "./instrument-links-contract"
-import { assertPdtpScheduleDefinitionWithinPeriod, type PdtpScheduleDefinition } from "./schedule-definition"
+import { assertPdtpScheduleDefinitionWithinPeriod, hasPdtpOwnCalendar, type PdtpScheduleDefinition } from "./schedule-definition"
 import { pdtpAnnualMinimumAllowed } from "./annual-minimum"
 import { nanoid } from "@/lib/id"
 import { adoptLatestCatalogRevision, createCatalogActivityRevision } from "./catalog-activities"
@@ -181,16 +181,6 @@ export type PdtpScheduleWriteResult = {
   currentSource: PdtpScheduleSource
   /** `null` si `cells` venía `undefined` (el llamador no pidió cambiar el calendario). */
   scheduleDiff: PdtpScheduleDiff | null
-}
-
-/**
- * Una definición de calendario moderna (fecha, frecuencia, evento o a demanda)
- * es la única fuente de lo planificado. El indicador SUMA las celdas de la
- * grilla y las ocurrencias, así que escribir ambas cuenta doble.
- */
-export function hasPdtpOwnCalendar(definition: unknown): boolean {
-  return Boolean(definition) && typeof definition === "object"
-    && (definition as { kind?: unknown }).kind !== "legacy_grid"
 }
 
 /**
@@ -884,6 +874,15 @@ export async function updatePdtpActivity(rawInput: PdtpActivityUpdateInput, user
     updates[field] = field === "subjectCapabilityCodes"
       ? normalizedSubjectCapabilityCodes(input.subjectCapabilityCodes) as never
       : input[field] as never
+  }
+
+  // Decir cuándo se hace es confirmarlo. Sin esto, una importada «por confirmar»
+  // corregida en el creador seguía frenando el envío a revisión.
+  const answersWhen = Boolean(input.scheduleDefinition) || input.scheduleMode !== undefined || Boolean(input.recurrenceRule)
+  if (answersWhen && input.scheduleClassificationStatus === undefined && activity.scheduleClassificationStatus !== "confirmed") {
+    before.scheduleClassificationStatus = activity.scheduleClassificationStatus
+    after.scheduleClassificationStatus = "confirmed"
+    updates.scheduleClassificationStatus = "confirmed"
   }
 
   // El bucle anterior sólo escribe lo que el llamador mencionó. La limpieza

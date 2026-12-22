@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/field"
 import { FileInput } from "@/components/ui/file-input"
 import { MetaBadge } from "@/components/states/state-badge"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ListBullets, Plus } from "@phosphor-icons/react"
+import { CaretDown, ListBullets, Plus } from "@phosphor-icons/react"
 import { PdtpEvidenceThumbs } from "../../../pdtp-evidence-thumbs"
 import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
@@ -22,7 +22,9 @@ import {
   reopenPdtpActionPlanItemAction,
   addPdtpFollowupAction,
 } from "../../../actions/action-plan-actions"
-import { PDTP_ACTION_STATUS_LABELS, pdtpActionStatusVariant } from "@/lib/prevention/pdtp"
+import { PriorityBadge } from "@/components/ui/priority-badge"
+import { PDTP_ACTION_STATUS_LABELS, pdtpActionStatusVariant, pdtpPriorityPresentation } from "@/lib/prevention/pdtp"
+import { cn, formatDate } from "@/lib/utils"
 // Import type-only para romper la cadena cliente → barrel → db → postgres → fs
 import type { listFollowups, listActionPlanItems } from "@/lib/services/prevention-pdtp"
 // Constantes y funciones puras del dominio (no usan db); se importan directo del
@@ -79,7 +81,9 @@ export function ExecutionActionPlanPanel({ executionId, worksiteId, items, follo
           compact
           icon={<ListBullets size={20} />}
           title="Sin acciones"
-          description="No hay acciones correctivas para esta ejecución. Se generan automáticamente al completar el checklist con ítems 'No cumple'."
+          description={canManage
+            ? "Si algo quedó por corregir, pulsa «Agregar acción»."
+            : "No hay acciones correctivas para esta ejecución."}
         />
       )}
 
@@ -89,15 +93,17 @@ export function ExecutionActionPlanPanel({ executionId, worksiteId, items, follo
             <button
               type="button"
               onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}
+              aria-expanded={expandedId === item.id}
               className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm"
             >
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium text-(--color-text)">#{item.n}: {item.hallazgo}</p>
-                <p className="truncate text-xs text-text-subtle">{item.accion} · Responsable: {item.responsable} · Plazo: {item.plazo}</p>
+                <p className="truncate text-xs text-text-subtle">{item.accion} · Responsable: {item.responsable} · Plazo: {formatDate(item.plazo)}</p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <MetaBadge meta={{ label: `${item.vencida ? "Vencida" : PDTP_ACTION_STATUS_LABELS[item.estado as keyof typeof PDTP_ACTION_STATUS_LABELS] ?? item.estado}`, variant: pdtpActionStatusVariant(item.estado, item.vencida) }} />
-                <MetaBadge meta={{ label: item.prioridad, variant: "outline" }} />
+                <PriorityBadge {...pdtpPriorityPresentation(item.prioridad)} />
+                <CaretDown size={14} aria-hidden="true" className={cn("text-text-subtle", expandedId === item.id && "rotate-180")} />
               </div>
             </button>
             {expandedId === item.id && (
@@ -229,7 +235,7 @@ function NewActionDraft({ executionId, onCancel, onSaved }: {
           </Select>
         </Field>
       </div>
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <div className="flex gap-2">
         <Button size="sm" onClick={handleSave} disabled={pending}>{pending ? "Guardando..." : "Guardar hallazgo"}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel} disabled={pending}>Cancelar</Button>
@@ -356,7 +362,7 @@ function ActionFollowupTimeline({ itemId, estado, worksiteId, followups, canMana
         <ul className="space-y-2">
           {followups.map((f) => (
             <li key={f.id} className="rounded-(--radius) border border-(--color-border) bg-(--color-surface) px-3 py-2 text-xs">
-              <p className="font-medium text-(--color-text)">{f.fecha} · {PDTP_ACTION_STATUS_LABELS[f.estadoNuevo as keyof typeof PDTP_ACTION_STATUS_LABELS] ?? f.estadoNuevo}</p>
+              <p className="font-medium text-(--color-text)">{formatDate(f.fecha)} · {PDTP_ACTION_STATUS_LABELS[f.estadoNuevo as keyof typeof PDTP_ACTION_STATUS_LABELS] ?? f.estadoNuevo}</p>
               {f.observacion && <p className="mt-1 text-text-subtle">{f.observacion}</p>}
               {(f.evidenciaUrl || (Array.isArray(f.evidenciaPhotos) && f.evidenciaPhotos.length > 0)) && (
                 <div className="mt-1">
@@ -375,21 +381,25 @@ function ActionFollowupTimeline({ itemId, estado, worksiteId, followups, canMana
       {canManage && (
         <div className="space-y-2">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
-            <Textarea
-              value={observacion}
-              onChange={(e) => setObservacion(e.target.value)}
-              rows={2}
-              placeholder="Observación de seguimiento..."
-              maxLength={2000}
-            />
-            <Select value={estadoNuevo} onValueChange={setSelectedStatus}>
-              <SelectTrigger className="sm:w-40"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {FOLLOWUP_STATE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Field label="Observación" htmlFor={`fu-obs-${itemId}`}>
+              <Textarea
+                id={`fu-obs-${itemId}`}
+                value={observacion}
+                onChange={(e) => setObservacion(e.target.value)}
+                rows={2}
+                maxLength={2000}
+              />
+            </Field>
+            <Field label="Estado" htmlFor={`fu-estado-${itemId}`}>
+              <Select value={estadoNuevo} onValueChange={setSelectedStatus}>
+                <SelectTrigger id={`fu-estado-${itemId}`} className="sm:w-40"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {FOLLOWUP_STATE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
           </div>
           <FileInput
             ref={fileInputRef}
@@ -407,7 +417,7 @@ function ActionFollowupTimeline({ itemId, estado, worksiteId, followups, canMana
               aria-label="Evaluación de eficacia"
             />
           )}
-          {error && <p className="text-xs text-danger">{error}</p>}
+          {error && <p role="alert" className="text-xs text-danger">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={handleAddFollowup} disabled={pending}>
               {pending ? "Guardando..." : "Registrar seguimiento"}

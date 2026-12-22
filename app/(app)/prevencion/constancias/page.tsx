@@ -15,7 +15,7 @@ const one = (value?: string | string[]) => Array.isArray(value) ? value[0] : val
 export default async function ConstanciasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ faena?: string | string[] }>
+  searchParams: Promise<{ faena?: string | string[]; actividad?: string | string[] }>
 }) {
   let session
   try { session = await requireAuth() }
@@ -54,6 +54,7 @@ export default async function ConstanciasPage({
       worksites={worksites}
       view={view}
       initialWorksiteId={one(query.faena) ?? "all"}
+      initialActivityId={one(query.actividad)}
       canExecute={canExecute}
       registrableKeys={registrableKeys}
     />

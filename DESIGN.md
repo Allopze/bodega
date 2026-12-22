@@ -391,7 +391,7 @@ con reglas especiales para los submódulos de Prevención.
 - `h-[3.5rem]` en móvil, `lg:min-h-[4.5rem]` en escritorio; no es sticky (ver
   AppShell). **Desktop**: el *breadcrumb* lo pasa cada página por
   `PageHeader.breadcrumb` (no se deriva solo; `/dashboard` no lleva), título en
-  Exo 600 (una línea; entre 1024 y 1279 px, hasta dos antes que cortarse) y, **debajo**, la descripción en hasta dos líneas (`line-clamp-2`,
+  Exo 600 (una línea si cabe; hasta dos antes que cortarse) y, **debajo**, la descripción en hasta dos líneas (`line-clamp-2`,
   ~72 caracteres por línea): es la línea que responde «qué es esto» y no se
   trunca. Conviene que no pase de ~90 caracteres y que no repita datos que ya
   muestra un control (el período, por ejemplo). Chip de faena opcional, campana

@@ -130,5 +130,25 @@ describe("PdtpCreateProgramForm", () => {
     expect(screen.getByLabelText("Año del programa")).toHaveValue(2029)
     expect(screen.getByRole("button", { name: "Crear programa anual" })).toBeEnabled()
   })
-})
 
+  it("el año se puede borrar para reescribirlo: no aparece un 0 y lo pide en su campo", () => {
+    render(<PdtpCreateProgramForm suggestedYear={2027} existingPrograms={[]} copyCandidates={[CANDIDATE_2026]} baseRevision={BASE} />)
+    const input = screen.getByLabelText("Año del programa")
+    fireEvent.change(input, { target: { value: "" } })
+    expect(input).toHaveValue(null)
+    expect(screen.getByText("Escribe el año del programa.")).toBeInTheDocument()
+    expect(screen.queryByText(/el programa 0\b/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Crear programa anual" })).toBeDisabled()
+  })
+
+  it("cuenta las actividades en singular cuando hay una", () => {
+    render(<PdtpCreateProgramForm suggestedYear={2027} existingPrograms={[]} copyCandidates={[{ ...CANDIDATE_2026, activityCount: 1 }]} baseRevision={{ ...BASE, activityCount: 1 }} />)
+    expect(screen.getByText(/Revisión 1 · 1 actividad ·/)).toBeInTheDocument()
+    expect(screen.queryByText(/1 actividades/)).toBeNull()
+  })
+
+  it("muestra el aviso de la página bajo el año", () => {
+    render(<PdtpCreateProgramForm suggestedYear={2028} yearNotice="El año 2027 ya tiene programa. Se propone 2028." existingPrograms={[]} copyCandidates={[]} baseRevision={BASE} />)
+    expect(screen.getByText("El año 2027 ya tiene programa. Se propone 2028.")).toBeInTheDocument()
+  })
+})

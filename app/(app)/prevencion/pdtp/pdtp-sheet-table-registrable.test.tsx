@@ -66,6 +66,6 @@ describe("PdtpSheetTable — 'Registrar' sólo en lo que la persona puede regist
 
   it("sin la lista (Prevención, o llamadas antiguas) ofrece registrar todo", () => {
     render(<PdtpSheetTable view={view()} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute worksiteId="ws-1" />)
-    expect(screen.getAllByRole("button", { name: /^Registrar/ })).toHaveLength(2)
+    expect(within(screen.getByRole("table")).getAllByRole("button", { name: /^Registrar/ })).toHaveLength(2)
   })
 })

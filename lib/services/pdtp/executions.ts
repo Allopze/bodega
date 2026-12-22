@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { pdtpActivities, pdtpActivityWorksiteAssignees, pdtpActivityWorksiteExclusions, pdtpExecutionDeviations, pdtpExecutions, pdtpChangeLog, pdtpObligations, pdtpPrograms, worksites } from "@/db/schema"
+import { pdtpActivities, pdtpActivityWorksiteAssignees, pdtpActivityWorksiteExclusions, pdtpExecutionDeviations, pdtpExecutions, pdtpChangeLog, pdtpObligations, pdtpPrograms, users, worksites } from "@/db/schema"
 import { pdtpExecutionId } from "./helpers"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, assertWorksiteAccess, pdtpCellLockKey } from "./helpers"
 import type { WorksiteScope } from "./helpers"
@@ -546,6 +546,35 @@ export function mergePdtpEvidence(
   return { evidenceUrl, evidencePhotos }
 }
 
+type ApprovalEvidenceRow = {
+  origin: string
+  executedQuantity: number | string
+  evidenceUrl: string | null
+  evidencePhotos: unknown
+  evidenceText: string | null
+  evidenceStatus: string
+}
+
+/**
+ * Una ejecución manual sin respaldo no se puede aprobar por ningún camino: sólo
+ * rechazarla. La usan la aprobación y la bandeja, que así no ofrece un botón
+ * que el servidor siempre niega.
+ */
+function manualExecutionLacksEvidence(execution: ApprovalEvidenceRow, manualEvidencePolicy: string | undefined): boolean {
+  if (Number(execution.executedQuantity) <= 0 || execution.origin === "integration") return false
+  const photos = Array.isArray(execution.evidencePhotos) ? execution.evidencePhotos as string[] : []
+  const hasFile = [execution.evidenceUrl, ...photos].some((url) => typeof url === "string" && pdtpEvidenceFileExists(url))
+  if (hasFile) return false
+  // PREV-M03: el texto automático de una fila migrada ("Migrado desde…; sin
+  // evidencia adjunta") no es una declaración de nadie. Mientras nadie la
+  // reenvíe con evidencia propia, no se aprueba ni por la excepción.
+  return !(
+    manualEvidencePolicy === "declaration_allowed"
+    && execution.evidenceText?.trim()
+    && execution.evidenceStatus !== "migrated_without_attachment"
+  )
+}
+
 /**
  * PREV-B02: la aprobación vuelve a exigir evidencia verificable. Una ejecución
  * puede llegar a la cola sin archivo (importada, o con un archivo que después
@@ -553,14 +582,7 @@ export function mergePdtpEvidence(
  * integración se respaldan en su registro de origen, no en un archivo.
  */
 function assertExecutionHasEvidenceForApproval(
-  execution: {
-    origin: string
-    executedQuantity: number | string
-    evidenceUrl: string | null
-    evidencePhotos: unknown
-    evidenceText: string | null
-    evidenceStatus: string
-  },
+  execution: ApprovalEvidenceRow,
   manualEvidencePolicy: string | undefined,
   approvalReason: string | undefined,
 ) {
@@ -575,17 +597,7 @@ function assertExecutionHasEvidenceForApproval(
     }
     return
   }
-  const photos = Array.isArray(execution.evidencePhotos) ? execution.evidencePhotos as string[] : []
-  const hasFile = [execution.evidenceUrl, ...photos].some((url) => typeof url === "string" && pdtpEvidenceFileExists(url))
-  if (hasFile) return
-  // PREV-M03: el texto automático de una fila migrada ("Migrado desde…; sin
-  // evidencia adjunta") no es una declaración de nadie. Mientras nadie la
-  // reenvíe con evidencia propia, no se aprueba ni por la excepción.
-  if (
-    manualEvidencePolicy === "declaration_allowed"
-    && execution.evidenceText?.trim()
-    && execution.evidenceStatus !== "migrated_without_attachment"
-  ) return
+  if (!manualExecutionLacksEvidence(execution, manualEvidencePolicy)) return
   throw new Error("No se puede aprobar: la ejecución está sin evidencia verificable (no se adjuntó un archivo o ya no existe). Recházala para que se corrija.")
 }
 
@@ -844,7 +856,10 @@ export type PendingPdtpExecution = {
   evidenceUrl: string | null
   evidencePhotos: string[]
   executedByUserId: string | null
+  executedByName: string | null
   executedAt: string | null
+  /** Manual y sin respaldo: el servidor no la aprueba, sólo se puede rechazar. */
+  lacksEvidence: boolean
   /** PRV-02: llegó de otro módulo sin evidencia verificada; aprobarla exige motivo. */
   needsApprovalReason: boolean
   origin: string
@@ -880,13 +895,16 @@ export async function listPendingPdtpExecutions(
       evidenceUrl: pdtpExecutions.evidenceUrl,
       evidencePhotos: pdtpExecutions.evidencePhotos,
       executedByUserId: pdtpExecutions.executedByUserId,
+      executedByName: users.name,
       executedAt: pdtpExecutions.executedAt,
       origin: pdtpExecutions.origin,
       evidenceStatus: pdtpExecutions.evidenceStatus,
+      manualEvidencePolicy: pdtpActivities.manualEvidencePolicy,
     })
     .from(pdtpExecutions)
     .innerJoin(pdtpActivities, eq(pdtpExecutions.activityId, pdtpActivities.id))
     .innerJoin(worksites, eq(pdtpExecutions.worksiteId, worksites.id))
+    .leftJoin(users, eq(pdtpExecutions.executedByUserId, users.id))
     .where(and(
       eq(pdtpExecutions.status, "submitted"),
       filter.programId ? eq(pdtpActivities.programId, filter.programId) : undefined,
@@ -895,9 +913,10 @@ export async function listPendingPdtpExecutions(
     ))
     .orderBy(asc(worksites.name), asc(pdtpExecutions.month), asc(pdtpExecutions.week))
 
-  return rows.map(({ origin, evidenceStatus, ...r }) => ({
+  return rows.map(({ origin, evidenceStatus, manualEvidencePolicy, ...r }) => ({
     ...r,
     origin,
+    lacksEvidence: manualExecutionLacksEvidence({ ...r, origin, evidenceStatus }, manualEvidencePolicy),
     evidencePhotos: Array.isArray(r.evidencePhotos) ? r.evidencePhotos : [],
     needsApprovalReason: pdtpExecutionNeedsApprovalReason({ origin, evidenceStatus }),
   }))

@@ -532,6 +532,11 @@ describe("resolvePdtpFulfillmentTarget", () => {
     expect(target.ctaLabel).toBe("Dejar constancia")
   })
 
+  it("la constancia de una actividad conocida llega a su tarjeta", () => {
+    const target = resolvePdtpFulfillmentTarget({ mechanism: "constancia", id: "act-1" }, WS_ID)
+    expect(target.href).toBe(`/prevencion/constancias?faena=${WS_ID}&actividad=act-1`)
+  })
+
   it("un enganche sin número declarado cae a la planilla", () => {
     const target = resolvePdtpFulfillmentTarget({ mechanism: "enganche" }, WS_ID)
     expect(target.href).toBe(`/prevencion/pdtp/actividades?faena=${WS_ID}&vista=semana`)

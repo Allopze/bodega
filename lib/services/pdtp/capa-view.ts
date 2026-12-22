@@ -22,7 +22,7 @@ import {
   preventionCapaTransitions,
   pdtpExecutions,
 } from "@/db/schema"
-import { isActionVencida, PDTP_ESTADOS_CERRADOS } from "./checklist-domain"
+import { isActionVencida, isPdtpActionOpen, PDTP_ESTADOS_CERRADOS } from "./checklist-domain"
 import type { WorksiteScope } from "./helpers"
 
 type CapaRow = typeof preventionCapaActions.$inferSelect
@@ -178,7 +178,9 @@ export async function listPdtpActionsByProgram(
 
   // Estado y prioridad se filtran en memoria, no en SQL: llegan en vocabulario
   // PDTP y varios estados de CAPA colapsan en uno solo del PDTP.
-  if (opts?.estado) result = result.filter((row) => row.estado === opts.estado)
+  // «abiertas» reúne todo lo que falta completar: es lo que cuenta el panel.
+  if (opts?.estado === "abiertas") result = result.filter((row) => isPdtpActionOpen(row.estado))
+  else if (opts?.estado) result = result.filter((row) => row.estado === opts.estado)
   if (opts?.prioridad) result = result.filter((row) => row.prioridad === opts.prioridad)
   if (opts?.soloVencidas) result = result.filter((row) => row.vencida)
 

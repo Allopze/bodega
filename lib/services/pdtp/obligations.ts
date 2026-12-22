@@ -1,3 +1,4 @@
+import { pdtpObligationRequiresFile } from "./obligation-evidence-policy"
 import { existsSync } from "node:fs"
 import { and, asc, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
@@ -277,16 +278,13 @@ export async function reportPdtpObligation(input: {
     if (activity.evidenceRequirement?.trim() && !hasEvidence) {
       throw new Error(`Adjunta o describe la evidencia requerida: ${activity.evidenceRequirement}`)
     }
-    // PREV-B02: el mismo criterio que la planilla. Un caso manual declara que
-    // la actividad se hizo, y eso exige un archivo salvo la excepción
-    // declarada en la actividad. Los que abren los conectores (`integration`)
-    // se respaldan en su registro de origen.
+    // PREV-B02: el mismo criterio que la planilla (ver `pdtpObligationRequiresFile`).
     if (obligation.origin !== "integration") {
       const hasFile = Boolean(evidenceUrl) || photos.some((url) => {
         const absolutePath = resolvePdtpEvidenceFile(url)
         return Boolean(absolutePath && existsSync(absolutePath))
       })
-      if (!hasFile && activity.manualEvidencePolicy !== "declaration_allowed") {
+      if (!hasFile && pdtpObligationRequiresFile(obligation.origin, activity.manualEvidencePolicy)) {
         throw new Error("Para declarar la actividad como realizada adjunta un archivo (foto o PDF) como evidencia verificable.")
       }
       if (!hasFile && !input.evidenceText?.trim()) {

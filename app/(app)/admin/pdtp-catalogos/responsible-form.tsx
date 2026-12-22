@@ -6,7 +6,7 @@ import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { ActionState } from "@/lib/form-state"
-import { PDTP_RESPONSIBLE_KIND_LABELS, type PdtpResponsibleKind } from "@/lib/prevention/pdtp"
+import { PDTP_RESPONSIBLE_KIND_LABELS, pdtpResponsibleKindLabel, type PdtpResponsibleKind } from "@/lib/prevention/pdtp"
 import { savePdtpResponsibleAction } from "./actions"
 import { roleLabel, type RoleLabels } from "./role-labels"
 import { runFormAction } from "@/lib/hooks/use-form-action"
@@ -119,7 +119,8 @@ export function ResponsibleForm({ open, onClose, editResponsible, roleOptions, r
               <SelectContent>
                 {kindSelectOptions.map((value) => (
                   <SelectItem key={value} value={value}>
-                    {PDTP_RESPONSIBLE_KIND_LABELS[value as PdtpResponsibleKind] ?? `${value} (heredado)`}
+                    {/* Un valor sin rótulo conocido se muestra marcado, para que se note. */}
+                    {pdtpResponsibleKindLabel(value) === value ? `${value} (heredado)` : pdtpResponsibleKindLabel(value)}
                   </SelectItem>
                 ))}
               </SelectContent>

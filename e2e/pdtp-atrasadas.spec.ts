@@ -137,7 +137,7 @@ test.describe.serial("PDTP — atrasadas (PREV-C06)", () => {
     await expect(rows.filter({ hasText: "ATR-1" })).toHaveCount(1)
     await expect(rows.filter({ hasText: "ATR-2" })).toHaveCount(1)
     // ATR-1 no tiene plan este mes y aun así dice cuánto debe.
-    await expect(rows.filter({ hasText: "ATR-1" }).getByText(/Atrasado · 1 mes/)).toBeVisible()
+    await expect(rows.filter({ hasText: "ATR-1" }).getByText(/Atrasada · 1 mes sin cumplir/)).toBeVisible()
   })
 
   test("sin filtro, la vista semanal muestra lo atrasado junto a lo de esta semana", async ({ page }) => {
@@ -150,7 +150,7 @@ test.describe.serial("PDTP — atrasadas (PREV-C06)", () => {
     await expect(rows.filter({ hasText: "ATR-4" })).toHaveCount(1)
     // D9: el envío de abril paga el mes; sin plan esta semana, no aparece.
     await expect(rows.filter({ hasText: "ATR-3" })).toHaveCount(0)
-    await expect(rows.filter({ hasText: "ATR-4" }).getByText("Ejecutado")).toBeVisible()
+    await expect(rows.filter({ hasText: "ATR-4" }).getByText("Ejecutada", { exact: true })).toBeVisible()
   })
 
   test("'Registrar' de una atrasada abre en su primera celda vencida", async ({ page }) => {

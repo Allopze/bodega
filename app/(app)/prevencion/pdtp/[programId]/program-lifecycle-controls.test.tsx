@@ -113,8 +113,9 @@ describe("ProgramLifecycleControls", () => {
     }} permissions={permissions} />)
 
     expect(screen.getByText("En revisión")).toBeInTheDocument()
-    expect(screen.getByText("contenido v3")).toBeInTheDocument()
-    expect(screen.getByText(/SHA-256 abcdef123456/)).toBeInTheDocument()
+    // La huella va plegada: es para una auditoría, no para el trabajo diario.
+    expect(screen.getByText("Ver huella de lo firmado").closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByText(/Contenido v3 · SHA-256 abcdef123456/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Aprobar: Revisión JDPR" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Aprobar: Decisión Legal" })).not.toBeInTheDocument()
     expect(screen.getByText("Registrada")).toBeInTheDocument()

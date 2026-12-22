@@ -12,7 +12,7 @@ const { mockUpdate, mockBatchUpdate, mockSetObjective, mockRefresh } = vi.hoiste
   mockRefresh: vi.fn(),
 }))
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mockRefresh, push: vi.fn() }) }))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mockRefresh, push: vi.fn(), replace: vi.fn() }) }))
 vi.mock("../../actions", () => ({
   updatePdtpActivityAction: mockUpdate,
   duplicatePdtpActivityAction: vi.fn(),
@@ -168,8 +168,101 @@ describe("EditActivityDialog", () => {
   })
 })
 
+describe("«Editar» una actividad sin frecuencia guardada", () => {
+  async function saveNotes() {
+    fireEvent.change(screen.getByLabelText("Notas"), { target: { value: "Sólo una nota" } })
+    fireEvent.click(screen.getByRole("button", { name: "Guardar" }))
+    await vi.waitFor(() => expect(mockUpdate).toHaveBeenCalled())
+    return mockUpdate.mock.calls[0]![0] as Record<string, unknown>
+  }
+
+  it("sin semanas: lo dice, no preelige «Mensual» y corregir las notas no planifica nada", async () => {
+    renderTab({ activities: [makeActivity({ recurrenceRule: null })] })
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
+
+    expect(screen.getByRole("combobox", { name: "Cuándo se realiza" })).toHaveTextContent("Sin semanas todavía")
+    expect(screen.queryByRole("combobox", { name: "Frecuencia" })).not.toBeInTheDocument()
+
+    const payload = await saveNotes()
+    expect(payload).toMatchObject({ notes: "Sólo una nota" })
+    for (const key of ["scheduleMode", "scheduleClassificationStatus", "recurrenceRule", "dueDays", "triggerDescription"]) {
+      expect(payload).not.toHaveProperty(key)
+    }
+  })
+
+  it("con semanas a mano: lo dice, deja guardar sin confirmar y no las reemplaza", async () => {
+    renderTab({ activities: [makeActivity({ recurrenceRule: null })], schedule: makeCells([[1, 1, 3], [7, 4, 2]]) })
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
+
+    expect(screen.getByRole("combobox", { name: "Cuándo se realiza" })).toHaveTextContent("Semanas marcadas a mano")
+    expect(screen.queryByLabelText(/se reemplazará la planificación/)).not.toBeInTheDocument()
+
+    const payload = await saveNotes()
+    expect(payload).not.toHaveProperty("recurrenceRule")
+    expect(payload).not.toHaveProperty("scheduleMode")
+  })
+
+  it("una importada «por confirmar» se confirma al guardar sin tocar nada, y el diálogo lo dice", async () => {
+    renderTab({ activities: [makeActivity({ recurrenceRule: null, scheduleMode: "on_demand", scheduleClassificationStatus: "needs_review" })] })
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
+    expect(screen.getByText(/Falta confirmarlo/)).toBeInTheDocument()
+
+    const payload = await saveNotes()
+    expect(payload).toMatchObject({ scheduleMode: "on_demand", scheduleClassificationStatus: "confirmed", dueDays: 5 })
+    expect(payload).not.toHaveProperty("recurrenceRule")
+  })
+
+  it("si además tiene semanas marcadas, confirmarla no las reemplaza", async () => {
+    renderTab({
+      activities: [makeActivity({ recurrenceRule: null, scheduleClassificationStatus: "needs_review" })],
+      schedule: makeCells([[1, 1, 3], [7, 4, 2]]),
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
+    expect(screen.queryByLabelText(/se reemplazará la planificación/)).not.toBeInTheDocument()
+
+    const payload = await saveNotes()
+    expect(payload).toMatchObject({ scheduleMode: "scheduled", scheduleClassificationStatus: "confirmed" })
+    expect(payload).not.toHaveProperty("recurrenceRule")
+    expect(payload).not.toHaveProperty("scheduleReplaceConfirmed")
+  })
+
+  it("al elegir «Con frecuencia» sí la escribe, y pide confirmar con la concordancia correcta", async () => {
+    renderTab({ activities: [makeActivity({ recurrenceRule: null })], schedule: makeCells([[1, 1, 3]]) })
+    fireEvent.click(screen.getByRole("button", { name: "Editar la actividad 1" }))
+    fireEvent.click(screen.getByRole("combobox", { name: "Cuándo se realiza" }))
+    fireEvent.click(screen.getByRole("option", { name: "Con frecuencia" }))
+
+    expect(screen.getByText(/1 semana planificada que no viene de esta frecuencia/)).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText(/se reemplazará la planificación/))
+    const payload = await saveNotes()
+    expect(payload).toMatchObject({ scheduleMode: "scheduled", recurrenceRule: { frequency: "monthly" }, scheduleReplaceConfirmed: true })
+  })
+})
+
+describe("«Corregir» desde el Centro (`?corregir=`)", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"))
+
+  it("abre el formulario de una actividad anterior, sin pasar por el editor antiguo", () => {
+    window.history.replaceState(null, "", "/?seccion=actividades&corregir=act-1")
+    renderTab({ activities: [makeActivity({ recurrenceRule: null })] })
+    expect(JSON.parse(screen.getByTestId("creator").getAttribute("data-initial")!)).toMatchObject({ id: "act-1" })
+  })
+
+  it("sin el parámetro no abre nada", () => {
+    renderTab()
+    expect(screen.queryByTestId("creator")).not.toBeInTheDocument()
+  })
+})
+
 describe("BatchEditActivitiesDialog", () => {
   const OBJECTIVES = [{ id: "objective-1", code: "1", name: "Objetivo Uno" }] as unknown as Parameters<typeof ActividadesTab>[0]["objectives"]
+
+  it("con una sola actividad el título va en singular", () => {
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Seleccionar actividad 1"))
+    fireEvent.click(screen.getByRole("button", { name: "Editar selección" }))
+    expect(screen.getByRole("heading", { name: "Editar 1 actividad" })).toBeInTheDocument()
+  })
 
   it("envía el cambio de objetivo en el mismo POST atómico de batchUpdatePdtpActivitiesAction, no en llamadas sueltas por actividad", async () => {
     renderTab({

@@ -28,8 +28,8 @@ export const SCHEDULE_CHOICE_COPY = {
 } as const
 
 export const ACCREDITATION_CHOICE_TITLES = {
-  link_now: "Sí, elegirlo ahora",
-  link_later: "Todavía no, lo elijo después",
+  link_now: "Sí, elegir ahora",
+  link_later: "Todavía no, elijo después",
   native_event: "Se marca sola cuando ocurre",
   manual: "Alguien deja constancia",
 } as const

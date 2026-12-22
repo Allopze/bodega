@@ -126,8 +126,9 @@ export function ResolveAction({
           <Link href={href} aria-label={`${label}${detail ? ` (${detail})` : ""} · ${activityLabel}`}>
             {/* El verbo repetido en cada fila era una columna de texto idéntico
                 leída de arriba abajo. La flecha queda siempre; el verbo aparece
-                al posar o al enfocar la fila, y `aria-label` lo conserva. */}
-            <span aria-hidden className={showLabel ? undefined : "opacity-0 transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100 group-focus-within:opacity-100"}>
+                al posar o al enfocar la fila, y `aria-label` lo conserva. Con dedo no
+                hay «posar»: se ve siempre. */}
+            <span aria-hidden className={showLabel ? undefined : "opacity-0 transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"}>
               {label}
             </span>
             <ArrowRight size={14} />

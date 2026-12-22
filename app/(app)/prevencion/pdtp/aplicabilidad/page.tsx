@@ -7,7 +7,8 @@ import { db } from "@/db"
 import { pdtpActivities, pdtpActivityWorksiteAssignees, pdtpActivityWorksiteExclusions, pdtpActivityWorksiteParams, pdtpPrograms, users, worksites } from "@/db/schema"
 import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm"
 import { todayInChile } from "@/lib/utils"
-import { listPdtpProgramWorksites, resolveProgramWorksiteIds } from "@/lib/services/pdtp"
+import { listPdtpProgramWorksites, PDTP_CPHS_ACTIVITY_NUMBERS, resolveProgramWorksiteIds } from "@/lib/services/pdtp"
+import { assertPdtpProgramEditableState } from "@/lib/services/pdtp/helpers"
 import { getPdtpOperationalYears } from "@/lib/services/pdtp/operational-years"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
@@ -143,11 +144,18 @@ export default async function PdtpAplicabilidadPage() {
     const key = `${row.activityId}:${row.worksiteId}`
     assigneesMap[key] = [...(assigneesMap[key] ?? []), row.name]
   }
+  // La misma función con la que el servidor rechaza los cambios de contenido.
+  let contentLocked = false
+  try {
+    assertPdtpProgramEditableState(program)
+  } catch {
+    contentLocked = true
+  }
   return (
     <PageContainer>
       <PageHeader
         title="Aplicabilidad y reglas por faena (PDTP)"
-        description={`Programa anual ${program.year}: gestiona exclusiones, sujetos esperados y metas de cobertura por faena.`}
+        description={`Programa anual ${program.year}: exclusiones, sujetos esperados y metas de cobertura por faena.`}
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
@@ -180,6 +188,9 @@ export default async function PdtpAplicabilidadPage() {
           params={paramsMap}
           assignees={assigneesMap}
           canManage={canManage}
+          contentLocked={contentLocked}
+          cphsActivityNumbers={PDTP_CPHS_ACTIVITY_NUMBERS}
+          programHref={`/prevencion/pdtp/${program.id}`}
         />
       )}
     </PageContainer>

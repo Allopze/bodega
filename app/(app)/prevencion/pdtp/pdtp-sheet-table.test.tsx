@@ -15,17 +15,19 @@ vi.mock("./actions", () => ({
 }))
 
 const routerReplace = vi.hoisted(() => vi.fn())
+const nav = vi.hoisted(() => ({ query: "" }))
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: routerReplace }),
   usePathname: () => "/prevencion/pdtp/actividades",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(nav.query),
 }))
 
 afterEach(() => {
   cleanup()
   window.localStorage.clear()
   routerReplace.mockClear()
+  nav.query = ""
 })
 
 const CURRENT_PERIOD: PdtpPeriod = { year: 2026, month: 7, week: 2 }
@@ -128,10 +130,10 @@ describe("PdtpSheetTable — weekly filter", () => {
     const executedRow = screen.getByText("Actividad ejecutada").closest("tr")!
     const pendingRow = screen.getByText("Actividad pendiente").closest("tr")!
     const overdueRow = screen.getByText("Actividad atrasada").closest("tr")!
-    expect(within(executedRow).getByText("Ejecutado")).toBeDefined()
+    expect(within(executedRow).getByText("Ejecutada")).toBeDefined()
     expect(within(pendingRow).getByText("Pendiente")).toBeDefined()
-    // Badge now shows "Atrasado · N meses" when there are overdue months
-    expect(within(overdueRow).getByText(/Atrasado/)).toBeDefined()
+    // Badge now shows "Atrasada · N meses sin cumplir" when there are overdue months
+    expect(within(overdueRow).getByText(/Atrasada/)).toBeDefined()
   })
 
   it("applies a status filter received from the viewer URL", () => {
@@ -281,7 +283,7 @@ describe("PdtpSheetTable — weekly filter", () => {
 
     it("si el retiro todavía no rige, sólo deja de poder asignarse", () => {
       const names = buttonsOf(retiredOn("2026-09-01"), "anual")
-      expect(names).toEqual(["Registrar", "Fijar meta por faena"])
+      expect(names).toEqual(["Registrar", "Fijar meta por faena de la actividad N°9"])
       expect(buttonsOf({ ...retiredOn("2026-09-01"), status: "active" } as PdtpSheetView["activities"][number], "anual")).toHaveLength(names.length + 1)
     })
   })
@@ -302,8 +304,8 @@ describe("PdtpSheetTable — weekly filter", () => {
     it.each(["semana", "anual"] as const)("no ofrece «Fijar meta por faena», que se sumaría a las fechas (vista %s)", (viewMode) => {
       renderTable(viewMode, { canExecute: true, canManageProgram: true })
       expect(rowOf("Revisar botiquines").getByRole("button", { name: /Registrar/ })).toBeInTheDocument()
-      expect(rowOf("Revisar botiquines").queryByRole("button", { name: "Fijar meta por faena" })).toBeNull()
-      expect(rowOf("Charla semanal").getByRole("button", { name: "Fijar meta por faena" })).toBeInTheDocument()
+      expect(rowOf("Revisar botiquines").queryByRole("button", { name: /Fijar meta por faena/ })).toBeNull()
+      expect(rowOf("Charla semanal").getByRole("button", { name: /Fijar meta por faena/ })).toBeInTheDocument()
     })
 
     it("en la semana, «Declarar desvío» trabaja sobre la fecha; en la grilla, sobre la semana", () => {
@@ -390,7 +392,7 @@ describe("PdtpSheetTable — weekly filter", () => {
 
     const row = screen.getByText("Actividad aceptada en julio").closest("tr")!
     expect(within(row).getByText("Pendiente")).toBeInTheDocument()
-    expect(within(row).queryByText(/Atrasado/)).not.toBeInTheDocument()
+    expect(within(row).queryByText(/Atrasada/)).not.toBeInTheDocument()
     expect(row.lastElementChild).toHaveTextContent("2")
   })
 
@@ -441,10 +443,14 @@ describe("PdtpSheetTable — weekly filter", () => {
       evidenceUrl: null,
       evidencePhotos: [],
       evidenceText: null,
+      rejectionReason: null,
     } as PdtpSheetView["activities"][number]["executions"][number]
     const activity = makeActivity("annual-execution", "5", "Actividad anual", withPlanned(7, 1), withPlanned(7, 1), [execution])
 
     render(<PdtpSheetTable view={makeView([activity])} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" worksiteId="ws-1" />)
+    const records = screen.getByText("Ver 1 registro del año").closest("details")!
+    records.open = true
+    fireEvent(records, new Event("toggle"))
 
     expect(screen.getByText("Jul · Sem 2")).toBeDefined()
     expect(screen.getByText("Enviada")).toBeDefined()
@@ -564,7 +570,7 @@ describe("PdtpSheetTable — filtro 'En cero'", () => {
 
     // La presentación no cambió: la tabla la sigue mostrando como ejecutada.
     const row = screen.getByText("Enviada sin aprobar").closest("tr")!
-    expect(within(row).getByText("Ejecutado")).toBeInTheDocument()
+    expect(within(row).getByText("Ejecutada")).toBeInTheDocument()
 
     // Pero el chip "En cero" (y el filtro que lo respalda) la cuenta.
     expect(screen.getByText("En cero 1")).toBeInTheDocument()
@@ -585,13 +591,13 @@ describe("PdtpSheetTable — PREV-C06 atrasadas", () => {
   it("la vista semanal muestra la actividad atrasada aunque esta semana no tenga plan", () => {
     render(<PdtpSheetTable view={makeView([marchDebt, onTrack])} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
     const row = screen.getByText("Trimestral impaga de marzo").closest("tr")!
-    expect(within(row).getByText(/Atrasado/)).toBeDefined()
+    expect(within(row).getByText(/Atrasada/)).toBeDefined()
   })
 
   it("una ejecución de este mes no esconde la deuda de un mes anterior", () => {
     render(<PdtpSheetTable view={makeView([executedWithDebt])} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
     const row = screen.getByText("Ejecutada este mes con deuda").closest("tr")!
-    expect(within(row).getByText(/Atrasado/)).toBeDefined()
+    expect(within(row).getByText(/Atrasada/)).toBeDefined()
   })
 
   it("el filtro 'Atrasadas' de la vista semanal lista exactamente las actividades atrasadas", () => {
@@ -611,7 +617,7 @@ describe("PdtpSheetTable — PREV-C06 atrasadas", () => {
     } as unknown as PdtpSheetView["activities"][number]
     render(<PdtpSheetTable view={makeView([aggregateActivity])} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
     const row = screen.getByText("Al día").closest("tr")!
-    expect(within(row).getByText("Atrasado · 2 meses")).toBeDefined()
+    expect(within(row).getByText("Atrasada · 2 meses sin cumplir")).toBeDefined()
   })
 
   // PREV-C07: la marca del mes lista también el "No aplica" que espera
@@ -873,5 +879,168 @@ describe("PdtpSheetTable — agrupación por objetivo", () => {
 
     const groupHeaderRows = rowTexts(container).filter((text) => text === "Actividades")
     expect(groupHeaderRows).toHaveLength(1)
+  })
+})
+
+describe("PdtpSheetTable — celda que proponen «Registrar» y «Declarar desvío»", () => {
+  type Activity = PdtpSheetView["activities"][number]
+  const cell = (month: number, week: number, plannedQuantity = 1) => ({ month, week, plannedQuantity })
+  const execution = (month: number, week: number, status: string, executedQuantity: number) => ({
+    id: `e-${month}-${week}-${status}`, year: 2026, month, week, status, executedQuantity,
+    evidenceText: "Acta", evidenceUrl: null, evidencePhotos: [], noCumpleCount: 0, actionsPending: 0, actionsOverdue: 0,
+  })
+  const marchActivity = (schedule: ReturnType<typeof cell>[], executions: ReturnType<typeof execution>[]): Activity => {
+    const base = makeActivity("act-celda", "38", "Charla semanal", withPlanned(3, 8), ZERO12, executions as never)
+    return { ...base, schedule, effectiveSchedule: schedule } as unknown as Activity
+  }
+
+  function open(activity: Activity, button: RegExp, activatedAt?: string) {
+    const view = makeView([activity])
+    if (activatedAt) view.program = { activatedAt } as PdtpSheetView["program"]
+    render(<PdtpSheetTable view={view} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute worksiteId="ws-1" />)
+    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: button }))
+  }
+
+  const expectCell = (month: string, week: string) => {
+    expect(screen.getByRole("combobox", { name: "Mes" })).toHaveTextContent(month)
+    expect(screen.getByRole("combobox", { name: "Semana" })).toHaveTextContent(week)
+  }
+
+  it("salta la semana que ya está cubierta con lo aprobado y lo enviado", () => {
+    open(marchActivity([cell(3, 1, 4), cell(3, 2, 4)], [execution(3, 1, "approved", 3), execution(3, 1, "submitted", 2)]), /^Registrar$/)
+    expectCell("Mar", "2")
+  })
+
+  it("propone primero la semana de una ejecución rechazada sin reenviar", () => {
+    open(marchActivity([cell(3, 1), cell(3, 2), cell(3, 3)], [execution(3, 3, "rejected", 1)]), /^Registrar$/)
+    expectCell("Mar", "3")
+  })
+
+  it("sin nada pendiente propone lo de hoy", () => {
+    open(marchActivity([cell(3, 1)], [execution(3, 1, "approved", 1)]), /^Registrar$/)
+    expectCell("Jul", "2")
+  })
+
+  it("no propone semanas excluidas para la faena", () => {
+    const activity = marchActivity([cell(3, 3)], [])
+    activity.schedule = [cell(3, 1), cell(3, 3)] as never
+    open(activity, /^Registrar$/)
+    expectCell("Mar", "3")
+  })
+
+  it("no propone semanas anteriores a la activación, tampoco por un rechazo", () => {
+    open(marchActivity([cell(4, 3)], [execution(3, 1, "rejected", 1)]), /^Registrar$/, "2026-04-01T12:00:00.000Z")
+    expectCell("Abr", "3")
+  })
+
+  it("no vuelve a proponer un mes pagado con registros que la vista no trae (sin respaldo)", () => {
+    const activity = marchActivity([cell(3, 1), cell(4, 1)], [])
+    activity.effectiveMonthlyPlanned = ZERO12.map((value, index) => (index === 2 || index === 3 ? 1 : value))
+    activity.effectiveMonthlyExecuted = withPlanned(3, 1)
+    open(activity, /^Registrar$/)
+    expectCell("Abr", "1")
+  })
+
+  it("«Declarar desvío» propone la misma semana pendiente que «Registrar»", () => {
+    open(marchActivity([cell(3, 1, 4), cell(3, 2, 4)], [execution(3, 1, "approved", 5)]), /Declarar desvío/)
+    expectCell("Mar", "2")
+  })
+
+  for (const kind of ["not_performed", "not_applicable", "rescheduled"] as const) {
+    it(`no vuelve a pedir la semana rechazada que después se declaró «${kind}»`, () => {
+      const schedule = kind === "rescheduled" ? [cell(3, 3)] : [cell(3, 2), cell(3, 3)]
+      const activity = marchActivity(schedule, [execution(3, 2, "rejected", 1)])
+      activity.deviations = [{ id: "d-1", kind, month: 3, week: 2, targetMonth: null, targetWeek: null, reason: "Faena detenida", status: "approved" }] as never
+      open(activity, /^Registrar$/)
+      expectCell("Mar", "3")
+    })
+  }
+
+  it("«Declarar desvío» no prefiere la rechazada", () => {
+    open(marchActivity([cell(3, 1), cell(3, 2)], [execution(3, 2, "rejected", 1)]), /Declarar desvío/)
+    expectCell("Mar", "1")
+  })
+})
+
+describe("PdtpSheetTable — lo pendiente en otras semanas del mes", () => {
+  const thisWeek = makeActivity("act-now", "1", "Charla de la semana", withPlanned(7, 1), ZERO12)
+  const later: PdtpSheetView["activities"][number] = { ...makeActivity("act-later", "2", "Simulacro del mes", withPlanned(7, 1), ZERO12), effectiveSchedule: [{ month: 7, week: 4, plannedQuantity: 1 }] as PdtpSheetView["activities"][number]["effectiveSchedule"] }
+  const show = (viewMode: "semana" | "anual", activities = [thisWeek, later]) => render(
+    <PdtpSheetTable view={makeView(activities)} viewMode={viewMode} currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" worksiteId="ws-1" />,
+  )
+
+  it("la semanal dice cuántas quedan y lleva a verlas en la anual, conservando la faena", () => {
+    nav.query = "faena=ws-1&vista=semana&page=2"
+    show("semana")
+    expect(screen.getByText(/Este mes queda 1 actividad pendiente en otra semana/)).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Verla" })).toHaveAttribute("href", "/prevencion/pdtp/actividades?faena=ws-1&vista=anual&estado=pending")
+  })
+
+  it("no lo dice si todo lo pendiente ya está en la lista, ni en la vista anual", () => {
+    show("semana", [thisWeek])
+    expect(screen.queryByText(/en otra semana/)).toBeNull()
+    cleanup()
+    show("anual")
+    expect(screen.queryByText(/en otra semana/)).toBeNull()
+  })
+})
+
+describe("PdtpSheetTable — tarjetas bajo md", () => {
+  const activity = makeActivity("act-card", "12", "Inspección de extintores", withPlanned(7, 1), ZERO12)
+  const render12 = () => render(<PdtpSheetTable view={makeView([activity])} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute canManageProgram worksiteId="ws-1" />)
+  const names = (element: HTMLElement) => within(element).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)
+
+  it("la tarjeta ofrece exactamente los mismos botones que la fila", () => {
+    render12()
+    const card = screen.getByRole("article")
+    const row = within(screen.getByRole("table")).getByText("Inspección de extintores").closest("tr")!
+    expect(names(card)).toEqual(names(row))
+    expect(names(card)).toHaveLength(3)
+  })
+
+  it("dice N°, nombre, estado, plan y ejecutado de la semana", () => {
+    render12()
+    const card = within(screen.getByRole("article"))
+    expect(card.getByRole("heading", { name: "N°12 · Inspección de extintores" })).toBeInTheDocument()
+    expect(card.getByText("Pendiente")).toBeInTheDocument()
+    expect(card.getByText("Plan de la semana").nextElementSibling).toHaveTextContent("1")
+    expect(card.getByText("Ejecutado en la semana").nextElementSibling).toHaveTextContent("-")
+  })
+})
+
+describe("PdtpSheetTable — «Sólo las asignadas a mí» sin resultados", () => {
+  it("lo dice y deja ver todas sin perder los demás parámetros", () => {
+    nav.query = "faena=ws-1&asignado=yo"
+    const debt = makeActivity("act-debt", "1", "Atrasada de otra persona", withPlanned(3, 1), ZERO12)
+    render(<PdtpSheetTable view={makeView([debt])} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" worksiteId="ws-1" assigneeFilterUserId="yo-id" />)
+
+    expect(screen.getByText("No tienes actividades asignadas")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Ver todas las actividades" }))
+    expect(routerReplace).toHaveBeenCalledWith("/prevencion/pdtp/actividades?faena=ws-1", { scroll: false })
+  })
+})
+
+describe("PdtpSheetTable — ?actividad=", () => {
+  const first = makeActivity("act-a", "1", "Primera actividad", withPlanned(7, 1), ZERO12)
+  const hidden = makeActivity("act-b", "2", "Actividad de marzo", ZERO12, withPlanned(3, 1))
+
+  for (const viewMode of ["semana", "anual"] as const) {
+    it(`vista ${viewMode}: muestra sólo esa actividad aunque no toque esta semana`, () => {
+      nav.query = "faena=ws-1&actividad=act-b"
+      render(<PdtpSheetTable view={makeView([first, hidden])} viewMode={viewMode} currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" initialStatusFilter="overdue" />)
+
+      expect(within(screen.getByRole("table")).getByText("Actividad de marzo")).toBeInTheDocument()
+      expect(screen.queryByText("Primera actividad")).toBeNull()
+      expect(screen.getByText("Viendo sólo la actividad N°2")).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Ver todas" }))
+      expect(routerReplace).toHaveBeenCalledWith("/prevencion/pdtp/actividades?faena=ws-1", { scroll: false })
+    })
+  }
+
+  it("ignora un id que no está en la vista", () => {
+    nav.query = "actividad=no-existe"
+    render(<PdtpSheetTable view={makeView([first])} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
+    expect(within(screen.getByRole("table")).getByText("Primera actividad")).toBeInTheDocument()
+    expect(screen.queryByText(/Viendo sólo/)).toBeNull()
   })
 })

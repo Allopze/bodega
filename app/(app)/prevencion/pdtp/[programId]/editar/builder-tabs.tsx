@@ -106,6 +106,10 @@ type PdtpBuilderTabsProps = {
   populationHints?: PopulationHints
   /** Estado de vinculación por actividad, para la tabla. */
   linkStates?: PdtpActivityLinkStateRow[]
+  /** Lo que hoy impide enviar a revisión, según el servidor. */
+  submitBlockers?: string[]
+  /** `prevention:pdtp:view`: sin él no se ofrecen enlaces a la ficha ni al Centro. */
+  canViewProgram?: boolean
 }
 
 const STEPS = [
@@ -154,6 +158,8 @@ export function PdtpBuilderTabs({
   capabilities,
   populationHints,
   linkStates,
+  submitBlockers,
+  canViewProgram = false,
 }: PdtpBuilderTabsProps) {
   const storageKey = `pdtp-builder-step:${program.id}`
   // Se fija al montar: al cerrar el diálogo se limpia la URL y eso no debe
@@ -213,7 +219,14 @@ export function PdtpBuilderTabs({
     router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, { scroll: false })
   }
 
-  const activeActivities = activities.filter((activity) => activity.status === "active")
+  // Las demás secciones nombran la actividad igual que la tabla de Actividades: por su título, no por su descripción.
+  const titledActivities = activities.map((activity) => ({
+    ...activity,
+    activity: adoptedTitles?.[activity.id]
+      ?? catalogActivities.find((entry) => entry.id === activity.catalogActivityId)?.title
+      ?? activity.activity,
+  }))
+  const activeActivities = titledActivities.filter((activity) => activity.status === "active")
   // La grilla de semanas es de las actividades anteriores; las demás llevan su propia fecha o frecuencia.
   const gridActivities = activeActivities.filter((activity) => {
     const definition = activity.scheduleDefinition as { kind?: string } | null
@@ -288,7 +301,7 @@ export function PdtpBuilderTabs({
             Objetivos del programa{objectives.length > 0 ? ` (${objectives.length})` : ""}
           </summary>
           <div className="border-t border-[var(--color-border)] p-4">
-            <ObjetivosTab programId={program.id} objectives={objectives} activities={activities} />
+            <ObjetivosTab programId={program.id} objectives={objectives} activities={titledActivities} />
           </div>
         </details>
 
@@ -341,7 +354,7 @@ export function PdtpBuilderTabs({
             )}
             <WorksiteAdjustmentsPanel
               programId={program.id}
-              activities={activities}
+              activities={titledActivities}
               schedule={schedule}
               visibleWorksites={visibleWorksites}
               memberWorksiteIds={memberWorksiteIds}
@@ -361,14 +374,17 @@ export function PdtpBuilderTabs({
         )}
         <ExecutorAssignmentsPanel
           programId={program.id}
-          activities={activities}
+          activities={titledActivities}
           roleOptions={executorRoleOptions}
           assignments={executorAssignments}
           coverageIssues={coverageIssues}
         />
         <ReviewTab
+          onOpenActivities={() => changeStep("actividades")}
           program={program}
-          activities={activities}
+          activities={titledActivities}
+          submitBlockers={submitBlockers}
+          canViewProgram={canViewProgram}
           responsibleCatalog={responsibleCatalog}
           visibleWorksites={visibleWorksites}
           memberWorksiteIds={memberWorksiteIds}

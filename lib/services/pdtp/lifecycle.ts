@@ -17,8 +17,7 @@ import {
   listPdtpApprovalProgress,
 } from "./approval-flow"
 import { materializePdtpScheduledInstances, programRange } from "./scheduled-instances"
-import { expandPdtpScheduleDefinition } from "./schedule-definition"
-import { hasPdtpOwnCalendar } from "./activities"
+import { expandPdtpScheduleDefinition, hasPdtpOwnCalendar } from "./schedule-definition"
 import { pdtpActivityDisplayTitleSql } from "./activity-title-sql"
 import { isPdtpLegalFolderActivity, listPdtpActivityDocumentRequirements } from "./document-requirements"
 import { sweepPdtpLegalFolders } from "@/lib/services/pdtp-adapters/legal-folder-connector"
@@ -60,15 +59,15 @@ import { parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal
  * esté vigente. `decision_required` nunca frena nada.
  */
 const BLOCKING_COVERAGE_LABELS = {
-  code_gap: "sin mecanismo de acreditación clasificado",
-  destination_not_configured: "sin destino operativo configurado",
+  code_gap: "sin definir cómo se comprueba que se cumplió",
+  destination_not_configured: "sin definir dónde se registra",
   // Cubre los dos casos que la compuerta clasifica igual: el responsable no
   // mapea a ningún rol, o mapea a uno que no tiene permiso en el módulo
   // donde el trabajo se registra. Decir sólo "no mapea a un rol real" mentía
   // en el segundo caso, que es el más común.
   permission_gap: "sin un responsable que pueda registrar el cumplimiento",
-  executor_required: "sin rol ejecutor para acreditar el hecho",
-  executor_permission_gap: "con ejecutores sin permiso para acreditar el hecho",
+  executor_required: "sin definir quién puede registrarla",
+  executor_permission_gap: "cuyos responsables no tienen permiso para registrarla",
 } satisfies Partial<Record<PdtpFulfillmentCoverageIssue["status"], string>>
 
 type BlockingCoverageStatus = keyof typeof BLOCKING_COVERAGE_LABELS
@@ -171,7 +170,7 @@ export function pdtpSubmitReviewBlockers(activities: PdtpActivityRow[]): string[
   if (incompleteDemandActivities.length > 0) {
     const n = incompleteDemandActivities.length
     blockers.push(
-      `${countOf(n, "actividad", "actividades")} a demanda o por evento ${n === 1 ? "no tiene" : "no tienen"} SLA, evidencia, disparador o regla de indicador completos.`,
+      `${countOf(n, "actividad", "actividades")} a demanda o por evento ${n === 1 ? "necesita" : "necesitan"} plazo, evidencia y, si es por evento, qué lo dispara.`,
     )
   }
   return blockers

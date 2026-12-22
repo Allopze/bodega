@@ -36,7 +36,7 @@ export function PersistedDetails({
 
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors">
+      <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1.5 text-xs text-[var(--color-text-muted)] pointer-coarse:min-h-11 hover:text-[var(--color-text)] transition-colors">
         {summary}
       </summary>
       {children}

@@ -25,10 +25,13 @@ export function ProgramVersionHistoryCard({
         <h2 id="program-version-history-title" className="text-sm font-semibold text-[var(--color-text)]">
           Versiones del programa y sus firmas
         </h2>
-        <a href="#control-de-cambios" className="text-xs font-medium text-[var(--color-primary-ink)] underline">
+        <a href="#control-de-cambios" className="inline-flex min-h-6 items-center text-xs font-medium text-[var(--color-primary-ink)] underline pointer-coarse:min-h-11">
           Ver historial de cambios
         </a>
       </div>
+      {rows.length > 1 && (
+        <p className="mt-1 text-sm text-[var(--color-text-muted)]">Cada versión conserva sus registros y sus firmas.</p>
+      )}
       <ol className="mt-3 divide-y divide-[var(--color-border)]">
         {rows.map((row) => (
           <li key={row.programId} className="py-2.5 text-sm">

@@ -225,8 +225,8 @@ describe("TopBar", () => {
     })
   })
 
-  // F136: a 1024 px los botones, el buscador y «Tu faena» le dejan al título 128–175 px y se cortaba con «…».
-  it("el título usa hasta dos líneas por debajo de 1280 px y una sola desde ahí", () => {
+  // F136 y F139: los botones, el buscador y «Tu faena» le dejan al título 128 px a 1024 y 240 a 1366, y se cortaba con «…».
+  it("el título usa hasta dos líneas antes que cortarse, en todos los anchos", () => {
     function Page() {
       const { setHeader } = useShellHeader()
       React.useEffect(() => { setHeader({ title: "Actividades del programa preventivo" }) }, [setHeader])
@@ -234,9 +234,8 @@ describe("TopBar", () => {
     }
     render(<ShellHeaderProvider><TopBar session={makeSession()} onMenuToggle={vi.fn()} /><Page /></ShellHeaderProvider>)
     const titulo = screen.getByTitle("Actividades del programa preventivo")
-    expect(titulo).toHaveClass("max-xl:line-clamp-2", "xl:truncate")
-    // `truncate` a secas fija una línea en todos los anchos.
-    expect(titulo).not.toHaveClass("truncate")
+    expect(titulo).toHaveClass("line-clamp-2")
+    expect(titulo.className).not.toMatch(/truncate/)
   })
 
   describe("chip de la faena de sesión", () => {

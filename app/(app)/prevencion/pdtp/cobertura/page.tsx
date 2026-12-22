@@ -1,7 +1,10 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
+import { asc } from "drizzle-orm"
+import { db } from "@/db"
+import { preventionCampaigns } from "@/db/schema"
 import { can, requireAuth } from "@/lib/auth/can"
-import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { resolveWorksiteScope, worksiteScopeSql } from "@/lib/auth/scope"
 import { getActivePdtpProgram } from "@/lib/services/prevention-pdtp"
 import { getPdtpCoverage } from "@/lib/services/prevention-risk-legal"
 import { getPdtpOperationalYears } from "@/lib/services/pdtp/operational-years"
@@ -24,6 +27,13 @@ export default async function PdtpCoveragePage() {
   const program = await getActivePdtpProgram(year)
   const access = { userId: session.user.id, scope: resolveWorksiteScope(session), permissions: session.user.permissions }
   const coverage = program ? await getPdtpCoverage(program.id, access) : null
+  // Las campañas no vienen en `sourceOptions` y el servidor sí deja vincularlas.
+  const campaigns = coverage
+    ? await db.select({ id: preventionCampaigns.id, worksiteId: preventionCampaigns.worksiteId, code: preventionCampaigns.code, title: preventionCampaigns.title })
+        .from(preventionCampaigns)
+        .where(worksiteScopeSql(session, preventionCampaigns.worksiteId))
+        .orderBy(asc(preventionCampaigns.code))
+    : []
   const yearState = coverage ? null : await readPdtpYearProgramState(year)
   // PRG-17: el mismo conteo que la ficha del programa («87 actividades: 82 vigentes, 5 retiradas»).
   const activityCountsLabel = program ? pdtpActivityCountsLabel(await getPdtpActivityCounts(program.id)) : null
@@ -31,7 +41,7 @@ export default async function PdtpCoveragePage() {
     <PageContainer width="wide">
       <PageHeader
         title="Cobertura MIPER y legal"
-        description={`Demuestra de dónde nace cada medida del programa y qué brechas siguen abiertas.${activityCountsLabel ? ` Programa con ${activityCountsLabel}.` : ""}`}
+        description={`Muestra de dónde nace cada actividad del programa y cuáles todavía no tienen fuente.${activityCountsLabel ? ` Programa con ${activityCountsLabel}.` : ""}`}
         breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Programa de trabajo", href: "/prevencion/pdtp" }, { label: "Cobertura" }]} />}
       />
       {!coverage ? (
@@ -59,6 +69,7 @@ export default async function PdtpCoveragePage() {
             cphs: coverage.sourceOptions.committees,
             epp: coverage.sourceOptions.eppRequirements,
             emergencia: coverage.sourceOptions.emergencyPlans,
+            campana: campaigns.map((item) => ({ id: item.id, worksiteId: item.worksiteId, label: `${item.code} · ${item.title}` })),
           }}
           worksites={coverage.worksites}
           canManage={can(session, "prevention:pdtp:program:manage")}

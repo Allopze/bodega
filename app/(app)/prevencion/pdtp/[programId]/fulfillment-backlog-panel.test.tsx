@@ -12,7 +12,7 @@
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { describePdtpFulfillmentError, pdtpFulfillmentSourceLabel } from "@/lib/services/pdtp/backlog"
-import { BacklogDetails, BacklogStatusList, shouldOfferPdtpRevision } from "./fulfillment-backlog-panel"
+import { BacklogDetails, BacklogStatusList, shouldOfferPdtpRevision, SignedContentNotice } from "./fulfillment-backlog-panel"
 
 type Backlog = Parameters<typeof BacklogStatusList>[0]["backlog"]
 
@@ -204,5 +204,19 @@ describe("pdtpFulfillmentSourceLabel", () => {
 
   it("no filtra la clave cruda de un origen sin etiqueta declarada", () => {
     expect(pdtpFulfillmentSourceLabel("origen_nuevo_sin_declarar")).toBe("Otro origen")
+  })
+})
+
+describe("SignedContentNotice", () => {
+  it("dice qué pasó con la firma y qué hacer, según quién mira", () => {
+    const { rerender } = render(<SignedContentNotice backlog={{ digestDrift: true, digestVerificationUnavailable: false }} canCreateRevision />)
+    expect(screen.getByText("El programa cambió después de firmarse")).toBeInTheDocument()
+    expect(screen.getByText(/Crea una revisión para volver a firmarlo/)).toBeInTheDocument()
+
+    rerender(<SignedContentNotice backlog={{ digestDrift: true, digestVerificationUnavailable: false }} canCreateRevision={false} />)
+    expect(screen.getByText(/Pide a quien administra el programa/)).toBeInTheDocument()
+
+    rerender(<SignedContentNotice backlog={{ digestDrift: false, digestVerificationUnavailable: false }} canCreateRevision />)
+    expect(screen.queryByText(/firmarse/)).toBeNull()
   })
 })

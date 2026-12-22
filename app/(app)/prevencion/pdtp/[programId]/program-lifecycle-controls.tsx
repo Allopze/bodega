@@ -163,20 +163,22 @@ export function ProgramLifecycleControls({
   const showYearClose = program.status === "active" && !!yearClose && permissions.canManageLifecycle
 
   return (
-    <Card as="section" aria-labelledby="program-lifecycle-title">
+    <Card as="section" aria-labelledby="program-lifecycle-title" className="overflow-hidden">
       <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="program-lifecycle-title" className="text-sm font-semibold text-[var(--color-text)]">Estado del programa</h2>
             <MetaBadge meta={{ label: pdtpProgramStatusLabel(program.status), variant: statusVariant }} dot />
-            <span className="font-mono text-2xs text-[var(--color-text-subtle)]">contenido v{program.contentVersion}</span>
-            {program.contentDigest && (
-              <code title={program.contentDigest} className="rounded bg-[var(--color-surface-2)] px-1.5 py-0.5 text-2xs text-[var(--color-text-muted)]">
-                SHA-256 {program.contentDigest.slice(0, 12)}
-              </code>
-            )}
           </div>
           <p className="mt-1 text-sm text-[var(--color-text-muted)]">{nextStep(program, pendingStep, submitBlockers)}</p>
+          {/* La huella identifica lo firmado ante una auditoría; a la vista confundía con la
+              versión del programa. Plegada, como en Plantillas (UIUX-245). */}
+          {program.contentDigest && (
+            <details className="text-xs text-[var(--color-text-muted)]">
+              <summary className="w-fit cursor-pointer py-1 pointer-coarse:py-3.5">Ver huella de lo firmado</summary>
+              <p className="break-all font-mono text-2xs text-[var(--color-text-subtle)]">Contenido v{program.contentVersion} · SHA-256 {program.contentDigest}</p>
+            </details>
+          )}
           {program.status === "draft" && submitBlockers.length > 0 && (
             <Callout tone="warning" className="mt-2 max-w-3xl" title="Pendiente antes de enviar a revisión:">
               <ul className="list-disc space-y-0.5 pl-5">

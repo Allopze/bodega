@@ -225,8 +225,10 @@ export function InstrumentsTab({
           pageSize={25}
           renderRow={renderRow}
           renderMobileCard={renderMobileCard}
+          explainEmptySearch
           emptyTitle="Todavía no hay instrumentos vinculados"
-          emptyDescription="Vincula un curso, una plantilla, un plan o un tipo de documento a una actividad, desde la pestaña «Por actividad» o desde los instrumentos disponibles de abajo."
+          // «Abajo» sólo existe si hay un submódulo con instrumentos y quien mira puede vincularlos.
+          emptyDescription={`Vincula un curso, una plantilla, un plan o un tipo de documento a una actividad, desde la pestaña «Por actividad»${canManage && connectors.some((connector) => connector.canLink && connector.kinds.length > 0) ? " o desde los instrumentos disponibles de abajo" : ""}.`}
         />
       </section>
 
@@ -282,7 +284,7 @@ function ActivityList({ programId, activities }: { programId: string; activities
       <ul className="space-y-0.5">{visible.map(item)}</ul>
       {hidden.length > 0 && (
         <details className="mt-1">
-          <summary className="inline-flex cursor-pointer select-none items-center text-xs text-[var(--color-primary-ink)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+          <summary className="inline-flex min-h-6 cursor-pointer select-none items-center text-xs text-[var(--color-primary-ink)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
             y {hidden.length} más
           </summary>
           <ul className="mt-1 space-y-0.5">{hidden.map(item)}</ul>

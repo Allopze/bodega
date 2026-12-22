@@ -56,7 +56,9 @@ export default async function PdtpProgramasListPage({ searchParams }: PdtpProgra
     <PageContainer>
       <PageHeader
         title="Programas anuales"
-        description={`Programas anuales ${year}: gestiona versiones, plantillas y accesos por faena.`}
+        description={canManageProgram
+          ? `Programas anuales ${year}: gestiona versiones, plantillas y accesos por faena.`
+          : `Programas anuales ${year}: revisa cada programa y sus actividades.`}
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
@@ -88,7 +90,8 @@ export default async function PdtpProgramasListPage({ searchParams }: PdtpProgra
         <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-8 text-center">
           <p className="font-medium text-[var(--color-text)]">Sin programa para {year}</p>
           <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-            No hay programas de trabajo preventivo registrados para este año. Crea el primero para comenzar.
+            No hay programas de trabajo preventivo registrados para este año.{" "}
+            {canManageProgram ? "Crea el primero para comenzar." : "Lo crea quien administra el programa preventivo."}
           </p>
           {canManageProgram && (
             <Button asChild className="mt-4" size="sm">
@@ -132,7 +135,8 @@ export default async function PdtpProgramasListPage({ searchParams }: PdtpProgra
                     </Button>
                   )}
                   <Button asChild size="sm" variant={canManageProgram && program.status === "draft" ? "secondary" : undefined}><Link href={`/prevencion/pdtp/actividades?programa=${program.id}&anio=${program.year}&vista=anual${query.faena ? `&faena=${query.faena}` : ""}`}>Ver actividades</Link></Button>
-                  {canManageProgram && <Button asChild size="sm" variant="secondary"><Link href={buildPdtpProgramHref(program.id, query)}>Gestionar programa</Link></Button>}
+                  {/* La ficha sólo pide ver y es donde firma quien revisa lo legal. */}
+                  <Button asChild size="sm" variant="secondary"><Link href={buildPdtpProgramHref(program.id, query)}>{canManageProgram ? "Gestionar programa" : "Ver programa"}</Link></Button>
                 </div>
               </div>
             )

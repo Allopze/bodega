@@ -221,8 +221,8 @@ describe("lo que sí sigue frenando el ciclo de vida", () => {
 
     const blockers = await getPdtpSubmitReviewBlockers(PROGRAM_ID)
     expect(blockers).toHaveLength(1)
-    expect(blockers[0]).toMatch(/sin mecanismo de acreditación clasificado/i)
-    await expect(submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)).rejects.toThrow(/mecanismo de acreditación/i)
+    expect(blockers[0]).toMatch(/sin definir cómo se comprueba que se cumplió/i)
+    await expect(submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)).rejects.toThrow(/cómo se comprueba que se cumplió/i)
   })
 
   it("un responsable que no mapea a un rol real bloquea el envío", async () => {
@@ -246,7 +246,7 @@ describe("lo que sí sigue frenando el ciclo de vida", () => {
     await inMemoryDb.update(schema.pdtpActivities).set({ mechanism: "sin_definir" })
       .where(eq(schema.pdtpActivities.id, `${PROGRAM_ID}-a-099`))
 
-    await expect(activatePdtpProgram(PROGRAM_ID, JDPR)).rejects.toThrow(/mecanismo de acreditación/i)
+    await expect(activatePdtpProgram(PROGRAM_ID, JDPR)).rejects.toThrow(/cómo se comprueba que se cumplió/i)
     // El mensaje se afirma a propósito, y el estado también: si alguien mueve
     // la compuerta de cobertura después del chequeo de digest, este caso
     // seguiría lanzando —por huella desajustada— y pasaría por el motivo

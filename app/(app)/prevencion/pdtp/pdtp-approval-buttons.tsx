@@ -4,6 +4,7 @@ import * as React from "react"
 import { MONTH_LABELS } from "@/lib/utils"
 import { PDTP_REASON_MIN_LENGTH } from "@/lib/prevention/pdtp"
 import { approvePdtpExecutionAction, rejectPdtpExecutionAction } from "./actions"
+import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import {
@@ -32,16 +33,24 @@ type PendingApproval = {
   needsApprovalReason?: boolean
   /** Quien registró la ejecución: no puede aprobarla (segregación). */
   executedByUserId?: string | null
+  /** Manual y sin respaldo: el servidor no la aprueba, así que sólo se ofrece rechazarla. */
+  lacksEvidence?: boolean
 }
 
 export function PdtpApprovalButtons({
   activityId,
   pendingApprovals,
   currentUserId,
+  context,
+  layout = "chips",
 }: {
   activityId: string
   pendingApprovals: PendingApproval[]
   currentUserId?: string
+  /** Actividad (y faena, si la lista mezcla varias): decenas de botones comparten mes y semana. */
+  context?: string
+  /** `row`: la semana ya está escrita al lado, así que los botones dicen sólo qué hacen. */
+  layout?: "chips" | "row"
 }) {
   const [pendingId, setPendingId] = React.useState<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -52,6 +61,9 @@ export function PdtpApprovalButtons({
   const [approvalReason, setApprovalReason] = React.useState("")
   const pending = pendingApprovals.filter((e) => e.activityId === activityId)
   if (pending.length === 0) return null
+
+  const suffix = context ? `, ${context}` : ""
+  const rejecting = pending.find((exec) => exec.id === rejectingId)
 
   async function approve(exec: PendingApproval, reasonText?: string) {
     setPendingId(exec.id)
@@ -83,7 +95,7 @@ export function PdtpApprovalButtons({
         setError(result.message ?? "Error al rechazar la ejecución.")
         toast.error(result.message ?? "Error al rechazar la ejecución.")
       } else {
-        toast.success("Ejecución rechazada, devuelta al prevencionista.")
+        toast.success("Ejecución rechazada y devuelta a quien la registró.")
         setRejectingId(null)
         setReason("")
       }
@@ -101,11 +113,11 @@ export function PdtpApprovalButtons({
               key={exec.id}
               className="rounded border border-dashed border-[var(--color-border)] px-2 py-1 text-xs text-[var(--color-text-muted)]"
             >
-              {periodShort(exec)}: la registraste tú, la aprueba otra persona
+              {layout === "row" ? "La registraste tú: la aprueba otra persona" : `${periodShort(exec)}: la registraste tú, la aprueba otra persona`}
             </span>
           ) : (
           <React.Fragment key={exec.id}>
-            <form
+            {exec.lacksEvidence ? null : <form
               action={async () => {
                 if (exec.needsApprovalReason) {
                   setApprovingWithReason(exec)
@@ -117,25 +129,25 @@ export function PdtpApprovalButtons({
             >
               <button
                 type="submit"
-                aria-label={`Aprobar ejecución ${periodLabel(exec)}`}
+                aria-label={`Aprobar ejecución ${periodLabel(exec)}${suffix}`}
                 disabled={pendingId === exec.id || rejectingId !== null}
-                className="rounded border border-[var(--color-border)] px-2 py-1 text-xs hover:bg-[var(--color-surface-2)] disabled:opacity-50"
+                className="rounded border border-[var(--color-border)] px-2 py-1 text-xs hover:bg-[var(--color-surface-2)] disabled:opacity-50 pointer-coarse:min-h-11"
               >
-                {pendingId === exec.id ? "Aprobando…" : `✓ ${periodShort(exec)}`}
+                {pendingId === exec.id ? "Aprobando…" : layout === "row" ? "✓ Aprobar" : `✓ ${periodShort(exec)}`}
               </button>
-            </form>
+            </form>}
             <button
               type="button"
-              aria-label={`Rechazar ejecución ${periodLabel(exec)}`}
+              aria-label={`Rechazar ejecución ${periodLabel(exec)}${suffix}`}
               disabled={pendingId === exec.id || rejectingId !== null}
               onClick={() => {
                 setRejectingId(exec.id)
                 setReason("")
                 setError(null)
               }}
-              className="rounded border border-[var(--color-danger-line)] px-2 py-1 text-xs text-[var(--color-danger)] hover:bg-[var(--color-danger-tint)] disabled:opacity-50"
+              className="rounded border border-[var(--color-danger-line)] px-2 py-1 text-xs text-[var(--color-danger)] hover:bg-[var(--color-danger-tint)] disabled:opacity-50 pointer-coarse:min-h-11"
             >
-              ✗ {periodShort(exec)}
+              {layout === "row" ? "✗ Rechazar" : `✗ ${periodShort(exec)}`}
             </button>
           </React.Fragment>
           )
@@ -147,16 +159,12 @@ export function PdtpApprovalButtons({
           <DialogHeader>
             <DialogTitle>Rechazar ejecución</DialogTitle>
             <DialogDescription>
-              Indica el motivo por el que se devuelve esta ejecución al prevencionista. La ejecución quedará rechazada y podrá corregirse y reenviarse.
+              {rejecting ? `${periodLabel(rejecting)}${suffix}. ` : ""}Quien la registró recibe el motivo y puede corregirla y enviarla de nuevo.
             </DialogDescription>
           </DialogHeader>
-          <Textarea
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder={`Motivo del rechazo (mín. ${PDTP_REASON_MIN_LENGTH} caracteres)`}
-            rows={4}
-            maxLength={1000}
-          />
+          <Field label="Motivo del rechazo" htmlFor={`reject-${activityId}`} required helper={`Al menos ${PDTP_REASON_MIN_LENGTH} caracteres. Di qué falta o qué hay que cambiar.`}>
+            <Textarea id={`reject-${activityId}`} value={reason} onChange={(e) => setReason(e.target.value)} rows={4} maxLength={1000} />
+          </Field>
           <DialogFooter>
             <Button
               type="button"
@@ -188,14 +196,9 @@ export function PdtpApprovalButtons({
               Esta ejecución llegó desde su módulo de origen sin un archivo que la plataforma pueda verificar. Si la apruebas, indica qué revisaste para darla por cumplida; el motivo queda en el historial del programa.
             </DialogDescription>
           </DialogHeader>
-          <Textarea
-            value={approvalReason}
-            onChange={(e) => setApprovalReason(e.target.value)}
-            placeholder={`Qué revisaste (mín. ${PDTP_REASON_MIN_LENGTH} caracteres)`}
-            aria-label="Motivo de la aprobación"
-            rows={4}
-            maxLength={1000}
-          />
+          <Field label="Motivo de la aprobación" htmlFor={`approve-${activityId}`} required helper={`Al menos ${PDTP_REASON_MIN_LENGTH} caracteres. Di qué revisaste.`}>
+            <Textarea id={`approve-${activityId}`} value={approvalReason} onChange={(e) => setApprovalReason(e.target.value)} rows={4} maxLength={1000} />
+          </Field>
           <DialogFooter>
             <Button
               type="button"

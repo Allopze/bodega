@@ -109,7 +109,9 @@ export function ComplianceCalendar({
         role="region"
         aria-label={caption}
         tabIndex={0}
-        className="overflow-x-auto rounded-[var(--radius)] focus-visible:outline-2 focus-visible:outline-offset-2"
+        // `relative`: los textos `sr-only` de las celdas son absolutos y, sin un ancla aquí, se salían
+        // del desplazamiento y ensanchaban la página entera en el teléfono (163 px en Cierres).
+        className="relative overflow-x-auto rounded-[var(--radius)] focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <table className="w-max min-w-full border-separate border-spacing-0.5 text-xs">
           <caption className="sr-only">{caption}</caption>

@@ -19,7 +19,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { cn, pluralize, MONTH_LABELS } from "@/lib/utils"
+import { cn, countOf, pluralize, MONTH_LABELS } from "@/lib/utils"
 import { PdtpDensityToggle, usePdtpDensity } from "../../../pdtp-sheet-table-ui"
 import { updatePdtpActivityAction } from "../../../actions"
 import {
@@ -74,8 +74,7 @@ export function ScheduleOverview({ activities, schedule, horizon = DEFAULT_SCHED
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-[var(--color-border)] px-4 py-3">
-        <h3 className="text-h3 text-[var(--color-text)]">Programación comprensible</h3>
-        <p className="mt-1 text-xs text-[var(--color-text-muted)]">La frecuencia o el evento son la fuente de verdad; la matriz semanal queda como proyección avanzada.</p>
+        <h3 className="text-h3 text-[var(--color-text)]">Cuándo se hace cada actividad</h3>
       </div>
       <ul className="divide-y divide-[var(--color-border)]">
         {activities.map((activity) => {
@@ -86,12 +85,15 @@ export function ScheduleOverview({ activities, schedule, horizon = DEFAULT_SCHED
           const source = derivePdtpScheduleSource({ cells, scheduleMode: mode as "scheduled" | "on_demand" | "triggered", recurrenceRule: rule, horizon })
           const dueLabel = describePdtpDue(activity.dueDays, activity.dueHours)
           const minimumLabel = mode === "scheduled" ? null : describePdtpAnnualMinimum(activity.minAnnualExecutions)
+          const markedWeeks = cells.filter((cell) => cell.plannedQuantity > 0).length
           const description = needsReview
             ? "La planilla de origen no indicó programación. Elige al editar si ocurre con frecuencia, cuando se necesite o ante un evento."
             : mode === "scheduled"
             ? rule
               ? describePdtpRecurrence(rule, horizon)
-              : `${cells.length} ${pluralize(cells.length, "período heredado", "períodos heredados")}; define una recurrencia para usar el constructor general.`
+              : markedWeeks === 0
+                ? "Sin semanas marcadas. Márcalas en la tabla o usa «Editar»."
+                : `${countOf(markedWeeks, "semana marcada", "semanas marcadas")} a mano.`
             : mode === "on_demand"
               ? `${minimumLabel ? "Cuando corresponda" : "Cuando se necesite"}${minimumLabel ? ` · ${minimumLabel}` : ""}${dueLabel ? ` · plazo objetivo ${dueLabel}` : ""}.`
               : `${activity.triggerDescription || "Evento pendiente de describir"}${minimumLabel ? ` · ${minimumLabel}` : ""}${dueLabel ? ` · plazo ${dueLabel}` : ""}.`
@@ -310,7 +312,7 @@ export function PlanificacionTab({ programId, year, periodStart, periodEnd, acti
         <div className="flex items-center gap-2">
           <PdtpDensityToggle density={density} onToggle={toggleDensity} />
         <details className="text-xs text-[var(--color-text-muted)]">
-          <summary className="cursor-pointer">¿Cómo funciona?</summary>
+          <summary className="cursor-pointer py-1 pointer-coarse:py-3.5">¿Cómo funciona?</summary>
           <p className="mt-1 max-w-prose leading-5">
             Cada fila es una actividad y cada columna una semana del mes: escribe cuántas veces debe realizarse.
             Lo que escribas se guarda solo, sin pulsar nada; la barra al pie avisa mientras haya cambios pendientes.
@@ -354,7 +356,7 @@ export function PlanificacionTab({ programId, year, periodStart, periodEnd, acti
           <caption className="sr-only">Planificación semanal de actividades PDTP para {year}</caption>
           <TableHeader>
             <TableRow>
-              <TableHead rowSpan={2} className="sticky left-0 z-20 min-w-[18rem] bg-[var(--color-surface-2)] text-left">
+              <TableHead rowSpan={2} className="sticky left-0 z-20 min-w-36 bg-[var(--color-surface-2)] text-left sm:min-w-[18rem]">
                 <div className="flex items-center gap-2">
                   <Checkbox
                     ref={selectAllRef}
@@ -408,7 +410,7 @@ export function PlanificacionTab({ programId, year, periodStart, periodEnd, acti
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableCell className="sticky left-0 z-10 bg-[var(--color-surface-2)] text-xs">
+              <TableCell className="sticky left-0 z-10 bg-[var(--color-surface-2)] text-xs max-sm:whitespace-normal">
                 Total por mes ({visibleActivities.length} {pluralize(visibleActivities.length, "actividad")})
               </TableCell>
               {horizon.months.map((month) => (
@@ -642,7 +644,8 @@ function PlanificacionRow({ activity, initial, horizon, weeks, source, onStateCh
   return (
     <TableRow className="bg-[var(--color-surface)] align-top">
       <TableCell className="sticky left-0 z-10 border-r border-[var(--color-border)] bg-[var(--color-surface)] text-xs">
-        <div className="flex items-start justify-between gap-2">
+        {/* En el teléfono la columna fija se angosta para que se vean las semanas. */}
+        <div className="flex items-start justify-between gap-2 max-sm:w-36 max-sm:flex-col max-sm:gap-1 max-sm:whitespace-normal">
           <div className="flex min-w-0 items-start gap-2">
             <Checkbox
               label={`Seleccionar la actividad N°${activity.n}`}

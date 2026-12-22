@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { pdtpPrograms } from "@/db/schema"
 import { MetadataTab } from "./builder-tabs"
 
@@ -77,6 +77,22 @@ describe("MetadataTab autosave", () => {
 
     const [, formData] = mockUpdate.mock.calls[0]!
     expect(formData.get("complianceTargetPercent")).toBe("85")
+  })
+})
+
+describe("MetadataTab errores", () => {
+  it("muestra el error bajo el título vacío y no reenvía el mismo valor en bucle", async () => {
+    mockUpdate.mockResolvedValue({ ok: false, fieldErrors: { title: ["Escribe el título del programa."] } })
+    render(<MetadataTab program={PROGRAM} canDelete={false} />)
+
+    fireEvent.change(screen.getByLabelText(/Título del programa/), { target: { value: "" } })
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(screen.getByLabelText(/Título del programa/)).toHaveAccessibleDescription(/Escribe el título del programa\./)
+    expect(screen.getByLabelText(/Meta de cumplimiento/)).not.toHaveAccessibleDescription(/Escribe el título/)
+
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText("Guardado")).not.toBeInTheDocument()
   })
 })
 

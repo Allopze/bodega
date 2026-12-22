@@ -66,7 +66,8 @@ async function hitTest(button: Locator) {
 }
 
 async function expectRegistrarReachable(page: Page, rowText: string) {
-  const row = page.getByRole("row").filter({ hasText: rowText })
+  // La vista anual es una tabla que se desliza; la semanal, bajo `md`, son tarjetas.
+  const row = page.getByRole("row").filter({ hasText: rowText }).or(page.getByRole("article").filter({ hasText: rowText }))
   const button = row.getByRole("button", { name: "Registrar", exact: true })
   await button.scrollIntoViewIfNeeded()
   const afterScrollIntoView = await hitTest(button)

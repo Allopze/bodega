@@ -32,6 +32,7 @@ export const CLOSURE_CALENDAR_WORDING: SlotCalendarWording = {
   unit: { singular: "cierre", plural: "cierres" },
   done: { singular: "hecho", plural: "hechos" },
   overdue: { singular: "vencido", plural: "vencidos" },
+  overdueSummary: { singular: "mes vencido sin cerrar", plural: "meses vencidos sin cerrar" },
   noneDue: "Todavía no hay cierres mensuales exigibles: el programa no se ha activado o aún no llega su primer mes.",
   naEmpty: "sin cierre exigible",
   naBeforeActivation: "anterior a la activación del programa",

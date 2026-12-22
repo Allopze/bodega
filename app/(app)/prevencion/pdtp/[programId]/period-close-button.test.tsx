@@ -49,6 +49,16 @@ function openDialog() {
   fireEvent.click(screen.getByRole("button", { name: /cerrar mes/i }))
 }
 
+describe("«Volver a cerrar» tras una reapertura", () => {
+  it("abre en el mes reabierto, no en el anterior a hoy", async () => {
+    renderButton({ initialMonth: 1, initialOpen: true, initialBlockers: [] })
+    expect(await screen.findByRole("combobox", { name: "Mes que se cierra" })).toHaveTextContent("Ene")
+    fireEvent.change(screen.getByLabelText(/Fundamento del cierre/), { target: { value: "Se corrigió la asistencia de enero." } })
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar mes" }))
+    await waitFor(() => expect(closePdtpPeriodAction).toHaveBeenCalledWith(expect.objectContaining({ month: 1 })))
+  })
+})
+
 describe("defaultPdtpClosureMonth", () => {
   it("es el mes anterior en hora de Chile", () => {
     expect(defaultPdtpClosureMonth(new Date("2026-04-15T12:00:00.000Z"))).toBe(3)
@@ -112,6 +122,32 @@ describe("PdtpPeriodCloseButton", () => {
       reason: "Evidencias revisadas con la jefatura de faena.",
       distribute: true,
     })
+  })
+
+  it("al cerrar dice qué mes quedó cerrado", async () => {
+    const { toast } = await import("@/lib/toast")
+    renderButton()
+    openDialog()
+    fireEvent.change(await screen.findByLabelText("Fundamento del cierre"), {
+      target: { value: "Evidencias revisadas con la jefatura de faena." },
+    })
+    const buttons = screen.getAllByRole("button", { name: /cerrar mes/i })
+    fireEvent.click(buttons[buttons.length - 1]!)
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Marzo 2026 cerrado."))
+  })
+
+  it("sin experto, quien no puede abrir el Departamento no recibe un enlace que le niegue el acceso", async () => {
+    renderButton({ expert: { kind: "none" } })
+    openDialog()
+    expect(await screen.findByText(/Pide a Prevención que lo registre\./)).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Ir al Departamento de Prevención" })).toBeNull()
+  })
+
+  it("sin experto, quien sí puede abrirlo tiene el enlace", async () => {
+    renderButton({ expert: { kind: "none" }, canOpenExpertRegistry: true })
+    openDialog()
+    expect(await screen.findByRole("link", { name: "Ir al Departamento de Prevención" })).toBeTruthy()
   })
 
   it("permite cerrar sin avisar por correo", async () => {

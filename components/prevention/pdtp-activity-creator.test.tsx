@@ -107,7 +107,7 @@ function renderAnswered(props: Props = {}) {
 }
 
 function chooseCatalogActivity() {
-  fireEvent.click(screen.getByRole("button", { name: "Seleccionar actividad" }))
+  fireEvent.click(screen.getByRole("button", { name: /Seleccionar actividad$/ }))
   fireEvent.click(screen.getByRole("option", { name: /Verificar controles preventivos/ }))
 }
 
@@ -163,8 +163,8 @@ describe("«¿Cómo se acredita?» según el submódulo", () => {
   it("un destino con instrumentos y eventos ofrece las cuatro opciones", () => {
     renderAnswered({ programWorksites: WORKSITES })
     expect(accreditationRegion().getAllByRole("radio")).toHaveLength(4)
-    expect(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" })).toBeInTheDocument()
-    expect(accreditationRegion().getByRole("radio", { name: "Todavía no, lo elijo después" })).toBeInTheDocument()
+    expect(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" })).toBeInTheDocument()
+    expect(accreditationRegion().getByRole("radio", { name: "Todavía no, elijo después" })).toBeInTheDocument()
     expect(accreditationRegion().getByRole("radio", { name: "Se marca sola cuando ocurre" })).toBeInTheDocument()
     expect(accreditationRegion().getByRole("radio", { name: "Alguien deja constancia" })).toBeInTheDocument()
   })
@@ -172,16 +172,16 @@ describe("«¿Cómo se acredita?» según el submódulo", () => {
   it("Capacitación no emite eventos propios: vincular o constancia", () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
-    expect(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" })).toBeInTheDocument()
-    expect(accreditationRegion().getByRole("radio", { name: "Todavía no, lo elijo después" })).toBeInTheDocument()
+    expect(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" })).toBeInTheDocument()
+    expect(accreditationRegion().getByRole("radio", { name: "Todavía no, elijo después" })).toBeInTheDocument()
     expect(accreditationRegion().queryByRole("radio", { name: "Se marca sola cuando ocurre" })).toBeNull()
   })
 
   it("un destino sin instrumentos ofrece evento del sistema y constancia, y parte en constancia", async () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Incidentes")
-    expect(accreditationRegion().queryByRole("radio", { name: "Sí, elegirlo ahora" })).toBeNull()
-    expect(accreditationRegion().queryByRole("radio", { name: "Todavía no, lo elijo después" })).toBeNull()
+    expect(accreditationRegion().queryByRole("radio", { name: "Sí, elegir ahora" })).toBeNull()
+    expect(accreditationRegion().queryByRole("radio", { name: "Todavía no, elijo después" })).toBeNull()
     expect(accreditationRegion().getByRole("radio", { name: "Se marca sola cuando ocurre" })).toBeInTheDocument()
     expect(accreditationRegion().getByRole("radio", { name: "Alguien deja constancia" })).toHaveAttribute("aria-checked", "true")
   })
@@ -197,8 +197,8 @@ describe("«¿Cómo se acredita?» según el submódulo", () => {
   it("sin faenas cargadas (alta desde Administración) no ofrece «Vincular ahora» pero sí dejarlo para después", () => {
     renderAnswered({ mode: "admin_create_and_add", programId: undefined, programs: [{ id: "p-1", title: "PDTP 2027", year: 2027, version: 1 }], canCreateCatalogActivity: false })
     chooseDestination("Capacitación")
-    expect(accreditationRegion().queryByRole("radio", { name: "Sí, elegirlo ahora" })).toBeNull()
-    expect(accreditationRegion().getByRole("radio", { name: "Todavía no, lo elijo después" })).toHaveAttribute("aria-checked", "true")
+    expect(accreditationRegion().queryByRole("radio", { name: "Sí, elegir ahora" })).toBeNull()
+    expect(accreditationRegion().getByRole("radio", { name: "Todavía no, elijo después" })).toHaveAttribute("aria-checked", "true")
   })
 
   it("sin permiso sobre un submódulo no se puede elegir, y si ya era el destino no se guarda", () => {
@@ -229,7 +229,7 @@ describe("qué se envía en «accreditation»", () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
     chooseCatalogActivity()
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
     expect(screen.getByText("Elegido: Conducción segura")).toBeInTheDocument()
     save()
@@ -244,7 +244,7 @@ describe("qué se envía en «accreditation»", () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
     chooseCatalogActivity()
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
     expect(document.getElementById("creator-link-scope")).toHaveTextContent("Todas las faenas")
     fireEvent.click(document.getElementById("creator-link-scope")!)
@@ -260,7 +260,7 @@ describe("qué se envía en «accreditation»", () => {
     renderAnswered({ programWorksites: WORKSITES, canLinkAllWorksites: false })
     chooseDestination("Capacitación")
     chooseCatalogActivity()
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
     save()
     await waitFor(() => expect(mockSave).toHaveBeenCalled())
@@ -271,9 +271,9 @@ describe("qué se envía en «accreditation»", () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
     chooseCatalogActivity()
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     save()
-    expect(await screen.findByText("Elige el curso o marca «Todavía no, lo elijo después».")).toBeInTheDocument()
+    expect(await screen.findByText("Elige el curso o marca «Todavía no, elijo después».")).toBeInTheDocument()
     expect(screen.getByText("Revisa los campos marcados.")).toBeInTheDocument()
     expect(mockSave).not.toHaveBeenCalled()
   })
@@ -281,7 +281,7 @@ describe("qué se envía en «accreditation»", () => {
   it("el selector lleva a crear el curso que falta y trae de vuelta al mismo editor", () => {
     renderAnswered({ programWorksites: WORKSITES, programYear: 2027 })
     chooseDestination("Capacitación")
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     const picker = screen.getByTestId("instrument-picker")
     expect(picker).toHaveAttribute("data-connector", "training")
     expect(picker.getAttribute("data-create-href")).toMatch(/^\/prevencion\/capacitacion\?vista=cursos&anio=2027&nuevo=1&volver=%2F/)
@@ -318,7 +318,7 @@ describe("no se borra nada en silencio al cambiar de submódulo", () => {
   it("quita el curso elegido con un aviso cuando el destino nuevo no admite cursos", () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
     expect(screen.getByText("Elegido: Conducción segura")).toBeInTheDocument()
 
@@ -330,7 +330,7 @@ describe("no se borra nada en silencio al cambiar de submódulo", () => {
   it("conserva el curso si el destino sigue admitiéndolo y no avisa nada", () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
     chooseDestination("Capacitación")
     expect(screen.getByText("Elegido: Conducción segura")).toBeInTheDocument()
@@ -340,7 +340,7 @@ describe("no se borra nada en silencio al cambiar de submódulo", () => {
   it("cambiar la actividad del catálogo ya no borra el instrumento elegido", () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
     chooseCatalogActivity()
     expect(screen.getByText("Elegido: Conducción segura")).toBeInTheDocument()
@@ -349,9 +349,9 @@ describe("no se borra nada en silencio al cambiar de submódulo", () => {
   it("avisa cuando el destino nuevo no tiene la opción elegida y baja a la constancia", () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     chooseDestination("Incidentes")
-    expect(screen.getByText("«Sí, elegirlo ahora» no se puede con Incidentes; quedó «Alguien deja constancia».")).toBeInTheDocument()
+    expect(screen.getByText("«Sí, elegir ahora» no se puede con Incidentes; quedó «Alguien deja constancia».")).toBeInTheDocument()
     expect(accreditationRegion().getByRole("radio", { name: "Alguien deja constancia" })).toHaveAttribute("aria-checked", "true")
   })
 })
@@ -489,7 +489,7 @@ describe("vista previa", () => {
   it("el vínculo con un curso lo nombra en la vista previa", () => {
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
     expect(screen.getByText(/Se acreditará con «Conducción segura» \(curso\) al cerrar una sesión o capacitación del curso\. Vale para todas las faenas del programa\./)).toBeInTheDocument()
   })
@@ -499,14 +499,14 @@ describe("borrador local", () => {
   it("conserva y restaura la forma de acreditar y de medir al volver de otro submódulo", async () => {
     const first = renderAnswered({ programWorksites: WORKSITES, capabilities: CAPABILITIES })
     chooseDestination("Capacitación")
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
     choosePeopleGoal()
     fireEvent.change(screen.getByLabelText(/^Meta \(%\)/), { target: { value: "80" } })
     first.unmount()
 
     renderCreator({ programWorksites: WORKSITES, capabilities: CAPABILITIES })
-    await waitFor(() => expect(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" })).toHaveAttribute("aria-checked", "true"))
+    await waitFor(() => expect(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" })).toHaveAttribute("aria-checked", "true"))
     expect(screen.getByText("Elegido: Conducción segura")).toBeInTheDocument()
     expect(measurementRegion().getByRole("radio", { name: "Llegar a un % de personas" })).toHaveAttribute("aria-checked", "true")
     expect(screen.getByLabelText(/^Meta \(%\)/)).toHaveValue(80)
@@ -525,7 +525,7 @@ describe("borrador local", () => {
     await waitFor(() => expect(measurementRegion().getByText(/Se exige cerrar cada caso a tiempo/)).toBeInTheDocument())
     // Su calendario cuenta como ya contestado.
     expect(screen.getByRole("radio", { name: "Cuando ocurra algo" })).toHaveAttribute("aria-checked", "true")
-    expect(accreditationRegion().getByRole("radio", { name: "Todavía no, lo elijo después" })).toHaveAttribute("aria-checked", "true")
+    expect(accreditationRegion().getByRole("radio", { name: "Todavía no, elijo después" })).toHaveAttribute("aria-checked", "true")
   })
 
   it("al guardar se limpia el borrador y el formulario vuelve a su estado inicial", async () => {
@@ -537,7 +537,7 @@ describe("borrador local", () => {
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled())
     expect(window.localStorage.getItem("pdtp-builder:program-2027:activity-draft:annual_add")).toBeNull()
     // Vuelve a las preguntas sin contestar.
-    expect(screen.getByRole("button", { name: "Seleccionar actividad" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Seleccionar actividad$/ })).toBeInTheDocument()
     expect(document.getElementById("guided-responsible")).toHaveTextContent("Elige un responsable")
     expect(screen.queryByRole("region", { name: /¿Ya existe|¿Cómo queda registrado/ })).toBeNull()
   })
@@ -551,7 +551,7 @@ describe("borrador guardado y actividad pedida desde el catálogo", () => {
     renderCreator({ canCreateCatalogActivity: true, initialCatalogActivityId: "catalog-test" })
     await waitFor(() => expect(document.getElementById("guided-responsible")).toHaveTextContent("Jefatura de terreno"))
     expect(screen.getByRole("button", { name: "Elegir una conocida" })).toHaveAttribute("aria-pressed", "true")
-    expect(screen.getByRole("button", { name: /^Verificar controles preventivos$/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Verificar controles preventivos$/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Escribir una nueva" }))
     expect(screen.getByLabelText(/^Título/)).toHaveValue("A medio escribir")
   })
@@ -639,21 +639,21 @@ describe("errores accesibles: control marcado, mensaje enlazado y foco en el pri
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
     chooseCatalogActivity()
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     const trigger = screen.getByRole("button", { name: "Elegir curso" })
     expect(trigger).not.toHaveAttribute("aria-invalid")
 
     await settle()
     save()
-    await screen.findByText("Elige el curso o marca «Todavía no, lo elijo después».")
+    await screen.findByText("Elige el curso o marca «Todavía no, elijo después».")
     expect(trigger).toHaveAttribute("aria-invalid", "true")
-    expect(describingError(trigger)).toHaveTextContent("Elige el curso o marca «Todavía no, lo elijo después».")
+    expect(describingError(trigger)).toHaveTextContent("Elige el curso o marca «Todavía no, elijo después».")
     expect(trigger).toHaveFocus()
     expect(mockSave).not.toHaveBeenCalled()
 
     // Al elegirlo, el error y la marca se retiran.
     fireEvent.click(trigger)
-    expect(screen.queryByText("Elige el curso o marca «Todavía no, lo elijo después».")).toBeNull()
+    expect(screen.queryByText("Elige el curso o marca «Todavía no, elijo después».")).toBeNull()
     expect(screen.getByRole("button", { name: "Elegir curso" })).not.toHaveAttribute("aria-invalid")
   })
 
@@ -701,7 +701,7 @@ describe("errores accesibles: control marcado, mensaje enlazado y foco en el pri
     renderAnswered({ programWorksites: WORKSITES, capabilities: CAPABILITIES })
     chooseDestination("Capacitación")
     chooseCatalogActivity()
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     choosePeopleGoal()
     fireEvent.change(screen.getByLabelText(/^Meta \(%\)/), { target: { value: "0" } })
 
@@ -792,7 +792,7 @@ describe("errores accesibles: control marcado, mensaje enlazado y foco en el pri
     renderAnswered({ programWorksites: WORKSITES })
     chooseDestination("Capacitación")
     chooseCatalogActivity()
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     fireEvent.click(screen.getByRole("button", { name: "Elegir curso" }))
     await settle()
     save()
@@ -1067,7 +1067,7 @@ describe("origen de la actividad al planificar el programa", () => {
   it("sin ese permiso, sólo se elige una actividad del catálogo", () => {
     renderCreator({ canCreateCatalogActivity: false })
     expect(screen.queryByRole("button", { name: "Escribir una nueva" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Seleccionar actividad" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Seleccionar actividad$/ })).toBeInTheDocument()
   })
 })
 
@@ -1106,7 +1106,7 @@ describe("al abrir en blanco", () => {
     for (const message of ["Elige una actividad.", "Elige quién responde.", "Elige para cuándo.", "Elige cómo sabremos que se cumplió."]) {
       expect(await screen.findByText(message)).toBeInTheDocument()
     }
-    const picker = screen.getByRole("button", { name: "Seleccionar actividad" })
+    const picker = screen.getByRole("button", { name: /Seleccionar actividad$/ })
     expect(describingError(picker)).toHaveTextContent("Elige una actividad.")
     expect(picker).toHaveFocus()
     expect(describingError(document.getElementById("guided-responsible")!)).toHaveTextContent("Elige quién responde.")
@@ -1119,7 +1119,7 @@ describe("al abrir en blanco", () => {
     expect(screen.queryByRole("heading", { name: "Agregar actividad al programa" })).toBeNull()
     expect(screen.getByRole("heading", { level: 3, name: "1. ¿Qué hay que hacer?" })).toBeInTheDocument()
     chooseDestination("Capacitación")
-    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(accreditationRegion().getByRole("radio", { name: "Sí, elegir ahora" }))
     expect(screen.getByTestId("instrument-picker").getAttribute("data-create-href")).toContain(encodeURIComponent("/prevencion/pdtp/p-1/editar?agregar=1"))
   })
 })
@@ -1234,12 +1234,12 @@ describe("recorrido como la jefa de prevención", () => {
 
   it("una actividad que ya está en el programa se ve, pero no se puede elegir", () => {
     renderAnswered({ catalogActivities: [{ ...CATALOG[0]!, inProgram: true }] })
-    fireEvent.click(screen.getByRole("button", { name: "Seleccionar actividad" }))
+    fireEvent.click(screen.getByRole("button", { name: /Seleccionar actividad$/ }))
     const option = screen.getByRole("option", { name: /Verificar controles preventivos/ })
     expect(option).toHaveTextContent("Ya está en este programa")
     expect(option).not.toHaveTextContent("PDT-TEST-ACTIVITY")
     fireEvent.click(option)
-    expect(screen.getByRole("button", { name: "Seleccionar actividad" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Seleccionar actividad$/ })).toBeInTheDocument()
   })
 
   it("al recuperar lo que dejó a medias lo dice y deja empezar de cero", () => {
@@ -1248,10 +1248,10 @@ describe("recorrido como la jefa de prevención", () => {
     unmount()
     renderCreator()
     expect(screen.getByText(/Recuperamos lo que habías dejado a medias/)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Verificar controles preventivos" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Verificar controles preventivos$/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Empezar de cero" }))
     expect(screen.queryByText(/Recuperamos lo que habías/)).toBeNull()
-    expect(screen.getByRole("button", { name: "Seleccionar actividad" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Seleccionar actividad$/ })).toBeInTheDocument()
     cleanup()
     renderCreator()
     expect(screen.queryByText(/Recuperamos lo que habías/)).toBeNull()
@@ -1388,6 +1388,54 @@ describe("M4 · calendario sin destino", () => {
     renderEdit(SIN_DESTINO)
     save()
     expect(await sentUpdate()).toEqual({ activityId: "act-9" })
+  })
+})
+
+describe("actividad anterior, planificada en la grilla de semanas", () => {
+  const ANTERIOR: PdtpActivityCreatorInitialValue = {
+    ...COVERAGE_ACTIVITY, scheduleDefinition: null, recurrenceRule: null, executionConfig: null, measurement: { indicatorMode: "planned_vs_completed" },
+  }
+
+  it("no inventa «Se repite» cada mes: nada viene elegido y se dice que queda igual", () => {
+    renderEdit(ANTERIOR)
+    expect(screen.getByRole("radio", { name: "Se repite" })).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByText(/Si no eliges nada, se conserva/)).toBeInTheDocument()
+    expect(screen.queryByText(/para cuándo\./)).toBeNull()
+  })
+
+  it("corregir sólo las notas no envía calendario", async () => {
+    renderEdit(ANTERIOR)
+    fireEvent.change(document.getElementById("guided-notes")!, { target: { value: "Una nota" } })
+    save()
+    expect(await sentUpdate()).toEqual({ activityId: "act-9", notes: "Una nota" })
+  })
+
+  it("pasar a una meta de personas no propone fecha límite ni borra las semanas marcadas", async () => {
+    renderEdit({ ...ANTERIOR, executionConfig: COVERAGE_ACTIVITY.executionConfig })
+    fireEvent.click(screen.getByRole("radio", { name: /% de (las )?personas/ }))
+    expect(screen.queryByText(/Pusimos una fecha límite/)).toBeNull()
+    expect(screen.getByRole("radio", { name: "Una fecha límite" })).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByText(/Si no eliges nada, se conserva/)).toBeInTheDocument()
+  })
+
+  it("si la persona elige «Se repite», aunque sea cada mes, sí se envía y se avisa del reemplazo", async () => {
+    renderEdit({ ...ANTERIOR, executionConfig: COVERAGE_ACTIVITY.executionConfig })
+    chooseSchedule("Se repite")
+    expect(screen.getByText(/reemplaza las semanas marcadas/)).toBeInTheDocument()
+    save()
+    expect(await sentUpdate()).toHaveProperty("scheduleDefinition.kind", "recurring")
+  })
+})
+
+describe("«Actividad preventiva» queda asociada a su selector", () => {
+  it("el nombre accesible incluye el rótulo y, con error, se marca inválido", async () => {
+    renderCreator()
+    await settle()
+    const picker = screen.getByRole("button", { name: "Actividad preventiva Seleccionar actividad" })
+    expect(picker).not.toHaveAttribute("aria-invalid")
+    save()
+    await screen.findByText("Elige una actividad.")
+    expect(picker).toHaveAttribute("aria-invalid", "true")
   })
 })
 

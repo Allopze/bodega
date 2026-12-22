@@ -331,3 +331,13 @@ export function remapPdtpScheduleDefinitionToYear(
   }
   return { definition: next, notes }
 }
+
+/**
+ * Una definición de calendario moderna (fecha, frecuencia, evento o a demanda)
+ * es la única fuente de lo planificado. El indicador SUMA las celdas de la
+ * grilla y las ocurrencias, así que escribir ambas cuenta doble.
+ */
+export function hasPdtpOwnCalendar(definition: unknown): boolean {
+  return Boolean(definition) && typeof definition === "object"
+    && (definition as { kind?: unknown }).kind !== "legacy_grid"
+}

@@ -512,7 +512,7 @@ export const pdtpDeviationSchema = z.object({
       return
     }
     if (value.targetMonth === value.month && value.targetWeek === value.week) {
-      ctx.addIssue({ code: "custom", path: ["targetMonth"], message: "El destino no puede ser la misma celda de origen" })
+      ctx.addIssue({ code: "custom", path: ["targetMonth"], message: "El destino no puede ser la misma semana de origen" })
     }
   } else if (value.targetMonth !== undefined || value.targetWeek !== undefined) {
     ctx.addIssue({ code: "custom", path: ["targetMonth"], message: "El destino solo aplica al reprogramar" })

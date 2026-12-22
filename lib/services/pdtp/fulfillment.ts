@@ -70,8 +70,11 @@ import { loadPdtpInstrumentIndex, type PdtpInstrumentRecord } from "./instrument
 import { legacyPdtpActivityNumberForCatalogId } from "@/lib/services/pdtp-adapters/catalog-activities-2026"
 import { getPdtpExecutionConnector, pdtpConnectorAcceptsFulfillmentSource } from "./connectors"
 import { loadOpenInstrumentLinkCoverage, pdtpAccreditationIssueForActivity } from "./link-requirement"
+import { hasPdtpOwnCalendar } from "./schedule-definition"
 import { syncPdtpScheduledInstanceFromExecution } from "./scheduled-execution"
 import { todayInChile } from "@/lib/utils"
+
+const PDTP_CONSTANCIA_WITHOUT_EVIDENCE_REASON = "Se registra con una constancia y falta decir qué evidencia pide."
 
 type QueryClient = DB | Tx
 
@@ -1080,14 +1083,15 @@ export type PdtpFulfillmentTarget = {
  * esto; `/pendientes`, el tablero y la planilla consumen esta respuesta.
  */
 export function resolvePdtpFulfillmentTarget(
-  activity: { mechanism: string; n?: number; programId?: string },
+  activity: { mechanism: string; n?: number; programId?: string; id?: string },
   worksiteId: string,
 ): PdtpFulfillmentTarget {
   if (activity.mechanism === "constancia") {
     return {
       kind: "operational",
       module: "constancias",
-      href: `/prevencion/constancias?faena=${worksiteId}`,
+      // Con la actividad, Constancias llega a su tarjeta y no a la lista entera.
+      href: `/prevencion/constancias?faena=${worksiteId}${activity.id ? `&actividad=${activity.id}` : ""}`,
       ctaLabel: "Dejar constancia",
       event: "constancia enviada con evidencia",
     }
@@ -1578,13 +1582,11 @@ export async function assertPdtpFulfillmentCoverage(
     // histórico que pueda resolver `resolvePdtpFulfillmentTarget`. Su destino
     // persistido es la fuente de verdad y se valida con el registro de
     // conectores; el contrato 2026 queda reservado para las filas heredadas.
+    // Una fila heredada en la que alguien ya eligió cómo se acredita también se
+    // lee por su destino: si no, corregirla exigía además borrar sus semanas.
     const executionConfig = executionConfigByActivity.get(activity.id)
-    const isConfiguredSchedule = Boolean(
-      executionConfig
-      && activity.scheduleDefinition
-      && typeof activity.scheduleDefinition === "object"
-      && (activity.scheduleDefinition as { kind?: unknown }).kind !== "legacy_grid",
-    )
+    const hasOwnCalendar = hasPdtpOwnCalendar(activity.scheduleDefinition)
+    const isConfiguredSchedule = Boolean(executionConfig && (executionConfig.accreditationMode || hasOwnCalendar))
 
     // «¿Cómo se acredita?»: falta vincular, o el evento del sistema ya no
     // existe. Se evalúa ANTES que el resto y se agrega ADEMÁS de lo que venga:
@@ -1621,14 +1623,14 @@ export async function assertPdtpFulfillmentCoverage(
       if (!connector) {
         issues.push({
           activityId: activity.id, n: activity.n, activity: activity.activity, status: "destination_not_configured",
-          reason: "La actividad nueva referencia un conector operativo que ya no está disponible.",
+          reason: "El lugar elegido para registrarla ya no está disponible en la plataforma.",
         })
         continue
       }
       if (executionConfig?.accreditationBindingId && !activeBindingIds.has(executionConfig.accreditationBindingId)) {
         issues.push({
           activityId: activity.id, n: activity.n, activity: activity.activity, status: "config_required",
-          reason: "El instrumento seleccionado para la actividad nueva ya no está vigente.",
+          reason: "El instrumento elegido para esta actividad ya no está vigente.",
           destinationModule: connector.label,
           requiredPermission: connector.configurePermission,
         })
@@ -1644,7 +1646,7 @@ export async function assertPdtpFulfillmentCoverage(
       if (requiresExecutorConfiguration && candidateExecutorIds.length === 0) {
         issues.push({
           activityId: activity.id, n: activity.n, activity: activity.activity, status: "executor_required",
-          reason: `Se acredita en ${connector.label}; falta asignar un rol con permiso para registrar el hecho.`,
+          reason: `Se registra en ${connector.label} y falta elegir quién puede hacerlo.`,
           destinationModule: connector.label,
           requiredPermission: connector.executePermission,
           suggestedExecutorRoleIds: [...permissionsByRole.entries()]
@@ -1656,7 +1658,7 @@ export async function assertPdtpFulfillmentCoverage(
       if (requiresExecutorConfiguration && !candidateExecutorIds.some((roleId) => permissionsByRole.get(roleId)?.has(connector.executePermission))) {
         issues.push({
           activityId: activity.id, n: activity.n, activity: activity.activity, status: "executor_permission_gap",
-          reason: `Se acredita en ${connector.label}, pero ningún responsable/ejecutor tiene el permiso operativo requerido.`,
+          reason: `Se registra en ${connector.label}, pero ninguno de sus responsables tiene permiso para hacerlo.`,
           destinationModule: connector.label,
           requiredPermission: connector.executePermission,
           executorRoleLabels: assignedExecutors.map((role) => role.label),
@@ -1664,6 +1666,11 @@ export async function assertPdtpFulfillmentCoverage(
             .filter(([, grants]) => grants.has(connector.executePermission))
             .map(([roleId]) => roleId),
         })
+        continue
+      }
+      // Elegir el destino no exime a la constancia de semanas marcadas de decir qué respaldo pide.
+      if (!hasOwnCalendar && activity.mechanism === "constancia" && !activity.evidenceRequirement?.trim()) {
+        issues.push({ activityId: activity.id, n: activity.n, activity: activity.activity, status: "config_required", reason: PDTP_CONSTANCIA_WITHOUT_EVIDENCE_REASON })
         continue
       }
       if (activity.indicatorMode === "coverage" && !activity.subjectSource) {
@@ -1675,7 +1682,7 @@ export async function assertPdtpFulfillmentCoverage(
           const names = missingWorksiteIds.map((id) => worksiteNameById.get(id) ?? id)
           issues.push({
             activityId: activity.id, n: activity.n, activity: activity.activity, status: "decision_required",
-            reason: `Se mide por cobertura sin fuente automática y falta definir un padrón manual positivo en: ${names.join(", ")}.`,
+            reason: `Se mide por cobertura y falta indicar a cuántos se debe llegar en: ${names.join(", ")}.`,
           })
         }
       }
@@ -1683,12 +1690,12 @@ export async function assertPdtpFulfillmentCoverage(
     }
 
     if (activity.mechanism === "sin_definir") {
-      issues.push({ activityId: activity.id, n: activity.n, activity: activity.activity, status: "code_gap", reason: "Sin mecanismo de acreditación clasificado." })
+      issues.push({ activityId: activity.id, n: activity.n, activity: activity.activity, status: "code_gap", reason: "Falta definir cómo se comprueba que se cumplió." })
       continue
     }
 
     if (activity.mechanism === "constancia" && !activity.evidenceRequirement?.trim()) {
-      issues.push({ activityId: activity.id, n: activity.n, activity: activity.activity, status: "config_required", reason: "Es constancia y no declara evidencia mínima." })
+      issues.push({ activityId: activity.id, n: activity.n, activity: activity.activity, status: "config_required", reason: PDTP_CONSTANCIA_WITHOUT_EVIDENCE_REASON })
       continue
     }
 
@@ -1820,7 +1827,7 @@ export async function assertPdtpFulfillmentCoverage(
         const names = missingWorksiteIds.map((id) => worksiteNameById.get(id) ?? id)
         issues.push({
           activityId: activity.id, n: activity.n, activity: activity.activity, status: "decision_required",
-          reason: `Se mide por cobertura sin fuente automática y falta definir un padrón manual positivo en: ${names.join(", ")}.`,
+          reason: `Se mide por cobertura y falta indicar a cuántos se debe llegar en: ${names.join(", ")}.`,
         })
       }
     }

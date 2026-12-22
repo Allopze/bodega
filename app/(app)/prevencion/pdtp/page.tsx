@@ -18,7 +18,7 @@ import {
 import { isPdtpActionOpen } from "@/lib/services/pdtp/checklist-domain"
 import type { PdtpComplianceVersion } from "@/lib/services/pdtp/compliance"
 import { listScopedWorksites } from "@/lib/services/ppa"
-import { currentPdtpPeriod, pdtpReferencePeriodForYear, pdtpSheetActivityStatus, type PdtpPeriod, type PdtpStatusSource } from "@/lib/services/pdtp/period"
+import { currentPdtpPeriod, pdtpReferencePeriodForYear, pdtpSheetActivityStatus, type PdtpStatusSource } from "@/lib/services/pdtp/period"
 import { getLatestPdtpPeriodClosure } from "@/lib/services/pdtp/period-closures"
 import { countPendingPdtpExecutions } from "@/lib/services/pdtp/executions"
 import { PageContainer } from "@/components/ui/page-container"
@@ -36,6 +36,7 @@ import {
   type CategoryBreakdownData,
 } from "./pdtp-dashboard-charts"
 import { PdtpDashboardChartsLazy } from "./pdtp-dashboard-charts-lazy"
+import { pdtpPanelActivitiesHref, pdtpPanelKpiHrefs } from "./pdtp-panel-links"
 import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
 import { CreatePdtpRevisionButton } from "./[programId]/create-pdtp-revision-button"
 import { Callout } from "@/components/ui/callout"
@@ -50,17 +51,6 @@ type PdtpDashboardPageProps = {
 }
 
 const one = (value?: string | string[]) => Array.isArray(value) ? value[0] : value
-const activitiesHref = (programId: string, year: number, worksiteId: string | undefined, view: "semana" | "anual", status?: string, period?: PdtpPeriod) => {
-  const params = new URLSearchParams({ programa: programId, anio: String(year), vista: view })
-  if (worksiteId) params.set("faena", worksiteId)
-  if (status) params.set("estado", status)
-  if (period) {
-    params.set("mes", String(period.month))
-    params.set("semana", String(period.week))
-  }
-  return `/prevencion/pdtp/actividades?${params}`
-}
-
 export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardPageProps) {
   let session
   try {
@@ -178,11 +168,11 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
       }
     })
 
-    // 3. Avance por eje SG-SST, con ejecuciones aprobadas reales agrupadas por
-    // hoja. La versión anterior prorrateaba el ratio global entre categorías, lo
+    // 3. Avance por objetivo, con ejecuciones aprobadas reales. La versión anterior prorrateaba el ratio global entre categorías, lo
     // que mezclaba nº de actividades con cantidades e inventaba el ejecutado.
     categoryBreakdownData = (categoryRes ?? []).map((entry) => ({
       category: entry.category,
+      unassigned: entry.unassigned,
       scheduled: entry.planned,
       executed: entry.executed,
       percent: entry.percent !== null ? Math.round(entry.percent * 100) : null,
@@ -249,6 +239,16 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
       ).status === "overdue").length
     : 0
 
+  const kpiHrefs = focusProgram
+    ? pdtpPanelKpiHrefs({
+        programId: focusProgram.id,
+        year,
+        worksiteId: selectedWorksiteId,
+        period: currentPeriod,
+        zeroActivities: zeroActivitiesThisMonth,
+      })
+    : null
+
   return (
     <PageContainer>
       <PageHeader
@@ -268,7 +268,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
           // «Nuevo programa» baja a una segunda (mismo recurso que la ficha del programa, F127).
           <div className="flex flex-wrap items-center gap-2 lg:max-w-64 lg:justify-end xl:max-w-none">
             <Button asChild size="sm" variant="secondary">
-              <Link href={focusProgram ? activitiesHref(focusProgram.id, year, selectedWorksiteId, "anual", undefined, currentPeriod) : `/prevencion/pdtp/actividades?anio=${year}`}>Ver actividades</Link>
+              <Link href={focusProgram ? pdtpPanelActivitiesHref(focusProgram.id, year, selectedWorksiteId, "anual", undefined, currentPeriod) : `/prevencion/pdtp/actividades?anio=${year}`}>Ver actividades</Link>
             </Button>
             <Button asChild size="sm" variant="secondary">
               <Link href="/prevencion/pdtp/programas">Listado de programas</Link>
@@ -287,7 +287,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
 
       {operationalYears.closing && operationalYears.closing !== year && (
         <Callout tone="warning" className="mb-4" title={`PDTP ${operationalYears.closing} · cierre pendiente`}>
-          El programa {operationalYears.closing} sigue abierto: cierra diciembre en cada faena y luego el año desde su ficha.{" "}
+          El programa {operationalYears.closing} sigue abierto. Cierra los meses pendientes en cada faena y luego el año desde su ficha.{" "}
           <Link href={`/prevencion/pdtp?anio=${operationalYears.closing}`} className="font-medium underline">Ver {operationalYears.closing}</Link>
         </Callout>
       )}
@@ -366,12 +366,12 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
           <div className="rounded-xl border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] px-4 py-8 text-center shadow-xs" role="alert">
             <p className="font-semibold text-[var(--color-warning-ink)]">Alcance de faenas no declarado</p>
             <p className="mx-auto mt-1 max-w-prose text-sm text-[var(--color-text-muted)]">
-              La versión activa no tiene faenas asignadas ni declara alcance corporativo. No recibirá nuevas acreditaciones hasta que una revisión v+1 defina su cobertura.
+              La versión activa no tiene faenas asignadas ni declara alcance corporativo. No recibirá nuevas acreditaciones hasta que una revisión defina su cobertura.
             </p>
             <div className="mt-4">
               {canManageProgram
                 ? <CreatePdtpRevisionButton sourceProgramId={focusProgram.id} />
-                : <span className="text-xs text-[var(--color-text-subtle)]">Solicita a quien administra el programa que cree la revisión v+1.</span>}
+                : <span className="text-xs text-[var(--color-text-subtle)]">Solicita a quien administra el programa que cree la revisión.</span>}
             </div>
           </div>
         ) : (() => {
@@ -439,7 +439,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
               // del mes—, no el conteo de registros; el rótulo lo decía mal.
               detail={`Aprobadas que cuentan para el cumplimiento ${year}${pendingApprovalCount > 0 && !canApprove ? ` · ${countOf(pendingApprovalCount, "por aprobar", "por aprobar")}` : ""}`}
               icon={<ShieldCheck size={22} />}
-              href={focusProgram ? activitiesHref(focusProgram.id, year, selectedWorksiteId, "anual", "executed", currentPeriod) : undefined}
+              href={kpiHrefs?.executed}
               // PRV-20: lo registrado y aún sin aprobar no suma arriba; se
               // dice cuánto es y se lleva a la bandeja de quien puede aprobar.
               secondaryAction={pendingApprovalCount > 0 && canApprove ? {
@@ -457,10 +457,8 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
               detail={`Programadas sin ejecutar este mes · ${zeroActivitiesLabel}${zeroActivitiesQualifier}`}
               icon={<ChartBar size={22} />}
               // "en_cero" (pending ∪ overdue), el mismo destino que la
-              // columna "En cero" del panel de indicadores cuando hablan del
-              // mismo mes: antes este tile enlazaba a "pending" a secas y
-              // dejaba fuera las atrasadas, que también están en cero.
-              href={focusProgram ? activitiesHref(focusProgram.id, year, selectedWorksiteId, "semana", "en_cero", currentPeriod) : undefined}
+              // columna "En cero" del panel de indicadores.
+              href={kpiHrefs?.pending}
             />
             {/* Reemplaza el conteo de faenas, que no cambiaba ninguna decisión
                 (regla A1). El integral pondera ejecución + verificación de
@@ -470,14 +468,14 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
               value={overdueActivityCount}
               detail="Actividades que requieren revisión prioritaria"
               icon={<ListChecks size={22} />}
-              href={focusProgram ? activitiesHref(focusProgram.id, year, selectedWorksiteId, "semana", "overdue", currentPeriod) : undefined}
+              href={kpiHrefs?.overdue}
             />
             <KpiCard
               label="Acciones pendientes"
               value={openActionsCount}
               detail={overdueActionsCount > 0 ? countOf(overdueActionsCount, "acción vencida", "acciones vencidas") : "Sin hallazgos vencidos"}
               icon={<WarningCircle size={22} />}
-              href={focusProgram ? `/prevencion/pdtp/acciones?programa=${focusProgram.id}&anio=${year}${selectedWorksiteId ? `&faena=${selectedWorksiteId}` : ""}${overdueActionsCount > 0 ? "&vencidas=1" : "&estado=abierta"}` : "/prevencion/pdtp/acciones"}
+              href={kpiHrefs?.actions ?? "/prevencion/pdtp/acciones"}
             />
           </div>
 
@@ -486,7 +484,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
             monthlyTrend={monthlyTrendData}
             worksiteCompliance={worksiteComplianceData}
             categoryBreakdown={categoryBreakdownData}
-            operationalHref={focusProgram ? activitiesHref(focusProgram.id, year, selectedWorksiteId, "semana", "pending", currentPeriod) : "/prevencion/pdtp/actividades"}
+            operationalHref={focusProgram ? pdtpPanelActivitiesHref(focusProgram.id, year, selectedWorksiteId, "semana", "pending", currentPeriod) : "/prevencion/pdtp/actividades"}
           />
         </div>
       )}

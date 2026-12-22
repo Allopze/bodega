@@ -17,6 +17,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { toast } from "@/lib/toast"
 import { formatDateTime } from "@/lib/utils"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { describePdtpDue } from "@/lib/services/pdtp/schedule-definition"
@@ -48,7 +49,7 @@ function clientRequestId() {
 }
 
 export function PdtpObligationsWorkbench({
-  worksites, activities, obligations, counts, total, pagination, filters, canExecute, canCancel, reportableObligationIds,
+  worksites, activities, obligations, counts, total, pagination, filters, canExecute, canCancel, canApprove, reportableObligationIds, fileRequiredObligationIds, reporterByObligationId,
 }: {
   worksites: Worksite[]
   activities: DemandActivity[]
@@ -64,6 +65,12 @@ export function PdtpObligationsWorkbench({
   canExecute: boolean
   /** Cancelar es gestión, no trabajo de terreno: permiso propio. */
   canCancel: boolean
+  /** Aprobaciones exige `prevention:pdtp:approve`: sin él no se ofrece el enlace. */
+  canApprove: boolean
+  /** Casos que el servidor sólo acepta con un archivo adjunto. */
+  fileRequiredObligationIds: readonly string[]
+  /** Quién reporta cada caso que esta persona no puede reportar. */
+  reporterByObligationId: Readonly<Record<string, string>>
   /**
    * PREV-I03: casos de la página que esta persona puede reportar. Sin la lista
    * (Prevención) se ofrece en todos. El servidor rechaza igual.
@@ -161,7 +168,7 @@ export function PdtpObligationsWorkbench({
         <Card className="mt-4 overflow-hidden">
           <div className="divide-y divide-[var(--color-border)]">
             {obligations.map((row) => (
-              <article key={row.obligation.id} className="grid gap-3 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_15rem_auto] lg:items-center">
+              <article key={row.obligation.id} className="grid gap-3 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_13rem_15rem] lg:items-center">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <MetaBadge meta={metaFor(STATUS_META, row.effectiveStatus)} dot />
@@ -178,13 +185,18 @@ export function PdtpObligationsWorkbench({
                   <p className={row.effectiveStatus === "overdue" ? "mt-1 text-sm font-semibold text-[var(--color-danger)]" : "mt-1 text-sm text-[var(--color-text)]"}>{dateTime(row.obligation.dueAt)}</p>
                   <p className="mt-1 text-xs text-[var(--color-text-subtle)]">Cantidad esperada: {row.obligation.plannedQuantity}</p>
                 </div>
-                {(canExecute || canCancel) && (
+                {(canExecute || canCancel || canApprove) && (
                   <div className="flex flex-wrap justify-end gap-2">
                     {canReport(row) && (row.effectiveStatus === "pending" || row.effectiveStatus === "overdue") && <Button type="button" size="sm" onClick={() => setReporting(row)}>Reportar trabajo</Button>}
+                    {canExecute && !canReport(row) && reporterByObligationId[row.obligation.id] && (row.effectiveStatus === "pending" || row.effectiveStatus === "overdue") && (
+                      <span className="self-center text-xs text-[var(--color-text-muted)]">La reporta: {reporterByObligationId[row.obligation.id]}</span>
+                    )}
                     {canCancel && (row.effectiveStatus === "pending" || row.effectiveStatus === "overdue") && (row.pendingCancellation
                       ? <span className="self-center text-xs text-[var(--color-text-muted)]">Cancelación en revisión</span>
                       : <Button type="button" size="sm" variant="ghost" onClick={() => setCancelling(row)}>Cancelar</Button>)}
-                    {canExecute && row.effectiveStatus === "reported" && <Button type="button" size="sm" variant="secondary" onClick={() => router.push("/prevencion/pdtp/aprobaciones")}>Ir a aprobación</Button>}
+                    {row.effectiveStatus === "reported" && (canApprove
+                      ? <Button type="button" size="sm" variant="secondary" onClick={() => router.push("/prevencion/pdtp/aprobaciones")}>Ir a aprobación</Button>
+                      : <span className="self-center text-xs text-[var(--color-text-muted)]">Esperando aprobación</span>)}
                   </div>
                 )}
               </article>
@@ -196,7 +208,7 @@ export function PdtpObligationsWorkbench({
 
 
       <CreateObligationDialog open={createOpen} onOpenChange={setCreateOpen} activities={activities} worksites={worksites} onSaved={() => router.refresh()} />
-      <ReportObligationDialog row={reporting} onClose={() => setReporting(null)} onSaved={() => router.refresh()} />
+      <ReportObligationDialog row={reporting} fileRequired={reporting !== null && fileRequiredObligationIds.includes(reporting.obligation.id)} onClose={() => setReporting(null)} onSaved={() => router.refresh()} />
       <CancelObligationDialog row={cancelling} onClose={() => setCancelling(null)} onSaved={() => router.refresh()} />
     </PageContainer>
   )
@@ -209,12 +221,13 @@ function CreateObligationDialog({ open, onOpenChange, activities, worksites, onS
   const [worksiteId, setWorksiteId] = React.useState(worksites[0]?.id ?? "")
   const [sourceType, setSourceType] = React.useState("")
   const [sourceId, setSourceId] = React.useState("")
-  const [quantity, setQuantity] = React.useState(1)
+  const [quantity, setQuantity] = React.useState("1")
   const [reason, setReason] = React.useState("")
   const [requestId, setRequestId] = React.useState("")
   const [pending, setPending] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const activity = activities.find((item) => item.id === activityId)
+  const quantityError = quantityErrorFor(quantity)
 
   const [prevOpen, setPrevOpen] = React.useState(open)
   if (open !== prevOpen) {
@@ -229,13 +242,14 @@ function CreateObligationDialog({ open, onOpenChange, activities, worksites, onS
       result = await createPdtpObligationAction({
         activityId, worksiteId, origin: "manual", clientRequestId: requestId,
         sourceType: sourceType || null, sourceId: sourceId || null,
-        plannedQuantity: quantity, manualReason: reason, sourceMetadata: {},
+        plannedQuantity: Number(quantity), manualReason: reason, sourceMetadata: {},
       })
     } finally {
       setPending(false)
     }
     if (!result.ok) { setError(result.message ?? "No se pudo registrar el caso."); return }
-    onOpenChange(false); setReason(""); setSourceType(""); setSourceId(""); onSaved()
+    toast.success("Caso registrado.")
+    onOpenChange(false); setReason(""); setQuantity("1"); setSourceType(""); setSourceId(""); onSaved()
   }
 
   return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent>
@@ -245,19 +259,24 @@ function CreateObligationDialog({ open, onOpenChange, activities, worksites, onS
       {activity && <p className="rounded-lg bg-[var(--color-surface-2)] px-3 py-2 text-xs text-[var(--color-text-muted)]">{activity.mode === "triggered" ? `Por evento: ${activity.triggerDescription}` : "A demanda"} · {describePdtpDue(activity.dueDays, activity.dueHours) ? `plazo ${describePdtpDue(activity.dueDays, activity.dueHours)}` : "sin plazo configurado"} · evidencia: {activity.evidenceRequirement}</p>}
       <Field label="Faena" required><Select value={worksiteId} onValueChange={setWorksiteId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select></Field>
       {activity?.mode === "triggered" && <div className="grid gap-3 sm:grid-cols-2"><Field label="Tipo de fuente" required><Input value={sourceType} onChange={(event) => setSourceType(event.target.value)} placeholder="Ej.: incidente" /></Field><Field label="Identificador de fuente" required><Input value={sourceId} onChange={(event) => setSourceId(event.target.value)} placeholder="Código o ID del caso" /></Field></div>}
-      <Field label="Cantidad esperada" required><Input className="max-w-32" type="number" min="0.01" step="0.25" value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} /></Field>
+      <Field label="Cantidad esperada" htmlFor="obligation-planned-quantity" required error={quantityError}><Input id="obligation-planned-quantity" className="max-w-32" type="number" min="0.01" step="0.25" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></Field>
       <Field label="Motivo del registro manual" required helper="Explica por qué el caso se abre manualmente y qué hecho lo originó."><Textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} minLength={10} maxLength={3000} /></Field>
       {error && <p role="alert" className="text-sm text-[var(--color-danger)]">{error}</p>}
     </div>
-    <DialogFooter><Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>Cancelar</Button><Button type="button" onClick={save} disabled={pending || !activityId || !worksiteId || reason.trim().length < 10 || (activity?.mode === "triggered" && (!sourceType.trim() || !sourceId.trim()))}>{pending ? "Registrando..." : "Abrir obligación"}</Button></DialogFooter>
+    <DialogFooter><Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>Cancelar</Button><Button type="button" onClick={save} disabled={pending || Boolean(quantityError) || !activityId || !worksiteId || reason.trim().length < 10 || (activity?.mode === "triggered" && (!sourceType.trim() || !sourceId.trim()))}>{pending ? "Registrando..." : "Abrir obligación"}</Button></DialogFooter>
   </DialogContent></Dialog>
+}
+
+/** El campo puede quedar vacío mientras se escribe; el error lo dice junto a él. */
+function quantityErrorFor(value: string) {
+  return Number(value) > 0 ? undefined : "Escribe una cantidad mayor que cero."
 }
 
 /** Mismo tope que `POST /api/prevencion/pdtp/evidence`. */
 const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024
 
-function ReportObligationDialog({ row, onClose, onSaved }: { row: ObligationRow | null; onClose: () => void; onSaved: () => void }) {
-  const [quantity, setQuantity] = React.useState(1)
+function ReportObligationDialog({ row, fileRequired, onClose, onSaved }: { row: ObligationRow | null; fileRequired: boolean; onClose: () => void; onSaved: () => void }) {
+  const [quantity, setQuantity] = React.useState("1")
   const [evidence, setEvidence] = React.useState("")
   const [file, setFile] = React.useState<File | null>(null)
   const [pending, setPending] = React.useState(false)
@@ -265,8 +284,9 @@ function ReportObligationDialog({ row, onClose, onSaved }: { row: ObligationRow 
   const [prevRow, setPrevRow] = React.useState(row)
   if (row !== prevRow) {
     setPrevRow(row)
-    if (row) { setQuantity(row.obligation.plannedQuantity); setEvidence(""); setFile(null); setError(null) }
+    if (row) { setQuantity(String(row.obligation.plannedQuantity)); setEvidence(""); setFile(null); setError(null) }
   }
+  const quantityError = quantityErrorFor(quantity)
   async function save() {
     if (!row) return
     setPending(true); setError(null)
@@ -286,25 +306,28 @@ function ReportObligationDialog({ row, onClose, onSaved }: { row: ObligationRow 
         if (!response.ok) { setError(json.error ?? "No se pudo subir la evidencia."); return }
         evidenceUrl = json.path as string
       }
-      result = await reportPdtpObligationAction({ obligationId: row.obligation.id, executedQuantity: quantity, evidenceText: evidence, evidenceUrl, evidencePhotos: [] })
+      result = await reportPdtpObligationAction({ obligationId: row.obligation.id, executedQuantity: Number(quantity), evidenceText: evidence, evidenceUrl, evidencePhotos: [] })
     } finally {
       setPending(false)
     }
     if (!result.ok) { setError(result.message ?? "No se pudo reportar el trabajo."); return }
+    toast.success("Trabajo reportado. Queda esperando aprobación.")
     onClose(); onSaved()
   }
   return <Dialog open={row !== null} onOpenChange={(value) => { if (!value) onClose() }}><DialogContent>
     <DialogHeader><DialogTitle>Reportar trabajo realizado</DialogTitle><DialogDescription>La obligación quedará reportada y pasará a aprobación; aún no contará como cumplimiento formal.</DialogDescription></DialogHeader>
     <div className="space-y-4">
       <p className="text-sm font-medium">{row?.activityName}</p>
-      <Field label="Cantidad realizada" required><Input className="max-w-32" type="number" min="0.01" step="0.25" value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} /></Field>
-      <Field label="Evidencia (foto o PDF)" htmlFor="obligation-evidence-file" helper="Adjunta el archivo que respalda el caso. Solo las actividades con respaldo fuera de la plataforma aceptan únicamente la descripción.">
+      <Field label="Cantidad realizada" htmlFor="obligation-executed-quantity" required error={quantityError}><Input id="obligation-executed-quantity" className="max-w-32" type="number" min="0.01" step="0.25" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></Field>
+      <Field label="Evidencia (foto o PDF)" htmlFor="obligation-evidence-file" required={fileRequired} helper={fileRequired
+        ? "Esta actividad exige un archivo: adjunta una foto o un PDF."
+        : "Puedes adjuntar una foto o un PDF, o describir abajo dónde está el respaldo."}>
         <FileInput id="obligation-evidence-file" accept="image/jpeg,image/png,application/pdf" onChange={(next: File | null) => setFile(next)} disabled={pending} />
       </Field>
       <Field label="Descripción" helper="Qué se hizo y dónde está el respaldo."><Textarea value={evidence} onChange={(event) => setEvidence(event.target.value)} rows={4} maxLength={5000} /></Field>
       {error && <p role="alert" className="text-sm text-[var(--color-danger)]">{error}</p>}
     </div>
-    <DialogFooter><Button type="button" variant="ghost" onClick={onClose} disabled={pending}>Cancelar</Button><Button type="button" onClick={save} disabled={pending || (evidence.trim().length === 0 && !file)}>{pending ? "Reportando..." : "Enviar a aprobación"}</Button></DialogFooter>
+    <DialogFooter><Button type="button" variant="ghost" onClick={onClose} disabled={pending}>Cancelar</Button><Button type="button" onClick={save} disabled={pending || Boolean(quantityError) || (fileRequired ? !file : evidence.trim().length === 0 && !file)}>{pending ? "Reportando..." : "Enviar a aprobación"}</Button></DialogFooter>
   </DialogContent></Dialog>
 }
 
@@ -327,7 +350,6 @@ function CancelObligationDialog({ row, onClose, onSaved }: { row: ObligationRow 
       setPending(false)
     }
     if (!result.ok) { setError(result.message ?? "No se pudo pedir la cancelación."); return }
-    const { toast } = await import("@/lib/toast")
     toast.success("Cancelación pedida: queda en revisión hasta que otra persona la apruebe.")
     onClose(); onSaved()
   }

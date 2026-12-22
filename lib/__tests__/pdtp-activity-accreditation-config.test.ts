@@ -357,8 +357,8 @@ describe("una actividad con instrumento y sin vínculo no frena nada", () => {
     ])
     expect(lifecycle.pdtpCoverageIssueBlocksLifecycle("destination_not_configured")).toBe(true)
     const blockers = await lifecycle.getPdtpSubmitReviewBlockers(PROGRAM_ID)
-    expect(blockers).toEqual([expect.stringMatching(/sin destino operativo configurado/)])
-    await expect(lifecycle.submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)).rejects.toThrow(/destino operativo/)
+    expect(blockers).toEqual([expect.stringMatching(/sin definir dónde se registra/)])
+    await expect(lifecycle.submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)).rejects.toThrow(/dónde se registra/)
   })
 })
 
@@ -566,6 +566,68 @@ describe("editar con «Configurar» conserva lo que no se tocó", () => {
     expect(await loadConfig(annualActivityId)).toMatchObject({
       destinationConnectorKey: "inspections", accreditationMode: "native_event", completionEventKey: "inspections:inspection_completed",
     })
+  })
+
+  it("una actividad de la grilla de semanas se corrige eligiendo su destino, sin perder las semanas", async () => {
+    const now = new Date().toISOString()
+    await inMemoryDb.insert(schema.pdtpActivities).values({
+      id: "act-cfg-grilla", programId: PROGRAM_ID, n: 99, activity: "Actividad importada sin destino", program: "Prevención",
+      responsibleSlugs: ["prevencionista"], responsibleDisplay: "Prevencionista", scheduleMode: "scheduled",
+      scheduleClassificationStatus: "confirmed", mechanism: "formulario", evidenceRequirement: "Registro", sourceSheetRow: 1,
+      createdAt: now, updatedAt: now,
+    })
+    await inMemoryDb.insert(schema.pdtpActivitySchedule).values({
+      id: "act-cfg-grilla-s", activityId: "act-cfg-grilla", year: PROGRAM_YEAR, month: 3, week: 2, plannedQuantity: 1, sourceColumn: "manual",
+    })
+    const statuses = async () => (await assertPdtpFulfillmentCoverage(PROGRAM_ID))
+      .filter((issue) => issue.activityId === "act-cfg-grilla").map((issue) => issue.status)
+    expect(await statuses()).toEqual(["destination_not_configured"])
+
+    await updatePdtpActivity({
+      activityId: "act-cfg-grilla", executionConfig: TRAINING_CONFIG, accreditation: { mode: "manual" },
+    }, ELABORADOR)
+
+    expect(await statuses()).not.toContain("destination_not_configured")
+    expect(await inMemoryDb.select().from(schema.pdtpActivitySchedule)
+      .where(eq(schema.pdtpActivitySchedule.activityId, "act-cfg-grilla"))).toHaveLength(1)
+  })
+
+  it("elegir el destino no exime a una constancia de semanas marcadas de decir qué respaldo pide", async () => {
+    const now = new Date().toISOString()
+    await inMemoryDb.insert(schema.pdtpActivities).values({
+      id: "act-cfg-sin-evidencia", programId: PROGRAM_ID, n: 98, activity: "Constancia sin respaldo definido", program: "Prevención",
+      responsibleSlugs: ["prevencionista"], responsibleDisplay: "Prevencionista", scheduleMode: "scheduled",
+      scheduleClassificationStatus: "confirmed", mechanism: "constancia", evidenceRequirement: null, sourceSheetRow: 1,
+      createdAt: now, updatedAt: now,
+    })
+    await updatePdtpActivity({
+      activityId: "act-cfg-sin-evidencia", executionConfig: TRAINING_CONFIG, accreditation: { mode: "manual" },
+    }, ELABORADOR)
+    const statuses = async () => (await assertPdtpFulfillmentCoverage(PROGRAM_ID))
+      .filter((issue) => issue.activityId === "act-cfg-sin-evidencia").map((issue) => issue.status)
+    expect(await statuses()).toContain("config_required")
+
+    await updatePdtpActivity({ activityId: "act-cfg-sin-evidencia", evidenceRequirement: "Acta firmada" }, ELABORADOR)
+    expect(await statuses()).not.toContain("config_required")
+  })
+
+  it("contestar cuándo se hace confirma una importada; corregir otra cosa no", async () => {
+    const now = new Date().toISOString()
+    await inMemoryDb.insert(schema.pdtpActivities).values({
+      id: "act-cfg-por-confirmar", programId: PROGRAM_ID, n: 97, activity: "Importada sin programación", program: "Prevención",
+      responsibleSlugs: ["prevencionista"], responsibleDisplay: "Prevencionista", scheduleMode: "on_demand",
+      scheduleClassificationStatus: "needs_review", mechanism: "constancia", evidenceRequirement: "Registro", sourceSheetRow: 1,
+      createdAt: now, updatedAt: now,
+    })
+    await updatePdtpActivity({ activityId: "act-cfg-por-confirmar", notes: "Una nota" }, ELABORADOR)
+    expect((await loadActivity("act-cfg-por-confirmar")).scheduleClassificationStatus).toBe("needs_review")
+
+    await updatePdtpActivity({
+      activityId: "act-cfg-por-confirmar", scheduleMode: "on_demand", scheduleDefinition: ON_DEMAND, executionConfig: TRAINING_CONFIG,
+    }, ELABORADOR)
+    expect((await loadActivity("act-cfg-por-confirmar")).scheduleClassificationStatus).toBe("confirmed")
+    const changes = await inMemoryDb.select().from(schema.pdtpChangeLog).where(eq(schema.pdtpChangeLog.programId, PROGRAM_ID))
+    expect(JSON.stringify(changes)).toContain("scheduleClassificationStatus")
   })
 
   it("no se cambia de destino con instrumentos vinculados que el nuevo no admite", async () => {

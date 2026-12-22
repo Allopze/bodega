@@ -45,6 +45,7 @@ vi.mock("@/app/(app)/prevencion/pdtp/actions/calculation", () => ({
 vi.mock("@/app/(app)/prevencion/inspecciones/actions", () => ({ remindTemplateApprovalAction: vi.fn() }))
 vi.mock("@/app/(app)/prevencion/emergencias/actions", () => ({ remindEmergencyPlanApprovalAction: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
+vi.mock("@/app/(app)/prevencion/pdtp/actions", () => ({ createPdtpRevisionAction: vi.fn() }))
 vi.mock("@/app/(app)/prevencion/pdtp/actions/link-reconciliation", () => ({
   previewPdtpLinkReconciliationAction: vi.fn(),
   applyPdtpLinkReconciliationAction: vi.fn(),
@@ -108,6 +109,8 @@ function renderCenter(over: Partial<React.ComponentProps<typeof LinkCenter>> = {
       programWorksites={WORKSITES}
       canManage
       manageHint={null}
+      programStatus="active"
+      canRecordManual
       problemRows={PROBLEM_ROWS}
       total={7}
       ready={1}
@@ -210,7 +213,7 @@ describe("«Por actividad»: filtros", () => {
   it("filtra por estado, por submódulo y por responsable desde la URL", () => {
     mockSearchParams = new URLSearchParams("estado=pending_enablement")
     const { unmount } = render(
-      <LinkCenter programId="prog-1" programYear={2026} programVersion={2} overviews={OVERVIEWS} connectors={CONNECTORS} programWorksites={WORKSITES} canManage manageHint={null} problemRows={[]} total={7} ready={1} />,
+      <LinkCenter programId="prog-1" programYear={2026} programVersion={2} programStatus="active" canRecordManual overviews={OVERVIEWS} connectors={CONNECTORS} programWorksites={WORKSITES} canManage manageHint={null} problemRows={[]} total={7} ready={1} />,
     )
     expect(table().getByText("Capacitar en primeros auxilios")).toBeInTheDocument()
     expect(table().queryByText("Reforzar charlas de seguridad")).toBeNull()
@@ -218,7 +221,7 @@ describe("«Por actividad»: filtros", () => {
 
     mockSearchParams = new URLSearchParams("submodulo=inspections")
     render(
-      <LinkCenter programId="prog-1" programYear={2026} programVersion={2} overviews={OVERVIEWS} connectors={CONNECTORS} programWorksites={WORKSITES} canManage manageHint={null} problemRows={[]} total={7} ready={1} />,
+      <LinkCenter programId="prog-1" programYear={2026} programVersion={2} programStatus="active" canRecordManual overviews={OVERVIEWS} connectors={CONNECTORS} programWorksites={WORKSITES} canManage manageHint={null} problemRows={[]} total={7} ready={1} />,
     )
     expect(table().getByText("Inspeccionar extintores")).toBeInTheDocument()
     expect(table().queryByText("Capacitar a conductores")).toBeNull()
@@ -600,10 +603,72 @@ describe("lo que la persona no puede resolver no se ofrece ni se cuenta (R1)", (
     expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
   })
 
-  it("quien sí administra el programa ve «Corregir» y la fila cuenta", () => {
-    renderCenter({ overviews: [INVALID], canManage: true, connectors: [] })
-    expect(table().getByRole("button", { name: "Corregir · N°8 Actividad sin responsable" })).toBeInTheDocument()
+  const EDITOR = "/prevencion/pdtp/prog-1/editar?seccion=actividades&corregir=act-8#actividad-8"
+
+  it("en borrador, «Corregir» lleva al formulario donde sí se corrige y la fila cuenta", () => {
+    renderCenter({ overviews: [INVALID], canManage: true, connectors: [], programStatus: "draft", blockingStatus: { "act-8": "permission_gap" } })
+    expect(table().getByRole("link", { name: "Corregir · N°8 Actividad sin responsable" })).toHaveAttribute("href", EDITOR)
     expect(screen.getByRole("button", { name: "Requiere tu atención (1)" })).toBeInTheDocument()
+  })
+
+  it("si lo que falta es quién ejecuta, lleva a «Revisión»", () => {
+    renderCenter({ overviews: [INVALID], connectors: [], programStatus: "draft", blockingStatus: { "act-8": "executor_required" } })
+    expect(table().getByRole("link", { name: "Corregir · N°8 Actividad sin responsable" }))
+      .toHaveAttribute("href", "/prevencion/pdtp/prog-1/editar?seccion=revision#actividad-8")
+  })
+
+  it("con el programa activo no ofrece «Corregir»: la salida es crear una revisión", () => {
+    renderCenter({ overviews: [INVALID], connectors: [], blockingStatus: { "act-8": "permission_gap" } })
+    const row = table().getByText("Actividad sin responsable").closest("tr") as HTMLElement
+    expect(within(row).queryByRole("link", { name: /Corregir/ })).toBeNull()
+    expect(within(row).queryByRole("button", { name: /Corregir/ })).toBeNull()
+    expect(within(row).getByRole("button", { name: "Crear revisión" })).toBeInTheDocument()
+  })
+
+  it("con el programa en revisión no hay botón y no cuenta", () => {
+    renderCenter({ overviews: [INVALID], connectors: [], programStatus: "in_review" })
+    expect(table().getByText("Se corrige con el programa en borrador")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+  })
+
+  it("un instrumento con problemas se sigue resolviendo en el panel, también con el programa activo", () => {
+    const broken = overview({
+      activityId: "act-9", n: 9, title: "Curso desactivado", state: "invalid", accreditationMode: "instrument", links: [link({ activityId: "act-9" })],
+      byWorksite: [{ activityId: "act-9", worksiteId: null, worksiteName: null, state: "invalid", reason: "x", nextAction: { kind: "fix", message: "Desvincula o cambia el instrumento con problemas." } }],
+    })
+    renderCenter({ overviews: [broken] })
+    expect(table().getByRole("button", { name: "Corregir · N°9 Curso desactivado" })).toBeInTheDocument()
+  })
+
+  it("«Registrar constancia» sólo con permiso y con el programa activo", () => {
+    renderCenter({ canRecordManual: false })
+    expect(table().queryByRole("link", { name: /Registrar constancia/ })).toBeNull()
+    expect(table().getByText("La registra quien ejecuta el programa")).toBeInTheDocument()
+    cleanup()
+    renderCenter({ programStatus: "draft" })
+    expect(table().queryByRole("link", { name: /Registrar constancia/ })).toBeNull()
+    expect(table().queryByText("La registra quien ejecuta el programa")).toBeNull()
+  })
+
+  it("con constancia no habla de «destino» ni lo repite bajo el título: ya lo dice el estado", () => {
+    renderCenter()
+    expect(screen.queryByText("Sin submódulo de destino")).toBeNull()
+    expect(screen.queryByText("Se registra con constancia")).toBeNull()
+    expect(table().getByText("Acreditación manual")).toBeInTheDocument()
+  })
+
+  it("título de la tarjeta e instrumento pasan a dos líneas en vez de cortarse", () => {
+    renderCenter()
+    const card = screen.getByRole("heading", { level: 2, name: /Capacitar a conductores/ }).closest("article") as HTMLElement
+    expect(within(card).getByText("Capacitar a conductores").className).toContain("line-clamp-2")
+    expect(within(card).getByText("CUR-001 · Inducción de seguridad").className).toContain("line-clamp-2")
+  })
+
+  it("«Por instrumento» sin nada abajo no manda a mirar abajo", () => {
+    mockSearchParams = new URLSearchParams("pestana=instrumentos")
+    renderCenter({ overviews: [INVALID], connectors: [] })
+    expect(screen.getAllByText(/desde la pestaña «Por actividad»/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/disponibles de abajo/)).toBeNull()
   })
 
   it("«Habilitar» exige el permiso del módulo del instrumento: sin él no hay enlace y no cuenta", () => {

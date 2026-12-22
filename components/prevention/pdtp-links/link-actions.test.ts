@@ -105,6 +105,7 @@ describe("canTakeAction — lo que esta persona puede resolver", () => {
     // «Pídeselo a …» nunca es una acción; la constancia no exige permiso de configuración.
     expect(canTakeAction({ kind: "request", text: "Pídeselo a …" }, {})).toBe(false)
     expect(canTakeAction({ kind: "manual", label: "Registrar constancia", href: "/x" }, { canLink: false, canFix: false, canEnable: false })).toBe(true)
+    expect(canTakeAction({ kind: "manual", label: "Registrar constancia", href: "/x" }, { canRecordManual: false })).toBe(false)
   })
 
   it("«Requiere tu atención» no cuenta «Corregir» ni «Habilitar» que la persona no puede resolver", () => {

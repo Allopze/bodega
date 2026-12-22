@@ -17,11 +17,16 @@ import { ProgramDiffusionRecords } from "./program-diffusion-records"
  * Un padrón por bloque plegable: con seis faenas, las listas abiertas apiladas
  * sepultaban la planilla, y lo que se lee de un vistazo es el conteo.
  */
-export async function ProgramDiffusionCard({ status, canManageUsers }: { status: PdtpProgramDiffusionStatus; canManageUsers: boolean }) {
+export async function ProgramDiffusionCard({ status, canManageUsers, canRecord }: {
+  status: PdtpProgramDiffusionStatus
+  canManageUsers: boolean
+  /** El servidor sólo registra difusión y remisión sobre un programa en revisión, activo o cerrado. */
+  canRecord: boolean
+}) {
   // PRG-04: la difusión previa y la remisión al comité (art. 8 inc. 3) son dos
   // registros explícitos aparte de la toma de conocimiento. La tarjeta sólo la
   // ve quien aprueba el programa, y es esa misma persona quien los registra.
-  const records = await getPdtpProgramDiffusionRecords(status.programId)
+  const records = canRecord ? await getPdtpProgramDiffusionRecords(status.programId) : null
   const recordsCard = records ? (
     <ProgramDiffusionRecords
       programId={status.programId}
@@ -34,6 +39,9 @@ export async function ProgramDiffusionCard({ status, canManageUsers }: { status:
   ) : null
   if (status.groups.length === 0) return recordsCard
   const complete = status.groups.filter((group) => group.complete).length
+  // Sólo se promete la acreditación de las actividades que esta versión acredita así.
+  const credited = [...new Set(status.groups.filter((group) => group.accredits).map((group) => `N°${group.activityNumber}`))]
+  const diffusionCredit = credited.length > 0 ? ` Con el padrón completo se acredita la difusión (${credited.join(" y ")}).` : ""
 
   return (
     <>
@@ -42,7 +50,7 @@ export async function ProgramDiffusionCard({ status, canManageUsers }: { status:
       aria-labelledby="pdtp-diffusion-title"
       className={cn(cardSurface(), "p-4")}
     >
-      <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-3 gap-y-1 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none flex-wrap items-baseline py-1 pointer-coarse:py-3.5 gap-x-3 gap-y-1 [&::-webkit-details-marker]:hidden">
         <CaretDown size={14} className="shrink-0 self-center text-[var(--color-text-subtle)]" aria-hidden />
         <h2 id="pdtp-diffusion-title" className="text-sm font-semibold text-[var(--color-text)]">
           Toma de conocimiento del programa
@@ -53,7 +61,7 @@ export async function ProgramDiffusionCard({ status, canManageUsers }: { status:
       </summary>
       <p className="mt-1 text-sm text-[var(--color-text-muted)]">
         {status.programActive
-          ? "Queda registrada la primera vez que cada responsable abre esta versión del programa. Con el padrón completo se acredita la difusión (N°2 y N°3)."
+          ? `Queda registrada la primera vez que cada responsable abre esta versión del programa. ${diffusionCredit}`
           : "Se registra sólo sobre la versión activa: cuando esta versión se active, cada responsable tendrá que abrirla."}
       </p>
 

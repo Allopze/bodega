@@ -53,7 +53,8 @@ export function PdtpActions({
   const [sheetSheetOpen, setSheetSheetOpen] = React.useState(false)
   const [activitySheetOpen, setActivitySheetOpen] = React.useState(false)
   const [publishDialogOpen, setPublishDialogOpen] = React.useState(false)
-  const draftPrograms = programs.filter((program) => program.status === "draft")
+  // Un borrador ya enviado a revisión tiene su contenido bloqueado: no recibe actividades.
+  const draftPrograms = programs.filter((program) => program.status === "draft" && program.editable !== false)
   // «Publicar y agregar» exige `prevention:pdtp:program:manage` y un programa en borrador.
   const canPublishAndAdd = canManagePrograms && draftPrograms.length > 0
 

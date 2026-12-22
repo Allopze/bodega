@@ -505,7 +505,7 @@ export async function createCapaActionWithClient(
     changeType: "created",
     fromStatus: null,
     toStatus: "pending",
-    reason: "Creación de acción CAPA",
+    reason: "Acción creada",
     changeSet: {
       sourceType: data.sourceType,
       sourceId: data.sourceId,

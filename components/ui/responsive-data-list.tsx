@@ -18,6 +18,7 @@ export function ResponsiveDataListCard({
   description,
   status,
   children,
+  footer,
   actions,
   className,
   headingLevel = 3,
@@ -25,7 +26,10 @@ export function ResponsiveDataListCard({
   title: React.ReactNode
   description?: React.ReactNode
   status?: React.ReactNode
+  /** Sólo `ResponsiveDataListField`: van dentro de un `<dl>`. */
   children?: React.ReactNode
+  /** Contenido libre (registros, avisos) entre los campos y las acciones. */
+  footer?: React.ReactNode
   actions?: React.ReactNode
   className?: string
   /**
@@ -63,6 +67,8 @@ export function ResponsiveDataListCard({
           {children}
         </dl>
       )}
+
+      {footer && <div className="mt-2 min-w-0">{footer}</div>}
 
       {actions && (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2">

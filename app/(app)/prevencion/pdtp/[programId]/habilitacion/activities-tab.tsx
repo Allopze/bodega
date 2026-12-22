@@ -31,7 +31,8 @@ import { PanelCloseButton } from "@/components/prevention/pdtp-links/panel-close
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { countOf, formatDate, pluralize } from "@/lib/utils"
-import { programEditorLink } from "@/lib/prevention/pdtp-readiness-links"
+import { programEditorLink, programFixLink } from "@/lib/prevention/pdtp-readiness-links"
+import { CreatePdtpRevisionButton } from "../create-pdtp-revision-button"
 import {
   PDTP_LINK_STATES,
   PDTP_LINK_STATE_LABELS,
@@ -49,6 +50,8 @@ import type { CenterConnector } from "./link-center-types"
 const ANY = "_all"
 /** Las actividades sin submódulo de destino (constancia manual o evento del sistema). */
 const NO_CONNECTOR = "_none"
+
+const NO_BLOCKING: Record<string, string> = {}
 
 type InstrumentLine = { key: string; label: string; href: string | null; general: boolean }
 
@@ -71,6 +74,20 @@ type ActivityRowVm = {
   /** Todo lo que el buscador de la barra superior puede encontrar de la fila. */
   search: string
 }
+
+/**
+ * «Corregir» sobre el contenido de la actividad (responsable, destino, evento): se arregla en el
+ * programa, no en su panel. Un vínculo con problemas sí se resuelve en el panel, en cualquier estado.
+ */
+function isContentFix(overview: PdtpActivityLinkOverview, action: PdtpPrimaryAction | null, gateStatus: string | undefined) {
+  if (action?.kind !== "fix") return false
+  return !overview.connectorKey
+    || overview.accreditationMode === "native_event"
+    || (overview.accreditationMode === null && gateStatus !== undefined)
+}
+
+/** Dónde se corrige el contenido según el estado del programa; `wait`: en este estado no se puede. */
+type ContentFix = { kind: "editor"; href: string } | { kind: "revision" } | { kind: "wait" }
 
 function buildRow(overview: PdtpActivityLinkOverview, perms: PdtpActionPermissions): ActivityRowVm {
   const seen = new Set<string>()
@@ -150,6 +167,9 @@ export function ActivitiesTab({
   canManage,
   canLinkAllWorksites,
   manageHint,
+  programStatus,
+  canRecordManual,
+  blockingStatus = NO_BLOCKING,
 }: {
   programId: string
   programYear: number
@@ -161,6 +181,11 @@ export function ActivitiesTab({
   /** Alcance global: sólo así se ofrece vincular «todas las faenas». */
   canLinkAllWorksites: boolean
   manageHint: string | null
+  programStatus: string
+  /** Tiene los permisos de Constancias; además el programa debe estar activo. */
+  canRecordManual: boolean
+  /** Por actividad, la brecha que frena el envío o la activación (mismo informe que «Problemas»). */
+  blockingStatus?: Record<string, string>
 }) {
   const router = useRouter()
   const { getFilter, setFilter, clearFilters } = useUrlFilters()
@@ -180,14 +205,17 @@ export function ActivitiesTab({
         const connector = overview.connectorKey ? connectorByKey.get(overview.connectorKey) : undefined
         return buildRow(overview, {
           canLink: Boolean(connector && connector.canLink && connector.kinds.length > 0),
-          // Corregir la configuración se hace en el programa: quien lo administra.
-          canFix: canManage,
+          // Corregir la configuración se hace en el programa: quien lo administra, y el contenido
+          // sólo en borrador (o creando la revisión de uno activo).
+          canFix: canManage && (programStatus === "draft" || programStatus === "active"
+            || !isContentFix(overview, primaryActionOf(overview), blockingStatus[overview.activityId])),
+          canRecordManual: canRecordManual && programStatus === "active",
           // Habilitar: el permiso del módulo del instrumento (el del remedio de «Problemas»).
           canEnable: Boolean(connector?.canEnable),
         })
       })
       .sort((a, b) => PDTP_LINK_STATE_RANK[a.state] - PDTP_LINK_STATE_RANK[b.state] || a.n - b.n),
-    [overviews, connectorByKey, canManage],
+    [overviews, connectorByKey, canManage, canRecordManual, programStatus, blockingStatus],
   )
 
   useWorksiteFilterPresence(programWorksites.length > 1)
@@ -262,6 +290,20 @@ export function ActivitiesTab({
     (row: ActivityRowVm) => (canManage && row.connectorLabel ? `Pídeselo a quien administra ${row.connectorLabel}` : "Pídeselo a quien administra el programa"),
     [canManage],
   )
+
+  function contentFixOf(row: ActivityRowVm): ContentFix | null {
+    const gate = blockingStatus[row.id]
+    if (!canManage || !isContentFix(row.overview, row.action, gate)) return null
+    if (programStatus === "active") return { kind: "revision" }
+    if (programStatus !== "draft") return { kind: "wait" }
+    // Los ejecutores se asignan en «Revisión», no en el formulario de la actividad.
+    const href = gate === "executor_required" || gate === "executor_permission_gap"
+      ? programEditorLink(programId, row.n, "revision").href
+      : programFixLink(programId, row.n, row.id).href
+    return { kind: "editor", href }
+  }
+  /** Lo que se dice donde iría «Registrar constancia»; en un programa sin activar, nada. */
+  const manualHint = programStatus === "active" ? "La registra quien ejecuta el programa" : null
 
   const selectedRows = React.useMemo(() => allRows.filter((row) => selected.has(row.id)), [allRows, selected])
   // Un lote lleva UN instrumento: sólo se mezclan actividades de un mismo submódulo.
@@ -368,7 +410,7 @@ export function ActivitiesTab({
     const reason = lotReason(row)
     return (
       <TableRow key={row.id} data-selected={selected.has(row.id) || undefined} onClick={(event) => onRowClick(event, row)} className="cursor-pointer">
-        <TableCell className="max-w-[26rem]">
+        <TableCell className="min-w-[17rem] max-w-[26rem] align-top">
           <div className="flex items-start gap-2">
             {anyCanLink && (
               <TouchCheckbox
@@ -390,10 +432,10 @@ export function ActivitiesTab({
                   className="text-left font-medium text-[var(--color-text)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
                   onClick={() => openPanel(row)}
                 >
-                  <span className="line-clamp-2 break-words">{row.title}</span>
+                  <span className="line-clamp-3 break-words">{row.title}</span>
                 </button>
               </p>
-              <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">{row.connectorLabel ?? "Sin submódulo de destino"}</p>
+              {row.connectorLabel && <p className="mt-0.5 text-xs text-[var(--color-text-subtle)]">{row.connectorLabel}</p>}
             </div>
           </div>
         </TableCell>
@@ -407,7 +449,7 @@ export function ActivitiesTab({
         <TableCell nowrap className="align-top text-sm text-[var(--color-text-muted)]">{row.nextDueOn ? formatDate(row.nextDueOn) : "—"}</TableCell>
         <TableCell className="align-top">
           <div className="flex items-center justify-end gap-1">
-            <PrimaryAction row={row} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
+            <PrimaryAction row={row} programId={programId} fix={contentFixOf(row)} manualHint={manualHint} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
             <RowActions label={`actividad N°${row.n} ${row.title}`} actions={rowActions(row)} />
           </div>
         </TableCell>
@@ -425,7 +467,7 @@ export function ActivitiesTab({
         title={
           // `min-h-11`: el título es el blanco principal de la tarjeta y mide 44 px de alto.
           <button type="button" className="flex min-h-11 w-full items-center text-left" onClick={() => openPanel(row)}>
-            <span className="truncate">
+            <span className="line-clamp-2 whitespace-normal break-words">
               <span className="mr-2 font-mono text-xs tabular-nums text-[var(--color-text-subtle)]">N°{row.n}</span>
               {row.title}
             </span>
@@ -434,7 +476,7 @@ export function ActivitiesTab({
         // Lo que el estado significa, en 1–2 líneas: sin esto la tarjeta decía «Configuración inválida» sin su razón.
         description={(
           <>
-            <span className="block">{row.connectorLabel ?? "Sin submódulo de destino"}</span>
+            {row.connectorLabel && <span className="block">{row.connectorLabel}</span>}
             <span className="mt-0.5 line-clamp-2 block text-[var(--color-text)]">{row.overview.reason}</span>
           </>
         )}
@@ -454,7 +496,7 @@ export function ActivitiesTab({
               </span>
             )}
             {selectable && reason && <span className="w-full text-xs text-[var(--color-text-muted)]">{reason}</span>}
-            <PrimaryAction row={row} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
+            <PrimaryAction row={row} programId={programId} fix={contentFixOf(row)} manualHint={manualHint} lackHint={lackHint(row)} onLink={() => setLinking(row)} onOpen={openPanel} />
             <RowActions label={`actividad N°${row.n} ${row.title}`} actions={rowActions(row)} />
           </>
         }
@@ -469,6 +511,7 @@ export function ActivitiesTab({
 
   /* ── Pieza ───────────────────────────────────────────────────────────── */
   const panelConnector = openRow?.connectorKey ? connectorByKey.get(openRow.connectorKey) : undefined
+  const panelFix = openRow ? contentFixOf(openRow) : null
   const batchConnector = lockedConnector ? connectorByKey.get(lockedConnector) : undefined
 
   function openBatch() {
@@ -578,6 +621,7 @@ export function ActivitiesTab({
         renderRow={renderRow}
         renderMobileCard={renderMobileCard}
         onVisibleRowsChange={onVisibleRowsChange}
+        explainEmptySearch
         emptyTitle={attention ? "Nada requiere tu atención" : allRows.length === 0 ? "Este programa no tiene actividades activas" : "No hay actividades con estos filtros"}
         emptyDescription={attention
           ? "Todas las actividades tienen su instrumento vinculado o están esperando a alguien más."
@@ -593,7 +637,7 @@ export function ActivitiesTab({
               <SheetHeader>
                 <div className="min-w-0">
                   <SheetTitle>N°{openRow.n} · {openRow.title}</SheetTitle>
-                  <SheetDescription>{openRow.connectorLabel ?? "Sin submódulo de destino"} · Programa {programLabel(programYear, programVersion)}</SheetDescription>
+                  <SheetDescription>{openRow.connectorLabel ? `${openRow.connectorLabel} · ` : ""}Programa {programLabel(programYear, programVersion)}</SheetDescription>
                 </div>
                 <PanelCloseButton />
               </SheetHeader>
@@ -605,12 +649,15 @@ export function ActivitiesTab({
                   programWorksites={programWorksites}
                   canManage={Boolean(panelConnector?.canLink)}
                   manageHint={canManage && panelConnector ? `Pídeselo a quien administra ${panelConnector.label}.` : manageHint}
+                  canRecordManual={canRecordManual && programStatus === "active"}
                   onChanged={refresh}
                 />
               </SheetBody>
               <SheetFooter>
                 <Button type="button" variant="secondary" onClick={() => setCalcRow(openRow)}>Ver cálculo</Button>
-                {canManage && (
+                {panelFix ? (
+                  <ContentFixAction fix={panelFix} programId={programId} context={`N°${openRow.n} ${openRow.title}`} />
+                ) : canManage && (
                   <Button asChild variant="ghost">
                     <Link href={programEditorLink(programId, openRow.n, "actividades").href}>Abrir en el editor</Link>
                   </Button>
@@ -703,10 +750,15 @@ function InstrumentLines({ lines, empty }: { lines: InstrumentLine[]; empty: str
   return (
     <ul className="space-y-0.5 text-sm">
       {shown.map((line) => (
-        <li key={line.key} className="truncate" title={line.label}>
+        <li key={line.key} title={line.label}>
+          {/* Dos líneas: en el teléfono un nombre de instrumento no cabe en una y se cortaba sin aviso. */}
           {line.href
-            ? <Link href={line.href} className="text-[var(--color-primary-ink)] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{line.label}</Link>
-            : <span className="text-[var(--color-text)]">{line.label}</span>}
+            ? (
+              <Link href={line.href} className="text-[var(--color-primary-ink)] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
+                <span className="line-clamp-2 break-words">{line.label}</span>
+              </Link>
+            )
+            : <span className="line-clamp-2 break-words text-[var(--color-text)]">{line.label}</span>}
           {line.general && <>{" "}<span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">general</span></>}
         </li>
       ))}
@@ -728,7 +780,7 @@ function StateCell({ row }: { row: ActivityRowVm }) {
       <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-muted)]" title={row.overview.reason}>{row.overview.reason}</p>
       {entries.length > 1 && (
         <details className="mt-1">
-          <summary className="inline-flex cursor-pointer select-none items-center text-xs text-[var(--color-primary-ink)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+          <summary className="inline-flex min-h-6 cursor-pointer select-none items-center text-xs text-[var(--color-primary-ink)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
             Por faena ({entries.length})
           </summary>
           <ul className="mt-1 space-y-1">
@@ -745,6 +797,19 @@ function StateCell({ row }: { row: ActivityRowVm }) {
   )
 }
 
+/** «Corregir» el contenido: el editor en borrador, una revisión si está activo. */
+function ContentFixAction({ fix, programId, context }: { fix: ContentFix; programId: string; context: string }) {
+  if (fix.kind === "revision") return <CreatePdtpRevisionButton sourceProgramId={programId} label="Crear revisión" />
+  if (fix.kind === "wait") {
+    return <span className="max-w-40 text-right text-xs text-[var(--color-text-muted)]">Se corrige con el programa en borrador</span>
+  }
+  return (
+    <Button asChild size="sm" variant="secondary">
+      <Link href={fix.href} aria-label={`Corregir · ${context}`}>Corregir</Link>
+    </Button>
+  )
+}
+
 /**
  * UNA acción visible por fila (TB3), la que resuelve lo que la fila señala. Qué acción es y si le
  * corresponde a quien mira lo decide el servidor; aquí sólo se pinta. Sin permiso: sin botón y
@@ -752,11 +817,18 @@ function StateCell({ row }: { row: ActivityRowVm }) {
  */
 function PrimaryAction({
   row,
+  programId,
+  fix,
+  manualHint,
   lackHint,
   onLink,
   onOpen,
 }: {
   row: ActivityRowVm
+  programId: string
+  /** Sólo en un «Corregir» de contenido. */
+  fix: ContentFix | null
+  manualHint: string | null
   /** Lo que se dice cuando quien mira no puede resolver la acción. */
   lackHint: string
   onLink: () => void
@@ -768,6 +840,10 @@ function PrimaryAction({
 
   if (action.kind === "request") {
     return <span className="max-w-40 text-right text-xs text-[var(--color-text-muted)]">{action.text}</span>
+  }
+  if (fix) return <ContentFixAction fix={fix} programId={programId} context={context} />
+  if (action.kind === "manual" && !canTakeAction(action, row.perms)) {
+    return manualHint ? <span className="max-w-40 text-right text-xs text-[var(--color-text-muted)]">{manualHint}</span> : null
   }
   // Una acción que esta persona no puede resolver (vincular, corregir, habilitar) no se ofrece: sólo
   // el estado, su motivo y a quién pedírselo. Antes abría un panel de sólo lectura.

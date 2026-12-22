@@ -444,7 +444,8 @@ export function PdtpActivityCreator({
 
   function patchMeasurement(change: Partial<MeasurementDraft>) {
     const becomesPeopleGoal = change.mode === "coverage" && draft.measurement.mode !== "coverage"
-    const goal = becomesPeopleGoal ? scheduleForPeopleGoal(draft, defaultEndDate) : null
+    // Con semanas marcadas el plazo ya existe: proponer una fecha las borraría al guardar.
+    const goal = becomesPeopleGoal && !plannedInGrid ? scheduleForPeopleGoal(draft, defaultEndDate) : null
     setDraft((current) => {
       const next = { ...current, ...(goal?.patch ? { ...goal.patch, autoDeadline: true } : {}) }
       // Si la fecha la puso el formulario y la meta de personas se deja, «¿Para cuándo?» vuelve a quedar sin contestar.
@@ -554,7 +555,11 @@ export function PdtpActivityCreator({
       }
     : null
   const changed = (read: (value: Draft) => unknown) => !saved || JSON.stringify(read(draft)) !== JSON.stringify(read(saved))
-  const sendCalendar = !saved || calendarKey(connectors, draft) !== calendarKey(connectors, saved)
+  // Contestar por primera vez también es un cambio, aunque la respuesta coincida con los valores de partida.
+  const sendCalendar = !saved || draft.scheduleTouched !== saved.scheduleTouched
+    || calendarKey(connectors, draft) !== calendarKey(connectors, saved)
+  /** Se planifica en la grilla de semanas: sin contestar «¿Para cuándo?» eso se conserva. */
+  const plannedInGrid = saved !== null && !saved.scheduleTouched
   const responsibleDirty = changed((value) => value.responsibleSlug)
   const configDirty = changed((value) => executionConfigOf(connectors, value))
   const remindersDirty = changed((value) => savedReminders(value.reminderRules)) || draft.reminderRules.some((rule) => rule.pending)
@@ -679,13 +684,25 @@ export function PdtpActivityCreator({
   const responsibleError = shown(questionErrors.responsible)
   const proofError = shown(questionErrors.proof)
 
-  // El selector del catálogo no recibe atributos: el error se enlaza a su botón.
+  // El selector del catálogo no recibe atributos: el rótulo y el error se enlazan a su botón.
   const pickerRef = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
     const trigger = pickerRef.current?.querySelector<HTMLElement>('[aria-haspopup="listbox"]')
     if (!trigger) return
-    if (activityError) trigger.setAttribute("aria-describedby", `${idBase}-activity-error`)
-    else trigger.removeAttribute("aria-describedby")
+    const label = pickerRef.current?.querySelector<HTMLElement>(":scope > div > span")
+    if (label) {
+      label.id = `${idBase}-activity-label`
+      trigger.id = `${idBase}-activity-trigger`
+      // Se nombra a sí mismo después del rótulo para seguir diciendo qué está elegido.
+      trigger.setAttribute("aria-labelledby", `${label.id} ${trigger.id}`)
+    }
+    if (activityError) {
+      trigger.setAttribute("aria-describedby", `${idBase}-activity-error`)
+      trigger.setAttribute("aria-invalid", "true")
+    } else {
+      trigger.removeAttribute("aria-describedby")
+      trigger.removeAttribute("aria-invalid")
+    }
   })
 
   /* ── Vista previa ─────────────────────────────────────────────────────── */
@@ -768,7 +785,7 @@ export function PdtpActivityCreator({
   const unanswered = [
     questionErrors.activity || (writingText && !draft.title.trim()) ? "qué hay que hacer" : null,
     questionErrors.responsible ? "quién responde" : null,
-    scheduleChoice === null ? "para cuándo" : null,
+    scheduleChoice === null && !plannedInGrid ? "para cuándo" : null,
     questionErrors.proof ? "cómo sabremos que se cumplió" : null,
   ].filter((part): part is string => Boolean(part))
   const missing: string[] = []
@@ -1042,6 +1059,7 @@ export function PdtpActivityCreator({
                 value={draft.catalogActivityId}
                 onChange={(value) => patch("catalogActivityId", value)}
                 showCode={false}
+                className={activityError ? "[&_[aria-haspopup=listbox]]:border-[var(--color-danger)]" : undefined}
               />
               <QuestionError id={`${idBase}-activity-error`} message={activityError} />
               {selectedCatalogActivity && (
@@ -1081,6 +1099,10 @@ export function PdtpActivityCreator({
             programPeriodStart={defaultStartDate}
             programPeriodEnd={defaultEndDate}
             errors={scheduleErrorsShown}
+            notice={!plannedInGrid ? undefined
+              : sendCalendar
+                ? "Al guardar, esto reemplaza las semanas marcadas que tenga esta actividad."
+                : "Hoy se planifica con las semanas marcadas en el editor. Si no eliges nada, se conserva."}
           />
         </QuestionBlock>
 

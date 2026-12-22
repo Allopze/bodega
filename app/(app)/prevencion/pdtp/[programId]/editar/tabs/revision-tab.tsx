@@ -14,6 +14,8 @@ import { countOf, pluralize } from "@/lib/utils"
 
 import type { PdtpActivityRow } from "./types"
 
+const REVIEW_LINK = "inline-flex min-h-6 items-center font-medium text-[var(--color-primary)] hover:underline pointer-coarse:min-h-11"
+
 export function ReviewTab({
   program,
   activities,
@@ -24,6 +26,9 @@ export function ReviewTab({
   activityWorksiteExclusions,
   baseComparison,
   revisionDiffDecisions,
+  submitBlockers = [],
+  canViewProgram = false,
+  onOpenActivities,
 }: {
   program: typeof pdtpPrograms.$inferSelect
   activities: PdtpActivityRow[]
@@ -34,11 +39,16 @@ export function ReviewTab({
   activityWorksiteExclusions: Array<{ activityId: string; worksiteId: string; reason: string }>
   baseComparison: (PdtpBaseComparison | PdtpRevisionDiff) | null
   revisionDiffDecisions: Array<{ activityIdentity: string; decision: "applied" | "kept"; decidedAt: string }>
+  submitBlockers?: string[]
+  canViewProgram?: boolean
+  /** La URL puede traer ya `?seccion=actividades`: sin cambiar la pestaña, el enlace no hacía nada. */
+  onOpenActivities?: () => void
 }) {
   const activeActivities = activities.filter((activity) => activity.status === "active")
-  const missingSchedule = activeActivities.filter((activity) => (activity.scheduleMode ?? "scheduled") === "scheduled" && !activity.recurrenceRule && activity.sourceSheetRow === 0).length
-  const missingTrigger = activeActivities.filter((activity) => activity.scheduleMode === "triggered" && !activity.triggerDescription).length
-  const unresolvedScheduleClassification = activeActivities.filter((activity) => activity.scheduleClassificationStatus === "needs_review").length
+  const missingSchedule = activeActivities.filter((activity) => (
+    (activity.scheduleMode ?? "scheduled") === "scheduled" && !activity.recurrenceRule && activity.sourceSheetRow === 0
+  ) || (activity.scheduleMode === "triggered" && !activity.triggerDescription))
+  const unclassified = activeActivities.filter((activity) => activity.scheduleClassificationStatus === "needs_review")
   /* El checklist dejó de contar como evidencia declarada: su motor se retiró y
    * nadie puede crear uno. Lo único que queda es el requisito explícito. */
   const missingEvidenceActivities = activeActivities.filter((activity) => !activity.evidenceRequirement?.trim())
@@ -46,18 +56,18 @@ export function ReviewTab({
   const checks = [
     { label: "Datos básicos", ok: !!program.title.trim(), detail: program.title },
     { label: "Actividades", ok: activeActivities.length > 0, detail: activeActivities.length > 0 ? `${activeActivities.length} ${pluralize(activeActivities.length, "activa")}` : "Agrega al menos una actividad activa" },
-    { label: "Clasificación temporal", ok: unresolvedScheduleClassification === 0, detail: unresolvedScheduleClassification === 0 ? "Todas tienen una modalidad confirmada" : `${unresolvedScheduleClassification} requieren decidir cuándo se realizan` },
-    { label: "Programación", ok: missingSchedule === 0 && missingTrigger === 0, detail: missingSchedule + missingTrigger === 0 ? "Todas explican cuándo se realizan" : `${missingSchedule + missingTrigger} requieren completar su regla` },
-    { label: "Evidencia mínima", ok: missingEvidence === 0, detail: missingEvidence === 0 ? "Requisito definido en cada actividad" : `${missingEvidence} sin requisito de evidencia declarado` },
+    { label: "Cuándo se realiza", ok: unclassified.length === 0, detail: unclassified.length === 0 ? "Todas lo tienen confirmado" : unclassified.length === 1 ? "1 necesita que decidas cuándo se realiza" : `${unclassified.length} necesitan que decidas cuándo se realizan`, missing: unclassified, fix: "Confirmar cuándo se hacen en Actividades" },
+    { label: "Programación", ok: missingSchedule.length === 0, detail: missingSchedule.length === 0 ? "Todas tienen sus fechas o su frecuencia" : `${missingSchedule.length} sin decir cada cuánto o cuándo se ${missingSchedule.length === 1 ? "realiza" : "realizan"}`, missing: missingSchedule, fix: "Completar la programación en Actividades" },
+    { label: "Evidencia mínima", ok: missingEvidence === 0, detail: missingEvidence === 0 ? "Requisito definido en cada actividad" : `${missingEvidence} sin requisito de evidencia declarado`, missing: missingEvidenceActivities, fix: "Definir evidencia en Actividades" },
   ]
-  const ready = checks.every((check) => check.ok)
+  const ready = checks.every((check) => check.ok) && submitBlockers.length === 0
 
   return (
     <Card as="section" className="overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-4 py-4">
         <div>
           <h3 className="text-base font-semibold text-[var(--color-text)]">Revisión antes de enviar</h3>
-          <p className="mt-1 text-sm text-[var(--color-text-muted)]">Comprueba el resultado preventivo; no necesitas revisar una grilla del Excel.</p>
+          <p className="mt-1 text-sm text-[var(--color-text-muted)]">Comprueba que no falte nada antes de enviar el programa a revisión.</p>
         </div>
         <MetaBadge meta={{ label: `${ready ? "Listo para revisar" : "Faltan datos"}`, variant: ready ? "success" : "warning" }} dot />
       </div>
@@ -66,39 +76,55 @@ export function ReviewTab({
           <li key={check.label} className="flex items-start justify-between gap-4 px-4 py-3 text-sm">
             <div className="min-w-0">
               <span className="font-medium text-[var(--color-text)]">{check.label}</span>
-              {check.label === "Evidencia mínima" && missingEvidenceActivities.length > 0 && (
+              {check.missing && check.missing.length > 0 && (
                 <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                  Faltan: {missingEvidenceActivities.slice(0, 6).map((activity) => `N°${activity.n}`).join(", ")}
-                  {missingEvidenceActivities.length > 6 ? ` y ${missingEvidenceActivities.length - 6} más` : ""}
+                  Faltan: {check.missing.slice(0, 6).map((activity) => `N°${activity.n}`).join(", ")}
+                  {check.missing.length > 6 ? ` y ${check.missing.length - 6} más` : ""}
                 </p>
               )}
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1 text-right">
               <span className={check.ok ? "text-[var(--color-success-ink)]" : "text-[var(--color-signal-ink)]"}>{check.ok ? "Completo" : check.detail}</span>
-              {check.label === "Evidencia mínima" && !check.ok && (
+              {check.fix && !check.ok && (
                 <Link
                   href={`/prevencion/pdtp/${program.id}/editar?seccion=actividades`}
-                  className="font-medium text-[var(--color-primary)] hover:underline"
+                  className={REVIEW_LINK}
+                  onClick={onOpenActivities}
                 >
-                  Definir evidencia en Actividades
+                  {check.fix}
                 </Link>
               )}
             </div>
           </li>
         ))}
       </ul>
+      {submitBlockers.length > 0 && (
+        <Callout tone="warning" className="mx-4 my-4" title="Esto impide enviar a revisión">
+          <ul className="list-disc space-y-1 pl-4">
+            {submitBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
+          </ul>
+          {canViewProgram && (
+            <Link href={`/prevencion/pdtp/${program.id}/habilitacion?pestana=problemas`} className={REVIEW_LINK}>
+              Ver problemas por actividad
+            </Link>
+          )}
+        </Callout>
+      )}
       {missingEvidence > 0 && (
         <Callout tone="warning" className="mx-4 my-4" title="Declara el requisito antes de enviar">
           <p>
             Aquí defines qué respaldo mínimo debe quedar para acreditar cada actividad; no adjuntas el archivo en esta revisión.
           </p>
           <p className="mt-1">
-            El archivo, registro u observación se incorpora al registrar la ejecución o en el submódulo indicado.
+            El archivo, registro u observación se incorpora al registrar la ejecución o en el módulo donde se hace la actividad.
           </p>
         </Callout>
       )}
       <div className="border-t border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3 text-xs text-[var(--color-text-muted)]">
-        La aprobación ocurre fuera del editor y congela una versión exacta del contenido.
+        Al enviar a revisión, el contenido queda fijo mientras se aprueba.{" "}
+        {canViewProgram
+          ? <Link href={`/prevencion/pdtp/${program.id}`} className={REVIEW_LINK}>Enviar a revisión desde la ficha del programa</Link>
+          : "Se envía desde la ficha del programa."}
       </div>
       <AudiencePreviewPanel
         activities={activities}
@@ -126,7 +152,7 @@ function BaseComparisonPanel({
     ["Agregadas", comparison.addedActivities],
     ["Retiradas", comparison.retiredActivities],
     ["Modificadas", comparison.modifiedActivities],
-    ["Celdas cambiadas", comparison.scheduleCellsChanged],
+    ["Semanas cambiadas", comparison.scheduleCellsChanged],
     ["Ajustes por faena", comparison.worksiteAdjustments],
     ["Exclusiones", comparison.worksiteExclusions],
   ] as const
@@ -136,7 +162,7 @@ function BaseComparisonPanel({
         <div>
           <h4 className="text-h3 text-[var(--color-text)]">Cambios frente a la Base vigente</h4>
           <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-            Revisión {comparison.sourceRevision} · digest {comparison.sourceDigest.slice(0, 12)}…
+            Revisión {comparison.sourceRevision}
           </p>
         </div>
         {comparison.missingActivities > 0 && (
@@ -254,7 +280,7 @@ export function AudiencePreviewPanel({
         <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto text-xs text-[var(--color-text-muted)]">
           {filtered.map((activity) => (
             <li key={activity.id}>
-              N°{activity.n} · {activity.responsibleDisplay || labelBySlug.get((Array.isArray(activity.responsibleSlugs) ? activity.responsibleSlugs as string[] : [])[0] ?? "") || "Sin responsable"}
+              N°{activity.n} · {activity.activity} · {activity.responsibleDisplay || labelBySlug.get((Array.isArray(activity.responsibleSlugs) ? activity.responsibleSlugs as string[] : [])[0] ?? "") || "Sin responsable"}
             </li>
           ))}
         </ul>

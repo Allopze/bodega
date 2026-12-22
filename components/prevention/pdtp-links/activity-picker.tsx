@@ -166,7 +166,7 @@ export function PdtpActivityPicker({ instrument, value, onChange, defaultYear, d
       </div>
 
       <details className="group rounded-[var(--radius-md)] border border-[var(--color-border)] px-3 py-2 text-sm">
-        <summary className="inline-flex cursor-pointer select-none items-center text-[var(--color-text-muted)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+        <summary className="inline-flex min-h-6 cursor-pointer select-none items-center text-[var(--color-text-muted)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
           Más filtros{extraFilters > 0 ? ` (${extraFilters})` : ""}
         </summary>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">

@@ -155,7 +155,8 @@ describe("estado derivado de una actividad frente a sus instrumentos", () => {
     it("el modo manual no necesita instrumento", () => {
       const result = derive({ accreditationMode: "manual" })
       expect(result.state).toBe("manual")
-      expect(result.byWorksite[0]!.nextAction).toMatchObject({ kind: "manual" })
+      // Constancias lee `?actividad=` para llevar a su tarjeta.
+      expect(result.byWorksite[0]!.nextAction).toMatchObject({ kind: "manual", href: "/prevencion/constancias?actividad=act-1" })
     })
 
     it("una actividad histórica de mecanismo constancia es manual", () => {

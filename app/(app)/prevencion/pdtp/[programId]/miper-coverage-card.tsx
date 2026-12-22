@@ -32,6 +32,20 @@ import {
 } from "@/lib/prevention/pdtp/miper-coverage-shared"
 import { linkPdtpMiperControlsBulkAction } from "../cobertura/actions"
 
+function WorksiteCoverage({ row }: { row: PdtpMiperWorksiteCoverage }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-sm font-medium text-[var(--color-text)]">{row.worksiteName}</p>
+      <p className="text-xs text-[var(--color-text-muted)]">
+        {row.matrixLabel}
+        {row.validFrom ? ` · vigente desde ${formatDate(row.validFrom)}` : ""}
+        {" · "}
+        <span className="tabular-nums">{row.covered} de {row.required}</span> cubiertos
+      </p>
+    </div>
+  )
+}
+
 type ActivityOption = { id: string; n: number; activity: string }
 
 const DEFAULT_JUSTIFICATION = "Medida de la MIPER vigente incorporada al programa preventivo."
@@ -60,8 +74,14 @@ export function MiperCoverageCard({
   const required = rows.reduce((sum, row) => sum + row.required, 0)
   const covered = rows.reduce((sum, row) => sum + row.covered, 0)
   const without = rows.filter((row) => row.matrixId === null)
-  const pendingRows = rows.filter((row) => row.uncovered.length > 0)
-  const allCovered = without.length === 0 && required === covered
+  const withMatrix = rows.filter((row) => row.matrixId !== null)
+  const clockOf = (row: PdtpMiperWorksiteCoverage) => clocks.find((item) => item.worksiteId === row.worksiteId && item.matrixId === row.matrixId)
+  // A la vista, sólo la faena con algo que hacer; las demás ocupaban media página diciendo que no falta nada.
+  const attention = withMatrix.filter((row) => row.uncovered.length > 0 || (clockOf(row) && clockOf(row)!.status !== "addressed"))
+  const settled = withMatrix.filter((row) => !attention.includes(row))
+  const pendingRows = attention.filter((row) => row.uncovered.length > 0)
+  const nothingRequired = without.length === 0 && required === 0
+  const allCovered = without.length === 0 && !nothingRequired && required === covered
 
   return (
     <Card as="section" aria-labelledby="miper-coverage-title" className="p-4">
@@ -70,8 +90,10 @@ export function MiperCoverageCard({
         {allCovered && <Badge variant="success">Completa</Badge>}
       </div>
       <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-        <strong className="font-semibold tabular-nums text-[var(--color-text)]">{covered} de {required}</strong>{" "}
-        riesgos Importantes e Intolerables con una medida vinculada a una actividad.
+        {nothingRequired
+          ? "La MIPER vigente no tiene riesgos Importantes ni Intolerables: no hay medidas que vincular."
+          : <><strong className="font-semibold tabular-nums text-[var(--color-text)]">{covered} de {required}</strong>{" "}
+            riesgos Importantes e Intolerables con una medida vinculada a una actividad.</>}
       </p>
 
       {without.length > 0 && (
@@ -87,21 +109,13 @@ export function MiperCoverageCard({
         </Callout>
       )}
 
-      <ul className="mt-3 divide-y divide-[var(--color-border)] border-t border-[var(--color-border)]">
-        {rows.filter((row) => row.matrixId !== null).map((row) => {
-          const clock = clocks.find((item) => item.worksiteId === row.worksiteId && item.matrixId === row.matrixId)
+      {attention.length > 0 && <ul className="mt-3 divide-y divide-[var(--color-border)] border-t border-[var(--color-border)]">
+        {attention.map((row) => {
+          const clock = clockOf(row)
           return (
             <li key={row.worksiteId} className="py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-[var(--color-text)]">{row.worksiteName}</p>
-                  <p className="text-xs text-[var(--color-text-muted)]">
-                    {row.matrixLabel}
-                    {row.validFrom ? ` · vigente desde ${formatDate(row.validFrom)}` : ""}
-                    {" · "}
-                    <span className="tabular-nums">{row.covered} de {row.required}</span> cubiertos
-                  </p>
-                </div>
+                <WorksiteCoverage row={row} />
                 {row.uncovered.length > 0 && canManage && canLink && (
                   <LinkRisksDialog row={row} activities={activities} />
                 )}
@@ -109,7 +123,7 @@ export function MiperCoverageCard({
               {clock && <ClockLine clock={clock} />}
               {row.uncovered.length > 0 && (
                 <details className="mt-2">
-                  <summary className="cursor-pointer text-sm text-[var(--color-text)]">
+                  <summary className="cursor-pointer py-1 pointer-coarse:py-3.5 text-sm text-[var(--color-text)]">
                     {row.uncovered.length} {row.uncovered.length === 1 ? "riesgo sin medida vinculada" : "riesgos sin medida vinculada"}
                   </summary>
                   <ul className="mt-2 space-y-1 text-sm">
@@ -131,9 +145,27 @@ export function MiperCoverageCard({
             </li>
           )
         })}
-      </ul>
-      {pendingRows.length === 0 && without.length === 0 && (
+      </ul>}
+      {allCovered && pendingRows.length === 0 && (
         <p className="mt-2 text-xs text-[var(--color-text-muted)]">Todos los riesgos exigidos tienen su medida en el programa.</p>
+      )}
+      {settled.length > 0 && (
+        <details className="mt-2">
+          <summary className="w-fit cursor-pointer py-1 pointer-coarse:py-3.5 text-sm text-[var(--color-text)]">
+            {settled.length === 1 ? "Ver la faena sin pendientes" : `Ver las ${settled.length} faenas sin pendientes`}
+          </summary>
+          <ul className="mt-1 divide-y divide-[var(--color-border)]">
+            {settled.map((row) => {
+              const clock = clockOf(row)
+              return (
+                <li key={row.worksiteId} className="py-2">
+                  <WorksiteCoverage row={row} />
+                  {clock && <ClockLine clock={clock} />}
+                </li>
+              )
+            })}
+          </ul>
+        </details>
       )}
     </Card>
   )

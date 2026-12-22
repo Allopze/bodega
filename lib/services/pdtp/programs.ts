@@ -341,8 +341,8 @@ export function describePdtpCopyReport(report: PdtpProgramCopyReport): string {
   }
   const partial = report.scheduleNotes.filter((row) => row.notes.some((note) => note.kind === "partial_range")).map((row) => row.n)
   if (report.scheduleNotes.length > 0) {
-    parts.push(countOf(report.scheduleNotes.length, "programación re-anclada", "programaciones re-ancladas")
-      + (partial.length > 0 ? ` (rango parcial por revisar: N°${partial.join(", N°")})` : ""))
+    parts.push(countOf(report.scheduleNotes.length, "actividad con las fechas llevadas al año nuevo", "actividades con las fechas llevadas al año nuevo")
+      + (partial.length > 0 ? ` (revisa las fechas de N°${partial.join(", N°")})` : ""))
   }
   if (report.droppedScheduleOverrides > 0) parts.push(countOf(report.droppedScheduleOverrides, "ajuste por faena omitido", "ajustes por faena omitidos"))
   if (report.droppedSubjectCounts > 0) parts.push(countOf(report.droppedSubjectCounts, "padrón por faena en blanco", "padrones por faena en blanco"))

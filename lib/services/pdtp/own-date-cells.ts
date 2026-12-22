@@ -27,7 +27,7 @@
 import { and, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { pdtpActivities, pdtpActivitySchedule, pdtpExecutions, pdtpPrograms, pdtpScheduledInstances } from "@/db/schema"
-import { hasPdtpOwnCalendar } from "./activities"
+import { hasPdtpOwnCalendar } from "./schedule-definition"
 // Ciclo a sabiendas: `compliance.ts` usa este módulo en el avance por eje. Los
 // dos se llaman sólo dentro de funciones, nunca al cargar.
 import { effectiveApprovedExecutionsByCell, loadPdtpCoverageGoals, pdtpChileDay, type PdtpCoverageGoal } from "./compliance"

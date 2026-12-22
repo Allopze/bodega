@@ -69,7 +69,7 @@ describe("¿Ya existe lo que demuestra la actividad?", () => {
   it("elegirlo ahora muestra el selector con su error enlazado y el alcance por faena en los detalles", () => {
     render(<Harness errors={{ instrument: "Elige el curso." }} />)
     expect(screen.queryByRole("combobox", { name: "¿En qué faenas vale?" })).toBeNull()
-    fireEvent.click(screen.getByRole("radio", { name: "Sí, elegirlo ahora" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Sí, elegir ahora" }))
     const picker = screen.getByRole("button", { name: "Elegir" })
     expect(picker).toHaveAttribute("aria-invalid", "true")
     expect(picker).toHaveAccessibleDescription(/Elige el curso\./)

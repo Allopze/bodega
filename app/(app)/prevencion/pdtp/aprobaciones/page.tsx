@@ -2,7 +2,10 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { requireAuth, can } from "@/lib/auth/can"
-import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { canAccessWorksite, resolveWorksiteScope } from "@/lib/auth/scope"
+import { eq } from "drizzle-orm"
+import { db } from "@/db"
+import { worksites } from "@/db/schema"
 import {
   findPdtpWeeklyPending,
   listPendingPdtpExecutions,
@@ -12,9 +15,7 @@ import {
 } from "@/lib/services/prevention-pdtp"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
-import { PdtpApprovalButtons } from "../pdtp-approval-buttons"
-import { PdtpEvidenceThumbs } from "../pdtp-evidence-thumbs"
+import { PendingExecutionsList } from "./pending-executions-list"
 import { WeeklyScheduledSection } from "./weekly-scheduled-section"
 import { NotApplicableReviewSection, type NotApplicableReviewItem } from "./not-applicable-review-section"
 import { ReviewRequestsSection } from "./review-requests-section"
@@ -25,7 +26,7 @@ import { WhoCanApprove } from "@/components/prevention/who-can-approve"
 export const metadata: Metadata = { title: "Aprobaciones PDTP" }
 
 type PdtpApprovalsPageProps = {
-  searchParams: Promise<{ programId?: string }>
+  searchParams: Promise<{ programId?: string; faena?: string }>
 }
 
 export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsPageProps) {
@@ -34,12 +35,16 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
   catch { redirect("/forbidden") }
   if (!can(session, "prevention:pdtp:approve")) redirect("/forbidden")
 
-  const { programId } = await searchParams
+  const { programId, faena } = await searchParams
   const program = programId ? await getPdtpProgram(programId) : null
 
   const scope = resolveWorksiteScope(session)
+  // `?faena=` acota a una faena del alcance; una ajena se ignora, no amplía nada.
+  const [worksite] = faena && canAccessWorksite(session, faena)
+    ? await db.select({ id: worksites.id, name: worksites.name }).from(worksites).where(eq(worksites.id, faena)).limit(1)
+    : []
   const worksiteIds: string[] | "all" =
-    scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []
+    worksite ? [worksite.id] : scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []
   // Bug E: antes fijaba currentPdtpPeriod().year — una ejecución cuyo año
   // real es el del programa (no necesariamente el calendario) nunca
   // aparecía. Con programId filtra por ese programa sin importar su año;
@@ -77,62 +82,14 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
   const weeklyPending = worksiteIds === "all" ? weeklyPendingAll : weeklyPendingAll.filter((target) => worksiteIds.includes(target.worksiteId))
   // H-M4: el description debe reflejar el scope real del usuario para
   // no inducir a error (un usuario de faena solo ve sus faenas).
-  const scopeDescription =
-    scope.mode === "all"
-      ? `Ejecuciones semanales${program ? ` de "${program.title}"` : " del programa de trabajo preventivo"} pendientes de aprobación, en todas las faenas.`
+  const what = `Ejecuciones semanales${program ? ` de "${program.title}"` : " del programa de trabajo preventivo"} pendientes de aprobación`
+  const scopeDescription = worksite
+    ? `${what} en ${worksite.name}.`
+    : scope.mode === "all"
+      ? `${what}, en todas las faenas.`
       : scope.mode === "some"
-        ? `Ejecuciones semanales${program ? ` de "${program.title}"` : " del programa de trabajo preventivo"} pendientes de aprobación en tus ${countOf(scope.ids.length, "faena asignada", "faenas asignadas")}.`
+        ? `${what} en tus ${countOf(scope.ids.length, "faena asignada", "faenas asignadas")}.`
         : "No tienes faenas asignadas, no se mostrarán ejecuciones pendientes."
-
-  // One row per (activityId, worksiteId) pair — the same activity can be
-  // pending in multiple faenas at once.
-  const rows = new Map<string, {
-    activityId: string
-    activityN: number
-    activityName: string
-    worksiteId: string
-    worksiteName: string
-    pendingApprovals: Array<{
-      id: string
-      activityId: string
-      month: number
-      week: number
-      evidenceText: string | null
-      evidenceUrl: string | null
-      evidencePhotos: string[]
-      needsApprovalReason: boolean
-      origin: string
-      executedByUserId: string | null
-    }>
-  }>()
-  for (const execution of pending) {
-    const key = `${execution.activityId}::${execution.worksiteId}`
-    let row = rows.get(key)
-    if (!row) {
-      row = {
-        activityId: execution.activityId,
-        activityN: execution.activityN,
-        activityName: execution.activityName,
-        worksiteId: execution.worksiteId,
-        worksiteName: execution.worksiteName,
-        pendingApprovals: [],
-      }
-      rows.set(key, row)
-    }
-    row.pendingApprovals.push({
-      id: execution.id,
-      activityId: execution.activityId,
-      month: execution.month,
-      week: execution.week,
-      evidenceText: execution.evidenceText,
-      evidenceUrl: execution.evidenceUrl,
-      evidencePhotos: execution.evidencePhotos,
-      needsApprovalReason: execution.needsApprovalReason,
-      origin: execution.origin,
-      executedByUserId: execution.executedByUserId,
-    })
-  }
-  const groupedRows = [...rows.values()]
 
   return (
     <PageContainer>
@@ -149,9 +106,9 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
           ]} />
         }
         actions={
-          program && (
-            <Link href="/prevencion/pdtp/aprobaciones" className="text-sm text-[var(--color-primary)] hover:underline">
-              Ver todos los programas
+          (program || worksite) && (
+            <Link href="/prevencion/pdtp/aprobaciones" className="inline-flex min-h-6 items-center text-sm text-[var(--color-primary)] hover:underline pointer-coarse:min-h-11">
+              Ver todo lo pendiente
             </Link>
           )
         }
@@ -160,11 +117,12 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
       <WhoCanApprove
         permission="prevention:pdtp:approve"
         currentUserId={session.user.id}
+        viewerCanApprove
         subject="las ejecuciones del programa"
         className="mb-4"
       />
 
-      {groupedRows.length === 0 ? (
+      {pending.length === 0 ? (
         <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-5">
           <p className="font-medium text-[var(--color-text)]">Sin pendientes</p>
           <p className="mt-1 text-sm text-[var(--color-text-muted)]">
@@ -172,48 +130,7 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
           </p>
         </div>
       ) : (
-        <TableRoot stickyHeader>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="min-w-[12rem]">Faena</TableHead>
-                <TableHead className="min-w-[24rem]">Actividad</TableHead>
-                <TableHead className="min-w-[16rem]">Periodos pendientes</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {groupedRows.map((row) => (
-                <TableRow key={`${row.activityId}::${row.worksiteId}`}>
-                  <TableCell>{row.worksiteName}</TableCell>
-                  <TableCell>
-                    <div className="space-y-2">
-                      <div>
-                        <span className="text-[var(--color-text-faint)]">N°{row.activityN}</span>{" "}
-                        {row.activityName}
-                      </div>
-                      {row.pendingApprovals.some((e) => e.evidenceUrl || e.evidenceText || (e.evidencePhotos && e.evidencePhotos.length > 0)) && (
-                        <div className="space-y-2">
-                          {row.pendingApprovals.map((exec) => (
-                            <PdtpEvidenceThumbs
-                              key={exec.id}
-                              evidenceUrl={exec.evidenceUrl}
-                              evidencePhotos={exec.evidencePhotos}
-                              evidenceText={exec.evidenceText}
-                              origin={exec.origin}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <PdtpApprovalButtons activityId={row.activityId} pendingApprovals={row.pendingApprovals} currentUserId={session.user.id} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableRoot>
+        <PendingExecutionsList executions={pending} currentUserId={session.user.id} />
       )}
 
       <NotApplicableReviewSection items={pendingNotApplicable} currentUserId={session.user.id} />

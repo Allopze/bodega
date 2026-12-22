@@ -42,6 +42,9 @@ export function LinkCenter({
   canManage,
   canLinkAllWorksites = true,
   manageHint,
+  programStatus,
+  canRecordManual,
+  blockingStatus,
   problemRows,
   total,
   ready,
@@ -56,6 +59,9 @@ export function LinkCenter({
   /** Alcance global: sólo así se ofrece vincular «todas las faenas». Por defecto, sí. */
   canLinkAllWorksites?: boolean
   manageHint: string | null
+  programStatus: string
+  canRecordManual: boolean
+  blockingStatus?: Record<string, string>
   problemRows: ReadinessRow[]
   total: number
   ready: number
@@ -98,6 +104,9 @@ export function LinkCenter({
           canManage={canManage}
           canLinkAllWorksites={canLinkAllWorksites}
           manageHint={manageHint}
+          programStatus={programStatus}
+          canRecordManual={canRecordManual}
+          blockingStatus={blockingStatus}
         />
       </TabsContent>
       <TabsContent value="instrumentos">

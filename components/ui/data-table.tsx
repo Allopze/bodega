@@ -131,6 +131,7 @@ const DataTableInner = <T extends object>({
   emptyTitle = "Sin resultados",
   emptyDescription,
   emptyAction,
+  explainEmptySearch = false,
   pageSize = 20,
   searchPlaceholder = "Buscar...",
   className,
@@ -148,7 +149,7 @@ const DataTableInner = <T extends object>({
   getRowKey,
   onVisibleRowsChange,
 }: DataTableProps<T>) => {
-  const { searchQuery } = useSafeShellHeader()
+  const { searchQuery, setSearchQuery } = useSafeShellHeader()
   const density = React.useSyncExternalStore(subscribeDensity, getDensitySnapshot, () => "comfortable" as Density)
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -369,6 +370,30 @@ const DataTableInner = <T extends object>({
       cancels.current = []
     }
   }, [])
+  // ── Vacío ────────────────────────────────────────────────────────────────────
+  // Una búsqueda sin coincidencias no es una tabla sin datos: decirle «crea el primero» a quien
+  // tiene filas que no calzan lo lleva a duplicar.
+  const emptyState = explainEmptySearch && rows.length > 0 && currentSearch.trim()
+    ? {
+        title: "Sin resultados",
+        description: `Nada coincide con «${currentSearch.trim()}».`,
+        // Con buscador propio sin `onSearchChange` no hay cómo limpiarlo desde acá.
+        action: !hasExplicitSearch || onSearchChange ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              if (hasExplicitSearch) onSearchChange?.("")
+              else setSearchQuery("")
+              setPage(1)
+            }}
+          >
+            Limpiar búsqueda
+          </Button>
+        ) : undefined,
+      }
+    : { title: emptyTitle, description: emptyDescription, action: emptyAction }
   // ── Sort toggle ──────────────────────────────────────────────────────────────
   const toggleSort = React.useCallback((key: string) => {
     if (sortKey !== key) {
@@ -554,9 +579,9 @@ const DataTableInner = <T extends object>({
               <tr>
                 <td colSpan={visibleColumns.length}>
                   <EmptyState
-                    title={emptyTitle}
-                    description={emptyDescription}
-                    action={emptyAction}
+                    title={emptyState.title}
+                    description={emptyState.description}
+                    action={emptyState.action}
                     compact
                   />
                 </td>
@@ -585,9 +610,9 @@ const DataTableInner = <T extends object>({
             ))
           ) : paginated.length === 0 ? (
             <EmptyState
-              title={emptyTitle}
-              description={emptyDescription}
-              action={emptyAction}
+              title={emptyState.title}
+              description={emptyState.description}
+              action={emptyState.action}
               compact
             />
           ) : (

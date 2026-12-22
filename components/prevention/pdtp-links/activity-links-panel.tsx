@@ -46,6 +46,8 @@ type Props = {
    * corrige en el editor, no se le pide a nadie).
    */
   manageHint?: string | null
+  /** Puede registrar constancias y el programa las recibe: sin eso no se ofrece «Registrar constancia». */
+  canRecordManual?: boolean
   onChanged?: () => void
 }
 
@@ -68,6 +70,7 @@ export function PdtpActivityLinksPanel({
   programWorksites,
   canManage,
   manageHint,
+  canRecordManual = false,
   onChanged,
 }: Props) {
   const router = useRouter()
@@ -143,7 +146,7 @@ export function PdtpActivityLinksPanel({
           )}
         </div>
         <p className="mt-2 text-sm text-[var(--color-text)]">{data.reason}</p>
-        <PrimaryActionLine action={action} />
+        <PrimaryActionLine action={action?.kind === "manual" && !canRecordManual ? null : action} />
         {!canManage && manageHint !== null && (
           <p className="mt-2 text-xs text-[var(--color-text-muted)]">
             {manageHint ?? "Pídeselo a quien administra el programa."}
@@ -153,7 +156,7 @@ export function PdtpActivityLinksPanel({
 
       {showWorksiteDetail && (
         <details className="rounded-[var(--radius-md)] border border-[var(--color-border)] px-3 py-2">
-          <summary className="inline-flex cursor-pointer select-none items-center text-sm font-medium text-[var(--color-text)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
+          <summary className="inline-flex min-h-6 cursor-pointer select-none items-center text-sm font-medium text-[var(--color-text)] pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
             Estado por faena ({data.byWorksite.length})
           </summary>
           <ul className="mt-2 divide-y divide-[var(--color-border)]">

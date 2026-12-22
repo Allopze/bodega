@@ -25,7 +25,7 @@ test.describe.serial("PDTP anual — ajustes, Base y retiro", () => {
     await row.getByRole("button", { name: "Configurar" }).click()
     const dialog = page.getByRole("dialog", { name: /Ajuste por faena/ })
     await dialog.getByRole("combobox", { name: "Modo de planificación" }).click()
-    await page.getByRole("option", { name: "Ajustar planificación" }).click()
+    await page.getByRole("option", { name: "Propia de esta faena" }).click()
     await dialog.getByLabel("Ene semana 1").fill("0")
     await dialog.getByLabel("Motivo del ajuste").fill("Validación E2E de planificación local con cero explícito.")
     await dialog.getByRole("button", { name: "Guardar ajuste" }).click()
@@ -36,12 +36,12 @@ test.describe.serial("PDTP anual — ajustes, Base y retiro", () => {
     await row.getByRole("button", { name: "Configurar" }).click()
     const inheritDialog = page.getByRole("dialog", { name: /Ajuste por faena/ })
     await inheritDialog.getByRole("combobox", { name: "Modo de planificación" }).click()
-    await page.getByRole("option", { name: "Heredar planificación" }).click()
+    await page.getByRole("option", { name: "Igual que el programa" }).click()
     await inheritDialog.getByLabel("Motivo del ajuste").fill("Validación E2E de retorno completo a la herencia global.")
     await inheritDialog.getByRole("button", { name: "Guardar ajuste" }).click()
 
     await expect(inheritDialog).not.toBeVisible()
-    await expect(row.getByText("Heredado")).toBeVisible()
+    await expect(row.getByText("Sin ajustes")).toBeVisible()
   })
 
   test("excluye la actividad para una faena y permite volver a incluirla", async ({ page }) => {
@@ -60,7 +60,7 @@ test.describe.serial("PDTP anual — ajustes, Base y retiro", () => {
     await includeDialog.getByLabel("Excluir de esta faena").uncheck()
     await includeDialog.getByLabel("Motivo del ajuste").fill("La actividad vuelve a heredar la aplicabilidad general del programa.")
     await includeDialog.getByRole("button", { name: "Guardar ajuste" }).click()
-    await expect(row.getByText("Heredado")).toBeVisible()
+    await expect(row.getByText("Sin ajustes")).toBeVisible()
   })
 
   test("muestra la comparación contra la revisión Base 2026", async ({ page }) => {

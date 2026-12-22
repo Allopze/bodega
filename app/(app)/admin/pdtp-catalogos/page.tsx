@@ -29,11 +29,12 @@ export default async function PdtpCatalogsPage() {
   // Un programa se nombra por su título; el identificador interno nunca se muestra. Un título vacío
   // (hay programas creados sin él) cae a «PDTP {año}».
   const programTitle = (program: { title: string | null; year: number }) => program.title?.trim() || `PDTP ${program.year}`
+  const editableProgramIds = new Set(programs.filter((program) => program.editable).map((program) => program.id))
 
   return (
     <PdtpCatalogView
       actionProps={{
-        programs: programs.map((p) => ({ id: p.id, year: p.year, version: p.version, status: p.status, title: programTitle(p) })),
+        programs: programs.map((p) => ({ id: p.id, year: p.year, version: p.version, status: p.status, title: programTitle(p), editable: p.editable })),
         roleOptions,
         roleLabels,
         canManagePrograms,
@@ -82,8 +83,10 @@ export default async function PdtpCatalogsPage() {
           area: s.area,
           defaultScopeRoles: Array.isArray(s.defaultScopeRoles) ? s.defaultScopeRoles as string[] : [],
           isActive: s.isActive,
+          locked: !!s.programId && !editableProgramIds.has(s.programId),
         })),
         programs: programs.map((p) => ({
+          editable: p.editable,
           id: p.id,
           year: p.year,
           version: p.version,
@@ -91,7 +94,7 @@ export default async function PdtpCatalogsPage() {
           title: programTitle(p),
           href: `/prevencion/pdtp/${encodeURIComponent(p.id)}`,
         })),
-        draftPrograms: programs.filter((p) => p.status === "draft").map((p) => ({
+        draftPrograms: programs.filter((p) => p.status === "draft" && p.editable).map((p) => ({
           id: p.id,
           year: p.year,
           version: p.version,

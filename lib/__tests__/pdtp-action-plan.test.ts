@@ -157,6 +157,8 @@ describe("pdtp action plan lifecycle", () => {
     // La evidencia sigue colgando de su entrada, no se pierde al desagregar.
     expect(followups.some((f) => f.evidenciaPhotos.length > 0)).toBe(true)
     expect(followups.some((f) => f.observacion === "Control implementado con evidencia")).toBe(true)
+    // La primera entrada de la bitácora se lee sin siglas del sistema.
+    expect(followups.at(-1)!.observacion).toBe("Acción creada")
   })
 
   it("reopenActionPlanItem exige un motivo y solo reabre acciones verificadas", async () => {
@@ -171,6 +173,19 @@ describe("pdtp action plan lifecycle", () => {
     const reopened = await reopenActionPlanItem(item.id, "u1", "La acción no fue efectiva")
     expect(reopened.estado).toBe("reabierto")
     expect(reopened.verifiedByUserId).toBeNull()
+  })
+
+  it("«abiertas» trae todo lo que falta completar, en cualquier estado: es lo que cuenta el panel", async () => {
+    const { listActionsByProgram } = await import("@/lib/services/pdtp/action-plan")
+    const { addFollowup } = await import("@/lib/services/pdtp/followups")
+    const pending = await createManualAction()
+    const inProgress = await createManualAction()
+    await addFollowup({ actionPlanItemId: inProgress.id, estadoNuevo: "en_proceso", observacion: "Iniciada" }, "u1")
+    const completed = await createManualAction()
+    await completeActionForVerification(completed.id)
+
+    const ids = (await listActionsByProgram("prog-1", "all", { estado: "abiertas" })).map((row) => row.id)
+    expect([...ids].sort()).toEqual([pending.id, inProgress.id].sort())
   })
 
   it("listVencidas incluye acciones en_proceso vencidas y respeta el filtro por programId (regresión)", async () => {

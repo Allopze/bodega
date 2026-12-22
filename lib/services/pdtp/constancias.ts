@@ -39,6 +39,10 @@ export type PdtpConstanciaDebt = {
   dueWeek: number
   status: "pending" | "overdue"
   overdueMonths: number
+  /** Meses enviados que todavía esperan aprobación: saldan la deuda, pero hay que decirlo. */
+  inReviewMonths: number[]
+  /** Meses rechazados, con el motivo de quien revisó. */
+  rejected: Array<{ month: number; reason: string | null }>
 }
 
 export type PdtpConstanciaView = {
@@ -130,6 +134,12 @@ async function programConstanciaDebts(program: ProgramRow, scope: WorksiteScope,
       const unpaidMonths = plannedMonths.filter((month) => !paidMonths.has(month)).sort((a, b) => a - b)
       const dueMonth = unpaidMonths[0]
       if (dueMonth === undefined) continue
+      const ownRows = executionRows
+        .filter((row) => row.activityId === activityId && plannedMonths.includes(row.month))
+        .sort((a, b) => a.month - b.month || a.week - b.week)
+      const inReviewMonths = [...new Set(ownRows.filter((row) => row.status === "submitted").map((row) => row.month))]
+      const rejected = [...new Map(ownRows.filter((row) => row.status === "rejected")
+        .map((row) => [row.month, { month: row.month, reason: row.rejectionReason }])).values()]
       // La semana más baja planificada para `dueMonth`: si el mes tiene más de
       // una celda planificada (raro en constancia, pero posible), se declara
       // sobre la primera — la misma que el badge de /pendientes considera
@@ -152,6 +162,8 @@ async function programConstanciaDebts(program: ProgramRow, scope: WorksiteScope,
         dueWeek,
         status: yearIsOver || dueMonth < throughMonth ? "overdue" : "pending",
         overdueMonths: unpaidMonths.filter((month) => yearIsOver || month < throughMonth).length,
+        inReviewMonths,
+        rejected,
       })
     }
   }

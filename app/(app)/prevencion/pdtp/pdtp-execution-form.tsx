@@ -91,9 +91,9 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
   // La más cercana: antes de la activación, la primera; después del retiro, la última.
   const nearestWeek = initialWeekCandidate < (initialWeeks[0] ?? 1) ? initialWeeks[0] : initialWeeks.at(-1)
   const [selectedMonth, setSelectedMonth] = React.useState(String(initialMonth))
-  const [selectedWeek, setSelectedWeek] = React.useState(String(
-    initialWeeks.includes(initialWeekCandidate) ? initialWeekCandidate : nearestWeek ?? 1,
-  ))
+  const initialWeekValue = String(initialWeeks.includes(initialWeekCandidate) ? initialWeekCandidate : nearestWeek ?? 1)
+  const [selectedWeek, setSelectedWeek] = React.useState(initialWeekValue)
+  const [isZero, setIsZero] = React.useState(false)
   const [state, formAction, pending] = useFormAction<FormActionState>(
     async (_prev, formData) => {
       const { toast } = await import("@/lib/toast")
@@ -158,7 +158,14 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
     : "Adjunta una foto o un PDF: sin un archivo la actividad no se puede declarar realizada."
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    // Sigue montado tras guardar: cada apertura parte de la semana pendiente de ahora.
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) { setSelectedMonth(String(initialMonth)); setSelectedWeek(initialWeekValue); setIsZero(false) }
+        setOpen(next)
+      }}
+    >
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="secondary">
           <PencilSimple size={13} className="mr-1" />
@@ -246,12 +253,19 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
                 max="100000"
                 step="0.25"
                 defaultValue="1"
+                onChange={(event) => setIsZero(event.target.value !== "" && Number(event.target.value) === 0)}
                 aria-label="Cantidad"
                 className="h-9 rounded-md border border-[var(--color-border-control)] bg-[var(--color-surface)] px-2 text-sm text-[var(--color-text)]"
                 aria-invalid={!!state.fieldErrors?.executedQuantity}
               />
             </Field>
           </div>
+
+          {isZero && (
+            <p role="status" className="rounded-md bg-[var(--color-warning-tint)] px-3 py-2 text-xs text-[var(--color-warning-ink)]">
+              Con 0 no suma cumplimiento. Si no se hizo, declárala como desvío en vez de registrarla.
+            </p>
+          )}
 
           {evidenceRequirement && (
             <p className="rounded-md bg-[var(--color-surface-2)] px-3 py-2 text-xs text-[var(--color-text-muted)]">

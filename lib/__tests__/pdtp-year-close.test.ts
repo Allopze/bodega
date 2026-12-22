@@ -86,6 +86,16 @@ async function signEvaluation(programId: string) {
   })
 }
 
+/** Sin actividades vigentes no hay nada que evaluar: la firma exige al menos una. */
+async function addActivity(programId: string) {
+  const now = new Date().toISOString()
+  await inMemoryDb.insert(schema.pdtpActivities).values({
+    id: `${programId}-act`, programId, n: 1, activity: "Actividad del año", program: "Prevención",
+    responsibleSlugs: ["prevencionista"], responsibleDisplay: "Prevencionista", sourceSheetRow: 1,
+    createdAt: now, updatedAt: now,
+  })
+}
+
 const ALL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
 beforeEach(async () => {
@@ -373,6 +383,7 @@ describe("evaluación anual: guardar y firmar (PRG-05)", () => {
   it("guarda un borrador con los indicadores congelados y lo firma; la firma habilita el cierre", async () => {
     const { savePdtpAnnualEvaluation, signPdtpAnnualEvaluation } = await import("@/lib/services/pdtp/annual-evaluation")
     await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await addActivity(`pdtp-${YEAR}-v1`)
     await addMember(`pdtp-${YEAR}-v1`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
     await closeMonths(`pdtp-${YEAR}-v1`, WS_A, ALL_MONTHS)
     at(`${YEAR + 1}-01-20T15:00:00.000Z`)
@@ -393,12 +404,33 @@ describe("evaluación anual: guardar y firmar (PRG-05)", () => {
   it("una evaluación firmada no se modifica, y no se firma sin guardar", async () => {
     const { savePdtpAnnualEvaluation, signPdtpAnnualEvaluation } = await import("@/lib/services/pdtp/annual-evaluation")
     await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await addActivity(`pdtp-${YEAR}-v1`)
     await addMember(`pdtp-${YEAR}-v1`, WS_A, `${YEAR}-01-01T12:00:00.000Z`)
 
     await expect(signPdtpAnnualEvaluation({ programId: `pdtp-${YEAR}-v1` }, USER_ID, "all")).rejects.toThrow(/Guarda la evaluación/)
     await savePdtpAnnualEvaluation(draft(`pdtp-${YEAR}-v1`), USER_ID, "all")
     await signPdtpAnnualEvaluation({ programId: `pdtp-${YEAR}-v1` }, USER_ID, "all")
     await expect(savePdtpAnnualEvaluation(draft(`pdtp-${YEAR}-v1`), USER_ID, "all")).rejects.toThrow(/ya está firmada/)
+  })
+
+  it("con todas sus actividades retiradas sí se firma: si no, el año no se podría cerrar", async () => {
+    const { savePdtpAnnualEvaluation, signPdtpAnnualEvaluation } = await import("@/lib/services/pdtp/annual-evaluation")
+    await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await addActivity(`pdtp-${YEAR}-v1`)
+    await inMemoryDb.update(schema.pdtpActivities).set({
+      status: "retired", retiredReason: "Reemplazada por otra actividad.", retiredEffectiveFrom: `${YEAR}-06-01`, retiredAt: `${YEAR}-06-01T12:00:00.000Z`,
+    })
+      .where(eq(schema.pdtpActivities.programId, `pdtp-${YEAR}-v1`))
+    await savePdtpAnnualEvaluation(draft(`pdtp-${YEAR}-v1`), USER_ID, "all")
+    expect((await signPdtpAnnualEvaluation({ programId: `pdtp-${YEAR}-v1` }, USER_ID, "all")).signedAt).toBeTruthy()
+  })
+
+  it("no se firma un programa sin actividades: la firma no se puede deshacer", async () => {
+    const { savePdtpAnnualEvaluation, signPdtpAnnualEvaluation } = await import("@/lib/services/pdtp/annual-evaluation")
+    await seedVersion(1, "active", `${YEAR}-01-02T12:00:00.000Z`)
+    await savePdtpAnnualEvaluation(draft(`pdtp-${YEAR}-v1`), USER_ID, "all")
+    await expect(signPdtpAnnualEvaluation({ programId: `pdtp-${YEAR}-v1` }, USER_ID, "all"))
+      .rejects.toThrow(/no tiene actividades/)
   })
 
   it("las conclusiones muy cortas se rechazan", async () => {

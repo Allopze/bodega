@@ -26,6 +26,7 @@ import { ActivityReadinessWorkbench, type ReadinessInstrumentOption, type Readin
 import { READINESS_FORBIDDEN_JARGON } from "./readiness-copy"
 
 const TEMPLATE_OPEN = { kind: "open", href: "/prevencion/inspecciones/plantillas?estado=draft&q=INS-014", label: "Abrir la plantilla" } as const
+import { ResolveAction } from "./resolve-action"
 
 function option(over: Partial<ReadinessInstrumentOption> = {}): ReadinessInstrumentOption {
   return { kind: "Plantilla", code: "INS-014", state: "En borrador", resolution: TEMPLATE_OPEN, ...over }
@@ -90,6 +91,11 @@ describe("ActivityReadinessWorkbench", () => {
     expect(labels).toHaveLength(2)
     expect(new Set(labels).size).toBe(labels.length)
     expect(labels[0]).toContain("N°37")
+  })
+
+  it("con dedo el verbo de la acción se ve sin tener que posar el cursor", () => {
+    render(<ResolveAction resolution={{ kind: "open", href: "/x", label: "Abrir en el editor" }} activityLabel="N°1" />)
+    expect(screen.getByText("Abrir en el editor").className).toContain("pointer-coarse:opacity-100")
   })
 
   it("los chips cuentan por vista y escriben la vista en la URL", () => {

@@ -161,6 +161,16 @@ describe("anulación de una ejecución aprobada (PRV-12)", () => {
       .rejects.toThrow(/registro de origen/)
   })
 
+  it("la solicitud pendiente se puede consultar y dice el período en palabras", async () => {
+    const { requestPdtpExecutionAnnulment, hasPendingPdtpExecutionAnnulment, listPendingPdtpReviewRequests } = await import("@/lib/services/pdtp/review-requests")
+    const execution = await approvedExecution()
+    expect(await hasPendingPdtpExecutionAnnulment(execution.id)).toBe(false)
+    await requestPdtpExecutionAnnulment({ targetId: execution.id, reason: "La charla se registró en la faena equivocada." }, B, "all")
+    expect(await hasPendingPdtpExecutionAnnulment(execution.id)).toBe(true)
+    const [listed] = await listPendingPdtpReviewRequests("all")
+    expect(listed!.description).toContain("(Mar · semana 1)")
+  })
+
   it("sólo se anula lo aprobado", async () => {
     const { requestPdtpExecutionAnnulment } = await import("@/lib/services/pdtp/review-requests")
     const { markPdtpExecution } = await import("@/lib/services/pdtp/executions")

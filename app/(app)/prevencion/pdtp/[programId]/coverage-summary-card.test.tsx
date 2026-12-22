@@ -52,6 +52,16 @@ describe("CoverageSummaryCard", () => {
       .toBe("/prevencion/pdtp/pdtp-2026/habilitacion")
   })
 
+  it("a quien no administra el programa le ofrece mirar, no resolver", () => {
+    render(<CoverageSummaryCard
+      report={report({ groups: [{ status: "instrument_required", blocks: false, issues: [issue(24, "instrument_required")] }] })}
+      programId="pdtp-2026"
+      canResolve={false}
+    />)
+    expect(screen.getByRole("link", { name: /Ver qué falta/ })).toHaveAttribute("href", "/prevencion/pdtp/pdtp-2026/habilitacion")
+    expect(screen.queryByText(/Resolver lo que falta|la vinculas/)).toBeNull()
+  })
+
   it("sólo se desglosan los buckets que traen algo", () => {
     render(<CoverageSummaryCard
       report={report({

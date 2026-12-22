@@ -196,7 +196,7 @@ test.describe.serial("PDTP — evidencia con aprobación", () => {
     expect(scriptSrc).not.toContain("unsafe-inline")
 
     await page.getByRole("button", { name: `Rechazar ejecución Jun semana ${WEEK}` }).click()
-    await page.getByPlaceholder(/^Motivo del rechazo/).fill(REJECTION)
+    await page.getByLabel("Motivo del rechazo").fill(REJECTION)
     await page.getByRole("button", { name: "Rechazar y devolver" }).click()
     await expect(page.locator("[data-sonner-toast]").getByText(/rechazada/i)).toBeVisible()
     await expect.poll(async () => (await executionRow())?.status).toBe("rejected")
