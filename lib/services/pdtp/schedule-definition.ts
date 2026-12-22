@@ -32,6 +32,16 @@ export type PdtpScheduleDefinition =
   | { version: 1; kind: "on_demand"; dueValue: number; dueUnit: "hour" | "day" }
   | { version: 1; kind: "legacy_grid" }
 
+/**
+ * El plan de la actividad son fechas (una o repetidas), no semanas de la
+ * grilla. Las de evento y a demanda también tienen calendario propio, pero no
+ * traen fechas.
+ */
+export function pdtpHasOwnDates(definition: unknown): boolean {
+  const kind = definition && typeof definition === "object" ? (definition as { kind?: unknown }).kind : null
+  return kind === "one_time" || kind === "recurring"
+}
+
 export type PdtpIsoWeek = { isoWeekYear: number; isoWeek: number }
 
 export type PdtpScheduledOccurrence = PdtpIsoWeek & {

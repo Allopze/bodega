@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as React from "react"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { PdtpSheetTable } from "./pdtp-sheet-table"
@@ -9,6 +10,8 @@ import type { PdtpPeriod } from "@/lib/services/pdtp/period"
 vi.mock("./actions", () => ({
   markPdtpExecutionFormAction: vi.fn(),
   approvePdtpExecutionAction: vi.fn(),
+  // Las fechas se piden al abrir «Declarar desvío»; acá sólo importa qué se ofrece.
+  listPdtpScheduledOutcomeDatesAction: vi.fn(() => new Promise(() => {})),
 }))
 
 const routerReplace = vi.hoisted(() => vi.fn())
@@ -244,26 +247,67 @@ describe("PdtpSheetTable — weekly filter", () => {
     expect(row.getByText("Cada mes")).toBeInTheDocument()
   })
 
-  it("en la semana ofrece sólo lo que sirve para una fecha propia: registrar y declarar «No realizada»", () => {
+  describe("una actividad con fechas propias", () => {
     const own = {
       ...makeActivity("act-own", "9", "Revisar botiquines", withPlanned(7, 1), ZERO12),
       scheduleDefinition: { version: 1, kind: "recurring", startDate: "2026-01-01", endDate: "2026-12-31", every: 1, unit: "month", dayOfMonth: 10 },
     } as unknown as PdtpSheetView["activities"][number]
     const grid = makeActivity("act-grid", "10", "Charla semanal", withPlanned(7, 1), ZERO12)
-    render(<PdtpSheetTable view={makeView([own, grid])} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute canManageProgram worksiteId="ws-1" />)
+    const rowOf = (name: string) => within(screen.getByText(name).closest("tr")!)
+    const kinds = () => screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))
+    const renderTable = (viewMode: "semana" | "anual", props: Partial<React.ComponentProps<typeof PdtpSheetTable>> = {}) => render(
+      <PdtpSheetTable view={makeView([own, grid])} viewMode={viewMode} currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" worksiteId="ws-1" {...props} />,
+    )
+    const BOTH = { canDeclareNotApplicable: true, canCancel: true }
 
-    const ownRow = within(screen.getByText("Revisar botiquines").closest("tr")!)
-    const gridRow = within(screen.getByText("Charla semanal").closest("tr")!)
-    expect(ownRow.getByRole("button", { name: /Registrar/ })).toBeInTheDocument()
-    expect(ownRow.queryByRole("button", { name: "Fijar meta por faena" })).toBeNull()
-    expect(gridRow.getByRole("button", { name: "Fijar meta por faena" })).toBeInTheDocument()
+    it.each(["semana", "anual"] as const)("no ofrece «Fijar meta por faena», que se sumaría a las fechas (vista %s)", (viewMode) => {
+      renderTable(viewMode, { canExecute: true, canManageProgram: true })
+      expect(rowOf("Revisar botiquines").getByRole("button", { name: /Registrar/ })).toBeInTheDocument()
+      expect(rowOf("Revisar botiquines").queryByRole("button", { name: "Fijar meta por faena" })).toBeNull()
+      expect(rowOf("Charla semanal").getByRole("button", { name: "Fijar meta por faena" })).toBeInTheDocument()
+    })
 
-    fireEvent.click(ownRow.getByRole("button", { name: /Declarar desvío/ }))
-    expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))).toEqual(["No realizada"])
-    cleanup()
-    render(<PdtpSheetTable view={makeView([grid])} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute canManageProgram worksiteId="ws-1" />)
-    fireEvent.click(screen.getByRole("button", { name: /Declarar desvío/ }))
-    expect(screen.getAllByRole("radio")).toHaveLength(3)
+    it("en la semana, «Declarar desvío» trabaja sobre la fecha; en la grilla, sobre la semana", () => {
+      const permissions = { canExecute: true, canManageProgram: true, occurrencePermissions: BOTH }
+      renderTable("semana", permissions)
+      fireEvent.click(rowOf("Revisar botiquines").getByRole("button", { name: /Declarar desvío/ }))
+      expect(kinds()).toEqual(["No realizada", "No aplica", "Cancelar la fecha"])
+      cleanup()
+      renderTable("semana", permissions)
+      fireEvent.click(rowOf("Charla semanal").getByRole("button", { name: /Declarar desvío/ }))
+      expect(kinds()).toEqual(["No realizada", "No aplica", "Reprogramada"])
+      cleanup()
+      // Sin esos permisos queda lo de quien ejecuta.
+      renderTable("semana", { canExecute: true, canManageProgram: true })
+      fireEvent.click(rowOf("Revisar botiquines").getByRole("button", { name: /Declarar desvío/ }))
+      expect(kinds()).toEqual(["No realizada"])
+    })
+
+    it("en la vista anual se puede quitar una fecha futura, y sólo en estas filas", () => {
+      renderTable("anual", { occurrencePermissions: { canDeclareNotApplicable: false, canCancel: true } })
+      expect(rowOf("Charla semanal").queryByRole("button", { name: /Declarar desvío/ })).toBeNull()
+      fireEvent.click(rowOf("Revisar botiquines").getByRole("button", { name: /Declarar desvío/ }))
+      expect(kinds()).toEqual(["Cancelar la fecha"])
+    })
+
+    it("lo pedido se lee en la fila: en revisión siempre, lo aprobado en su mes", () => {
+      const request = { requestId: "r1", scheduledFor: "2026-10-10", outcome: "cancelled" as const, status: "pending_review" as const, reason: "Quedó duplicada.", isOwn: false }
+      const occurrenceOutcomes = { "act-own": [
+        request,
+        { ...request, requestId: "r2", scheduledFor: "2026-07-10", outcome: "not_applicable" as const, status: "approved" as const, reason: "Faena detenida en julio." },
+        { ...request, requestId: "r3", scheduledFor: "2026-03-10", outcome: "not_applicable" as const, status: "approved" as const, reason: "Faena detenida en marzo." },
+      ] }
+      renderTable("semana", { occurrenceOutcomes })
+      expect(rowOf("Revisar botiquines").getByText("Quedó duplicada.")).toBeInTheDocument()
+      expect(rowOf("Revisar botiquines").getByText("Faena detenida en julio.")).toBeInTheDocument()
+      expect(screen.queryByText("Faena detenida en marzo.")).toBeNull()
+      cleanup()
+      renderTable("anual", { occurrenceOutcomes })
+      expect(rowOf("Revisar botiquines").getByText("Quedó duplicada.")).toBeInTheDocument()
+      expect(screen.queryByText("Faena detenida en julio.")).toBeNull()
+      expect(rowOf("Revisar botiquines").getAllByLabelText("Desvíos declarados en el mes: 1").map((mark) => mark.getAttribute("title")))
+        .toContain("No aplica · 10-07-2026: Faena detenida en julio.")
+    })
   })
 
   it("en una meta de personas dice cuántas van, sin darlas por ejecutadas", () => {

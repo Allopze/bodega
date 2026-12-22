@@ -23,7 +23,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 const recordPdtpDeviationAction = vi.fn(async (_formData: FormData) => ({ ok: true }))
 const withdrawPdtpDeviationAction = vi.fn(async (_formData: FormData) => ({ ok: true }))
 
+const recordOutcomeAction = vi.fn(async (_input: unknown): Promise<{ ok: boolean; message?: string }> => ({ ok: true }))
+const withdrawOutcomeAction = vi.fn(async (_formData: FormData) => ({ ok: true }))
+const listDatesAction = vi.fn()
+
 vi.mock("./actions", () => ({
+  recordPdtpScheduledInstanceOutcomeAction: (input: unknown) => recordOutcomeAction(input),
+  withdrawPdtpScheduledInstanceOutcomeAction: (fd: FormData) => withdrawOutcomeAction(fd),
+  listPdtpScheduledOutcomeDatesAction: (...args: unknown[]) => listDatesAction(...args),
   recordPdtpDeviationAction: (fd: FormData) => recordPdtpDeviationAction(fd),
   withdrawPdtpDeviationAction: (fd: FormData) => withdrawPdtpDeviationAction(fd),
 }))
@@ -39,6 +46,15 @@ afterEach(cleanup)
 beforeEach(() => {
   recordPdtpDeviationAction.mockClear()
   withdrawPdtpDeviationAction.mockClear()
+  recordOutcomeAction.mockClear()
+  withdrawOutcomeAction.mockClear()
+  toastSuccess.mockClear()
+  listDatesAction.mockReset()
+  listDatesAction.mockResolvedValue({ ok: true, dates: [
+    { instanceId: "inst-feb", scheduledFor: "2026-02-10", isFuture: false },
+    { instanceId: "inst-mar", scheduledFor: "2026-03-10", isFuture: false },
+    { instanceId: "inst-abr", scheduledFor: "2026-04-10", isFuture: true },
+  ] })
 })
 
 function renderForm(overrides: Partial<React.ComponentProps<typeof PdtpDeviationForm>> = {}) {
@@ -119,6 +135,21 @@ describe("PdtpDeviationForm", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(expect.stringMatching(/revisión/)))
   })
 
+  it("si el servidor rechaza, el tipo y el motivo siguen puestos y el reintento declara lo mismo", async () => {
+    recordPdtpDeviationAction.mockResolvedValueOnce({ ok: false, message: "El mes está cerrado para esta faena." } as never)
+    renderForm()
+    openDialog()
+    fireEvent.click(await screen.findByLabelText("No aplica"))
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "La faena estuvo detenida por mantención." } })
+    fireEvent.click(screen.getByRole("button", { name: /Registrar desvío/ }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(/está cerrado/)
+    expect(screen.getByLabelText("No aplica")).toBeChecked()
+    fireEvent.click(screen.getByRole("button", { name: /Registrar desvío/ }))
+    await waitFor(() => expect(recordPdtpDeviationAction).toHaveBeenCalledTimes(2))
+    const retry = recordPdtpDeviationAction.mock.calls[1]![0]
+    expect([retry.get("kind"), retry.get("reason")]).toEqual(["not_applicable", "La faena estuvo detenida por mantención."])
+  })
+
   it("al reprogramar también viaja la celda de destino", async () => {
     renderForm()
     openDialog()
@@ -150,6 +181,85 @@ describe("PdtpDeviationForm", () => {
   it("sin ningún permiso no se ofrece el botón", () => {
     renderForm({ canDeclareNotPerformed: false, canManagePlanning: false })
     expect(screen.queryByRole("button", { name: /Declarar desvío/ })).not.toBeInTheDocument()
+  })
+})
+
+describe("PdtpDeviationForm sobre fechas propias (F131)", () => {
+  const onDates = { canDeclareNotPerformed: false, canManagePlanning: true, occurrence: { canDeclareNotApplicable: true, canCancel: true } }
+  const writeReason = (value: string) => fireEvent.change(screen.getByLabelText("Motivo"), { target: { value } })
+  const options = () => screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))
+
+  it("ofrece «No aplica» y «Cancelar la fecha», nunca reprogramar, y pide las fechas sólo al abrir", async () => {
+    renderForm({ ...onDates, canDeclareNotPerformed: true })
+    expect(listDatesAction).not.toHaveBeenCalled()
+    openDialog()
+    expect(options()).toEqual(["No realizada", "No aplica", "Cancelar la fecha"])
+    await waitFor(() => expect(listDatesAction).toHaveBeenCalledWith("act-1", "ws-1"))
+  })
+
+  it("«No aplica» parte en la fecha de la semana que se mira y viaja con su ocurrencia y el motivo", async () => {
+    renderForm(onDates)
+    openDialog()
+    expect(await screen.findByRole("combobox", { name: "Fecha" })).toHaveTextContent("10-03-2026")
+    expect(screen.queryByLabelText("Mes")).toBeNull()
+    writeReason("La faena estuvo detenida por mantención mayor.")
+    fireEvent.click(screen.getByRole("button", { name: "Enviar a revisión" }))
+    await waitFor(() => expect(recordOutcomeAction).toHaveBeenCalledWith({
+      instanceId: "inst-mar", action: "not_applicable", reason: "La faena estuvo detenida por mantención mayor.",
+    }))
+    expect(recordPdtpDeviationAction).not.toHaveBeenCalled()
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(expect.stringMatching(/revisión.*no cambia/)))
+  })
+
+  it("cancelar admite una fecha futura; «No aplica» no la ofrece", async () => {
+    listDatesAction.mockResolvedValue({ ok: true, dates: [{ instanceId: "inst-abr", scheduledFor: "2026-04-10", isFuture: true }] })
+    renderForm(onDates)
+    openDialog()
+    expect(await screen.findByText(/elige «Cancelar la fecha»/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Enviar a revisión" })).toBeDisabled()
+
+    fireEvent.click(screen.getByLabelText("Cancelar la fecha"))
+    expect(await screen.findByRole("combobox", { name: "Fecha" })).toHaveTextContent("10-04-2026")
+    writeReason("Quedó duplicada con la revisión de la mutual.")
+    fireEvent.click(screen.getByRole("button", { name: "Enviar a revisión" }))
+    await waitFor(() => expect(recordOutcomeAction).toHaveBeenCalledWith(expect.objectContaining({ instanceId: "inst-abr", action: "cancel" })))
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(expect.stringMatching(/^Cancelación enviada a revisión/)))
+  })
+
+  it("con varias fechas y ninguna de esta semana, no elige por la persona", async () => {
+    renderForm({ ...onDates, defaultMonth: 1 })
+    openDialog()
+    expect(await screen.findByRole("combobox", { name: "Fecha" })).toHaveTextContent("Elige la fecha")
+    expect(screen.getByRole("button", { name: "Enviar a revisión" })).toBeDisabled()
+  })
+
+  it("si el servidor la rechaza, conserva lo escrito y lo elegido", async () => {
+    recordOutcomeAction.mockResolvedValueOnce({ ok: false, message: "El mes de marzo de 2026 está cerrado para esta faena." })
+    renderForm({ ...onDates, canDeclareNotPerformed: true })
+    openDialog()
+    fireEvent.click(screen.getByLabelText("Cancelar la fecha"))
+    await screen.findByRole("combobox", { name: "Fecha" })
+    writeReason("Quedó duplicada con la revisión de la mutual.")
+    fireEvent.click(screen.getByRole("button", { name: "Enviar a revisión" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(/está cerrado/)
+    expect(screen.getByLabelText("Motivo")).toHaveValue("Quedó duplicada con la revisión de la mutual.")
+    expect(screen.getByLabelText("Cancelar la fecha")).toBeChecked()
+  })
+
+  it("si las fechas no cargan, lo dice y no deja enviar", async () => {
+    listDatesAction.mockRejectedValue(new TypeError("Failed to fetch"))
+    renderForm(onDates)
+    openDialog()
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Revisa la señal/)
+    expect(screen.getByRole("button", { name: "Enviar a revisión" })).toBeDisabled()
+  })
+
+  it("sin permiso sobre las fechas queda sólo «No realizada», y no las consulta", async () => {
+    renderForm({ canManagePlanning: true, occurrence: { canDeclareNotApplicable: false, canCancel: false } })
+    openDialog()
+    expect(options()).toEqual(["No realizada"])
+    expect(screen.getByLabelText("Mes")).toBeInTheDocument()
+    expect(listDatesAction).not.toHaveBeenCalled()
   })
 })
 
@@ -202,6 +312,24 @@ describe("PdtpDeviationList", () => {
     render(<PdtpDeviationList deviations={[{ ...deviations[0]!, id: "dev-na", kind: "not_applicable", status: "pending_review" }]} canWithdraw />)
     expect(screen.getByText("En revisión")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Retirar" })).toBeInTheDocument()
+  })
+
+  it("muestra lo pedido sobre una fecha, y sólo quien lo pidió puede retirarlo", async () => {
+    const own = { requestId: "req-1", scheduledFor: "2026-04-10", outcome: "cancelled" as const, status: "pending_review" as const, reason: "Quedó duplicada.", isOwn: true }
+    render(<PdtpDeviationList deviations={[]} canWithdraw occurrences={[
+      own,
+      { ...own, requestId: "req-2", scheduledFor: "2026-05-11", isOwn: false },
+      { ...own, requestId: "req-3", scheduledFor: "2026-06-10", outcome: "not_applicable", status: "approved" },
+    ]} />)
+    expect(screen.getAllByText("Cancelación")).toHaveLength(2)
+    expect(screen.getAllByText("En revisión")).toHaveLength(2)
+    expect(screen.getByText("10-06-2026")).toBeInTheDocument()
+    expect(screen.getAllByRole("button")).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole("button", { name: "Retirar la solicitud del 10-04-2026" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Retirar solicitud" }))
+    await waitFor(() => expect(withdrawOutcomeAction).toHaveBeenCalledTimes(1))
+    expect(withdrawOutcomeAction.mock.calls[0]![0].get("requestId")).toBe("req-1")
   })
 
   it("sin desvíos no dibuja nada", () => {

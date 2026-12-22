@@ -33,7 +33,7 @@ import { hasPdtpOwnCalendar } from "./activities"
 import { effectiveApprovedExecutionsByCell, loadPdtpCoverageGoals, pdtpChileDay, type PdtpCoverageGoal } from "./compliance"
 import { pdtpPeriodFromChileDate } from "./period"
 import { isPdtpActivityEffectiveAt } from "./retirement"
-import { expandPdtpScheduleDefinition, type PdtpScheduleDefinition } from "./schedule-definition"
+import { expandPdtpScheduleDefinition, pdtpHasOwnDates, type PdtpScheduleDefinition } from "./schedule-definition"
 import { pdtpScheduledInstanceCountsAsExecuted } from "./scheduled-compliance"
 import { programRange } from "./scheduled-instances"
 
@@ -54,12 +54,6 @@ type OwnDateActivity = Pick<typeof pdtpActivities.$inferSelect, "id" | "status" 
   scheduleDefinition: unknown
 }
 type OwnDateInstance = { scheduledFor: string; status: string; plannedQuantity: number; linkedExecutionStatus: string | null }
-
-/** La definición fija fechas. Las de evento y a demanda también son calendario propio, pero no las traen. */
-function hasOwnDates(definition: unknown): boolean {
-  const kind = hasPdtpOwnCalendar(definition) ? (definition as { kind?: unknown }).kind : null
-  return kind === "one_time" || kind === "recurring"
-}
 
 export function buildPdtpOwnDateCells(input: {
   program: OwnDateProgram
@@ -111,7 +105,7 @@ export function buildPdtpOwnDateCells(input: {
   }
   // Una fecha con ocurrencia ya se decidió arriba, aunque haya sido «no aplica».
   const known = new Set(instances.map((instance) => instance.scheduledFor))
-  const plannedDates = hasOwnDates(activity.scheduleDefinition)
+  const plannedDates = pdtpHasOwnDates(activity.scheduleDefinition)
     ? expandPdtpScheduleDefinition(activity.scheduleDefinition as PdtpScheduleDefinition, programRange(program))
     : []
   for (const occurrence of plannedDates) {
@@ -191,7 +185,7 @@ export async function loadPdtpOwnDateCells(input: {
   const activityIds = candidates.map((activity) => activity.id)
   const worksiteIds = input.worksites.flatMap((entry) => entry.worksiteId === null ? [] : [entry.worksiteId])
   const coverageIds = candidates
-    .filter((activity) => activity.indicatorMode === "coverage" && hasOwnDates(activity.scheduleDefinition))
+    .filter((activity) => activity.indicatorMode === "coverage" && pdtpHasOwnDates(activity.scheduleDefinition))
     .map((activity) => activity.id)
   const [instances, goals] = worksiteIds.length === 0
     ? [[], new Map<string, PdtpCoverageGoal>()] as const
@@ -226,7 +220,7 @@ export async function loadPdtpOwnDateCells(input: {
       const key = keyOf(activity.id, worksiteId)
       if (excludedActivityIds.has(activity.id)) continue
       // Por evento o a demanda y sin ocurrencias: no hay nada que llevar a la grilla.
-      if (!hasOwnDates(activity.scheduleDefinition) && !instancesByKey.has(key)) continue
+      if (!pdtpHasOwnDates(activity.scheduleDefinition) && !instancesByKey.has(key)) continue
       byActivity.set(activity.id, buildPdtpOwnDateCells({
         program,
         activity,

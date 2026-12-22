@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { ZodError } from "zod"
-import { guardAuth, guardPermission } from "@/lib/auth/can"
+import { guardAnyPermission, guardAuth, guardPermission } from "@/lib/auth/can"
 import type { Permission } from "@/modules/permissions"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { pdtpRegistrationActorFromSession } from "@/lib/auth/pdtp-registration"
@@ -24,6 +24,11 @@ import {
   reviewPdtpScheduledInstanceOutcome,
   withdrawPdtpScheduledInstanceOutcomeRequest,
 } from "@/lib/services/pdtp/scheduled-outcome-review"
+import {
+  getPdtpScheduledInstanceWorksiteId,
+  listPdtpScheduledOutcomeDates,
+  type PdtpOutcomeDate,
+} from "@/lib/services/pdtp/scheduled-outcome-options"
 import type { WorksiteScope } from "@/lib/services/pdtp/helpers"
 
 function fail(error: unknown): ActionState {
@@ -78,6 +83,24 @@ function scopeOf(session: Parameters<typeof resolveWorksiteScope>[0]): WorksiteS
 }
 
 /**
+ * Las fechas de una actividad sobre las que se puede pedir «No aplica» o la
+ * cancelación. Se piden al abrir el formulario, no al pintar la planilla: una
+ * actividad semanal son 52 fechas y casi nadie abre el diálogo.
+ */
+export async function listPdtpScheduledOutcomeDatesAction(
+  activityId: string,
+  worksiteId: string,
+): Promise<{ ok: true; dates: PdtpOutcomeDate[] } | { ok: false; message: string }> {
+  const guard = await guardAnyPermission(["prevention:pdtp:override:manage", "prevention:pdtp:obligation:cancel"])
+  if (guard.error) return { ok: false, message: guard.error.message }
+  try {
+    return { ok: true, dates: await listPdtpScheduledOutcomeDates({ activityId, worksiteId }, scopeOf(guard.session)) }
+  } catch (error) {
+    return actionErrorResult(error, "No se pudieron cargar las fechas.")
+  }
+}
+
+/**
  * Registra envío, "no aplica" o cancelación de una ocurrencia (PREV-I08-c).
  * Completar no se ofrece: la ocurrencia se cumple al aprobar su ejecución en
  * el PDTP (D19). Se autentica antes de validar, como la acción de inicio.
@@ -91,19 +114,24 @@ export async function recordPdtpScheduledInstanceOutcomeAction(input: unknown): 
   if (guard.error) return guard.error
   try {
     const parsed = pdtpScheduledInstanceOutcomeSchema.parse(input)
-    const context = await getPdtpScheduledInstanceStartContext(parsed.instanceId)
-    if (!context) throw new Error("Instancia programada no encontrada.")
+    // Sólo enviar depende del formulario de destino. «No aplica» y cancelar se
+    // piden también sobre una actividad sin conector (la que se cumple con una
+    // constancia), que antes respondía «Instancia programada no encontrada».
+    const submitContext = parsed.action === "submit" ? await getPdtpScheduledInstanceStartContext(parsed.instanceId) : null
+    const worksiteId = parsed.action === "submit"
+      ? submitContext?.instance.worksiteId
+      : await getPdtpScheduledInstanceWorksiteId(parsed.instanceId)
+    if (!worksiteId) throw new Error("Instancia programada no encontrada.")
     const permission = parsed.action === "not_applicable"
       ? "prevention:pdtp:override:manage"
       : parsed.action === "cancel"
         ? "prevention:pdtp:obligation:cancel"
-        : context.connector.executePermission
+        : submitContext?.connector.executePermission
     if (!guard.session.user.permissions.includes(permission as Permission)) {
       return { ok: false, message: "No tienes permiso para registrar este resultado." }
     }
-    const resolvedScope = resolveWorksiteScope(guard.session)
-    const scope = resolvedScope.mode === "all" ? "all" as const : resolvedScope.mode === "none" ? [] : resolvedScope.ids
-    assertWorksiteAccess(context.instance.worksiteId, scope)
+    const scope = scopeOf(guard.session)
+    assertWorksiteAccess(worksiteId, scope)
     const updated = await recordPdtpScheduledInstanceOutcome({
       instanceId: parsed.instanceId,
       action: parsed.action,
@@ -114,9 +142,9 @@ export async function recordPdtpScheduledInstanceOutcomeAction(input: unknown): 
       actor: pdtpRegistrationActorFromSession(guard.session),
     })
     revalidatePath("/pendientes")
-    revalidatePath(`/prevencion/pdtp/${updated.programId}`)
+    // Toda la sección: se pide desde la ficha y desde Actividades, y aparece en Aprobaciones.
+    revalidatePath("/prevencion/pdtp", "layout")
     if (updated.outcomeRequestId) {
-      revalidatePath("/prevencion/pdtp/aprobaciones")
       return {
         ok: true,
         message: "Quedó en revisión: el cumplimiento no cambia hasta que otra persona con permiso de aprobación lo apruebe.",

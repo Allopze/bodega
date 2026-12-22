@@ -81,6 +81,7 @@ export {
 
 export {
   startPdtpScheduledInstanceAction,
+  listPdtpScheduledOutcomeDatesAction,
   recordPdtpScheduledInstanceOutcomeAction,
   reviewPdtpScheduledInstanceOutcomeAction,
   withdrawPdtpScheduledInstanceOutcomeAction,

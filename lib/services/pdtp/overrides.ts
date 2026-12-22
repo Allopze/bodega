@@ -22,6 +22,7 @@ import {
 import { nanoid } from "@/lib/id"
 import { addPdtpChangeLogEntry } from "./helpers"
 import { assertPdtpPeriodOpen } from "./period-guard"
+import { pdtpHasOwnDates } from "./schedule-definition"
 
 export type PdtpOverrideInput = {
   activityId: string
@@ -119,11 +120,16 @@ export async function setPdtpActivityOverride(
   scope?: string[] | "all",
 ): Promise<PdtpOverrideResult> {
   const [activity] = await db
-    .select({ programId: pdtpActivities.programId, n: pdtpActivities.n })
+    .select({ programId: pdtpActivities.programId, n: pdtpActivities.n, scheduleDefinition: pdtpActivities.scheduleDefinition })
     .from(pdtpActivities)
     .where(eq(pdtpActivities.id, input.activityId))
     .limit(1)
   if (!activity) throw new Error("Actividad PDTP no encontrada.")
+  // La meta vive en la grilla de semanas y se sumaría a las fechas en vez de
+  // reemplazarlas (F130). Borrar una que ya exista sigue permitido.
+  if (pdtpHasOwnDates(activity.scheduleDefinition)) {
+    throw new Error("Esta actividad se planifica con sus propias fechas: una meta por faena se sumaría a ellas. Para que una fecha no se exija en esta faena, usa «Declarar desvío».")
+  }
 
   const [program] = await db
     .select({ status: pdtpPrograms.status, year: pdtpPrograms.year, version: pdtpPrograms.version })

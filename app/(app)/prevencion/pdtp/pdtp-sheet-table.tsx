@@ -18,13 +18,14 @@ import { Pagination } from "@/components/ui/pagination"
 import { MetaBadge } from "@/components/states/state-badge"
 import { describePdtpWhen } from "@/lib/prevention/pdtp/activity-summary"
 import { pdtpTriggerEventLabel } from "@/lib/prevention/pdtp/creator-connectors"
-import type { PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
+import { pdtpHasOwnDates, type PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
+import type { PdtpOccurrenceOutcome } from "@/lib/services/pdtp/scheduled-outcome-options"
 import type { PdtpAggregateActivityWorksite, PdtpSheetView } from "@/lib/services/prevention-pdtp"
 import { isPdtpActivityZeroThisMonth, pdtpActivationPeriod, pdtpPeriodFromChileDate, pdtpSheetActivityStatus, type PdtpActivityStatusFilter, type PdtpPeriod, type PdtpSheetActivityStatus } from "@/lib/services/pdtp/period"
 import { PdtpExecutionForm } from "./pdtp-execution-form"
 import { PdtpApprovalButtons } from "./pdtp-approval-buttons"
 import { PdtpOverrideForm } from "./pdtp-override-form"
-import { PdtpDeviationForm, PdtpDeviationList } from "./pdtp-deviation-form"
+import { PdtpDeviationForm, PdtpDeviationList, type PdtpOccurrencePermissions } from "./pdtp-deviation-form"
 import { PdtpAssigneeChip, PdtpAssigneePicker } from "./pdtp-assignee-picker"
 import { PdtpEvidenceThumbs } from "./pdtp-evidence-thumbs"
 import {
@@ -42,8 +43,8 @@ import {
   usePdtpMonthWindow,
   type PdtpStatusCounts,
 } from "./pdtp-sheet-table-ui"
-import { pdtpDeviationKindLabel } from "@/lib/prevention/pdtp"
-import { countOf, MONTH_LABELS } from "@/lib/utils"
+import { pdtpDeviationKindLabel, pdtpOccurrenceOutcomeName } from "@/lib/prevention/pdtp"
+import { countOf, formatDate, MONTH_LABELS } from "@/lib/utils"
 
 /** Mes del período PDTP (1–12); etiqueta en `MONTH_LABELS[mes - 1]`. */
 const PDTP_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
@@ -80,14 +81,14 @@ function activityWhen(activity: PdtpSheetView["activities"][number]): string | n
 }
 
 /**
- * El plan de la fila son fechas, no semanas de la grilla. «No aplica»,
- * «Reprogramada» y «Fijar meta por faena» actúan sobre la grilla: las dos
- * primeras se rechazarían y la meta se sumaría a las fechas en vez de
- * reemplazarlas, así que la vista semanal no las ofrece.
+ * El plan de la fila son fechas, no semanas de la grilla. «Reprogramada» y
+ * «Fijar meta por faena» actúan sobre la grilla: la primera se rechazaría y la
+ * meta se sumaría a las fechas en vez de reemplazarlas, así que ninguna de las
+ * dos vistas las ofrece. En su lugar, «Declarar desvío» pide «No aplica» o la
+ * cancelación sobre una fecha.
  */
 function plansByOwnDates(activity: PdtpSheetView["activities"][number]): boolean {
-  const kind = (activity.scheduleDefinition as PdtpScheduleDefinition | null)?.kind
-  return kind === "one_time" || kind === "recurring"
+  return pdtpHasOwnDates(activity.scheduleDefinition)
 }
 
 function PdtpAggregateBreakdown({ summaries, worksiteNames, planViewMode, when = null, bare = false }: { summaries: PdtpAggregateActivityWorksite[]; worksiteNames: Record<string, string>; planViewMode: PdtpPlanViewMode; when?: string | null; bare?: boolean }) {
@@ -186,23 +187,28 @@ function registerCellFor(activity: SheetActivity, status: PdtpSheetActivityStatu
  * P bajó por un "no aplica" o se movió por una reprogramación se lee como un
  * número que cambió solo.
  */
-function PdtpDeviationMonthMark({ deviations }: { deviations: SheetDeviation[] }) {
-  if (deviations.length === 0) return null
-  const detail = deviations
-    .map((deviation) => {
+function PdtpDeviationMonthMark({ deviations, occurrences }: { deviations: SheetDeviation[]; occurrences: PdtpOccurrenceOutcome[] }) {
+  const total = deviations.length + occurrences.length
+  if (total === 0) return null
+  const detail = [
+    ...occurrences.map((occurrence) => {
+      const enRevision = occurrence.status === "pending_review" ? " (en revisión)" : ""
+      return `${pdtpOccurrenceOutcomeName(occurrence.outcome)}${enRevision} · ${formatDate(occurrence.scheduledFor)}: ${occurrence.reason}`
+    }),
+    ...deviations.map((deviation) => {
       const destino = deviation.targetMonth !== null && deviation.targetWeek !== null
         ? ` → ${MONTH_LABELS[deviation.targetMonth - 1]} sem ${deviation.targetWeek}`
         : ""
       // PREV-C07: un "No aplica" en revisión todavía no cambió el planificado.
       const enRevision = deviation.status === "pending_review" ? " (en revisión)" : ""
       return `${pdtpDeviationKindLabel(deviation.kind)}${enRevision} · sem ${deviation.week}${destino}: ${deviation.reason}`
-    })
-    .join("\n")
+    }),
+  ].join("\n")
   return (
     <span
       className="ml-1 cursor-help align-super text-2xs font-semibold text-[var(--color-signal-ink)]"
       title={detail}
-      aria-label={`Desvíos declarados en el mes: ${deviations.length}`}
+      aria-label={`Desvíos declarados en el mes: ${total}`}
     >
       ✱
     </span>
@@ -212,6 +218,11 @@ function PdtpDeviationMonthMark({ deviations }: { deviations: SheetDeviation[] }
 /** Desvíos de una actividad en un mes concreto. */
 function deviationsForMonth(activity: SheetActivity, month: number): SheetDeviation[] {
   return activity.deviations.filter((deviation) => deviation.month === month)
+}
+
+/** Lo pedido sobre las fechas de una actividad que caen en un mes. */
+function occurrencesForMonth(outcomes: PdtpOccurrenceOutcome[], month: number): PdtpOccurrenceOutcome[] {
+  return outcomes.filter((outcome) => pdtpPeriodFromChileDate(outcome.scheduledFor)?.month === month)
 }
 
 /** Motivos declarados de "no realizada" para un mes, para el tooltip del badge. */
@@ -259,8 +270,19 @@ type PdtpSheetTableProps = {
    * Esconde el botón; la frontera real es el servidor.
    */
   registrableActivityIds?: readonly string[]
+  /**
+   * F131: qué puede pedir esta persona sobre una fecha programada. Sin esto —o
+   * sin faena elegida— no se ofrece nada.
+   */
+  occurrencePermissions?: PdtpOccurrencePermissions
+  /** Lo ya pedido sobre fechas de la faena, por actividad (en revisión y aprobado). */
+  occurrenceOutcomes?: Record<string, PdtpOccurrenceOutcome[]>
 }
 
+const EMPTY_OCCURRENCE_OUTCOMES: Record<string, PdtpOccurrenceOutcome[]> = {}
+const EMPTY_OCCURRENCES: PdtpOccurrenceOutcome[] = []
+const EMPTY_DEVIATIONS: SheetDeviation[] = []
+const NO_OCCURRENCE_PERMISSIONS: PdtpOccurrencePermissions = { canDeclareNotApplicable: false, canCancel: false }
 const EMPTY_OBJECTIVES: ObjectiveSummary[] = []
 const EMPTY_ASSIGNEES_BY_ACTIVITY: Record<string, Array<{ userId: string; name: string }>> = {}
 const EMPTY_ASSIGNEE_LIST: Array<{ userId: string; name: string }> = []
@@ -284,8 +306,11 @@ export function PdtpSheetTable({
   assigneeFilterUserId,
   today = "",
   registrableActivityIds,
+  occurrencePermissions,
+  occurrenceOutcomes = EMPTY_OCCURRENCE_OUTCOMES,
 }: PdtpSheetTableProps) {
-  const canOperate = canExecute || canManageProgram || canManageAssignees
+  const canDecideDates = Boolean(occurrencePermissions?.canDeclareNotApplicable || occurrencePermissions?.canCancel)
+  const canOperate = canExecute || canManageProgram || canManageAssignees || canDecideDates
   const registrable = React.useMemo(() => registrableActivityIds ? new Set(registrableActivityIds) : null, [registrableActivityIds])
   const canRegister = (activityId: string) => canExecute && (registrable === null || registrable.has(activityId))
   const router = useRouter()
@@ -513,6 +538,7 @@ export function PdtpSheetTable({
                       const resolvedStatus = statusOf(activity)
                       const { status, overdueMonths } = resolvedStatus
                       const registerCell = registerCellFor(activity, resolvedStatus, currentPeriod)
+                      const outcomes = occurrenceOutcomes[activity.id] ?? EMPTY_OCCURRENCES
                       return (
                         <TableRow key={activity.id}>
                           <TableCell className={`font-mono text-xs text-[var(--color-text-faint)] ${rowPy}`}>
@@ -538,6 +564,8 @@ export function PdtpSheetTable({
                                 <PdtpDeviationList
                                   deviations={deviationsForMonth(activity, currentPeriod.month)}
                                   canWithdraw={canOperate}
+                                  // Lo que espera revisión se ve siempre; lo aprobado, en su mes.
+                                  occurrences={outcomes.filter((outcome) => outcome.status === "pending_review" || pdtpPeriodFromChileDate(outcome.scheduledFor)?.month === currentPeriod.month)}
                                 />
                               )}
                               {worksiteId && activity.executions.length > 0 && (
@@ -616,7 +644,8 @@ export function PdtpSheetTable({
                                   defaultMonth={currentPeriod.month}
                                   defaultWeek={currentPeriod.week}
                                   canDeclareNotPerformed={canExecute}
-                                  canManagePlanning={canManageProgram && !plansByOwnDates(activity)}
+                                  canManagePlanning={canManageProgram}
+                                  occurrence={plansByOwnDates(activity) ? occurrencePermissions ?? NO_OCCURRENCE_PERMISSIONS : undefined}
                                 />
                               </div>
                             </TableCell>
@@ -697,6 +726,7 @@ export function PdtpSheetTable({
                       const resolvedStatus = statusOf(activity)
                       const { status, overdueMonths } = resolvedStatus
                       const registerCell = registerCellFor(activity, resolvedStatus, currentPeriod)
+                      const outcomes = occurrenceOutcomes[activity.id] ?? EMPTY_OCCURRENCES
                       // `group` + `group-hover` en las celdas sticky: su fondo
                       // sólido tapaba el hover de la fila y el gris se veía solo
                       // de ESTADO a la derecha — la "fila cortada" de la
@@ -720,6 +750,9 @@ export function PdtpSheetTable({
                                   {!worksiteId && <PdtpAggregateBreakdown bare summaries={aggregateSummaries(activity) ?? []} when={activityWhen(activity)} planViewMode={aggregatePlanViewMode} worksiteNames={aggregateWorksiteNames} />}
                                 </div>
                               </details>
+                              {/* Lo aprobado ya se lee en la marca del mes; lo que espera revisión va
+                                  a la vista para poder seguirlo y retirarlo. */}
+                              {worksiteId && <PdtpDeviationList deviations={EMPTY_DEVIATIONS} occurrences={outcomes.filter((outcome) => outcome.status === "pending_review")} />}
                               {worksiteId && activity.executions.length > 0 && (
                                 <details className="mt-2 text-2xs">
                                   <summary className="cursor-pointer text-[var(--color-text-muted)]">
@@ -772,7 +805,10 @@ export function PdtpSheetTable({
                                 <div className="whitespace-nowrap">
                                   <span>{formatQuantity(planned)}</span>
                                   <span className="text-2xs text-[var(--color-success-ink)]"> / {formatQuantity(executed)}</span>
-                                  <PdtpDeviationMonthMark deviations={deviationsForMonth(activity, (PDTP_MONTHS[mi] ?? mi + 1))} />
+                                  <PdtpDeviationMonthMark
+                                    deviations={deviationsForMonth(activity, (PDTP_MONTHS[mi] ?? mi + 1))}
+                                    occurrences={occurrencesForMonth(outcomes, (PDTP_MONTHS[mi] ?? mi + 1))}
+                                  />
                                 </div>
                               </TableCellNum>
                             )
@@ -810,7 +846,7 @@ export function PdtpSheetTable({
                                   canMarkDeclarative={canManageProgram}
                                   partialApprovedCells={partialApprovedCellsFor(activity)}
                                 />}
-                                {canManageProgram && <PdtpOverrideForm
+                                {canManageProgram && !plansByOwnDates(activity) && <PdtpOverrideForm
                                   programId={view.program.id}
                                   activityId={activity.id}
                                   activityN={activity.n}
@@ -821,6 +857,19 @@ export function PdtpSheetTable({
                                   defaultWeek={currentPeriod.week}
                                   globalQuantity={(planViewMode === "historico" ? activity.monthlyPlanned : activity.effectiveMonthlyPlanned)[currentPeriod.month - 1] ?? 0}
                                   hoja={sheetCode}
+                                />}
+                                {/* Con fechas propias, lo que ajusta el plan de la faena no es una meta sino
+                                    quitar una fecha. Se ofrece también aquí porque una futura no aparece en
+                                    la semanal hasta que llega su semana. */}
+                                {canDecideDates && plansByOwnDates(activity) && <PdtpDeviationForm
+                                  activityId={activity.id}
+                                  activityN={activity.n}
+                                  activityName={activity.displayTitle ?? activity.activity}
+                                  worksiteId={worksiteId}
+                                  year={view.program.year}
+                                  defaultMonth={currentPeriod.month}
+                                  defaultWeek={currentPeriod.week}
+                                  occurrence={occurrencePermissions}
                                 />}
                                 {/* Asignar es por faena: sin faena seleccionada
                                     no hay a quién nombrar, y la vista anual

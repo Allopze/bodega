@@ -18,12 +18,24 @@ import {
 import {
   PDTP_DEVIATION_KIND_HINTS,
   PDTP_DEVIATION_KIND_LABELS,
+  PDTP_OCCURRENCE_OUTCOME_HINTS,
+  PDTP_OCCURRENCE_OUTCOME_LABELS,
   pdtpDeviationStatusLabel,
+  pdtpOccurrenceOutcomeName,
   type PdtpDeviationKindValue,
 } from "@/lib/prevention/pdtp"
 import { MetaBadge } from "@/components/states/state-badge"
-import { MONTH_LABELS } from "@/lib/utils"
-import { recordPdtpDeviationAction } from "./actions"
+import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import type { PdtpOccurrenceOutcome } from "@/lib/services/pdtp/scheduled-outcome-options"
+import { formatDate, MONTH_LABELS } from "@/lib/utils"
+import { recordPdtpDeviationAction, recordPdtpScheduledInstanceOutcomeAction } from "./actions"
+import {
+  pdtpOutcomeDateFor,
+  pdtpOutcomeDatesFor,
+  PdtpOutcomeDateField,
+  PdtpOutcomeWithdrawButton,
+  usePdtpOutcomeDates,
+} from "./pdtp-occurrence-outcome"
 
 type FormState = { ok: boolean; message?: string; fieldErrors?: Record<string, string[]> } | null
 
@@ -49,7 +61,22 @@ type PdtpDeviationFormProps = {
    *  reprograma planificación, que sigue siendo de quien administra metas
    *  (`canManagePlanning`). Es aditivo a `canManagePlanning`, no lo reemplaza. */
   canDeclareNotApplicable?: boolean
+  /**
+   * Sólo en una actividad con fechas propias: «No aplica» y «Cancelar la fecha»
+   * se piden sobre una fecha y no sobre una semana de la grilla, que ahí no
+   * existe. Reemplaza a `canManagePlanning` y `canDeclareNotApplicable`.
+   */
+  occurrence?: PdtpOccurrencePermissions
 }
+
+export type PdtpOccurrencePermissions = {
+  /** `prevention:pdtp:override:manage`. */
+  canDeclareNotApplicable: boolean
+  /** `prevention:pdtp:obligation:cancel`. */
+  canCancel: boolean
+}
+
+type DeviationOption = PdtpDeviationKindValue | "cancelled"
 
 const WEEKS = [1, 2, 3, 4]
 
@@ -63,6 +90,11 @@ const WEEKS = [1, 2, 3, 4]
  * aplica" saca la celda del cálculo y "reprogramada" la traslada. Por eso cada
  * opción lleva su consecuencia escrita al lado, en vez de tres etiquetas que
  * se leen igual de inocuas.
+ *
+ * Con fechas propias (`occurrence`) las opciones son otras: "no aplica" y
+ * "cancelar la fecha" van sobre una fecha programada y siempre quedan en
+ * revisión (PREV-C07). Es el mismo botón a propósito: quien quiere sacar algo
+ * de lo exigido no tiene por qué saber cómo se planificó la actividad.
  *
  * El selector de tipo es un grupo de radios, no un `Select`: cambiarlo cambia
  * el formulario (aparece el destino) y las tres opciones tienen que poder
@@ -79,34 +111,61 @@ export function PdtpDeviationForm({
   canDeclareNotPerformed = false,
   canManagePlanning = false,
   canDeclareNotApplicable = false,
+  occurrence,
 }: PdtpDeviationFormProps) {
-  const availableKinds: PdtpDeviationKindValue[] = [
+  const availableKinds: DeviationOption[] = [
     ...(canDeclareNotPerformed ? (["not_performed"] as const) : []),
-    ...(canManagePlanning || canDeclareNotApplicable ? (["not_applicable"] as const) : []),
-    ...(canManagePlanning ? (["reprogrammed"] as const) : []),
+    ...(occurrence
+      ? [
+          ...(occurrence.canDeclareNotApplicable ? (["not_applicable"] as const) : []),
+          ...(occurrence.canCancel ? (["cancelled"] as const) : []),
+        ]
+      : [
+          ...(canManagePlanning || canDeclareNotApplicable ? (["not_applicable"] as const) : []),
+          ...(canManagePlanning ? (["reprogrammed"] as const) : []),
+        ]),
   ]
   const [open, setOpen] = React.useState(false)
-  const [kind, setKind] = React.useState<PdtpDeviationKindValue>(availableKinds[0] ?? "not_performed")
+  const [kind, setKind] = React.useState<DeviationOption>(availableKinds[0] ?? "not_performed")
+  const [chosenDate, setChosenDate] = React.useState<string | null>(null)
+  // El resultado que se pide sobre una fecha; `null` si se declara sobre una semana.
+  const outcome = occurrence && (kind === "not_applicable" || kind === "cancelled") ? kind : null
+  const { dates, error: datesError } = usePdtpOutcomeDates({
+    enabled: open && Boolean(occurrence?.canDeclareNotApplicable || occurrence?.canCancel),
+    activityId,
+    worksiteId,
+  })
+  const outcomeDates = outcome && dates ? pdtpOutcomeDatesFor(outcome, dates) : null
+  const instanceId = outcomeDates ? pdtpOutcomeDateFor(outcomeDates, chosenDate, { month: defaultMonth, week: defaultWeek }) : ""
   const [month, setMonth] = React.useState(String(defaultMonth))
   const [week, setWeek] = React.useState(String(defaultWeek))
   const [targetMonth, setTargetMonth] = React.useState(String(defaultMonth))
   const [targetWeek, setTargetWeek] = React.useState(String(Math.min(4, defaultWeek + 1)))
 
-  const [state, formAction] = React.useActionState<FormState, FormData>(
+  const [state, formAction, pending] = useFormAction<FormActionState>(
     async (_prev, formData) => {
       const { toast } = await import("@/lib/toast")
-      const result = await recordPdtpDeviationAction(formData)
+      const result = outcome
+        ? await recordPdtpScheduledInstanceOutcomeAction({
+            instanceId,
+            action: outcome === "cancelled" ? "cancel" : "not_applicable",
+            reason: String(formData.get("reason") ?? ""),
+          })
+        : await recordPdtpDeviationAction(formData)
       if (!result.ok) {
         toast.error(result.message ?? "No se pudo registrar el desvío.")
       } else {
         // PREV-C07: el "No aplica" queda en revisión; decir "registrado" a
         // secas hacía creer que el cumplimiento ya había cambiado.
-        toast.success(formData.get("kind") === "not_applicable"
+        toast.success(kind === "not_applicable"
           ? "\"No aplica\" enviado a revisión. El cumplimiento no cambia hasta que otra persona lo apruebe."
-          : "Desvío registrado.")
+          : kind === "cancelled"
+            ? "Cancelación enviada a revisión. El cumplimiento no cambia hasta que otra persona la apruebe."
+            : "Desvío registrado.")
         setOpen(false)
         // El diálogo sigue montado: el desvío siguiente parte de la celda, no del último usado.
         setKind(availableKinds[0] ?? "not_performed")
+        setChosenDate(null)
         setMonth(String(defaultMonth))
         setWeek(String(defaultWeek))
         setTargetMonth(String(defaultMonth))
@@ -114,9 +173,7 @@ export function PdtpDeviationForm({
       }
       return result
     },
-    null,
   )
-  const [pending, startTransition] = React.useTransition()
 
   if (availableKinds.length === 0) return null
 
@@ -134,7 +191,15 @@ export function PdtpDeviationForm({
           <DialogDescription>{activityName}</DialogDescription>
         </DialogHeader>
         <form
-          action={(fd) => startTransition(() => formAction(fd))}
+          // `onSubmit` y no `action`: React reinicia un formulario con `action` al
+          // terminar, también si el servidor rechaza. El motivo se borraba y el
+          // tipo volvía al primero de la lista, así que el reintento declaraba
+          // otra cosa.
+          onSubmit={(event) => {
+            event.preventDefault()
+            const formData = new FormData(event.currentTarget)
+            React.startTransition(() => formAction(formData))
+          }}
           className="flex flex-col gap-4"
         >
           <input type="hidden" name="activityId" value={activityId} />
@@ -168,43 +233,54 @@ export function PdtpDeviationForm({
                   // en el texto visible. Sin esto, el lector de pantalla (y
                   // `getByLabelText`) reciben la etiqueta y la explicación
                   // pegadas en una sola frase.
-                  aria-label={PDTP_DEVIATION_KIND_LABELS[option]}
+                  aria-label={optionCopy(option, Boolean(occurrence)).label}
                   className="mt-1"
                 />
                 <span>
-                  <span className="font-medium text-[var(--color-text)]">{PDTP_DEVIATION_KIND_LABELS[option]}</span>
-                  <span className="block text-2xs text-[var(--color-text-muted)]">{PDTP_DEVIATION_KIND_HINTS[option]}</span>
+                  <span className="font-medium text-[var(--color-text)]">{optionCopy(option, Boolean(occurrence)).label}</span>
+                  <span className="block text-2xs text-[var(--color-text-muted)]">{optionCopy(option, Boolean(occurrence)).hint}</span>
                 </span>
               </label>
             ))}
           </fieldset>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Mes" htmlFor="deviation-month">
-              <Select value={month} onValueChange={setMonth}>
-                <SelectTrigger id="deviation-month" className="h-9 text-sm" aria-label="Mes">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {MONTH_LABELS.map((label, index) => (
-                    <SelectItem key={label} value={String(index + 1)}>{label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field label="Semana" htmlFor="deviation-week">
-              <Select value={week} onValueChange={setWeek}>
-                <SelectTrigger id="deviation-week" className="h-9 text-sm" aria-label="Semana">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {WEEKS.map((value) => (
-                    <SelectItem key={value} value={String(value)}>{value}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
+          {outcome ? (
+            <PdtpOutcomeDateField
+              outcome={outcome}
+              dates={outcomeDates}
+              error={datesError}
+              value={instanceId}
+              onChange={setChosenDate}
+              canCancel={Boolean(occurrence?.canCancel)}
+            />
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Mes" htmlFor="deviation-month">
+                <Select value={month} onValueChange={setMonth}>
+                  <SelectTrigger id="deviation-month" className="h-9 text-sm" aria-label="Mes">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MONTH_LABELS.map((label, index) => (
+                      <SelectItem key={label} value={String(index + 1)}>{label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Semana" htmlFor="deviation-week">
+                <Select value={week} onValueChange={setWeek}>
+                  <SelectTrigger id="deviation-week" className="h-9 text-sm" aria-label="Semana">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WEEKS.map((value) => (
+                      <SelectItem key={value} value={String(value)}>{value}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+          )}
 
           {kind === "reprogrammed" && (
             <div className="grid grid-cols-2 gap-3">
@@ -243,25 +319,32 @@ export function PdtpDeviationForm({
               minLength={10}
               maxLength={1000}
               rows={3}
-              placeholder="Explica por qué la actividad no se ejecutó, no aplica o se traslada"
+              placeholder={outcome ? "Explica por qué esa fecha no corresponde" : "Explica por qué la actividad no se ejecutó, no aplica o se traslada"}
               aria-label="Motivo"
               className="min-h-0"
             />
           </Field>
 
-          {state && !state.ok && state.message && (
+          {!state.ok && state.message && (
             <p role="alert" className="text-xs text-[var(--color-danger)]">{state.message}</p>
           )}
 
           <DialogFooter>
-            <Button type="submit" size="sm" disabled={pending}>
-              {pending ? "Registrando…" : "Registrar desvío"}
+            <Button type="submit" size="sm" disabled={pending || (outcome !== null && !instanceId)}>
+              {outcome ? (pending ? "Enviando…" : "Enviar a revisión") : (pending ? "Registrando…" : "Registrar desvío")}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
   )
+}
+
+function optionCopy(option: DeviationOption, onDates: boolean): { label: string; hint: string } {
+  if (option === "cancelled" || (onDates && option === "not_applicable")) {
+    return { label: PDTP_OCCURRENCE_OUTCOME_LABELS[option], hint: PDTP_OCCURRENCE_OUTCOME_HINTS[option] }
+  }
+  return { label: PDTP_DEVIATION_KIND_LABELS[option], hint: PDTP_DEVIATION_KIND_HINTS[option] }
 }
 
 type PdtpDeviationListProps = {
@@ -278,17 +361,39 @@ type PdtpDeviationListProps = {
   }>
   /** Sólo se ofrece "Retirar" a quien puede declarar algún desvío. */
   canWithdraw?: boolean
+  /** Lo pedido sobre fechas propias. Lo retira sólo quien lo pidió, y mientras siga en revisión. */
+  occurrences?: PdtpOccurrenceOutcome[]
 }
+
+const NO_OCCURRENCES: PdtpOccurrenceOutcome[] = []
 
 /**
  * Desvíos vigentes de una actividad, con la opción de retirarlos. Retirar
  * exige su propio motivo: el desvío cambió el cálculo mientras estuvo activo y
  * deshacerlo también es una decisión que alguien tiene que firmar.
  */
-export function PdtpDeviationList({ deviations, canWithdraw = false }: PdtpDeviationListProps) {
-  if (deviations.length === 0) return null
+export function PdtpDeviationList({ deviations, canWithdraw = false, occurrences = NO_OCCURRENCES }: PdtpDeviationListProps) {
+  if (deviations.length === 0 && occurrences.length === 0) return null
   return (
     <ul className="mt-2 space-y-1.5">
+      {occurrences.map((occurrence) => (
+        <li
+          key={occurrence.requestId}
+          className="rounded border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 py-1.5 text-2xs"
+        >
+          <div className="flex flex-wrap items-center gap-1.5 text-[var(--color-text-subtle)]">
+            <span className="font-medium text-[var(--color-text)]">{pdtpOccurrenceOutcomeName(occurrence.outcome)}</span>
+            <span className="font-mono">{formatDate(occurrence.scheduledFor)}</span>
+            {occurrence.status === "pending_review" && (
+              <MetaBadge meta={{ label: pdtpDeviationStatusLabel(occurrence.status), variant: "warning" }} />
+            )}
+          </div>
+          <p className="mt-0.5 text-[var(--color-text-muted)]">{occurrence.reason}</p>
+          {occurrence.isOwn && occurrence.status === "pending_review" && (
+            <PdtpOutcomeWithdrawButton requestId={occurrence.requestId} scheduledFor={occurrence.scheduledFor} />
+          )}
+        </li>
+      ))}
       {deviations.map((deviation) => (
         <li
           key={deviation.id}

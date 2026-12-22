@@ -42,6 +42,9 @@ const { buildPdtpOwnDateCells } = await import("@/lib/services/pdtp/own-date-cel
 const { buildPdtpRe36Document } = await import("@/lib/services/pdtp/re36-document")
 const { getPdtpComplianceByCategoryForScope } = await import("@/lib/services/pdtp/compliance")
 const { getPdtpManagementReport } = await import("@/lib/services/pdtp/management-report")
+const { buildPdtpAnnualEvaluationSuggestion } = await import("@/lib/services/pdtp/annual-evaluation")
+const { setPdtpActivityOverride } = await import("@/lib/services/pdtp/overrides")
+const { pdtpReportActivityStatus } = await import("@/lib/prevention/pdtp")
 const { buildPdtpPeriodClosureSnapshot, closePdtpPeriod, getPdtpPeriodClosure, pdtpClosureSnapshotDigest, pdtpPeriodClosureId, reopenPdtpPeriod } = await import("@/lib/services/pdtp/period-closures")
 const { renderPdtpRe36Workbook, re36CellAddress, RE36_LAYOUT } = await import("@/lib/reports/pdtp-re36-workbook")
 const { pdtpWorkerSubjectKey } = await import("@/lib/services/pdtp/instrument-links-contract")
@@ -295,6 +298,16 @@ describe("avance por eje", () => {
   })
 })
 
+describe("meta por faena", () => {
+  it("no se fija sobre una actividad con fechas propias: se sumaría a ellas", async () => {
+    await expect(setPdtpActivityOverride({
+      activityId: MONTHLY, worksiteId: NORTE, year: YEAR, month: 10, week: 3, plannedQuantity: 3, reason: "La faena tiene tres botiquines.",
+    }, USER_ID, "all")).rejects.toThrow(/sus propias fechas.*Declarar desvío/)
+    expect(await inMemoryDb.select().from(schema.pdtpActivityScheduleOverrides)).toEqual([])
+    expect(rowOf(await sheetOf(NORTE), MONTHLY).effectiveMonthlyPlanned).toEqual(NORTE_EXIGIBLE)
+  })
+})
+
 describe("reporte de gestión", () => {
   const reportOf = async (worksiteId: string, filters = {}) => {
     const report = (await getPdtpManagementReport({ programId: PROGRAM, worksiteId, scope: "all", filters }))!
@@ -314,6 +327,23 @@ describe("reporte de gestión", () => {
     const report = await reportOf(SUR)
     expect(report[1]).toMatchObject({ planned: 5, executed: 0 })
     expect(report[4]).toMatchObject({ planned: 0, executed: 0, percent: null })
+  })
+
+  it("sin nada planificado en los meses pedidos no es una desviación, ni sale al filtrar por ella", async () => {
+    const statusOf = async (worksiteId: string, filters = {}) =>
+      Object.fromEntries(Object.entries(await reportOf(worksiteId, filters)).map(([n, row]) => [n, pdtpReportActivityStatus(row)]))
+    // La meta de personas es de agosto y la de Norte, de octubre.
+    expect(await statusOf(NORTE, { monthTo: 6 })).toEqual({ 1: "deviates", 2: "no_plan", 4: "no_plan" })
+    expect(await statusOf(NORTE, { monthTo: 6, status: "deviates" })).toEqual({ 1: "deviates" })
+    // En Sur la 4 está excluida y la 2 no tiene fecha: no se le piden.
+    expect(await statusOf(SUR, { status: "deviates" })).toEqual({ 1: "deviates" })
+    expect(await statusOf(SUR, { status: "meets" })).toEqual({})
+  })
+
+  it("la evaluación anual no da por incumplida una actividad que la faena no tenía que hacer", async () => {
+    const suggestion = (await buildPdtpAnnualEvaluationSuggestion(PROGRAM, "all"))!
+    expect(Object.fromEntries(suggestion.indicators.worksites.map((row) => [row.worksiteId, [row.meetingTarget, row.activities]])))
+      .toEqual({ [NORTE]: [0, 3], [SUR]: [0, 1] })
   })
 
   it("una meta de personas se cuenta cuando se cumple, y dice cuántas van", async () => {
