@@ -62,6 +62,15 @@ const tree = {
   },
 }
 
+const CREATE_CAPA = "Crear CAPA desde esta medida"
+
+/**
+ * La tarjeta de la medida, para buscar dentro de ella. El expediente completo tiene unos 150 botones
+ * y `getByRole` con `name` calcula el nombre accesible de cada uno: sobre toda la página cuesta unas
+ * 15 veces más, y en CI tres de esas búsquedas agotaron los 20 s de la prueba AR-4.
+ */
+const measureCard = () => within(screen.getByRole("listitem", { name: "Medida 1" }))
+
 describe("etapa Investigación", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/prevencion/incidentes/inc-1?etapa=investigacion")
@@ -137,7 +146,7 @@ describe("etapa Investigación", () => {
     const labels = within(group).getAllByRole("button").map((b) => b.textContent)
     expect(labels).toEqual(["1. Eliminación", "2. Ingeniería", "3. Administrativa", "4. EPP"])
     expect(screen.getByText(/rara vez elimina una causa técnica u organizacional\. ¿Hay una medida más arriba/)).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Crear CAPA desde esta medida" })).toBeTruthy()
+    expect(measureCard().getByRole("button", { name: CREATE_CAPA })).toBeTruthy()
   })
 
   it("el responsable de una medida sin permiso de CAPA se marca, no se acepta en silencio (AR-2)", () => {
@@ -156,16 +165,16 @@ describe("etapa Investigación", () => {
     const people = [{ id: "u1", name: "Ana Pérez", position: "Prevencionista", canCapa: false }, { id: "u2", name: "Luis Rojas", position: "Supervisor", canCapa: true }]
     const first = render(<Re20WorkspaceShell {...props(withMeasure(null), { people })} />)
     expect(screen.getByText("Elige quién es responsable de la medida para crear su CAPA.")).toBeTruthy()
-    expect((screen.getByRole("button", { name: "Crear CAPA desde esta medida" }) as HTMLButtonElement).disabled).toBe(true)
+    expect(measureCard().getByRole<HTMLButtonElement>("button", { name: CREATE_CAPA }).disabled).toBe(true)
     first.unmount()
 
     const second = render(<Re20WorkspaceShell {...props(withMeasure("u1"), { people })} />)
     expect(screen.getByText("El responsable elegido no puede cumplir una CAPA: elige a otra persona.")).toBeTruthy()
-    expect((screen.getByRole("button", { name: "Crear CAPA desde esta medida" }) as HTMLButtonElement).disabled).toBe(true)
+    expect(measureCard().getByRole<HTMLButtonElement>("button", { name: CREATE_CAPA }).disabled).toBe(true)
     second.unmount()
 
     render(<Re20WorkspaceShell {...props(withMeasure("u2"), { people })} />)
-    expect((screen.getByRole("button", { name: "Crear CAPA desde esta medida" }) as HTMLButtonElement).disabled).toBe(false)
+    expect(measureCard().getByRole<HTMLButtonElement>("button", { name: CREATE_CAPA }).disabled).toBe(false)
   })
 
   it("una medida con CAPA muestra el enlace en vez del botón", () => {
@@ -175,7 +184,7 @@ describe("etapa Investigación", () => {
     }, { capa: [{ id: "capa-1", code: "CAPA-001", status: "open" }] })} />)
     const link = screen.getByRole("link", { name: "CAPA CAPA-001" })
     expect(link.getAttribute("href")).toBe("/prevencion/capa/capa-1")
-    expect(screen.queryByRole("button", { name: "Crear CAPA desde esta medida" })).toBeNull()
+    expect(measureCard().queryByRole("button", { name: CREATE_CAPA })).toBeNull()
   })
 
   it("con el caso cerrado la etapa queda en sólo lectura", () => {
