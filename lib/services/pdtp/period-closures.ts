@@ -161,7 +161,7 @@ function canonicalJson(value: unknown): string {
  * Excel del cierre: lo que se excluye es su participación en la comparación,
  * no su presencia en la foto.
  */
-function digestOf(snapshot: PdtpPeriodClosureSnapshot): string {
+export function pdtpClosureSnapshotDigest(snapshot: PdtpPeriodClosureSnapshot): string {
   // `integral` tampoco entra: es una cifra corrida del año (su eje de
   // ejecución es el anual y sus ejes de verificación y cierre miran todas las
   // acciones abiertas), así que cambia con el trabajo de meses posteriores.
@@ -169,10 +169,16 @@ function digestOf(snapshot: PdtpPeriodClosureSnapshot): string {
   // PRG-17 / PRG-05: el reporte de gestión ganó `counts`, `retired` y
   // `objectiveId` después de que se firmaron los primeros cierres. No entran a
   // la huella: si entraran, todo cierre anterior aparecería «con cambios».
+  // `ownDateCells` del RE-36, por lo mismo: repite en la grilla lo que
+  // `isoCalendar` y los indicadores ya aportan a la huella.
   const { counts: _counts, ...reportWithoutCounts } = snapshot.managementReport
   const comparable = {
     ...snapshot,
-    re36: { ...snapshot.re36, changeControl: null },
+    re36: {
+      ...snapshot.re36,
+      changeControl: null,
+      sheets: snapshot.re36.sheets.map((sheet) => ({ ...sheet, rows: sheet.rows.map(({ ownDateCells: _ownDateCells, ...row }) => row) })),
+    },
     integral: null,
     managementReport: {
       ...reportWithoutCounts,
@@ -522,7 +528,7 @@ export async function closePdtpPeriod(
     month: data.month,
     scope,
   })
-  const digest = digestOf(snapshot)
+  const digest = pdtpClosureSnapshotDigest(snapshot)
   const now = new Date().toISOString()
   const id = pdtpPeriodClosureId(data.programId, data.worksiteId, data.year, data.month)
 
@@ -815,7 +821,7 @@ export async function getPdtpPeriodClosure(
       month: closure.month,
       scope,
     })
-    driftedSinceClose = digestOf(recomputed) !== closure.digest
+    driftedSinceClose = pdtpClosureSnapshotDigest(recomputed) !== closure.digest
   } catch {
     // Si la foto ya no se puede reconstruir (el programa cambió de forma, una
     // hoja desapareció), eso también es una desviación respecto de lo cerrado.

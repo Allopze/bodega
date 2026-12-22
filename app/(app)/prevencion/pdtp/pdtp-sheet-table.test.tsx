@@ -219,6 +219,63 @@ describe("PdtpSheetTable — weekly filter", () => {
     expect(screen.queryByText(/No programada este mes/)).toBeNull()
   })
 
+  it("el detalle por faena de una actividad con fecha propia muestra su plan y lo ejecutado", () => {
+    const own = {
+      ...makeActivity("act-own", "9", "Revisar botiquines", ZERO12, ZERO12),
+      scheduleDefinition: { version: 1, kind: "recurring", startDate: "2026-01-01", endDate: "2026-12-31", every: 1, unit: "month", dayOfMonth: 1 },
+      worksiteSummaries: [
+        { worksiteId: "ws-1", planned: 9, executed: 2, status: "not_scheduled", overdueMonths: 0, historicalPlanned: 12, historicalExecuted: 2 },
+      ],
+    } as unknown as PdtpSheetView["activities"][number]
+    render(<PdtpSheetTable view={makeView([own])} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" aggregateWorksiteNames={{ "ws-1": "Teno" }} />)
+
+    expect(screen.getByText(/^Teno: Plan \d+ · ejecutado 2 · Cada mes$/)).toBeInTheDocument()
+  })
+
+  it("con plan este mes muestra el estado y, debajo, cuándo se hace", () => {
+    const own = {
+      ...makeActivity("act-own", "9", "Revisar botiquines", withPlanned(7, 1), ZERO12),
+      scheduleDefinition: { version: 1, kind: "recurring", startDate: "2026-01-01", endDate: "2026-12-31", every: 1, unit: "month", dayOfMonth: 10 },
+    } as unknown as PdtpSheetView["activities"][number]
+    render(<PdtpSheetTable view={makeView([own])} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
+
+    const row = within(screen.getByText("Revisar botiquines").closest("tr")!)
+    expect(row.getByText("Pendiente")).toBeInTheDocument()
+    expect(row.getByText("Cada mes")).toBeInTheDocument()
+  })
+
+  it("en la semana ofrece sólo lo que sirve para una fecha propia: registrar y declarar «No realizada»", () => {
+    const own = {
+      ...makeActivity("act-own", "9", "Revisar botiquines", withPlanned(7, 1), ZERO12),
+      scheduleDefinition: { version: 1, kind: "recurring", startDate: "2026-01-01", endDate: "2026-12-31", every: 1, unit: "month", dayOfMonth: 10 },
+    } as unknown as PdtpSheetView["activities"][number]
+    const grid = makeActivity("act-grid", "10", "Charla semanal", withPlanned(7, 1), ZERO12)
+    render(<PdtpSheetTable view={makeView([own, grid])} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute canManageProgram worksiteId="ws-1" />)
+
+    const ownRow = within(screen.getByText("Revisar botiquines").closest("tr")!)
+    const gridRow = within(screen.getByText("Charla semanal").closest("tr")!)
+    expect(ownRow.getByRole("button", { name: /Registrar/ })).toBeInTheDocument()
+    expect(ownRow.queryByRole("button", { name: "Fijar meta por faena" })).toBeNull()
+    expect(gridRow.getByRole("button", { name: "Fijar meta por faena" })).toBeInTheDocument()
+
+    fireEvent.click(ownRow.getByRole("button", { name: /Declarar desvío/ }))
+    expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))).toEqual(["No realizada"])
+    cleanup()
+    render(<PdtpSheetTable view={makeView([grid])} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute canManageProgram worksiteId="ws-1" />)
+    fireEvent.click(screen.getByRole("button", { name: /Declarar desvío/ }))
+    expect(screen.getAllByRole("radio")).toHaveLength(3)
+  })
+
+  it("en una meta de personas dice cuántas van, sin darlas por ejecutadas", () => {
+    const goal = {
+      ...makeActivity("act-goal", "9", "Capacitar conductores", [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0], ZERO12),
+      peopleGoal: { counted: 1, needed: 9 },
+    } as unknown as PdtpSheetView["activities"][number]
+    render(<PdtpSheetTable view={makeView([goal])} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
+
+    expect(screen.getByText("1 de 9 personas")).toBeInTheDocument()
+  })
+
   it("nombra el hecho que la dispara, y de una retirada sólo dice que se retiró", () => {
     const event = { version: 1, kind: "event", triggerConnectorKey: "worker", triggerEventKey: "worker_created", dueValue: 5, dueUnit: "day" }
     const vigente = { ...makeActivity("act-a", "9", "Inducción", ZERO12, ZERO12), scheduleDefinition: event }

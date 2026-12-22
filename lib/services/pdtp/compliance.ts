@@ -49,7 +49,7 @@ import { pdtpScheduledInstanceCountsAsExecuted } from "./scheduled-compliance"
  * y se devuelve tal cual: pasarla por `Date` la leería como medianoche UTC, que
  * en Chile es el día anterior.
  */
-function pdtpChileDay(value: string): string {
+export function pdtpChileDay(value: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : todayInChile(value)
 }
 
@@ -315,10 +315,10 @@ export type PdtpExecutionCellOptions = {
    */
   instanceCutoff?: string | null
   /**
-   * Para las vistas que no representan ocurrencias (eje, reporte de gestión,
-   * planilla): el hecho descontado de su celda se suma en la celda de su
-   * ocurrencia, con la cantidad planificada de la ocurrencia, que es donde lo
-   * cuenta el indicador. Sin esto la vista lo perdería. El indicador y el
+   * Para las vistas que no representan ocurrencias (eje, reporte de gestión, y
+   * la planilla en las actividades sin fecha propia): el hecho descontado de su
+   * celda se suma en la celda de su ocurrencia, con la cantidad planificada de
+   * la ocurrencia, que es donde lo cuenta el indicador. Sin esto la vista lo perdería. El indicador y el
    * RE-36 (que tiene su hoja de calendario de ocurrencias) no lo piden: allí
    * la ocurrencia ya cuenta por su cuenta.
    */
@@ -2006,4 +2006,48 @@ export async function loadPdtpActivityCalculationSources(
     })
   }
   return sources
+}
+
+export type PdtpCoverageGoal = {
+  /** Por mes (índice 0 = enero): el indicador da por cumplida la meta planificada ese mes. */
+  metByMonth: boolean[]
+  /** Personas distintas que cuentan y las que exige la meta; `null` si se mide por cantidad o no hay padrón. */
+  people: { counted: number; needed: number } | null
+}
+
+/**
+ * Si cada meta de cobertura está cumplida, por `<actividad>:<faena>`. Lo usan
+ * la planilla y el RE-36 en las actividades con fecha propia: una cobertura es
+ * todo o nada, y sumar sus asistencias como «ejecutado» daba por cumplida una
+ * meta del 90 % con la primera persona. Sale del mismo cómputo que el
+ * indicador, con una carga para todas las faenas.
+ */
+export async function loadPdtpCoverageGoals(
+  programId: string,
+  worksiteIds: readonly string[],
+  activityIds: readonly string[],
+): Promise<Map<string, PdtpCoverageGoal>> {
+  const goals = new Map<string, PdtpCoverageGoal>()
+  if (worksiteIds.length === 0 || activityIds.length === 0) return goals
+  const program = await loadIndicatorProgramById(programId)
+  if (!program) return goals
+  const wanted = new Set(activityIds)
+  const inputsByWorksite = await loadPdtpIndicatorInputsForTargets(program, worksiteIds, await loadIndicatorVersionWindow(program.id))
+  for (const worksiteId of worksiteIds) {
+    const inputs = inputsByWorksite.get(worksiteId)
+    if (!inputs) continue
+    for (const activity of inputs.activityRows) {
+      if (!wanted.has(activity.id)) continue
+      const { monthly } = computePdtpIndicatorsFromInputs(program, worksiteId, [{ ...inputs, activityRows: [activity] }])
+      const distinct = inputs.distinctSubjects.get(activity.id)
+      const year = distinct && distinct.roster.length > 0
+        ? pdtpDistinctSubjectsMonth({ ...distinct, month: 12, plannedInMonth: 0, targetPercent: inputs.coverageTargetPctByActivity.get(activity.id) ?? null })
+        : null
+      goals.set(`${activity.id}:${worksiteId}`, {
+        metByMonth: monthly.map((month) => month.planned > 0 && month.executed >= month.planned),
+        people: year ? { counted: year.numerator, needed: year.threshold } : null,
+      })
+    }
+  }
+  return goals
 }

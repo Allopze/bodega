@@ -242,6 +242,8 @@ export type PdtpLoadedScheduleAndExecutions = {
   scheduleRows: Array<typeof pdtpActivitySchedule.$inferSelect>
   executionRows: PdtpExecutionWithLinkedInstance[]
   deviationRows: PdtpExecutionDeviation[]
+  /** Las que no aplican en la faena (R4); ya están fuera de las otras tres listas. */
+  excludedActivityIds: ReadonlySet<string>
 }
 
 export async function loadProgramScheduleAndExecutions(activityIds: string[], year: number, worksiteId?: string): Promise<PdtpLoadedScheduleAndExecutions> {
@@ -295,7 +297,7 @@ export async function loadProgramScheduleAndExecutionsForWorksites(
   const result = new Map<string, PdtpLoadedScheduleAndExecutions>()
   if (unique.length === 0) return result
   if (activityIds.length === 0) {
-    for (const worksiteId of unique) result.set(worksiteId, { scheduleRows: [], executionRows: [], deviationRows: [] })
+    for (const worksiteId of unique) result.set(worksiteId, { scheduleRows: [], executionRows: [], deviationRows: [], excludedActivityIds: new Set() })
     return result
   }
   const [scheduleRows, rawExecutionRows, overrideRows, exclusionRows, activityRows, deviationRows] = await Promise.all([
@@ -408,6 +410,7 @@ function assembleWorksiteScheduleAndExecutions<E extends { activityId: string; y
     // una celda que el cómputo descartó — mostrarlo (Task 3.3, UI) sería
     // contradecir lo que el propio indicador calcula.
     deviationRows: effectiveForPeriod(withoutExcluded(deviationRows)),
+    excludedActivityIds: excluded,
   }
 }
 

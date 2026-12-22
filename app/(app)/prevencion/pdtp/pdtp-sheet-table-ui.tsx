@@ -42,9 +42,9 @@ export function PdtpActivityName({ title, text }: { title?: string; text: string
 export function PdtpStatusBadge({
   status,
   /**
-   * Cuándo se hace una actividad con fecha o frecuencia propia. Esta tabla sólo
-   * conoce la grilla de semanas: sin esto, una actividad mensual decía «No
-   * programada este mes».
+   * Cuándo se hace una actividad con fecha o frecuencia propia. Ocupa el lugar
+   * de «No programada este mes» y, si el mes sí tiene estado, va debajo: la
+   * grilla no muestra el día.
    */
   when = null,
   overdueMonths = 0,
@@ -75,6 +75,14 @@ export function PdtpStatusBadge({
       <Tooltip side="top" content={notPerformedReasons.join(" · ")}>
         <span className="inline-flex">{badge}</span>
       </Tooltip>
+    )
+  }
+  if (when && status !== "not_scheduled") {
+    return (
+      <span className="flex flex-col items-start gap-1">
+        {badge}
+        <span className="text-xs text-[var(--color-text-muted)]">{when}</span>
+      </span>
     )
   }
   return badge

@@ -41,11 +41,13 @@ import { listPdtpActivityAssignees } from "./assignees"
 import { cutPdtpComplianceIndicatorsToMonth, effectiveApprovedExecutionsByCell, getPdtpComplianceIndicators } from "./compliance"
 import { assertWorksiteAccess, loadProgramScheduleAndExecutions, loadWorksiteAddedAt, type WorksiteScope } from "./helpers"
 import { listPdtpObjectives } from "./objectives"
+import { loadPdtpOwnDateCells } from "./own-date-cells"
 import { effectiveActivationFor, filterPdtpRowsFromActivation } from "./period"
 import { getPdtpProgram } from "./programs"
 import { listPdtpProgramSheets } from "./sheet-management"
 import { derivePdtpScheduledInstanceStatus } from "./scheduled-instances"
 import { getPdtpExecutionConnector } from "./connectors"
+import { loadPdtpVersionWindow } from "./version-window"
 import { MONTH_LABELS } from "./constants"
 import { pdtpDeviationKindLabel } from "@/lib/prevention/pdtp"
 import { chileDateParts, todayInChile } from "@/lib/utils"
@@ -176,6 +178,16 @@ export type PdtpRe36Row = {
   minAnnualExecutions: number | null
   /** 48 celdas: `(month-1)*4 + (week-1)`, mes 1-12, semana 1-4. */
   cells: PdtpRe36Cell[]
+  /**
+   * Sólo en actividades con fecha o frecuencia propia: las 48 celdas que se
+   * dibujan en vez de `cells`, con el P y el E de sus ocurrencias
+   * (`own-date-cells.ts`). Va aparte y no entra a la huella del cierre
+   * (`pdtpClosureSnapshotDigest`): una foto cerrada antes de existir este campo
+   * se sigue viendo como se firmó y no aparece «con cambios». Lo que cambie de
+   * verdad en una ocurrencia ya mueve la huella por `isoCalendar` y por los
+   * indicadores.
+   */
+  ownDateCells?: PdtpRe36Cell[]
 }
 
 export type PdtpRe36Band = { code: string | null; name: string; fromRow: number; toRow: number }
@@ -556,6 +568,14 @@ export async function buildPdtpRe36Document(input: {
   // ocurrencias (`listPdtpRe36IsoCalendar`).
   const effectiveExecutions = effectiveApprovedExecutionsByCell(approvedExecutionRows, { instanceCutoff: program.activatedAt })
 
+  // Actividades con fecha o frecuencia propia: su plan son sus ocurrencias.
+  const ownDates = await loadPdtpOwnDateCells({
+    program,
+    activities: activityRows,
+    worksites: [{ worksiteId: input.worksiteId, activationCutoff: cutoff ?? null, excludedActivityIds: loaded.excludedActivityIds }],
+    successorActivatedAt: (await loadPdtpVersionWindow(program.id))?.successor?.activatedAt ?? null,
+  })
+
   const plannedByCell = new Map<string, number>()
   for (const row of scheduleRows) {
     const key = `${row.activityId}:${row.month}:${row.week}`
@@ -566,6 +586,21 @@ export async function buildPdtpRe36Document(input: {
     const key = `${cell.activityId}:${cell.month}:${cell.week}`
     executedByCell.set(key, (executedByCell.get(key) ?? 0) + cell.executedQuantity)
   }
+  // E de las actividades con fecha propia: sus ocurrencias cumplidas más lo del
+  // libro que no es el hecho de una de ellas. En una meta de cobertura las
+  // asistencias no son E: cuenta si la meta de la fecha se cumplió.
+  const ownDateExecutedByCell = new Map<string, number>()
+  const addOwnDateExecuted = (cell: { activityId: string; month: number; week: number; executedQuantity: number }) => {
+    if (cell.executedQuantity <= 0) return
+    const key = `${cell.activityId}:${cell.month}:${cell.week}`
+    ownDateExecutedByCell.set(key, (ownDateExecutedByCell.get(key) ?? 0) + cell.executedQuantity)
+  }
+  ownDates.all(input.worksiteId, "effective").forEach(addOwnDateExecuted)
+  effectiveApprovedExecutionsByCell(
+    approvedExecutionRows.filter((row) => ownDates.get(input.worksiteId, row.activityId)
+      && activityById.get(row.activityId)?.indicatorMode !== "coverage"),
+    { instanceCutoff: cutoff },
+  ).forEach(addOwnDateExecuted)
 
   // ── Desvíos ───────────────────────────────────────────────────────────────
   //
@@ -669,6 +704,19 @@ export async function buildPdtpRe36Document(input: {
           }
         }
       }
+      const ownDate = ownDates.get(input.worksiteId, activity.id)
+      const ownDateCells = ownDate && cells.map((cell, index): PdtpRe36Cell => {
+        const month = Math.floor(index / WEEKS_PER_MONTH) + 1
+        const week = (index % WEEKS_PER_MONTH) + 1
+        const key = `${activity.id}:${month}:${week}`
+        const own = ownDate.effective.find((candidate) => candidate.month === month && candidate.week === week)
+        const executed = input.cutoffMonth && month > input.cutoffMonth ? undefined : ownDateExecutedByCell.get(key)
+        return {
+          ...cell,
+          p: own ? (cell.p ?? 0) + own.plannedQuantity : cell.p,
+          e: executed ?? (reportedNotExecutedCells.has(key) ? 0 : null),
+        }
+      })
       return {
         activityId: activity.id,
         n: activity.n,
@@ -681,6 +729,7 @@ export async function buildPdtpRe36Document(input: {
         scheduleMode: activity.scheduleMode as "scheduled" | "on_demand" | "triggered",
         minAnnualExecutions: activity.minAnnualExecutions ?? null,
         cells,
+        ...(ownDateCells ? { ownDateCells } : {}),
       }
     })
 

@@ -180,7 +180,7 @@ export async function getPdtpManagementReport(input: {
   const activityIds = scheduledActivities.map((a) => a.id)
   const loaded = activityIds.length > 0
     ? await loadProgramScheduleAndExecutions(activityIds, program.year, input.worksiteId)
-    : { scheduleRows: [], executionRows: [], deviationRows: [] }
+    : { scheduleRows: [], executionRows: [], deviationRows: [], excludedActivityIds: new Set<string>() }
   // PREV-C05-B: el reporte es de una versión, dentro de su ventana.
   // PRV-09 (auditoría 2026-09-28): el mismo corte por faena que el indicador
   // (`effectiveActivationFor`): una faena incorporada en junio no debe enero

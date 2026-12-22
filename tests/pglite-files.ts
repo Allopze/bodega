@@ -289,6 +289,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/pdtp-period-closures.test.ts",
   "lib/__tests__/pdtp-closure-distribution.test.ts",
   "lib/__tests__/pdtp-re36-document.test.ts",
+  // Actividades con fecha o frecuencia propia en la planilla y los dos Excel.
+  "lib/__tests__/pdtp-own-date-sheet.test.ts",
   "lib/__tests__/pdtp-capability-subjects.test.ts",
   "lib/__tests__/pdtp-action-plan.test.ts",
   "lib/__tests__/pdtp-fulfillment.test.ts",

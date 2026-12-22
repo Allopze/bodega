@@ -79,14 +79,28 @@ function activityWhen(activity: PdtpSheetView["activities"][number]): string | n
   return describePdtpWhen(definition, { eventLabel: pdtpTriggerEventLabel(definition) })
 }
 
+/**
+ * El plan de la fila son fechas, no semanas de la grilla. «No aplica»,
+ * «Reprogramada» y «Fijar meta por faena» actúan sobre la grilla: las dos
+ * primeras se rechazarían y la meta se sumaría a las fechas en vez de
+ * reemplazarlas, así que la vista semanal no las ofrece.
+ */
+function plansByOwnDates(activity: PdtpSheetView["activities"][number]): boolean {
+  const kind = (activity.scheduleDefinition as PdtpScheduleDefinition | null)?.kind
+  return kind === "one_time" || kind === "recurring"
+}
+
 function PdtpAggregateBreakdown({ summaries, worksiteNames, planViewMode, when = null, bare = false }: { summaries: PdtpAggregateActivityWorksite[]; worksiteNames: Record<string, string>; planViewMode: PdtpPlanViewMode; when?: string | null; bare?: boolean }) {
   if (summaries.length === 0) return null
   const chips = <div className="mt-1 flex flex-wrap gap-1.5">{summaries.map((summary) => {
     const planned = planViewMode === "historico" ? summary.historicalPlanned : summary.planned
     const executed = planViewMode === "historico" ? summary.historicalExecuted : summary.executed
-    // Con fecha o frecuencia propia no hay plan en la grilla: vale cuándo se hace.
+    // Con fecha o frecuencia propia, «No programada este mes» no dice nada: vale cuándo se hace.
     if (summary.status === "not_scheduled" && when) {
-      return <MetaBadge key={summary.worksiteId} meta={{ label: `${worksiteNames[summary.worksiteId] ?? "Faena"}: ${executed > 0 ? `ejecutado ${formatQuantity(executed)} · ` : ""}${when}`, variant: "outline" }} />
+      const figures = planned > 0
+        ? `Plan ${formatQuantity(planned)} · ejecutado ${formatQuantity(executed)} · `
+        : executed > 0 ? `ejecutado ${formatQuantity(executed)} · ` : ""
+      return <MetaBadge key={summary.worksiteId} meta={{ label: `${worksiteNames[summary.worksiteId] ?? "Faena"}: ${figures}${when}`, variant: "outline" }} />
     }
     const statusLabel = summary.status === "executed" ? "Ejecutada" : summary.status === "overdue" ? "Atrasada" : summary.status === "pending" ? "Pendiente" : summary.status === "not_performed" ? "No realizada" : "No programada este mes"
     return <MetaBadge key={summary.worksiteId} meta={{ label: `${worksiteNames[summary.worksiteId] ?? "Faena"}: Plan ${formatQuantity(planned)} · ejecutado ${formatQuantity(executed)} · Estado exigible: ${statusLabel}`, variant: "outline" }} />
@@ -581,7 +595,7 @@ export function PdtpSheetTable({
                                   canMarkDeclarative={canManageProgram}
                                   partialApprovedCells={partialApprovedCellsFor(activity)}
                                 />}
-                                {canManageProgram && <PdtpOverrideForm
+                                {canManageProgram && !plansByOwnDates(activity) && <PdtpOverrideForm
                                   programId={view.program.id}
                                   activityId={activity.id}
                                   activityN={activity.n}
@@ -602,7 +616,7 @@ export function PdtpSheetTable({
                                   defaultMonth={currentPeriod.month}
                                   defaultWeek={currentPeriod.week}
                                   canDeclareNotPerformed={canExecute}
-                                  canManagePlanning={canManageProgram}
+                                  canManagePlanning={canManageProgram && !plansByOwnDates(activity)}
                                 />
                               </div>
                             </TableCell>
@@ -765,6 +779,12 @@ export function PdtpSheetTable({
                           })}
                           <TableCellNum className={`font-semibold whitespace-nowrap ${rowPy}`}>
                             {formatQuantity(planViewMode === "historico" ? activity.totalPlanned : activity.effectiveTotalPlanned)}<span className="text-[var(--color-success-ink)]"> / {formatQuantity(planViewMode === "historico" ? activity.totalExecuted : activity.effectiveTotalExecuted)}</span>
+                            {/* En una meta de personas «ejecutado» es la meta cumplida; el avance va aparte. */}
+                            {activity.peopleGoal && (
+                              <span className="block text-xs font-normal text-[var(--color-text-muted)]">
+                                {activity.peopleGoal.counted} de {countOf(activity.peopleGoal.needed, "persona")}
+                              </span>
+                            )}
                             {/* PREV-C01: lo enviado sin revisar no es "ejecutado"; se muestra aparte. */}
                             {(activity.pendingTotalExecuted ?? 0) > 0 && (
                               <span className="block text-xs font-normal text-[var(--color-warning-ink)]">

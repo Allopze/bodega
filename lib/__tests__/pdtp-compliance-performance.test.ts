@@ -143,6 +143,40 @@ describe("I12 — las cifras no cambian (dorado generado antes de optimizar)", (
 })
 
 /**
+ * La planilla y el indicador parten de reglas escritas en dos lugares: acá se
+ * comparan actividad por actividad, faena por faena y mes a mes, sobre el
+ * conjunto que tiene de todo (dos versiones, una faena que entra en abril, una
+ * actividad retirada, desvíos y ocurrencias en cada estado).
+ */
+describe("la planilla cuenta lo mismo que el indicador", () => {
+  it("plan y ejecutado exigibles coinciden en cada actividad, faena y mes", async () => {
+    const { loadPdtpActivityCalculationSources } = await import("@/lib/services/pdtp/compliance")
+    const { getPdtpAggregatedSheetViewByProgram, getPdtpSheetViewByProgram } = await import("@/lib/services/pdtp/sheets")
+    const { worksiteIds, year } = fixture
+    let withInstances = 0
+    for (const programId of [fixture.v1ProgramId, fixture.v2ProgramId!]) {
+      const views = await Promise.all(worksiteIds.map((worksiteId) => getPdtpSheetViewByProgram(programId, "pdtp_general", worksiteId)))
+      const aggregated = (await getPdtpAggregatedSheetViewByProgram(programId, "pdtp_general", worksiteIds, { year, month: 12, week: 4 }))!
+      for (const activity of aggregated.activities) {
+        const sources = await loadPdtpActivityCalculationSources(programId, worksiteIds, activity.id)
+        const planned = Array.from({ length: 12 }, () => 0)
+        worksiteIds.forEach((worksiteId, index) => {
+          const row = views[index]!.activities.find((candidate) => candidate.id === activity.id)!
+          const source = sources.get(worksiteId)!
+          const label = `${activity.id} en ${worksiteId}`
+          expect(row.effectiveMonthlyPlanned, `plan de ${label}`).toEqual(source.plannedByMonth)
+          expect(row.effectiveMonthlyExecuted, `ejecutado de ${label}`).toEqual(source.executedByMonth)
+          source.plannedByMonth.forEach((value, month) => { planned[month]! += value })
+          if (activity.scheduleDefinition && row.effectiveTotalPlanned > 0) withInstances++
+        })
+        expect(activity.effectiveMonthlyPlanned, `plan de ${activity.id} en todas`).toEqual(planned)
+      }
+    }
+    expect(withInstances).toBeGreaterThan(10)
+  }, 300_000)
+})
+
+/**
  * Techos sobre este conjunto (28 actividades por versión, dos versiones, seis
  * fuentes de padrón). Antes de I12 cada lectura por alcance crecía con las
  * faenas —con seis: tablero consolidado 408 consultas, eje 60, planilla
@@ -152,6 +186,11 @@ describe("I12 — las cifras no cambian (dorado generado antes de optimizar)", (
  * cada lectura base se cuenta todas las veces que se pide: en la aplicación
  * cuesta menos. Un techo que se rompe es una regresión de rendimiento, no un
  * número que se sube sin mirar.
+ *
+ * La planilla agregada subió de 14 a 16 con la vinculación PDTP: una consulta
+ * trae los títulos vigentes del catálogo y otra las ocurrencias de las
+ * actividades con fecha propia, que la planilla no contaba. Las dos son fijas,
+ * con cualquier número de faenas.
  */
 const BUDGET = {
   indicatorsForWorksite: 26,
@@ -159,7 +198,7 @@ const BUDGET = {
   yearForWorksite: 50,
   scopeConsolidated: 50,
   category: 14,
-  aggregatedSheet: 14,
+  aggregatedSheet: 16,
   integralScope: 80,
 }
 

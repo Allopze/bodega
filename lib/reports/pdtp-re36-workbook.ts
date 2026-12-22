@@ -422,7 +422,7 @@ function renderDataRows(ws: ExcelJS.Worksheet, sheet: PdtpRe36Sheet) {
 
     for (let month = 1; month <= RE36_LAYOUT.monthsCount; month++) {
       for (let week = 1; week <= RE36_LAYOUT.weeksPerMonth; week++) {
-        const cell = row.cells[(month - 1) * RE36_LAYOUT.weeksPerMonth + (week - 1)] ?? { p: null, e: null }
+        const cell = (row.ownDateCells ?? row.cells)[(month - 1) * RE36_LAYOUT.weeksPerMonth + (week - 1)] ?? { p: null, e: null }
         const pAddr = re36CellAddress(month, week, "P", excelRow)
         const eAddr = re36CellAddress(month, week, "E", excelRow)
         if (cell.p !== null) ws.getCell(pAddr).value = cell.p
