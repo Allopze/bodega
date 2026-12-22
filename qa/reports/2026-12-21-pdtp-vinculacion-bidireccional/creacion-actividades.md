@@ -1,6 +1,6 @@
 # Crear una actividad en cuatro preguntas
 
-**Fecha:** 2026-12-21 y 22 · **Rama:** `feat/pdtp-vinculacion-bidireccional` · **Commits:** `4bb884d8b` a `8c6e2ac5b` · **Sin migraciones** ni cambios en el motor de cálculo o la huella firmada.
+**Fecha:** 2026-12-21 y 22 · **Rama:** `feat/pdtp-vinculacion-bidireccional` · **Commits:** `4bb884d8b` a `8c6e2ac5b` · **Sin migraciones** ni cambios en el motor de cálculo o la huella firmada. La corrección de la planilla y los Excel es posterior y tiene su propia sección.
 
 ## Por qué
 
@@ -64,7 +64,32 @@ Repitió sólo lo afectado sobre `df17f2af3`. El veredicto siguió en «sí», c
 
 Estos últimos arreglos los comprobó el coordinador en pantalla; el subagente no repitió el recorrido.
 
-## Verificación
+## La planilla y los Excel suman las fechas propias
+
+Una actividad con fecha o frecuencia propia no tiene semanas en la grilla: su plan son las fechas que nacen al activar el programa. El indicador las contaba, pero la planilla «Actividades», el Excel de la hoja y el RE-36 las mostraban sin plan. Ahora usan las mismas reglas que el indicador:
+
+- **Plan del año y plan exigible.** Una actividad mensual en un programa activado el 10 de abril muestra 12 en el año y 9 exigibles.
+- **Lo que no cuenta.** Las fechas canceladas o que no aplican salen de las dos cifras. Una cumplida cuyo registro fue rechazado sigue en el plan y no suma como ejecutada.
+- **Metas de personas.** La fecha aparece ejecutada sólo cuando se cumple la meta. El avance va aparte: «4 de 9 personas». El indicador pesa estas metas por el tamaño del grupo y la planilla cuenta fechas, como ya hacía con las de la grilla; por eso sus totales no coinciden en ese caso.
+- **Borradores.** Muestran el plan completo antes de activarse.
+- **Estado y fecha.** La fila dice las dos cosas, por ejemplo «Atrasado · 2 meses» y «Cada mes».
+- **Vista semanal.** Estas actividades ahora aparecen en «Esta semana», con «Registrar» y el desvío «No realizada». «No aplica», «Reprogramada» y «Fijar meta por faena» no se ofrecen ahí, porque actúan sobre la grilla.
+- **Cierres ya firmados.** No aparecen «con cambios»: las celdas nuevas del RE-36 quedan fuera de la huella.
+
+| Revisión | Resultado |
+|---|---|
+| Planilla e indicador iguales, por actividad, faena y mes, sobre un programa de prueba con dos versiones y seis faenas | En verde |
+| PGlite: 16 archivos de planilla, RE-36, cierres, cobertura y versiones | 390 pruebas en verde, 1 omitida |
+| Unitarias: PDTP, exportación, `lib/prevention` | 183 archivos, 1.858 pruebas en verde; tras el último ajuste de pantalla se repitieron las 465 de PDTP |
+| `npm run typecheck`, lint de los archivos tocados y compilación de producción | En verde |
+| E2E de planilla, registro, desvíos, cierre, exportación, creación y vinculación | 57 en verde |
+| Recorrido en Chromium a 1366 y 390 px, con los dos Excel abiertos | Cifras correctas, sin errores de consola ni desborde |
+| Accesibilidad (axe, WCAG 2.2 AA) de la tabla, anual y semanal, a 1366 y 390 px | 0 violaciones |
+
+- **Cifras de referencia.** Se regeneró el archivo que las guarda: cambiaron las 14 de la planilla y ninguna de las otras 57.
+- **Consultas.** La planilla de todas las faenas pasó de 14 a 16, con cualquier número de faenas. Una la había agregado antes esta rama, por los títulos del catálogo, y la prueba que lo vigila habría fallado en el CI.
+
+## Verificación del formulario
 
 | Revisión | Resultado |
 |---|---|
@@ -81,7 +106,9 @@ Estos últimos arreglos los comprobó el coordinador en pantalla; el subagente n
 
 ## Queda por decidir
 
-- **La planilla y el Excel no suman las actividades con fecha propia.** Sólo conocen la grilla de semanas, así que esas filas muestran cuándo se hacen pero dejan «–» en los meses y en los totales. El indicador de cumplimiento sí las cuenta. Es anterior a esta rama, pero ahora se notará más, porque el formulario propone fechas propias. Se leyó en el código; no se probó en un programa activo.
+- **Tres vistas todavía no cuentan las actividades con fecha propia:** el avance por eje, el reporte de gestión y los objetivos del cierre mensual. Con 6 de 9 fechas cumplidas, el reporte dice 0 / 0. Es anterior a esta rama. Las dos últimas entran en la huella del cierre: antes de cambiarlas hay que decidir qué pasa con los meses ya cerrados.
+- **«Fijar meta por faena» se suma a las fechas propias** en vez de reemplazarlas, en la vista anual. Se leyó en el código. La vista semanal ya no ofrece el botón en estas actividades.
+- **No hay pantalla para pedir «No aplica» o cancelar una fecha programada.** El servidor lo permite y Aprobaciones lo revisa, pero ningún botón lo pide.
 - **Una actividad retirada conserva «Registrar» y «Asignar a…»** en la vista por faena de «Actividades». El servidor rechaza el registro en el período retirado. Es anterior a esta rama.
 - **El contenido mínimo sigue diciendo «Falta»** en conducción de vehículos aunque ella cree una capacitación para conductores. También es anterior, y no se cambió.
 
