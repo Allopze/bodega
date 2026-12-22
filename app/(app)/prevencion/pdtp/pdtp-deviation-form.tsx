@@ -25,7 +25,7 @@ import {
   type PdtpDeviationKindValue,
 } from "@/lib/prevention/pdtp"
 import { MetaBadge } from "@/components/states/state-badge"
-import { useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import { submitWithoutReset, useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import type { PdtpOccurrenceOutcome } from "@/lib/services/pdtp/scheduled-outcome-options"
 import { formatDate, MONTH_LABELS } from "@/lib/utils"
 import { recordPdtpDeviationAction, recordPdtpScheduledInstanceOutcomeAction } from "./actions"
@@ -36,8 +36,6 @@ import {
   PdtpOutcomeWithdrawButton,
   usePdtpOutcomeDates,
 } from "./pdtp-occurrence-outcome"
-
-type FormState = { ok: boolean; message?: string; fieldErrors?: Record<string, string[]> } | null
 
 type PdtpDeviationFormProps = {
   activityId: string
@@ -191,15 +189,9 @@ export function PdtpDeviationForm({
           <DialogDescription>{activityName}</DialogDescription>
         </DialogHeader>
         <form
-          // `onSubmit` y no `action`: React reinicia un formulario con `action` al
-          // terminar, también si el servidor rechaza. El motivo se borraba y el
-          // tipo volvía al primero de la lista, así que el reintento declaraba
-          // otra cosa.
-          onSubmit={(event) => {
-            event.preventDefault()
-            const formData = new FormData(event.currentTarget)
-            React.startTransition(() => formAction(formData))
-          }}
+          // Sin reinicio al rechazar: el motivo se borraba y el tipo volvía al
+          // primero de la lista, así que el reintento declaraba otra cosa.
+          onSubmit={submitWithoutReset(formAction)}
           className="flex flex-col gap-4"
         >
           <input type="hidden" name="activityId" value={activityId} />
@@ -425,8 +417,7 @@ export function PdtpDeviationList({ deviations, canWithdraw = false, occurrences
 
 function PdtpDeviationWithdrawButton({ deviationId }: { deviationId: string }) {
   const [open, setOpen] = React.useState(false)
-  const [pending, startTransition] = React.useTransition()
-  const [state, formAction] = React.useActionState<FormState, FormData>(
+  const [state, formAction, pending] = useFormAction<FormActionState>(
     async (_prev, formData) => {
       const { toast } = await import("@/lib/toast")
       const { withdrawPdtpDeviationAction } = await import("./actions")
@@ -439,7 +430,6 @@ function PdtpDeviationWithdrawButton({ deviationId }: { deviationId: string }) {
       }
       return result
     },
-    null,
   )
 
   return (
@@ -457,7 +447,7 @@ function PdtpDeviationWithdrawButton({ deviationId }: { deviationId: string }) {
             control de cambios del programa.
           </DialogDescription>
         </DialogHeader>
-        <form action={(fd) => startTransition(() => formAction(fd))} className="flex flex-col gap-4">
+        <form onSubmit={submitWithoutReset(formAction)} className="flex flex-col gap-4">
           <input type="hidden" name="deviationId" value={deviationId} />
           <Field label="Motivo del retiro" htmlFor={`withdraw-reason-${deviationId}`}>
             <Textarea
@@ -472,7 +462,7 @@ function PdtpDeviationWithdrawButton({ deviationId }: { deviationId: string }) {
               className="min-h-0"
             />
           </Field>
-          {state && !state.ok && state.message && (
+          {!state.ok && state.message && (
             <p role="alert" className="text-xs text-[var(--color-danger)]">{state.message}</p>
           )}
           <DialogFooter>

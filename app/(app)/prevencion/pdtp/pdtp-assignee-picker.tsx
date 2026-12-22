@@ -15,9 +15,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import { submitWithoutReset, useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { listPdtpAssigneeCandidatesAction, setPdtpActivityAssigneesAction } from "./actions"
-
-type FormState = { ok: boolean; message?: string; fieldErrors?: Record<string, string[]> } | null
 
 type Candidate = { userId: string; name: string; roleLabels: string[] }
 
@@ -78,7 +77,7 @@ export function PdtpAssigneePicker({
     return () => { cancelled = true }
   }, [open, candidates, activityId, worksiteId])
 
-  const [state, formAction] = React.useActionState<FormState, FormData>(
+  const [state, formAction, pending] = useFormAction<FormActionState>(
     async (_prev, formData) => {
       const { toast } = await import("@/lib/toast")
       const result = await setPdtpActivityAssigneesAction(formData)
@@ -90,9 +89,7 @@ export function PdtpAssigneePicker({
       }
       return result
     },
-    null,
   )
-  const [pending, startTransition] = React.useTransition()
 
   const toggle = (userId: string) => {
     setSelected((previous) => previous.includes(userId)
@@ -113,7 +110,9 @@ export function PdtpAssigneePicker({
           <DialogTitle>Asignar actividad · N°{activityN}</DialogTitle>
           <DialogDescription>{activityName}</DialogDescription>
         </DialogHeader>
-        <form action={(fd) => startTransition(() => formAction(fd))} className="flex flex-col gap-4">
+        {/* Sin reinicio al rechazar: las casillas quedaban desmarcadas y la
+            persona seguía en la lista que se envía. */}
+        <form onSubmit={submitWithoutReset(formAction)} className="flex flex-col gap-4">
           <input type="hidden" name="activityId" value={activityId} />
           <input type="hidden" name="worksiteId" value={worksiteId} />
           {selected.map((userId) => (
@@ -177,7 +176,7 @@ export function PdtpAssigneePicker({
             />
           </Field>
 
-          {state && !state.ok && state.message && (
+          {!state.ok && state.message && (
             <p role="alert" className="text-xs text-[var(--color-danger)]">{state.message}</p>
           )}
 

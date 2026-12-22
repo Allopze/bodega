@@ -112,6 +112,38 @@ describe("PdtpExecutionForm", () => {
     expect(within(dialog).getByText("Inspección de extintores")).toBeTruthy()
   })
 
+  it("si el servidor rechaza, lo escrito sigue puesto y el reintento registra lo mismo (F133)", async () => {
+    mockMarkPdtpExecutionFormAction.mockResolvedValueOnce({ ok: false, message: "El mes está cerrado para esta faena." } as never)
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} defaultMonth={3} defaultWeek={2} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "7" } })
+    fireEvent.change(screen.getByLabelText("Observación"), { target: { value: "Acta en la carpeta 3" } })
+    const file = new File(["%PDF-1.4"], "acta.pdf", { type: "application/pdf" })
+    fireEvent.change(screen.getByLabelText("Evidencia (foto o PDF)"), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole("button", { name: "Guardar ejecución" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/está cerrado/)
+    expect(screen.getByLabelText("Cantidad")).toHaveValue(7)
+    expect(screen.getByLabelText("Observación")).toHaveValue("Acta en la carpeta 3")
+
+    fireEvent.click(screen.getByRole("button", { name: "Guardar ejecución" }))
+    await waitFor(() => expect(mockMarkPdtpExecutionFormAction).toHaveBeenCalledTimes(2))
+    const [first, retry] = mockMarkPdtpExecutionFormAction.mock.calls.map((call) => Object.fromEntries((call as unknown as [FormData])[0]))
+    expect(retry).toEqual(first)
+    expect(retry).toMatchObject({ month: "3", week: "2", executedQuantity: "7", evidenceText: "Acta en la carpeta 3", evidenceUrl: "storage/pdtp-evidence/acta.pdf" })
+  })
+
+  it("sin señal avisa y conserva lo escrito, en vez de tumbar la página (F133)", async () => {
+    mockMarkPdtpExecutionFormAction.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "7" } })
+    fireEvent.click(screen.getByRole("button", { name: "Guardar ejecución" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Sin conexión/)
+    expect(screen.getByLabelText("Cantidad")).toHaveValue(7)
+  })
+
   it("rechaza en el cliente un archivo sobre 25 MB sin intentar subirlo (PREV-I09)", async () => {
     render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2026} />)
     fireEvent.click(screen.getByRole("button", { name: "Registrar" }))

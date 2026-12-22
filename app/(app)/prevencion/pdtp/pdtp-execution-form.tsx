@@ -17,11 +17,10 @@ import {
 import { PencilSimple } from "@phosphor-icons/react"
 import { markPdtpActivityDeclarativeAction, markPdtpExecutionFormAction } from "./actions"
 import { Textarea } from "@/components/ui/textarea"
+import { submitWithoutReset, useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { currentPdtpPeriod, isPdtpCellInFuture, type PdtpPeriod } from "@/lib/services/pdtp/period"
 import { codeYear, MONTH_LABELS } from "@/lib/utils"
-
-type ExecState = { ok: boolean; message?: string; fieldErrors?: Record<string, string[]> } | null
 
 type PdtpExecutionFormProps = {
   activityId: string
@@ -93,7 +92,7 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
   const [selectedWeek, setSelectedWeek] = React.useState(String(
     initialWeeks.includes(initialWeekCandidate) ? initialWeekCandidate : initialWeeks[0] ?? 1,
   ))
-  const [state, formAction] = React.useActionState<ExecState, FormData>(
+  const [state, formAction, pending] = useFormAction<FormActionState>(
     async (_prev, formData) => {
       const { toast } = await import("@/lib/toast")
       const file = fileInputRef.current?.files?.[0]
@@ -134,9 +133,7 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
       }
       return result
     },
-    null,
   )
-  const [pending, startTransition] = React.useTransition()
   const declarative = useOperation({ feedback: "toast" })
   const [declarativeOpen, setDeclarativeOpen] = React.useState(false)
   const [declarativeReason, setDeclarativeReason] = React.useState("")
@@ -181,7 +178,9 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
           </DialogDescription>
         </DialogHeader>
         <form
-          action={(fd) => startTransition(() => formAction(fd))}
+          // Sin reinicio al rechazar: la cantidad volvía a 1 y el reintento
+          // registraba otra cosa (F133).
+          onSubmit={submitWithoutReset(formAction)}
           className="flex flex-col gap-4"
         >
           <input type="hidden" name="activityId" value={activityId} />
@@ -207,8 +206,8 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
                 <SelectTrigger
                   id="exec-month"
                   className="h-9 text-sm"
-                  error={!!state?.fieldErrors?.month}
-                  aria-invalid={!!state?.fieldErrors?.month}
+                  error={!!state.fieldErrors?.month}
+                  aria-invalid={!!state.fieldErrors?.month}
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -224,8 +223,8 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
                 <SelectTrigger
                   id="exec-week"
                   className="h-9 text-sm"
-                  error={!!state?.fieldErrors?.week}
-                  aria-invalid={!!state?.fieldErrors?.week}
+                  error={!!state.fieldErrors?.week}
+                  aria-invalid={!!state.fieldErrors?.week}
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -247,7 +246,7 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
                 defaultValue="1"
                 aria-label="Cantidad"
                 className="h-9 rounded-md border border-[var(--color-border-control)] bg-[var(--color-surface)] px-2 text-sm text-[var(--color-text)]"
-                aria-invalid={!!state?.fieldErrors?.executedQuantity}
+                aria-invalid={!!state.fieldErrors?.executedQuantity}
               />
             </Field>
           </div>
@@ -333,7 +332,7 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
             </div>
           )}
 
-          {state && !state.ok && state.message && (
+          {!state.ok && state.message && (
             <p className="text-xs text-[var(--color-danger)]" role="alert">
               {state.message}
             </p>

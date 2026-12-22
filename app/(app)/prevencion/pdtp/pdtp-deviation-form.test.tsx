@@ -306,6 +306,18 @@ describe("PdtpDeviationList", () => {
     expect(sent.get("reason")).toBe("La faena confirmó que la actividad sí se ejecutó esa semana.")
   })
 
+  it("si el servidor rechaza el retiro, el motivo sigue escrito (F133)", async () => {
+    withdrawPdtpDeviationAction.mockResolvedValueOnce({ ok: false, message: "El mes está cerrado para esta faena." } as never)
+    render(<PdtpDeviationList deviations={deviations} canWithdraw />)
+    fireEvent.click(screen.getByRole("button", { name: "Retirar" }))
+    const reason = "La faena confirmó que la actividad sí se ejecutó esa semana."
+    fireEvent.change(await screen.findByLabelText("Motivo del retiro"), { target: { value: reason } })
+    fireEvent.click(screen.getByRole("button", { name: /Retirar desvío/ }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/está cerrado/)
+    expect(screen.getByLabelText("Motivo del retiro")).toHaveValue(reason)
+  })
+
   // PREV-C07: un "No aplica" en revisión todavía no cambia el cálculo; la
   // lista tiene que decirlo para que no se lea como ya aplicado.
   it("marca el 'No aplica' pendiente como 'En revisión' y lo deja retirar", () => {

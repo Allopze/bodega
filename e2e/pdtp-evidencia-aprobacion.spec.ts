@@ -139,6 +139,23 @@ test.describe.serial("PDTP — evidencia con aprobación", () => {
     } finally { await sql.end() }
   })
 
+  test("olvidar el archivo no borra lo escrito: se adjunta y sigue (F133)", async ({ page }) => {
+    await login(page, AUTHOR)
+    await page.goto(WEEKLY_URL)
+    await page.waitForLoadState("networkidle").catch(() => undefined)
+    await page.getByRole("row").filter({ hasText: ACTIVITY_NAME }).getByRole("button", { name: "Registrar" }).click()
+    const dialog = page.getByRole("dialog", { name: "Registrar ejecución" })
+    await dialog.getByLabel("Cantidad").fill("3")
+    await dialog.getByLabel("Observación").fill("Acta firmada en terreno")
+    await dialog.getByRole("button", { name: "Guardar ejecución" }).click()
+
+    await expect(dialog.getByRole("alert")).toContainText(/archivo/i)
+    // Antes la cantidad volvía a 1 y el reintento registraba esa.
+    await expect(dialog.getByLabel("Cantidad")).toHaveValue("3")
+    await expect(dialog.getByLabel("Observación")).toHaveValue("Acta firmada en terreno")
+    expect(await executionRow()).toBeUndefined()
+  })
+
   test("el jefe de terreno registra la actividad con un PDF y queda su sha256", async ({ page }) => {
     await login(page, AUTHOR)
     const dialog = await registerWithFile(page, pdf("acta-original"))

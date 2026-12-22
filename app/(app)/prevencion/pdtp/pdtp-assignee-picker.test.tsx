@@ -65,6 +65,19 @@ function openDialog() {
 }
 
 describe("PdtpAssigneePicker", () => {
+  it("si el servidor rechaza, las personas marcadas siguen marcadas y el reintento envía las mismas (F133)", async () => {
+    setPdtpActivityAssigneesAction.mockResolvedValueOnce({ ok: false, message: "No se pudo guardar." } as never)
+    renderPicker()
+    openDialog()
+    fireEvent.click(await screen.findByLabelText("Beto Jefe"))
+    fireEvent.click(screen.getByRole("button", { name: "Guardar asignación" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo guardar.")
+    expect(screen.getByLabelText("Beto Jefe")).toBeChecked()
+    fireEvent.click(screen.getByRole("button", { name: "Guardar asignación" }))
+    await waitFor(() => expect(setPdtpActivityAssigneesAction).toHaveBeenCalledTimes(2))
+    expect(setPdtpActivityAssigneesAction.mock.calls[1]![0].getAll("userIds")).toEqual(["u-beto"])
+  })
+
   it("no pide los candidatos hasta que se abre el diálogo", async () => {
     renderPicker()
     expect(listPdtpAssigneeCandidatesAction).not.toHaveBeenCalled()
