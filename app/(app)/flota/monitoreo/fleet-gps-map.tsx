@@ -9,6 +9,7 @@ import type { FleetGpsPosition } from "@/lib/services/fleet-gps"
 import { GpsMapResizeHandle, useGpsMapHeight } from "./fleet-gps-map-size"
 import { FleetGpsVehiclePopup } from "./fleet-gps-vehicle-popup"
 import { Card } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
 
 /**
  * Sin `load` en este plazo el mapa se da por caído. El estilo y los primeros
@@ -120,7 +121,8 @@ function MapLegend() {
   )
 }
 
-export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedChange }: {
+export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedChange, crossing }: {
+  crossing?: { center: [number, number]; path: [number, number][] }
   positions: FleetGpsPosition[]
   /** Selección controlada desde afuera (la lista lateral); sin esta prop, el mapa la lleva solo. */
   selectedId?: string | null
@@ -150,7 +152,7 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
   const [error, setError] = useState<string | null>(null)
   const { height, preview, commit } = useGpsMapHeight()
   const style = resolveMapStyleUrl()
-  const hasPositions = positions.length > 0
+  const hasPositions = positions.length > 0 || !!crossing
   const selected = selectedId ? positions.find((position) => position.id === selectedId) ?? null : null
 
   // El mapa se crea una vez. La página se recarga (hasta cada 10 s) con posiciones
@@ -206,6 +208,18 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
           clearTimeout(timeout)
           if (disposed) return
           setError(null)
+          if (crossing) {
+            const { center, path } = crossing
+            if (path.length > 1) {
+              nextMap.addSource("passage", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: path } } })
+              nextMap.addLayer({ id: "passage", type: "line", source: "passage", paint: { "line-width": 4, "line-color": resolveToken(POINT_ON) ?? THEME_FALLBACK } })
+            }
+            nextMap.addSource("gate", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: center } } })
+            nextMap.addLayer({ id: "gate", type: "circle", source: "gate", paint: { "circle-radius": 8, "circle-stroke-width": 3, "circle-stroke-color": "#fff", "circle-color": THEME_FALLBACK } })
+            nextMap.jumpTo({ center, zoom: 15 })
+            setLoaded(true)
+            return
+          }
           const initial = positionsRef.current
           // Los tokens se resuelven una sola vez por instancia de mapa: MapLibre
           // pinta con valores, no con variables CSS.
@@ -269,7 +283,7 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
       setPopupNode(null)
       setLoaded(false)
     }
-  }, [style, hasPositions])
+  }, [style, hasPositions, crossing])
 
   // Datos nuevos del refresco: se reemplazan los puntos sin tocar la vista.
   useEffect(() => {
@@ -320,12 +334,12 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
             franja) y luego en 48svh con tope de 560 px, que el usuario encontró muy chico
             (2026-12-22): ahora abre en 64svh, sin tope en píxeles. Desde `xl` la lista de vehículos
             va a su lado con el mismo alto (`FleetGpsSideList`), así que crecer no la empuja bajo el
-            pliegue. En el teléfono sigue compacto.
+            pliegue. En el teléfono, y en el recorte de un peaje (`crossing`), sigue compacto.
             MapLibre se redibuja solo al cambiar el contenedor (`trackResize`). */}
         <div
           ref={element}
           style={{ "--gps-map-height": `${height}svh` } as CSSProperties}
-          className="h-[clamp(320px,48svh,560px)] w-full md:h-[max(320px,var(--gps-map-height))]"
+          className={cn("h-[clamp(320px,48svh,560px)] w-full", !crossing && "md:h-[max(320px,var(--gps-map-height))]")}
         />
         {error ? (
           <p role="status" className="absolute inset-0 flex items-center justify-center bg-[var(--color-surface-2)] p-6 text-center text-sm text-[var(--color-text-muted)]">
@@ -333,8 +347,8 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
           </p>
         ) : null}
       </div>
-      <GpsMapResizeHandle mapRef={element} height={height} onPreview={preview} onCommit={commit} />
-      <MapLegend />
+      {crossing ? null : <GpsMapResizeHandle mapRef={element} height={height} onPreview={preview} onCommit={commit} />}
+      {crossing ? <p className="p-3 text-xs">Punto de cobro · {crossing.path.length > 1 ? "La línea une las posiciones GPS cercanas." : "Sin trazado disponible."}</p> : <MapLegend />}
       {popupNode && selected ? createPortal(<FleetGpsVehiclePopup position={selected} />, popupNode) : null}
     </Card>
   )

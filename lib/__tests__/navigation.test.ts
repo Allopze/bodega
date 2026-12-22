@@ -304,6 +304,7 @@ describe("sidebar navigation", () => {
       ["Flota", "Turnos y ralentí"],
       ["Flota", "Conductores"],
       ["Flota", "Monitoreo GPS"],
+      ["Flota", "Peajes"],
       // GPS tiene su pantalla de Indicadores; en Mantención y Combustible los gráficos son el Panel.
       ["Flota", "Indicadores GPS"],
       ["Mantención", "Panel de mantención"],

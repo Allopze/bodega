@@ -768,6 +768,7 @@ export const pgliteTestFiles = [
   "lib/fleet/shifts/schema-pglite.test.ts",
   "lib/integrations/visionlink/visionlink-hourly-sync-pglite.test.ts",
   "lib/services/fleet-shifts-pglite.test.ts",
+  "lib/fleet/tolls/tolls-pglite.test.ts",
   "lib/services/fleet-shifts-views-pglite.test.ts",
   // Uso personal de equipos: tabla y trigger contra solapes, regla común (SQL), servicio con
   // auditoría, combustible/OC/km/litros/rendimiento de gestión sin esos días, y pagos intactos.

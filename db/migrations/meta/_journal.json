@@ -3039,6 +3039,20 @@
       "when": 1797538528499,
       "tag": "0433_ancient_medusa",
       "breakpoints": true
+    },
+    {
+      "idx": 434,
+      "version": "7",
+      "when": 1797886232341,
+      "tag": "0434_fleet_tolls",
+      "breakpoints": true
+    },
+    {
+      "idx": 435,
+      "version": "7",
+      "when": 1797891785858,
+      "tag": "0435_fleet_toll_time_known",
+      "breakpoints": true
     }
   ]
 }

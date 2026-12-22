@@ -8,7 +8,7 @@ import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { VehiclePurchasesCard } from "@/components/fleet/vehicle-purchases-card"
 import { can } from "@/lib/auth/can"
 import { VehicleFichaEquipmentHold } from "../_ficha/equipment-hold-notice"
-import { canAccessWorksite, serviceWorksiteScope } from "@/lib/auth/scope"
+import { isGlobalRole, canAccessWorksite, serviceWorksiteScope } from "@/lib/auth/scope"
 import { getFleetVehicleDetail } from "@/lib/services/fleet"
 import { listPersonalUsePeriods } from "@/lib/services/fleet-personal-use"
 import { listVehicleStays } from "@/lib/services/fleet-stays"
@@ -121,6 +121,9 @@ export default async function FlotaVehiclePage({
               </>
             ) : null}
             <Fact label="Responsable" value={vehicle.responsibleUser?.name ?? vehicle.responsibleUser?.email ?? "—"} />
+            {can(session,"flota:view_tolls") && can(session,"flota:manage_tolls") && isGlobalRole(session) && await isRouteOperational("/flota/peajes") && (
+              <Fact label="Peajes" value={<Link className="underline" href={"/flota/peajes?vista=configuracion&equipo="+encodeURIComponent(vehicle.id)}>Perfil tarifario</Link>} />
+            )}
             <Fact label="Notas" value={vehicle.notes ?? "—"} />
           </CardContent>
         </Card>

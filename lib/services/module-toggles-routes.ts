@@ -17,6 +17,8 @@ export interface RouteOwnerRule {
  * autorización y los endpoints/jobs tampoco deberían depender de él.
  */
 export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
+  { moduleId: "flota", submoduleHref: "/flota/peajes", prefix: "/api/flota/peajes" },
+  { moduleId: "flota", submoduleHref: "/flota/peajes", prefix: "/api/cron/fleet-tolls" },
   // Administración no declara navegación en su manifest; toda su superficie
   // comparte un único toggle, salvo la puerta de recuperación exacta.
   { moduleId: "admin", submoduleHref: "/admin", prefix: "/admin" },
