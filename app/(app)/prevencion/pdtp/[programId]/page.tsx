@@ -37,13 +37,8 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { MetaBadge } from "@/components/states/state-badge"
 import { EmptyState } from "@/components/ui/empty-state"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { ChartBar, ClipboardText, DotsThree, ListChecks, LockKey, PencilSimple, Plus, Wrench } from "@phosphor-icons/react/dist/ssr"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { ChartBar, ClipboardText, ListChecks, LockKey, PencilSimple, Plus, Wrench } from "@phosphor-icons/react/dist/ssr"
 import { MONTH_LABELS, chileDateParts, countOf, formatDate, formatDateSafe } from "@/lib/utils"
 import { PdtpSheetTable } from "../pdtp-sheet-table"
 import { PdtpSheetPicker, PdtpViewToggle, PdtpWorksitePicker } from "../pdtp-sheet-table-ui"
@@ -59,6 +54,7 @@ import { FulfillmentBacklogPanel, shouldOfferPdtpRevision } from "./fulfillment-
 import { ProgramLifecycleControls } from "./program-lifecycle-controls"
 import { ReconcileDeclaredActorButton } from "./reconcile-declared-actor-button"
 import { PdtpPeriodCloseButton, type PdtpCloseExpertStatus } from "./period-close-button"
+import { ProgramMoreMenu } from "./program-more-menu"
 import { ProgramVersionHistoryCard } from "./program-version-history"
 import { CreatePdtpRevisionButton } from "./create-pdtp-revision-button"
 import { ProgramAcknowledgmentBeacon } from "./program-acknowledgment-beacon"
@@ -308,12 +304,13 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             )}
             {/* Botón visible de importación: solo en borrador y con permiso de
                 gestión. Antes este flujo estaba escondido tras Editar → Revisión
-                → "Vistas avanzadas", y el usuario no lo encontraba. */}
-            {canManageProgram && (program.status === "draft" || program.status === "active") && (
+                → "Vistas avanzadas", y el usuario no lo encontraba. Con el programa
+                activo se usa rara vez y va en «⋯». */}
+            {canManageProgram && program.status === "draft" && (
               <PdtpImportExcelDialog
                 programId={programId}
                 // En un borrador la acción principal es «Agregar actividades».
-                variant={program.status === "draft" ? "secondary" : "primary"}
+                variant="secondary"
                 visibleWorksites={worksites}
                 catalogActivities={catalogActivities.map((activity) => ({
                   id: activity.id,
@@ -323,12 +320,6 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                   status: activity.status as "draft" | "active" | "retired",
                 }))}
               />
-            )}
-            {/* En un borrador no hay ejecuciones que aprobar: va en «⋯» para que el título del programa se lea completo. */}
-            {canApprove && program.status !== "draft" && (
-              <Button asChild variant="secondary" size="sm">
-                <Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`}>Aprobar ejecuciones</Link>
-              </Button>
             )}
             {/* El cierre es por faena: sin una seleccionada no hay mes que
                 congelar, así que el botón no aparece en vez de aparecer y
@@ -365,78 +356,72 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
                 Descargar para fiscalización (Excel)
               </a>
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                type="button"
-                className={buttonVariants({ variant: "secondary", size: "sm" })}
-                aria-label="Más acciones"
-              >
-                <DotsThree size={16} weight="bold" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {/* También acá y no sólo en la tarjeta de cobertura: cuando no
-                    queda nada pendiente la tarjeta colapsa a una línea, y la
-                    bandeja sigue siendo la vista donde se revisa el detalle. */}
+            <ProgramMoreMenu
+              importExcel={canManageProgram && program.status === "active" ? { programId, visibleWorksites: worksites } : undefined}
+            >
+              {/* Cuando hay ejecuciones esperando en la faena, la página lo avisa con su enlace (PRG-12). */}
+              {canApprove && (
                 <DropdownMenuItem asChild>
-                  <Link href={`/prevencion/pdtp/${programId}/habilitacion`} className="flex items-center gap-2">
-                    <Wrench size={14} />
-                    Centro de vinculaciones
+                  <Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`} className="flex items-center gap-2">
+                    <ListChecks size={14} />
+                    Aprobar ejecuciones
                   </Link>
                 </DropdownMenuItem>
+              )}
+              {/* También acá y no sólo en la tarjeta de cobertura: cuando no
+                  queda nada pendiente la tarjeta colapsa a una línea, y la
+                  bandeja sigue siendo la vista donde se revisa el detalle. */}
+              <DropdownMenuItem asChild>
+                <Link href={`/prevencion/pdtp/${programId}/habilitacion`} className="flex items-center gap-2">
+                  <Wrench size={14} />
+                  Centro de vinculaciones
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href={exportPlanoHref} download className="flex items-center gap-2">
+                  <EXPORT_ICON size={14} aria-hidden />
+                  Exportar planilla plana
+                </a>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href={`/prevencion/pdtp/${programId}/reporte${selectedWorksiteId ? `?faena=${selectedWorksiteId}` : ""}`} className="flex items-center gap-2">
+                  <ChartBar size={14} />
+                  Reporte de gestión
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href={`/prevencion/pdtp/${programId}/cierres`} className="flex items-center gap-2">
+                  <LockKey size={14} />
+                  Informes mensuales de avance
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href={`/prevencion/pdtp/${programId}/evaluacion-anual`} className="flex items-center gap-2">
+                  <ClipboardText size={14} />
+                  Evaluación anual
+                </Link>
+              </DropdownMenuItem>
+              {canManageProgram && program.status === "draft" && (
                 <DropdownMenuItem asChild>
-                  <a href={exportPlanoHref} download className="flex items-center gap-2">
-                    <EXPORT_ICON size={14} aria-hidden />
-                    Exportar planilla plana
-                  </a>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href={`/prevencion/pdtp/${programId}/reporte${selectedWorksiteId ? `?faena=${selectedWorksiteId}` : ""}`} className="flex items-center gap-2">
-                    <ChartBar size={14} />
-                    Reporte de gestión
+                  <Link href={`/prevencion/pdtp/${programId}/editar`} className="flex items-center gap-2">
+                    <PencilSimple size={14} />
+                    Editar programa
                   </Link>
                 </DropdownMenuItem>
+              )}
+              {/* La matriz de aplicabilidad (exclusiones por faena, regla R4) no
+                  tenía ningún punto de entrada en la aplicación: no estaba en el
+                  sidebar ni enlazada desde ninguna vista, pese a que sus
+                  exclusiones sí afectan el cumplimiento calculado. */}
+              {canManageProgram && (
                 <DropdownMenuItem asChild>
-                  <Link href={`/prevencion/pdtp/${programId}/cierres`} className="flex items-center gap-2">
-                    <LockKey size={14} />
-                    Informes mensuales de avance
+                  <Link href="/prevencion/pdtp/aplicabilidad" className="flex items-center gap-2">
+                    <ListChecks size={14} />
+                    Aplicabilidad por faena
                   </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href={`/prevencion/pdtp/${programId}/evaluacion-anual`} className="flex items-center gap-2">
-                    <ClipboardText size={14} />
-                    Evaluación anual
-                  </Link>
-                </DropdownMenuItem>
-                {canApprove && program.status === "draft" && (
-                  <DropdownMenuItem asChild>
-                    <Link href={`/prevencion/pdtp/aprobaciones?programId=${programId}`} className="flex items-center gap-2">
-                      <ListChecks size={14} />
-                      Aprobar ejecuciones
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-                {canManageProgram && program.status === "draft" && (
-                  <DropdownMenuItem asChild>
-                    <Link href={`/prevencion/pdtp/${programId}/editar`} className="flex items-center gap-2">
-                      <PencilSimple size={14} />
-                      Editar programa
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-                {/* La matriz de aplicabilidad (exclusiones por faena, regla R4) no
-                    tenía ningún punto de entrada en la aplicación: no estaba en el
-                    sidebar ni enlazada desde ninguna vista, pese a que sus
-                    exclusiones sí afectan el cumplimiento calculado. */}
-                {canManageProgram && (
-                  <DropdownMenuItem asChild>
-                    <Link href="/prevencion/pdtp/aplicabilidad" className="flex items-center gap-2">
-                      <ListChecks size={14} />
-                      Aplicabilidad por faena
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+              )}
+            </ProgramMoreMenu>
           </div>
         }
       />

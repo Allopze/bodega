@@ -235,7 +235,7 @@ Ocho de las 15 páginas del PDTP medidas cortaban su título a 1024 px. Eran tre
 - **Un título obligado a una línea.** Entre 1024 y 1279 px, en toda la plataforma, el título que no cabe usa una segunda línea en vez de cortarse. El aviso «Tu faena» sigue igual.
 - **Los botones de la ficha del programa.** A ese ancho tienen un tope menor (320 px), para que un nombre como «Programa de trabajo preventivo 2027» quepa entero.
 
-**Lo que cuesta.** Donde el título pasa a dos líneas la barra crece, casi siempre de 72 a 96 px. Con una faena elegida, la ficha de un programa activo ordena sus siete botones en cuatro filas en vez de tres (154 px). Desde 1280 px el título sigue en una línea.
+**Lo que cuesta.** Donde el título pasa a dos líneas la barra crece, casi siempre de 72 a 96 px. Con una faena elegida, la ficha de un programa activo ordenaba sus siete botones en cuatro filas (154 px); se redujo después, ver «Menos botones en la ficha». Desde 1280 px el título sigue en una línea.
 
 | Revisión | Resultado |
 |---|---|
@@ -264,6 +264,27 @@ El nombre cambia también en la pestaña del navegador y mientras la página car
 | Unitarias de las tres páginas, la barra y la navegación | 28 archivos, 314 pruebas en verde |
 | `npm run typecheck` y compilación de producción | En verde |
 | E2E de anchos (con estas tres páginas agregadas), catálogos, talleres, indicadores, privacidad, navegación y zoom | 88 en verde |
+
+## Menos botones en la ficha del programa
+
+Pedido por el usuario el 22-12-2026. Dos botones pasan al menú «⋯», en todos los anchos:
+
+- **Importar Excel**, sólo con el programa activo: ahí se usa rara vez y era el botón más llamativo. En un borrador sigue a la vista, porque antes nadie lo encontraba.
+- **Aprobar ejecuciones**: en los borradores ya estaba en el menú. Con una faena elegida, la página avisa cuántas esperan y enlaza a aprobarlas; «Aprobaciones» sigue además en el menú lateral.
+
+Se quedan a la vista «Cerrar mes», «Descargar RE-36» y «Descargar para fiscalización (Excel)» (PRG-15), y «Crear revisión v+1», que sólo aparece cuando hace falta.
+
+| Programa activo con faena, a 1024 px | Antes | Ahora |
+|---|---|---|
+| Sin problemas pendientes (simulado ocultando «Crear revisión v+1») | no se midió | 2 filas, 82 px |
+| Con «Crear revisión v+1» | 4 filas, 154 px | 3 filas, 118 px |
+
+| Revisión | Resultado |
+|---|---|
+| Unitarias de PDTP y de la barra, con dos pruebas nuevas del menú | 70 archivos, 638 pruebas en verde |
+| `npm run typecheck` y compilación de producción | En verde |
+| Navegador a 390, 1024, 1280 y 1366 px: menú, diálogo de importación y foco de vuelta en «⋯» | Correcto, sin errores de consola ni desbordes |
+| E2E de la ficha: importación, ciclo de vida, cierre de mes, revisión, aprobación, creación, flujo, móvil y anchos | 68 en verde |
 
 ## Verificación del formulario
 
