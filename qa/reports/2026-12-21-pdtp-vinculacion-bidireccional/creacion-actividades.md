@@ -104,7 +104,7 @@ Estas tres vistas seguían leyendo sólo la grilla: con 6 de 9 fechas cumplidas,
 
 | Revisión | Resultado |
 |---|---|
-| Reporte y eje iguales al indicador, por actividad y faena, sobre el programa de prueba con dos versiones y seis faenas | En verde; el eje se compara en la versión vigente (ver «Queda por decidir») |
+| Reporte y eje iguales al indicador, por actividad y faena, sobre el programa de prueba con dos versiones y seis faenas | En verde; el eje se comparó entonces sólo en la versión vigente |
 | 40 cierres generados con el código de `main` (`ad163c3d8`) y recalculados con esta rama | Los 40 conservan su huella; en 31 la regla nueva sí cambiaría las cifras |
 | PGlite: 43 archivos que usan estas vistas, el indicador o los cierres | 980 pruebas en verde, 1 omitida (dos esperaban la regla anterior: se actualizaron y se repitieron sus archivos) |
 | Unitarias relacionadas | 32 archivos, 402 pruebas en verde, 3 omitidas |
@@ -116,6 +116,33 @@ Estas tres vistas seguían leyendo sólo la grilla: con 6 de 9 fechas cumplidas,
 - **Cifras de referencia.** Cambiaron las 4 del avance por eje y ninguna de las otras 67.
 - **Consultas.** El avance por eje pasó de 14 a 15, con cualquier número de faenas.
 - **Una prueba corregida.** «El reporte de gestión cuenta el hecho en el mes de su ocurrencia, igual que el indicador» fijaba un plan de 1 cuando el indicador decía 3. Ahora compara contra el indicador y conserva el caso anterior con la regla de los cierres ya firmados.
+
+## Los cuatro puntos que quedaban abiertos
+
+- **Pedir «No aplica» o cancelar una fecha (F131).** En las actividades con fechas propias, «Declarar desvío» ofrece ahora «No aplica» y «Cancelar la fecha», en la vista anual y en la semanal. Se elige la fecha por su día y se escribe el motivo. La solicitud queda «En revisión» en la fila, la revisa otra persona en Aprobaciones y quien la pidió puede retirarla. Mientras tanto la fecha se sigue exigiendo. «No aplica» no se ofrece sobre fechas que aún no llegan; cancelar sí. No aparecen las cumplidas, las que ya están en revisión ni las de un mes cerrado.
+- **«Sin plan en el período» (F132).** El reporte de gestión y su Excel ya no dicen «En desviación» cuando no había nada planificado en los meses elegidos. Esas filas, y las retiradas, no salen al filtrar por «Cumple meta» ni por «En desviación». La sugerencia de la evaluación anual tampoco las cuenta como metas incumplidas.
+- **«Fijar meta por faena» (F130).** Ya no se ofrece en las actividades con fechas propias y el servidor la rechaza con una explicación. Una meta antigua se puede borrar.
+- **Avance por eje de una versión reemplazada.** Deja el mínimo anual a la versión que llega a diciembre, igual que el indicador. De las cifras de referencia cambió una: Salud, en la versión reemplazada del programa de prueba, pasó de 92 a 78 planificadas (26 % a 31 %).
+
+**Quién puede pedirlo.** Los permisos no cambiaron: sólo los roles de prevencionista y administrador pueden pedir «No aplica» o cancelar una fecha. La prevencionista de faena ve lo pedido, pero no puede pedirlo.
+
+**Dos defectos que aparecieron al hacerlo, corregidos:**
+
+- El servidor respondía «Instancia programada no encontrada» al pedirlo sobre una actividad sin submódulo de destino, como las que se cumplen con una constancia.
+- Si el servidor rechazaba un desvío, el formulario borraba el motivo y volvía al primer tipo de la lista. Al reintentar se podía declarar otra cosa. También pasaba en los desvíos por semana.
+
+| Revisión | Resultado |
+|---|---|
+| PGlite: 28 archivos que usan estas vistas, el indicador, los cierres o las solicitudes | 718 pruebas en verde, 1 omitida |
+| Unitarias de PDTP y su API | 62 archivos, 575 pruebas en verde |
+| Unitarias relacionadas (se superponen en parte con las anteriores) | 27 archivos, 527 pruebas en verde, 3 omitidas |
+| `npm run typecheck`, `npm run lint` y compilación de producción | En verde |
+| E2E: pedir y retirar desde la fila (nueva), revisión de «No aplica», desvíos, evaluación anual, atrasadas, flujo, obligaciones, asignación, cierre del mes, revisión a mitad de año y, aparte, reporte de gestión | 39 en verde |
+| Recorrido en Chromium a 1366 y 390 px: pedir, ver y retirar en las dos vistas; reporte del año y de febrero a marzo; su Excel a 1366 px | Correcto, sin errores de consola ni desborde |
+| Accesibilidad (axe, WCAG 2.2 AA) del diálogo, la planilla y el reporte, a 1366 y 390 px | 0 violaciones en lo nuevo; 1 anterior a la rama (ver abajo) |
+
+- **Un choque entre specs, corregido.** `pdtp-no-aplica-revision` usaba la N°78 y la N°79 del mismo programa que `pdtp-asignacion-nominal` y `pdtp-cierre-mes`: si corrían a la vez, fallaba. Ya pasaba en `main`. Ahora usa la 84 y la 85.
+- **Sin corregir.** En la vista anual, «Ver programa y responsables» y «ejecuciones con evidencia» quedan a 23,4 px uno del otro y el mínimo es 24. Viene de `main`.
 
 ## Verificación del formulario
 
@@ -134,12 +161,11 @@ Estas tres vistas seguían leyendo sólo la grilla: con 6 de 9 fechas cumplidas,
 
 ## Queda por decidir
 
-- **«Fijar meta por faena» se suma a las fechas propias** en vez de reemplazarlas, en la vista anual. Se leyó en el código. La vista semanal ya no ofrece el botón en estas actividades.
-- **No hay pantalla para pedir «No aplica» o cancelar una fecha programada.** El servidor lo permite y Aprobaciones lo revisa, pero ningún botón lo pide.
-- **Una actividad retirada conserva «Registrar» y «Asignar a…»** en la vista por faena de «Actividades». El servidor rechaza el registro en el período retirado. Es anterior a esta rama.
-- **El reporte dice «En desviación» en una actividad sin nada planificado en los meses elegidos** (0 / 0). Les pasa a todas, no sólo a las de fecha propia, y es anterior a esta rama.
-- **El avance por eje de una versión reemplazada exige el mínimo anual** de las actividades por plazo, y el indicador se lo deja a la versión que llega a diciembre. Es de septiembre y no se cambió. El tablero sólo mira la versión activa, así que hoy no se ve en ninguna pantalla.
-- **El contenido mínimo sigue diciendo «Falta»** en conducción de vehículos aunque ella cree una capacitación para conductores. También es anterior, y no se cambió.
+- **Una actividad retirada conserva «Registrar» y «Asignar a…»** en la vista por faena de «Actividades» (F125). El servidor rechaza el registro en el período retirado. Es anterior a esta rama.
+- **El contenido mínimo sigue diciendo «Falta»** en conducción de vehículos aunque ella cree una capacitación para conductores (F126). También es anterior, y no se cambió.
+- **A 1366 px el título del programa en borrador se corta** por los botones de la cabecera (F127).
+- **En el RE-20, el salto al primer error puede no enfocar el campo** si está en un bloque plegado (F128). Se leyó en el código; falta verlo en pantalla.
+- **«Registrar ejecución» pierde lo escrito si el servidor rechaza** (F133, nuevo). La cantidad vuelve a 1 y la observación se borra, así que el reintento puede registrar otra cantidad. Se comprobó con una prueba de componente. Es anterior a la rama y tiene el mismo arreglo que se hizo en «Declarar desvío».
 
 ## Antes de desplegar
 
