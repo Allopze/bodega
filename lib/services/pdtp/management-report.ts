@@ -13,6 +13,7 @@ import { effectiveActivationFor, filterPdtpRowsFromActivation } from "./period"
 import { describePdtpVersionWindow, filterPdtpRowsBeforeSuccessor, loadPdtpVersionWindow } from "./version-window"
 import { effectiveApprovedExecutionsByCell, pdtpCountedExecuted } from "./compliance"
 import { loadPdtpOwnDateCells, NO_PDTP_OWN_DATES, pdtpOwnDateExecutedCells } from "./own-date-cells"
+import { pdtpReportActivityStatus } from "@/lib/prevention/pdtp"
 
 export type PdtpManagementReportActivityRow = {
   activityNumber: number
@@ -46,7 +47,7 @@ export type PdtpManagementReportActivityRow = {
 export type PdtpManagementReportFilters = {
   responsibleSlug?: string
   activityNumber?: number
-  /** "meets" = cumple la meta del programa; "deviates" = por debajo. */
+  /** "meets" = cumple la meta del programa; "deviates" = por debajo. Ni una retirada ni una sin plan entran en los dos. */
   status?: "meets" | "deviates"
   monthFrom?: number
   monthTo?: number
@@ -291,11 +292,7 @@ export async function getPdtpManagementReport(input: {
         deviations: deviationsByActivity.get(activity.id) ?? { notPerformed: 0, notApplicable: 0, reprogrammed: 0 },
       }
     })
-    .filter((row) => {
-      if (filters.status === "meets") return row.meetsTarget
-      if (filters.status === "deviates") return !row.meetsTarget
-      return true
-    })
+    .filter((row) => !filters.status || pdtpReportActivityStatus(row) === filters.status)
 
   return {
     programId: program.id,

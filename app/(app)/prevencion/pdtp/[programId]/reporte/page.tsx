@@ -15,6 +15,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { pdtpActivityCountsLabel } from "@/lib/services/pdtp/management-report"
 import { Table, TableBody, TableCell, TableCellNum, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+import { PDTP_REPORT_ACTIVITY_STATUS_LABELS, pdtpReportActivityStatus, type PdtpReportActivityStatus } from "@/lib/prevention/pdtp"
 import { countOf } from "@/lib/utils"
 import { ReporteGestionFilters } from "./reporte-gestion-filters"
 
@@ -28,27 +29,28 @@ export const metadata: Metadata = { title: "Reporte de gestión PDTP" }
  * por qué), no el más neutro — por eso ese caso no comparte el gris plano de
  * "todo bien" y se distingue con `MetaBadge` en tono de advertencia.
  */
-function ActivityStatusBadge({ row }: { row: { retired: boolean; meetsTarget: boolean } }) {
-  // PRG-17: una actividad retirada se rotula, no se cuenta como «En desviación».
-  if (row.retired) return <MetaBadge meta={{ label: "Retirada", variant: "outline" }} />
-  return <MetaBadge meta={{ label: row.meetsTarget ? "Cumple meta" : "En desviación", variant: row.meetsTarget ? "success" : "warning" }} dot />
-}
-
-function PdtpDeviationSummary({ deviations, meetsTarget }: { deviations: { notPerformed: number; notApplicable: number; reprogrammed: number }; meetsTarget: boolean }) {
+function PdtpDeviationSummary({ deviations, status }: { deviations: { notPerformed: number; notApplicable: number; reprogrammed: number }; status: PdtpReportActivityStatus }) {
   const chips: Array<{ label: string; variant: "warning" | "outline" }> = []
   if (deviations.notPerformed > 0) chips.push({ label: `${deviations.notPerformed} no realizada${deviations.notPerformed === 1 ? "" : "s"}`, variant: "warning" })
   if (deviations.notApplicable > 0) chips.push({ label: `${deviations.notApplicable} no aplica`, variant: "outline" })
   if (deviations.reprogrammed > 0) chips.push({ label: `${deviations.reprogrammed} reprogramada${deviations.reprogrammed === 1 ? "" : "s"}`, variant: "outline" })
   if (chips.length === 0) {
-    return meetsTarget
-      ? <span className="text-[var(--color-text-faint)]">Sin desvíos</span>
-      : <MetaBadge meta={{ label: "Sin desvío registrado", variant: "warning" }} />
+    return status === "deviates"
+      ? <MetaBadge meta={{ label: "Sin desvío registrado", variant: "warning" }} />
+      : <span className="text-[var(--color-text-faint)]">Sin desvíos</span>
   }
   return (
     <span className="flex flex-wrap gap-1">
       {chips.map((chip) => <MetaBadge key={chip.label} meta={chip} />)}
     </span>
   )
+}
+
+/** Una retirada (PRG-17) y una sin nada planificado en el período (F132) se rotulan, no se marcan como desviación. */
+function ActivityStatusBadge({ status }: { status: PdtpReportActivityStatus }) {
+  const label = PDTP_REPORT_ACTIVITY_STATUS_LABELS[status]
+  if (status === "retired" || status === "no_plan") return <MetaBadge meta={{ label, variant: "outline" }} />
+  return <MetaBadge meta={{ label, variant: status === "meets" ? "success" : "warning" }} dot />
 }
 
 /** «4 de 9 personas». */
@@ -159,7 +161,7 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
               <ResponsiveDataListCard
                 title={row.activity}
                 description={`Actividad ${row.activityNumber}`}
-                status={<ActivityStatusBadge row={row} />}
+                status={<ActivityStatusBadge status={pdtpReportActivityStatus(row)} />}
                 actions={
                   <Button asChild size="sm" variant="ghost" className="min-h-11">
                     <Link href={`/prevencion/pdtp/${programId}?faena=${selectedWorksiteId}#registros-pdtp`}>Ver registros</Link>
@@ -172,7 +174,7 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
                 </ResponsiveDataListField>
                 <ResponsiveDataListField label="Responsables">{row.responsibles.join(", ") || "Sin responsable"}</ResponsiveDataListField>
                 <ResponsiveDataListField label="Desvíos" className="col-span-2">
-                  <PdtpDeviationSummary deviations={row.deviations} meetsTarget={row.meetsTarget || row.retired} />
+                  <PdtpDeviationSummary deviations={row.deviations} status={pdtpReportActivityStatus(row)} />
                 </ResponsiveDataListField>
               </ResponsiveDataListCard>
             </li>
@@ -206,7 +208,7 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
                   </TableCellNum>
                   <TableCellNum className="font-semibold">{row.percent !== null ? `${Math.round(row.percent * 100)}%` : "—"}</TableCellNum>
                   <TableCell>
-                    <ActivityStatusBadge row={row} />
+                    <ActivityStatusBadge status={pdtpReportActivityStatus(row)} />
                   </TableCell>
                   {/* Explica el avance, no lo corrige: los tres tipos de
                       desvío ya están reflejados en Planificado/Ejecutado por
@@ -214,7 +216,7 @@ export default async function PdtpManagementReportPage({ params, searchParams }:
                       desvío declarado es una decisión registrada; sin ninguno,
                       es trabajo que nadie explicó. */}
                   <TableCell className="text-xs text-[var(--color-text-muted)]">
-                    <PdtpDeviationSummary deviations={row.deviations} meetsTarget={row.meetsTarget || row.retired} />
+                    <PdtpDeviationSummary deviations={row.deviations} status={pdtpReportActivityStatus(row)} />
                   </TableCell>
                   <TableCell className="max-w-xs text-xs text-[var(--color-text-muted)]">{row.responsibles.join(", ") || "Sin responsable"}</TableCell>
                   <TableCell>

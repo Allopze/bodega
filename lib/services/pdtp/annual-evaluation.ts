@@ -53,6 +53,7 @@ import {
   type PdtpEvaluationMet,
 } from "@/lib/prevention/pdtp-evaluation"
 import { nanoid } from "@/lib/id"
+import { pdtpReportActivityStatus } from "@/lib/prevention/pdtp"
 import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { getActiveExpert } from "@/lib/services/prevention-experts"
 import { addPdtpChangeLogEntry, type WorksiteScope } from "./helpers"
@@ -178,14 +179,17 @@ export async function buildPdtpAnnualEvaluationSuggestion(
       entry.executed += row.executed
       perObjective.set(row.objectiveId, entry)
     }
+    // Sin nada planificado en la faena (excluida, o todo antes de su ingreso) no
+    // hay meta que cumplir: contarla la daba por incumplida (F132).
+    const measured = current.filter((row) => pdtpReportActivityStatus(row) !== "no_plan")
     perWorksite.push({
       worksiteId,
       worksiteName: nameById.get(worksiteId) ?? worksiteId,
       planned,
       executed,
       percent: ratio(executed, planned),
-      activities: current.length,
-      meetingTarget: current.filter((row) => row.meetsTarget).length,
+      activities: measured.length,
+      meetingTarget: measured.filter((row) => row.meetsTarget).length,
     })
   }
 

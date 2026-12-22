@@ -1607,7 +1607,7 @@ export async function getPdtpComplianceByCategoryForScope(
    * vino. I12: calendario, obligaciones y exclusiones de todas las faenas se
    * leen a la vez y una sola vez; antes el piso anual consultaba las
    * obligaciones faena por faena, en serie. */
-  const [{ loaded, ownDates }, closedOnTimeRows, exclusions] = await Promise.all([
+  const [{ loaded, ownDates, until }, closedOnTimeRows, exclusions] = await Promise.all([
     loadIndicatorVersionWindow(program.id).then(async (window) => {
       const loaded = await loadApprovedExecutionsForWorksites(
         scheduledIds,
@@ -1625,7 +1625,7 @@ export async function getPdtpComplianceByCategoryForScope(
         })),
         successorActivatedAt: window?.successor?.activatedAt ?? null,
       })
-      return { loaded, ownDates }
+      return { loaded, ownDates, until: window?.until ?? null }
     }),
     loadClosedOnTimeRows(closedOnTimeIds, worksiteIds),
     withMinimum.length > 0
@@ -1692,7 +1692,10 @@ export async function getPdtpComplianceByCategoryForScope(
     bump(key.slice(0, key.lastIndexOf(":")), "executed", onTime)
   }
 
-  if (withMinimum.length > 0) {
+  // Una versión reemplazada no debe el mínimo del año: lo exige la dueña de
+  // diciembre, igual que en el indicador (`a.until === null`). Sin esto el año
+  // lo pedía dos veces, una por versión.
+  if (until === null && withMinimum.length > 0) {
     const excluded = new Set(exclusions.map((row) => `${row.activityId}:${row.worksiteId}`))
     const rowsByWorksite = groupRowsByWorksite(closedOnTimeRows)
     for (const worksiteId of worksiteIds) {

@@ -20,6 +20,7 @@ import {
   resolveActivePdtpProgramId,
   type PdtpManagementReportFilters,
 } from "@/lib/services/prevention-pdtp"
+import { PDTP_REPORT_ACTIVITY_STATUS_LABELS, pdtpReportActivityStatus } from "@/lib/prevention/pdtp"
 import { countOf, encodeContentDisposition } from "@/lib/utils"
 import { logger } from "@/lib/logger"
 import { recordAudit } from "@/lib/audit"
@@ -134,7 +135,7 @@ export async function GET(request: NextRequest) {
       { header: "Planificado", key: "planned", width: 14 },
       { header: "Ejecutado", key: "executed", width: 14 },
       { header: "Avance", key: "percent", width: 12 },
-      { header: "Estado", key: "status", width: 16 },
+      { header: "Estado", key: "status", width: 24 },
       { header: "Responsables", key: "responsibles", width: 40 },
       // Explica el avance sin corregirlo: los tres tipos ya están reflejados
       // en Planificado/Ejecutado por la costura única.
@@ -149,7 +150,7 @@ export async function GET(request: NextRequest) {
         planned: row.planned,
         executed: row.executed,
         percent: row.percent !== null ? `${Math.round(row.percent * 100)}%` : "Sin datos",
-        status: row.meetsTarget ? "Cumple meta" : "En desviación",
+        status: PDTP_REPORT_ACTIVITY_STATUS_LABELS[pdtpReportActivityStatus(row)],
         responsibles: safe(row.responsibles.join(", ")),
         deviations: describeDeviations(row.deviations),
         ...(row.peopleGoal ? { peopleGoal: `${row.peopleGoal.counted} de ${countOf(row.peopleGoal.needed, "persona")}` } : {}),

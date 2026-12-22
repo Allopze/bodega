@@ -102,6 +102,52 @@ export const PDTP_DEVIATION_KIND_HINTS: Record<PdtpDeviationKindValue, string> =
   reprogrammed: "Lo planificado se traslada a otra semana del mismo año.",
 }
 
+/**
+ * «No aplica» y cancelación sobre una FECHA de una actividad con calendario
+ * propio (`pdtp_scheduled_instances`). Es el equivalente, por fecha, de los
+ * desvíos de semana de arriba.
+ */
+export type PdtpOccurrenceOutcomeValue = "not_applicable" | "cancelled"
+
+/** Lo que se pide, en el formulario. */
+export const PDTP_OCCURRENCE_OUTCOME_LABELS: Record<PdtpOccurrenceOutcomeValue, string> = {
+  not_applicable: "No aplica",
+  cancelled: "Cancelar la fecha",
+}
+
+/** Lo pedido, ya como hecho: en la lista de la fila y en la marca del mes. */
+export function pdtpOccurrenceOutcomeName(outcome: PdtpOccurrenceOutcomeValue): string {
+  return outcome === "cancelled" ? "Cancelación" : "No aplica"
+}
+
+export const PDTP_OCCURRENCE_OUTCOME_HINTS: Record<PdtpOccurrenceOutcomeValue, string> = {
+  not_applicable: "La fecha ya llegó y en esta faena no correspondía hacerla. Deja de exigirse cuando otra persona con permiso de aprobación lo revise: mientras tanto sigue contando.",
+  cancelled: "La fecha sobra o quedó mal programada, aunque todavía no llegue. Deja de exigirse cuando otra persona con permiso de aprobación lo revise: mientras tanto sigue contando.",
+}
+
+/**
+ * Estado de una actividad en el reporte de gestión. Lo usan la pantalla, el
+ * Excel y el filtro, para que el rótulo y lo filtrado sean lo mismo.
+ *
+ * Sin nada planificado en los meses elegidos no hay avance que medir: no es una
+ * desviación ni le falta un desvío que explicar (F132). Una retirada se rotula
+ * y tampoco se cuenta (PRG-17).
+ */
+export type PdtpReportActivityStatus = "retired" | "no_plan" | "meets" | "deviates"
+
+export const PDTP_REPORT_ACTIVITY_STATUS_LABELS: Record<PdtpReportActivityStatus, string> = {
+  retired: "Retirada",
+  no_plan: "Sin plan en el período",
+  meets: "Cumple meta",
+  deviates: "En desviación",
+}
+
+export function pdtpReportActivityStatus(row: { retired?: boolean; percent: number | null; meetsTarget: boolean }): PdtpReportActivityStatus {
+  if (row.retired) return "retired"
+  if (row.percent === null) return "no_plan"
+  return row.meetsTarget ? "meets" : "deviates"
+}
+
 export function pdtpDeviationKindLabel(kind: string): string {
   return PDTP_DEVIATION_KIND_LABELS[kind as PdtpDeviationKindValue] ?? kind
 }

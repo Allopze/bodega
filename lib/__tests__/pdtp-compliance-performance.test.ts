@@ -207,10 +207,6 @@ describe("la planilla cuenta lo mismo que el indicador", () => {
       })
     }
     expect(withInstances).toBeGreaterThan(5)
-    // En una versión reemplazada el eje exige además el mínimo anual, que el
-    // indicador deja a la versión dueña de diciembre. Es anterior a las fechas
-    // propias: acá se compara la vigente.
-    if (version === "v1ProgramId") return
     const categories = (await getPdtpComplianceByCategoryForScope(programId, worksiteIds))!
     expect(Object.fromEntries(categories.map(({ category, planned, executed }) => [category, { planned, executed }]))).toEqual(Object.fromEntries(byCategory))
   }, 300_000)
