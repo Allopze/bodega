@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
+import { focusInDetails } from "@/lib/a11y/focus-in-details"
 import { toast } from "@/lib/toast"
 import { todayInChile } from "@/lib/utils"
 import { RE20_ATTACHMENT_ACCEPT_MESSAGE, RE20_ATTACHMENT_LIMITS } from "@/lib/prevention/re20-attachment-limits"
@@ -323,16 +324,10 @@ export function focusRe20Field(fieldId: string, frames = 30) {
   const tick = (left: number) => {
     const target = document.getElementById(fieldId)
     if (target) {
-      let parent = target.parentElement
-      while (parent) {
-        if (parent instanceof HTMLDetailsElement && !parent.open) parent.open = true
-        parent = parent.parentElement
-      }
       const focusable = target.matches("input, select, textarea, button, [tabindex]")
         ? target
         : target.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea, button, [tabindex]")
-      target.scrollIntoView?.({ block: "center" })
-      ;(focusable ?? target).focus({ preventScroll: true })
+      focusInDetails(focusable ?? target, target)
       return
     }
     if (left > 0) requestAnimationFrame(() => tick(left - 1))

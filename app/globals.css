@@ -673,6 +673,12 @@ strong, b {
       content-visibility var(--duration-default) allow-discrete,
       overflow 0s var(--duration-default) allow-discrete;
   }
+  /* Dejar de cumplir las reglas de arriba no detiene una apertura ya empezada: el valor inicial de
+     `transition` es `all 0s`, y con él la transición en curso sigue. Sólo `none` la cancela, y
+     `focusInDetails` lo necesita para enfocar un campo que la pantalla acaba de destapar. */
+  details[data-no-motion]::details-content {
+    transition: none;
+  }
 }
 
 /* Aparición de mensajes: el error de `Field` (`data-field-error`) y `Callout` (`data-callout`)
