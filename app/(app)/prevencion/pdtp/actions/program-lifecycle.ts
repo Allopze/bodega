@@ -88,17 +88,20 @@ async function activatePdtpIfAllStepsApproved(
 /**
  * `minimumContentReasons`: PRG-03, motivo de «No aplica» por elemento del
  * contenido mínimo que falta (advertencia, no bloquea). Se guarda en el control
- * de cambios del programa.
+ * de cambios del programa. `minimumContentCoverage`: F126, la actividad del
+ * programa que cubre cada elemento, según lo declara quien envía.
  */
 export async function submitPdtpProgramForReviewAction(
   programId: string,
   minimumContentReasons?: Record<string, string>,
+  minimumContentCoverage?: Record<string, string>,
 ): Promise<ActionState> {
   const guard = await guardPermission("prevention:pdtp:submit_review")
   if (guard.error) return guard.error
   try {
     await submitPdtpProgramForReview(programId, guard.session.user.id, {
       minimumContentReasons,
+      minimumContentCoverage,
       visibleWorksiteIds: serviceWorksiteScope(guard.session),
     })
     revalidatePath(REVALIDATE)

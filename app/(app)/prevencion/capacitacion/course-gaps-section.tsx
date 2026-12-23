@@ -90,9 +90,10 @@ export async function CourseGapsSection({
         />
       ) : (
         <>
-          <ul className="grid gap-2.5 p-4 md:hidden">
+          {/* `grid-cols-1` (`minmax(0, 1fr)`) y `min-w-0`: ver la lista de «Cursos»; un nombre largo no debe ensanchar la tarjeta. */}
+          <ul className="grid grid-cols-1 gap-2.5 p-4 md:hidden">
             {page.rows.map((row) => (
-              <li key={row.workerId}>
+              <li key={row.workerId} className="min-w-0">
                 <ResponsiveDataListCard
                   title={row.workerName}
                   description={worksiteId ? row.rut : `${row.worksiteName}${row.rut ? ` · ${row.rut}` : ""}`}

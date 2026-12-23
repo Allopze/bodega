@@ -10,6 +10,8 @@ const mockIsActiveWorksite = vi.hoisted(() => vi.fn(async () => true))
 
 vi.mock("@/lib/auth/auth", () => ({ auth: mockAuth }))
 vi.mock("@/lib/audit", () => ({ recordAudit: mockAudit }))
+vi.mock("@/lib/email/smtp", () => ({ getAppBaseUrl: () => "https://plataforma.test" }))
+vi.mock("@/lib/services/pdtp/management-report", () => ({ getPdtpActivityIdsByNumber: async () => new Map([[1, "act-1"]]) }))
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }))
 vi.mock("@/lib/services/prevention-pdtp", () => ({
   getPdtpManagementReport: mockReport,
@@ -113,6 +115,38 @@ describe("GET PDTP reporte de gestión", () => {
     expect(summary.getRow(2).getCell(8).value).toBe("2 no realizadas · 1 reprogramada")
   })
 
+  it("agrega «Meta de personas» sólo cuando el reporte trae una", async () => {
+    mockAuth.mockResolvedValue(session())
+    const headersAndRow = async () => {
+      const reopened = new ExcelJS.Workbook()
+      await reopened.xlsx.load(await (await GET(request("?year=2026"))).arrayBuffer())
+      const summary = reopened.getWorksheet("Resumen por actividad")!
+      const headers = (summary.getRow(1).values as unknown[]).slice(1)
+      return Object.fromEntries(headers.map((header, index) => [header, summary.getRow(2).getCell(index + 1).value]))
+    }
+    expect(await headersAndRow()).not.toHaveProperty("Meta de personas")
+
+    mockReport.mockResolvedValue({ ...BASE_REPORT, activities: [{ ...BASE_REPORT.activities[0], planned: 1, executed: 0, peopleGoal: { counted: 4, needed: 9 } }] })
+    expect(await headersAndRow()).toMatchObject({ Ejecutado: 0, "Meta de personas": "4 de 9 personas", "Ver registros": expect.anything() })
+  })
+
+  it("la columna «Estado» dice lo mismo que la pantalla: sin plan y retirada no son desviación", async () => {
+    mockAuth.mockResolvedValue(session())
+    const row = BASE_REPORT.activities[0]!
+    mockReport.mockResolvedValue({ ...BASE_REPORT, activities: [
+      row,
+      { ...row, activityNumber: 2, planned: 0, executed: 0, percent: null },
+      { ...row, activityNumber: 3, retired: true },
+      { ...row, activityNumber: 4, executed: 10, percent: 1, meetsTarget: true },
+    ] })
+    const reopened = new ExcelJS.Workbook()
+    await reopened.xlsx.load(await (await GET(request("?year=2026"))).arrayBuffer())
+    const summary = reopened.getWorksheet("Resumen por actividad")!
+    expect(summary.getRow(1).getCell(6).value).toBe("Estado")
+    expect([2, 3, 4, 5].map((index) => summary.getRow(index).getCell(6).value))
+      .toEqual(["En desviación", "Sin plan en el período", "Retirada", "Cumple meta"])
+  })
+
   // PREV-C05-C (T6): el reporte es de UNA versión; el archivo y su hoja de
   // indicadores dicen cuál y qué semanas cubre.
   it("rotula el Excel con la versión y su ventana", async () => {
@@ -159,6 +193,24 @@ describe("GET PDTP reporte de gestión", () => {
       programId: "p1", worksiteId: "w1", scope: ["w1"],
       filters: { responsibleSlug: "prf", status: "deviates", monthFrom: 1, monthTo: 6 },
     })
+  })
+
+  // `url.origin` en el servidor es `http://0.0.0.0:puerto` (HOSTNAME): el enlace no abría.
+  it("«Ver registros» usa la URL pública y lleva a la actividad", async () => {
+    mockAuth.mockResolvedValue(session())
+    const reopened = new ExcelJS.Workbook()
+    await reopened.xlsx.load(await (await GET(request("?year=2026"))).arrayBuffer())
+    const summary = reopened.getWorksheet("Resumen por actividad")!
+    const url = new URL(String(summary.getRow(2).getCell(summary.columnCount).value))
+    expect(url.origin).toBe("https://plataforma.test")
+    expect(url.pathname).toBe("/prevencion/pdtp/actividades")
+    expect(Object.fromEntries(url.searchParams)).toEqual({ programa: "p1", anio: "2026", faena: "w1", vista: "anual", actividad: "act-1" })
+  })
+
+  it("ordena un rango de meses al revés, igual que la pantalla", async () => {
+    mockAuth.mockResolvedValue(session())
+    await GET(request("?programId=p1&desde=12&hasta=1"))
+    expect(mockReport).toHaveBeenCalledWith(expect.objectContaining({ filters: { monthFrom: 1, monthTo: 12 } }))
   })
 
   it("returns 404 when no active program can be resolved", async () => {

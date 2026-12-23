@@ -3,7 +3,7 @@
 import type { PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
 import type { DocumentSourceOption, TemplateItem } from "../../_components/catalog-types"
 import { DeviationCatalogDialog } from "./deviation-catalog-dialog"
-import { PdtpActivitiesDialog } from "./pdtp-activities-dialog"
+import { TemplateProgramSheet } from "./program-sheet"
 import type { TemplateDialogKind } from "./template-actions"
 import {
   ApproveDialog,
@@ -49,8 +49,8 @@ export function TemplateDialogs({ active, onOpenChange, templates, catalogActivi
   const key = `${kind}:${item.id}:${nonce}`
 
   switch (kind) {
-    case "pdtp":
-      return <PdtpActivitiesDialog key={key} item={item} options={catalogActivities} open={open} onOpenChange={onOpenChange} />
+    case "programa":
+      return <TemplateProgramSheet key={key} item={item} catalogActivities={catalogActivities} open={open} onOpenChange={onOpenChange} />
     case "deviations":
       return (
         <DeviationCatalogDialog

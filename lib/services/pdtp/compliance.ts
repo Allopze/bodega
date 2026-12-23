@@ -1,10 +1,12 @@
-import { and, asc, eq, inArray, ne } from "drizzle-orm"
+import { and, asc, eq, inArray, isNotNull, ne } from "drizzle-orm"
 import { db } from "@/db"
 import {
+  pdtpActivities,
   pdtpActivityWorksiteExclusions,
   pdtpActivityPadronChanges,
   pdtpActivityWorksiteParams,
   pdtpExecutions,
+  pdtpObjectives,
   pdtpObligations,
   pdtpProgramWorksites,
   pdtpPrograms,
@@ -22,7 +24,8 @@ import {
   loadWorksiteAddedAtMap,
   type PdtpLoadedScheduleAndExecutions,
 } from "./helpers"
-import { isFlowSubjectSource, loadPdtpSubjectRosterBatch, type PdtpSubjectRosterBatch } from "./subject-registry"
+import { isFlowSubjectSource, loadPdtpSubjectRosterBatch, resolvePdtpNominalRoster, type PdtpNominalRoster, type PdtpSubjectRosterBatch } from "./subject-registry"
+import { pdtpCoverageThreshold } from "./instrument-links-contract"
 import { effectiveActivationFor, filterPdtpRowsFromActivation, pdtpPeriodFromChileDate, type PdtpPeriod } from "./period"
 import {
   describePdtpVersionWindow,
@@ -42,13 +45,14 @@ import {
 import { isPdtpActivityEffectiveForPeriod } from "./retirement"
 import { chileDateParts, todayInChile } from "@/lib/utils"
 import { pdtpScheduledInstanceCountsAsExecuted } from "./scheduled-compliance"
+import { loadPdtpOwnDateCells, pdtpOwnDateExecutedCells } from "./own-date-cells"
 
 /**
  * Día chileno (YYYY-MM-DD) de un instante guardado. Una fecha pura ya es un día
  * y se devuelve tal cual: pasarla por `Date` la leería como medianoche UTC, que
  * en Chile es el día anterior.
  */
-function pdtpChileDay(value: string): string {
+export function pdtpChileDay(value: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : todayInChile(value)
 }
 
@@ -314,10 +318,10 @@ export type PdtpExecutionCellOptions = {
    */
   instanceCutoff?: string | null
   /**
-   * Para las vistas que no representan ocurrencias (eje, reporte de gestión,
-   * planilla): el hecho descontado de su celda se suma en la celda de su
-   * ocurrencia, con la cantidad planificada de la ocurrencia, que es donde lo
-   * cuenta el indicador. Sin esto la vista lo perdería. El indicador y el
+   * Para las actividades sin fecha propia en el eje, el reporte de gestión y la
+   * planilla, que no representan ocurrencias: el hecho descontado de su
+   * celda se suma en la celda de su ocurrencia, con la cantidad planificada de
+   * la ocurrencia, que es donde lo cuenta el indicador. Sin esto la vista lo perdería. El indicador y el
    * RE-36 (que tiene su hoja de calendario de ocurrencias) no lo piden: allí
    * la ocurrencia ya cuenta por su cuenta.
    */
@@ -430,6 +434,65 @@ export function pdtpComplianceToDate(
   return { throughMonth, planned, executed, percent: planned > 0 ? Math.round((executed / planned) * 100) / 100 : null }
 }
 
+/**
+ * Cobertura por personas distintas (`coverage_counting = 'distinct_subjects'`).
+ *
+ * El numerador del mes m son las personas distintas (`subject_key`) con una
+ * ejecución aprobada de la actividad y la faena entre el 1 de enero del año del
+ * programa y el fin del mes m, intersectadas con el padrón nominal vigente: una
+ * persona que asistió a dos sesiones es una, y una que ya no está en el padrón
+ * no cuenta ni en el numerador ni en el denominador. El denominador es el
+ * tamaño del padrón (sin padrón nominal resuelto, lo planificado del mes: no se
+ * mide contra una población inventada). La meta es un porcentaje (el de la
+ * faena o el de la actividad; sin meta, toda la población) y el aporte formal
+ * sigue la regla de siempre de las coberturas: todo o nada, y sólo en los meses
+ * planificados.
+ *
+ * Es una función pura y es la ÚNICA que decide esto: el indicador la usa por
+ * mes y «Ver cálculo» (`calculation.ts`) la usa para explicar lo mismo.
+ */
+export type PdtpSubjectExecution = { subjectKey: string; month: number }
+
+export type PdtpDistinctCoverageMonth = {
+  rosterSize: number
+  /** Personas distintas del padrón con evidencia válida hasta el fin del mes. */
+  numerator: number
+  targetPercent: number | null
+  /** Denominador del aporte formal: el padrón o, sin padrón nominal, lo planificado. */
+  target: number
+  /** Personas que exige la meta: ceil(denominador × meta / 100). */
+  threshold: number
+  met: boolean
+  /** Aporte formal del mes; 0/0 cuando el mes no estaba planificado. */
+  formal: { planned: number; executed: number }
+}
+
+export function pdtpDistinctSubjectsMonth(input: {
+  roster: readonly string[]
+  executions: readonly PdtpSubjectExecution[]
+  month: number
+  plannedInMonth: number
+  targetPercent: number | null
+}): PdtpDistinctCoverageMonth {
+  const roster = new Set(input.roster)
+  const counted = new Set<string>()
+  for (const execution of input.executions) {
+    if (execution.month <= input.month && roster.has(execution.subjectKey)) counted.add(execution.subjectKey)
+  }
+  const target = roster.size > 0 ? roster.size : input.plannedInMonth
+  const threshold = pdtpCoverageThreshold(target, input.targetPercent)
+  const met = threshold > 0 && counted.size >= threshold
+  return {
+    rosterSize: roster.size,
+    numerator: counted.size,
+    targetPercent: input.targetPercent,
+    target,
+    threshold,
+    met,
+    formal: input.plannedInMonth > 0 ? { planned: target, executed: met ? target : 0 } : { planned: 0, executed: 0 },
+  }
+}
+
 type PdtpIndicatorProgram = typeof pdtpPrograms.$inferSelect
 
 /**
@@ -457,6 +520,12 @@ type PdtpIndicatorInputs = {
   closedOnTimeCompleted: Map<string, number>
   /** Actividades con piso anual excluidas en la faena (se leía aparte al calcular). */
   minimumExcludedActivityIds: ReadonlySet<string>
+  /**
+   * Sólo las coberturas por personas distintas: el padrón nominal y las
+   * ejecuciones nominales aprobadas de la faena (ya recortadas a la ventana de
+   * la versión). Vacío para todas las demás actividades.
+   */
+  distinctSubjects: Map<string, { roster: string[]; executions: PdtpSubjectExecution[] }>
   lastExecutionUpdatedAt: string | null
   approvedExecutionIds: string[]
 }
@@ -607,6 +676,54 @@ async function pdtpProgramWorksiteMembership(program: PdtpIndicatorProgram): Pro
   if (members.length === 0) return () => program.appliesToAllWorksites
   const memberIds = new Set(members.map((member) => member.worksiteId))
   return (worksiteId) => memberIds.has(worksiteId)
+}
+
+/** Lo que se lee del libro y del padrón para las coberturas por personas distintas de un programa. */
+type PdtpDistinctSubjectRaw = {
+  executions: Array<{ activityId: string; worksiteId: string; subjectKey: string; year: number; month: number; week: number }>
+  /** `subject_key` de cada persona del padrón nominal, por `<actividad>:<faena>`. */
+  rosters: Map<string, string[]>
+}
+
+async function loadDistinctSubjectInputs(
+  activities: ReadonlyArray<Pick<PdtpIndicatorActivity, "id" | "subjectSource" | "subjectCapabilityCodes">>,
+  worksiteIds: readonly string[],
+  year: number,
+): Promise<PdtpDistinctSubjectRaw> {
+  const rosterCache = new Map<string, Promise<PdtpNominalRoster>>()
+  const rosterFor = (activity: (typeof activities)[number], worksiteId: string) => {
+    const cacheKey = `${activity.subjectSource ?? ""}|${(activity.subjectCapabilityCodes ?? []).join(",")}|${worksiteId}`
+    let pending = rosterCache.get(cacheKey)
+    if (!pending) {
+      pending = resolvePdtpNominalRoster({ subjectSource: activity.subjectSource, capabilityCodes: activity.subjectCapabilityCodes, worksiteId })
+      rosterCache.set(cacheKey, pending)
+    }
+    return pending
+  }
+  const [executions, rosterEntries] = await Promise.all([
+    db.select({
+      activityId: pdtpExecutions.activityId,
+      worksiteId: pdtpExecutions.worksiteId,
+      subjectKey: pdtpExecutions.subjectKey,
+      year: pdtpExecutions.year,
+      month: pdtpExecutions.month,
+      week: pdtpExecutions.week,
+    }).from(pdtpExecutions).where(and(
+      inArray(pdtpExecutions.activityId, activities.map((activity) => activity.id)),
+      inArray(pdtpExecutions.worksiteId, [...worksiteIds]),
+      eq(pdtpExecutions.year, year),
+      eq(pdtpExecutions.status, "approved"),
+      isNotNull(pdtpExecutions.subjectKey),
+    )),
+    Promise.all(activities.flatMap((activity) => worksiteIds.map(async (worksiteId) => {
+      const roster = await rosterFor(activity, worksiteId)
+      return [`${activity.id}:${worksiteId}`, roster.members.map((member) => member.subjectKey)] as const
+    }))),
+  ])
+  return {
+    executions: executions.filter((row): row is typeof row & { subjectKey: string } => row.subjectKey !== null),
+    rosters: new Map(rosterEntries),
+  }
 }
 
 /**
@@ -778,6 +895,13 @@ async function loadPdtpIndicatorInputsForTargets(
     }
   }
 
+  // Coberturas por personas distintas: padrón nominal y ejecuciones nominales.
+  // Sólo se consulta cuando el programa tiene alguna, así que el resto no paga nada.
+  const distinctActivities = activityRows.filter((a) => a.indicatorMode === "coverage" && a.coverageCounting === "distinct_subjects")
+  const distinctRaw = distinctActivities.length > 0 && worksiteIds.length > 0
+    ? await loadDistinctSubjectInputs(distinctActivities, worksiteIds, year)
+    : null
+
   const paramsByWorksite = groupRowsByWorksite(paramRows)
   const padronChangesByWorksite = groupRowsByWorksite(padronChangeRows)
   const closedOnTimeByWorksite = groupRowsByWorksite(closedOnTimeRows)
@@ -799,6 +923,7 @@ async function loadPdtpIndicatorInputsForTargets(
       // Sin faena no hay obligaciones que mirar, mismo límite que el padrón derivado.
       closedOnTime: tallyClosedOnTime(target ? closedOnTimeByWorksite.get(target) ?? [] : [], year, coverageActivityIds),
       minimumExcludedActivityIds: new Set((target ? minimumExclusionsByWorksite.get(target) ?? [] : []).map((row) => row.activityId)),
+      distinct: distinctRaw,
     }))
   }
   return result
@@ -819,6 +944,7 @@ function assemblePdtpIndicatorInputs(input: {
   rosters: PdtpSubjectRosterBatch | null
   closedOnTime: ReturnType<typeof tallyClosedOnTime>
   minimumExcludedActivityIds: ReadonlySet<string>
+  distinct: PdtpDistinctSubjectRaw | null
 }): PdtpIndicatorInputs {
   const { program, activityRows, loaded, activationCutoff, eligibleScheduledInstances, linkedExecutionStatusByInstance } = input
   const worksiteId = input.target
@@ -941,6 +1067,26 @@ function assemblePdtpIndicatorInputs(input: {
     }
   }
 
+  // Coberturas por personas distintas: el padrón nominal y las ejecuciones
+  // nominales de la faena dentro de la ventana de la versión. La meta de la
+  // faena manda; si falta, la de la actividad (sólo para estas actividades).
+  const distinctSubjects = new Map<string, { roster: string[]; executions: PdtpSubjectExecution[] }>()
+  if (worksiteId && input.distinct) {
+    const rowsOfWorksite = windowed(input.distinct.executions.filter((row) => row.worksiteId === worksiteId))
+    for (const activity of activityRows) {
+      if (activity.indicatorMode !== "coverage" || activity.coverageCounting !== "distinct_subjects") continue
+      distinctSubjects.set(activity.id, {
+        roster: input.distinct.rosters.get(`${activity.id}:${worksiteId}`) ?? [],
+        executions: rowsOfWorksite
+          .filter((row) => row.activityId === activity.id)
+          .map((row) => ({ subjectKey: row.subjectKey, month: row.month })),
+      })
+      if (!coverageTargetPctByActivity.has(activity.id) && activity.targetValue != null) {
+        coverageTargetPctByActivity.set(activity.id, Number(activity.targetValue))
+      }
+    }
+  }
+
   const plannedByActivityMonth = new Map<string, number>()
   for (const row of scheduleRows) {
     const key = `${row.activityId}:${row.month}`
@@ -994,6 +1140,7 @@ function assemblePdtpIndicatorInputs(input: {
     closedOnTimeExecuted: input.closedOnTime.executed,
     closedOnTimeCompleted: input.closedOnTime.completedByActivity,
     minimumExcludedActivityIds: input.minimumExcludedActivityIds,
+    distinctSubjects,
     lastExecutionUpdatedAt: finalLastExecutionUpdatedAt,
     approvedExecutionIds: approvedExecutionRows.map((row) => row.id),
   }
@@ -1063,6 +1210,7 @@ function computePdtpIndicatorsFromInputs(
   const derivedFlowByActivityMonth = new Map<string, number>()
   const declaredNotPerformedByMonth = Array.from({ length: 12 }, () => 0)
   const subjectRosterIssues: PdtpComplianceIndicators["subjectRosterIssues"] = []
+  const distinctSubjects = new Map<string, { roster: string[]; executions: PdtpSubjectExecution[] }>()
   let lastExecutionUpdatedAt: string | null = null
   for (const part of parts) {
     for (const activity of part.activityRows) {
@@ -1085,6 +1233,15 @@ function computePdtpIndicatorsFromInputs(
     for (const [monthKey, value] of part.derivedFlowByActivityMonth) {
       const separator = monthKey.lastIndexOf(":")
       derivedFlowByActivityMonth.set(`${key(monthKey.slice(0, separator))}${monthKey.slice(separator)}`, value)
+    }
+    for (const [activityId, value] of part.distinctSubjects) {
+      const merged = distinctSubjects.get(key(activityId))
+      if (merged) {
+        merged.roster = [...new Set([...merged.roster, ...value.roster])]
+        merged.executions.push(...value.executions)
+      } else {
+        distinctSubjects.set(key(activityId), { roster: [...value.roster], executions: [...value.executions] })
+      }
     }
     part.declaredNotPerformedByMonth.forEach((count, index) => { declaredNotPerformedByMonth[index] = (declaredNotPerformedByMonth[index] ?? 0) + count })
     for (const issue of part.subjectRosterIssues) {
@@ -1156,13 +1313,30 @@ function computePdtpIndicatorsFromInputs(
         // PREV-C05-B: salvo los meses que ya son de la versión sucesora.
         const esFlujo = isFlowSubjectSource(sourceByActivity.get(activityId) ?? null)
           && isPdtpMonthBeforeSuccessor(year, month, untilByActivity.get(activityId))
-        bumpAnnual(annualPerformedByActivity, activityId, rawExecuted)
+        // Personas distintas: el numerador es nominal (ver `pdtpDistinctSubjectsMonth`),
+        // no una suma de cantidades; lo ejecutado sin persona no cuenta acá.
+        const distinct = distinctSubjects.get(activityId)
+        if (!distinct) bumpAnnual(annualPerformedByActivity, activityId, rawExecuted)
         const obligationKey = `${activityId}:${month}`
         const obligationCases = closedOnTimePlanned.get(obligationKey) ?? 0
         if (obligationCases > 0) {
           coveragePlanned += obligationCases
           coverageExecuted += closedOnTimeExecuted.get(obligationKey) ?? 0
           bumpAnnual(annualMeasuredByActivity, activityId, obligationCases)
+        }
+        if (distinct) {
+          const distinctMonth = pdtpDistinctSubjectsMonth({
+            ...distinct, month, plannedInMonth: p, targetPercent: coverageTargetPctByActivity.get(activityId) ?? null,
+          })
+          const previous = month > 1
+            ? pdtpDistinctSubjectsMonth({ ...distinct, month: month - 1, plannedInMonth: 0, targetPercent: null }).numerator
+            : 0
+          // Lo realizado del año son las personas nuevas de cada mes: la suma da las distintas.
+          bumpAnnual(annualPerformedByActivity, activityId, distinctMonth.numerator - previous)
+          coveragePlanned += distinctMonth.formal.planned
+          coverageExecuted += distinctMonth.formal.executed
+          bumpAnnual(annualMeasuredByActivity, activityId, distinctMonth.formal.planned)
+          continue
         }
         if (p === 0 && !(esFlujo && derived != null)) continue
         // Override manual → padrón derivado → cantidad planificada. Sin ninguno,
@@ -1374,21 +1548,29 @@ export async function getPdtpComplianceIndicatorsForScope(
   }
 }
 
+/** Grupo de lo que el programa no asoció a ningún objetivo. */
+const PDTP_UNASSIGNED_OBJECTIVE_LABEL = "Sin objetivo asignado"
+
 export type PdtpCategoryCompliance = {
-  /** Eje del sistema de gestión: `pdtpActivities.program`. */
+  /** Nombre del objetivo del programa (`pdtp_objectives`), o «Sin objetivo asignado». */
   category: string
+  /** Sólo en el grupo de lo que no tiene objetivo. */
+  unassigned?: true
   planned: number
   executed: number
   percent: number | null
 }
 
 /**
- * Avance por eje SG-SST sobre las faenas autorizadas. Se calcula con las mismas
- * reglas que el indicador mensual —solo ejecuciones aprobadas y techo de
- * sobrecumplimiento— pero agrupando por `program` en vez de por mes.
+ * Avance por objetivo del programa sobre las faenas autorizadas. Se calcula con
+ * las mismas reglas que el indicador mensual —solo ejecuciones aprobadas y techo
+ * de sobrecumplimiento— pero agrupando por objetivo en vez de por mes. No se
+ * agrupa por `program`: esa columna hoy guarda la guía de ejecución, casi una
+ * distinta por actividad. Los grupos salen en el orden de los objetivos y «Sin
+ * objetivo asignado» va al final.
  *
  * Las actividades de cobertura quedan **fuera**: su denominador es un padrón
- * (50 trabajadores) que se puntúa todo-o-nada, así que sumarlo a un eje que
+ * (50 trabajadores) que se puntúa todo-o-nada, así que sumarlo a un grupo que
  * cuenta instancias de actividad (12 inspecciones) dejaría que una sola
  * actividad de cobertura domine el eje completo. Esa es la mezcla de unidades
  * que se evita.
@@ -1417,7 +1599,16 @@ export async function getPdtpComplianceByCategoryForScope(
   // mezclarla con instancias de actividad es lo que este desglose evita.
   const scorable = activityRows.filter((row) => row.indicatorMode !== "coverage")
   if (scorable.length === 0) return []
-  const categoryByActivity = new Map(scorable.map((row) => [row.id, row.program || "General"]))
+  // Aparte: la carga de actividades del indicador no trae el objetivo.
+  const assigned = await db.select({ activityId: pdtpActivities.id, id: pdtpObjectives.id, name: pdtpObjectives.name })
+    .from(pdtpActivities)
+    .innerJoin(pdtpObjectives, eq(pdtpObjectives.id, pdtpActivities.objectiveId))
+    .where(eq(pdtpActivities.programId, program.id))
+    .orderBy(asc(pdtpObjectives.displayOrder), asc(pdtpObjectives.code))
+  const objectives = new Map(assigned.map((row) => [row.id, row.name]))
+  const assignedByActivity = new Map(assigned.map((row) => [row.activityId, row.id]))
+  // `""` junta lo que no tiene objetivo.
+  const objectiveByActivity = new Map(scorable.map((row) => [row.id, assignedByActivity.get(row.id) ?? ""]))
 
   // Las por plazo no se miden por calendario: se excluyen de la carga de
   // cronograma/ejecuciones y entran más abajo contando obligaciones.
@@ -1435,13 +1626,26 @@ export async function getPdtpComplianceByCategoryForScope(
    * vino. I12: calendario, obligaciones y exclusiones de todas las faenas se
    * leen a la vez y una sola vez; antes el piso anual consultaba las
    * obligaciones faena por faena, en serie. */
-  const [loaded, closedOnTimeRows, exclusions] = await Promise.all([
-    loadIndicatorVersionWindow(program.id).then((window) => loadApprovedExecutionsForWorksites(
-      scheduledIds,
-      program.year,
-      worksiteIds,
-      { programId: program.id, activatedAt: program.activatedAt, until: window?.until ?? null },
-    )),
+  const [{ loaded, ownDates, until }, closedOnTimeRows, exclusions] = await Promise.all([
+    loadIndicatorVersionWindow(program.id).then(async (window) => {
+      const loaded = await loadApprovedExecutionsForWorksites(
+        scheduledIds,
+        program.year,
+        worksiteIds,
+        { programId: program.id, activatedAt: program.activatedAt, until: window?.until ?? null },
+      )
+      // Las de fecha propia no están en la grilla: su plan son sus ocurrencias.
+      const measured = new Set(scheduledIds)
+      const ownDates = await loadPdtpOwnDateCells({
+        program,
+        activities: scorable.filter((row) => measured.has(row.id)),
+        worksites: loaded.perWorksite.map((entry) => ({
+          worksiteId: entry.worksiteId, activationCutoff: entry.cutoff ?? null, excludedActivityIds: entry.excludedActivityIds,
+        })),
+        successorActivatedAt: window?.successor?.activatedAt ?? null,
+      })
+      return { loaded, ownDates, until: window?.until ?? null }
+    }),
     loadClosedOnTimeRows(closedOnTimeIds, worksiteIds),
     withMinimum.length > 0
       ? db.select({
@@ -1456,26 +1660,36 @@ export async function getPdtpComplianceByCategoryForScope(
   ])
   const totals = new Map<string, { planned: number; executed: number }>()
   const bump = (activityId: string, field: "planned" | "executed", amount: number) => {
-    const category = categoryByActivity.get(activityId)
-    if (!category) return
-    const entry = totals.get(category) ?? { planned: 0, executed: 0 }
+    const objectiveId = objectiveByActivity.get(activityId)
+    if (objectiveId === undefined) return
+    const entry = totals.get(objectiveId) ?? { planned: 0, executed: 0 }
     entry[field] += amount
-    totals.set(category, entry)
+    totals.set(objectiveId, entry)
   }
   // PREV-C01/C02: lo calendarizado se topa por faena, actividad y mes, con la
   // misma regla que el indicador (`pdtpCountedExecuted`): una actividad no
   // cubre a otra ni un mes sin plan cubre uno en cero.
   for (const entry of loaded.perWorksite) {
     const plannedByActivityMonth = new Map<string, number>()
-    for (const row of entry.scheduleRows) {
+    for (const row of [...entry.scheduleRows, ...ownDates.all(entry.worksiteId, "effective")]) {
       const key = `${row.activityId}:${row.month}`
       plannedByActivityMonth.set(key, (plannedByActivityMonth.get(key) ?? 0) + row.plannedQuantity)
       bump(row.activityId, "planned", row.plannedQuantity)
     }
     const executedByActivityMonth = new Map<string, number>()
-    // PREV-I08-a: el eje no representa ocurrencias; el hecho de una ocurrencia
-    // se cuenta en su celda (`instanceCells`), igual que en el indicador.
-    for (const cell of effectiveApprovedExecutionsByCell(entry.executionRows, { instanceCutoff: entry.cutoff, instanceCells: true })) {
+    // PREV-I08-a: en la grilla el hecho de una ocurrencia se cuenta en su celda
+    // (`instanceCells`), igual que en el indicador.
+    const executedCells = [
+      ...effectiveApprovedExecutionsByCell(
+        entry.executionRows.filter((row) => !ownDates.get(entry.worksiteId, row.activityId)),
+        { instanceCutoff: entry.cutoff, instanceCells: true },
+      ),
+      // Las metas de cobertura están fuera del eje: acá no llega ninguna.
+      ...pdtpOwnDateExecutedCells({
+        ownDates, worksiteId: entry.worksiteId, approvedRows: entry.executionRows, isCoverage: () => false, instanceCutoff: entry.cutoff,
+      }),
+    ]
+    for (const cell of executedCells) {
       const key = `${cell.activityId}:${cell.month}`
       executedByActivityMonth.set(key, (executedByActivityMonth.get(key) ?? 0) + cell.executedQuantity)
     }
@@ -1497,7 +1711,10 @@ export async function getPdtpComplianceByCategoryForScope(
     bump(key.slice(0, key.lastIndexOf(":")), "executed", onTime)
   }
 
-  if (withMinimum.length > 0) {
+  // Una versión reemplazada no debe el mínimo del año: lo exige la dueña de
+  // diciembre, igual que en el indicador (`a.until === null`). Sin esto el año
+  // lo pedía dos veces, una por versión.
+  if (until === null && withMinimum.length > 0) {
     const excluded = new Set(exclusions.map((row) => `${row.activityId}:${row.worksiteId}`))
     const rowsByWorksite = groupRowsByWorksite(closedOnTimeRows)
     for (const worksiteId of worksiteIds) {
@@ -1519,18 +1736,19 @@ export async function getPdtpComplianceByCategoryForScope(
     }
   }
 
-  return [...totals.entries()]
-    .map(([category, { planned, executed }]) => {
-      // Mismo techo que el cálculo mensual: sobrecumplir no sube del 100 %.
-      const capped = Math.min(executed, planned)
-      return {
-        category,
-        planned,
-        executed: capped,
-        percent: planned > 0 ? Math.round((capped / planned) * 100) / 100 : null,
-      }
-    })
-    .sort((a, b) => b.planned - a.planned)
+  return [...objectives, ["", PDTP_UNASSIGNED_OBJECTIVE_LABEL] as const].flatMap(([id, name]) => {
+    const total = totals.get(id)
+    if (!total) return []
+    // Mismo techo que el cálculo mensual: sobrecumplir no sube del 100 %.
+    const capped = Math.min(total.executed, total.planned)
+    return [{
+      category: name,
+      ...(id === "" ? { unassigned: true as const } : {}),
+      planned: total.planned,
+      executed: capped,
+      percent: total.planned > 0 ? Math.round((capped / total.planned) * 100) / 100 : null,
+    }]
+  })
 }
 
 /* ── Cumplimiento integral (3 ejes: ejecución + verificación + cierre) ────── */
@@ -1759,4 +1977,124 @@ export async function getPdtpIntegralCompliance(
   worksiteId?: string,
 ): Promise<PdtpIntegralCompliance | null> {
   return (await getPdtpComplianceWithIntegral(yearOrProgramId, worksiteId)).integral
+}
+
+/**
+ * Lo que «Ver cálculo» necesita de UNA actividad en UNA faena, leído por el
+ * mismo camino que el indicador (`loadPdtpIndicatorInputsForTargets`): las
+ * mismas ejecuciones, el mismo padrón, la misma ventana de versión y los mismos
+ * cortes de exigibilidad. El aporte formal sale de `computePdtpIndicatorsFromInputs`
+ * con sólo esta actividad, así que explicar y medir no pueden divergir.
+ */
+export type PdtpActivityCalculationSource = {
+  programId: string
+  year: number
+  worksiteId: string
+  activity: PdtpIndicatorActivity
+  /** Cantidad planificada por mes (índice 0 = enero), con desvíos y ocurrencias aplicados. */
+  plannedByMonth: number[]
+  /** Cantidad ejecutada aprobada por mes, deduplicada como lo hace el indicador. */
+  executedByMonth: number[]
+  closedOnTime: { planned: number[]; executed: number[] }
+  /** Meta en % efectiva (la de la faena; en las de personas distintas, la de la actividad si falta). */
+  targetPercent: number | null
+  /** Padrón de una cobertura por cantidad por mes: manual si lo hay, si no el derivado de la fuente. */
+  padronByMonth: Array<number | null>
+  /** Sólo las coberturas por personas distintas. */
+  distinct: { roster: string[]; executions: PdtpSubjectExecution[] } | null
+  /** Aporte formal de esta actividad por mes. */
+  formalByMonth: Array<{ planned: number; executed: number }>
+}
+
+export async function loadPdtpActivityCalculationSources(
+  programId: string,
+  worksiteIds: readonly string[],
+  activityId: string,
+): Promise<Map<string, PdtpActivityCalculationSource>> {
+  const sources = new Map<string, PdtpActivityCalculationSource>()
+  const program = await resolveIndicatorProgram(programId)
+  if (!program || worksiteIds.length === 0) return sources
+  // Una carga para todas las faenas, como el indicador por alcance (I12).
+  const inputsByWorksite = await loadPdtpIndicatorInputsForTargets(program, worksiteIds, await loadIndicatorVersionWindow(program.id))
+  for (const worksiteId of worksiteIds) {
+    const inputs = inputsByWorksite.get(worksiteId) ?? null
+    const activity = inputs?.activityRows.find((row) => row.id === activityId)
+    if (!inputs || !activity) continue
+
+    const alone: PdtpIndicatorInputs = { ...inputs, activityRows: [activity] }
+    const indicators = computePdtpIndicatorsFromInputs(program, worksiteId, [alone])
+    const perMonth = <T>(read: (month: number) => T): T[] => Array.from({ length: 12 }, (_, index) => read(index + 1))
+    const monthKey = (month: number) => `${activityId}:${month}`
+    const padron = (month: number): number | null => {
+      if (inputs.manualPadronByActivityMonth.has(monthKey(month))) {
+        const manual = inputs.manualPadronByActivityMonth.get(monthKey(month))
+        if (manual != null) return manual
+      } else {
+        const manual = inputs.expectedByActivity.get(activityId)
+        if (manual != null) return manual
+      }
+      return inputs.derivedFlowByActivityMonth.get(monthKey(month)) ?? inputs.derivedStockByActivity.get(activityId) ?? null
+    }
+    sources.set(worksiteId, {
+      programId: program.id,
+      year: program.year,
+      worksiteId,
+      activity,
+      plannedByMonth: perMonth((month) => inputs.plannedByActivityMonth.get(monthKey(month)) ?? 0),
+      executedByMonth: perMonth((month) => inputs.executedByActivityMonth.get(monthKey(month)) ?? 0),
+      closedOnTime: {
+        planned: perMonth((month) => inputs.closedOnTimePlanned.get(monthKey(month)) ?? 0),
+        executed: perMonth((month) => inputs.closedOnTimeExecuted.get(monthKey(month)) ?? 0),
+      },
+      targetPercent: inputs.coverageTargetPctByActivity.get(activityId) ?? null,
+      padronByMonth: perMonth(padron),
+      distinct: inputs.distinctSubjects.get(activityId) ?? null,
+      formalByMonth: indicators.monthly.map((entry) => ({ planned: entry.planned, executed: entry.executed })),
+    })
+  }
+  return sources
+}
+
+export type PdtpCoverageGoal = {
+  /** Por mes (índice 0 = enero): el indicador da por cumplida la meta planificada ese mes. */
+  metByMonth: boolean[]
+  /** Personas distintas que cuentan y las que exige la meta; `null` si se mide por cantidad o no hay padrón. */
+  people: { counted: number; needed: number } | null
+}
+
+/**
+ * Si cada meta de cobertura está cumplida, por `<actividad>:<faena>`. Lo usan
+ * la planilla y el RE-36 en las actividades con fecha propia: una cobertura es
+ * todo o nada, y sumar sus asistencias como «ejecutado» daba por cumplida una
+ * meta del 90 % con la primera persona. Sale del mismo cómputo que el
+ * indicador, con una carga para todas las faenas.
+ */
+export async function loadPdtpCoverageGoals(
+  programId: string,
+  worksiteIds: readonly string[],
+  activityIds: readonly string[],
+): Promise<Map<string, PdtpCoverageGoal>> {
+  const goals = new Map<string, PdtpCoverageGoal>()
+  if (worksiteIds.length === 0 || activityIds.length === 0) return goals
+  const program = await loadIndicatorProgramById(programId)
+  if (!program) return goals
+  const wanted = new Set(activityIds)
+  const inputsByWorksite = await loadPdtpIndicatorInputsForTargets(program, worksiteIds, await loadIndicatorVersionWindow(program.id))
+  for (const worksiteId of worksiteIds) {
+    const inputs = inputsByWorksite.get(worksiteId)
+    if (!inputs) continue
+    for (const activity of inputs.activityRows) {
+      if (!wanted.has(activity.id)) continue
+      const { monthly } = computePdtpIndicatorsFromInputs(program, worksiteId, [{ ...inputs, activityRows: [activity] }])
+      const distinct = inputs.distinctSubjects.get(activity.id)
+      const year = distinct && distinct.roster.length > 0
+        ? pdtpDistinctSubjectsMonth({ ...distinct, month: 12, plannedInMonth: 0, targetPercent: inputs.coverageTargetPctByActivity.get(activity.id) ?? null })
+        : null
+      goals.set(`${activity.id}:${worksiteId}`, {
+        metByMonth: monthly.map((month) => month.planned > 0 && month.executed >= month.planned),
+        people: year ? { counted: year.numerator, needed: year.threshold } : null,
+      })
+    }
+  }
+  return goals
 }

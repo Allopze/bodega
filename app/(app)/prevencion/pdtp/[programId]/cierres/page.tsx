@@ -3,7 +3,8 @@ import Link from "next/link"
 import {notFound, redirect} from "next/navigation"
 import {can, requireAuth} from "@/lib/auth/can"
 import {resolveWorksiteScope} from "@/lib/auth/scope"
-import {getPdtpProgram} from "@/lib/services/prevention-pdtp"
+import {getPdtpProgram, resolveActivePdtpProgramId} from "@/lib/services/prevention-pdtp"
+import {getPdtpOperationalYears} from "@/lib/services/pdtp/operational-years"
 import {listPdtpPeriodClosures} from "@/lib/services/pdtp/period-closures"
 import {getPdtpClosureCalendarData} from "@/lib/services/pdtp/closure-calendar"
 import {currentPdtpPeriod} from "@/lib/services/pdtp/period"
@@ -55,13 +56,16 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
 
   const scope = resolveWorksiteScope(session)
   const worksiteIds: string[] | "all" = scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []
-  const [closures, calendarData, expert] = await Promise.all([
+  const [closures, calendarData, expert, years] = await Promise.all([
     listPdtpPeriodClosures(programId, worksiteIds),
     // CHART-008: qué faena debe qué mes. La lista de abajo sólo muestra lo que SE cerró.
     getPdtpClosureCalendarData(programId, worksiteIds),
     // PRG-06: el experto vigente firma el informe; sin él, se avisa dónde registrarlo.
     getActiveExpert(),
+    getPdtpOperationalYears(),
   ])
+  // PREV-C03.7: el menú puede traer al año anterior. Se dice y se ofrece el vigente.
+  const currentProgramId = program.year === years.primary ? null : await resolveActivePdtpProgramId(years.primary)
   const sessionIsExpert = Boolean(expert && expert.userId === session.user.id)
   const calendar = buildClosureCalendar({
     year: calendarData?.year ?? program.year,
@@ -72,6 +76,8 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
   const canClose = can(session, "prevention:pdtp:close_period")
   // El Excel de cada cierre y el de «Ver datos» piden `prevention:pdtp:export` (decisión 2026-11-16).
   const canExport = can(session, "prevention:pdtp:export")
+  // Los mismos permisos que exige `/prevencion/departamento`.
+  const canOpenExpertRegistry = can(session, "prevention:cphs:view") || can(session, "prevention:department:manage")
 
   return (
     <PageContainer>
@@ -89,6 +95,17 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
         }
       />
 
+      {program.year !== years.primary && (
+        <p className="mb-4 flex flex-wrap items-center gap-x-2 text-sm text-[var(--color-text)]">
+          <span>{program.year === years.closing ? `Estás viendo ${program.year}, que sigue sin cierre anual.` : `Estás viendo ${program.year}.`}</span>
+          {currentProgramId && (
+            <Link href={`/prevencion/pdtp/${currentProgramId}/cierres`} className="inline-flex min-h-6 items-center font-medium underline pointer-coarse:min-h-11">
+              {`Ir a los cierres de ${years.primary}`}
+            </Link>
+          )}
+        </p>
+      )}
+
       {/* Lo que la descripción del TopBar ya no alcanza a decir: qué congela un
           cierre y por qué esa copia no cambia aunque cambien los datos. */}
       <p className="mb-4 max-w-[68ch] text-sm text-[var(--color-text-muted)]">
@@ -96,8 +113,12 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
       </p>
       {!expert && (
         <p className="mb-4 max-w-[68ch] text-sm text-[var(--color-warning-ink)]">
-          {PDTP_NO_EXPERT_NOTICE}.{" "}
-          <Link href={PDTP_EXPERT_REGISTRY_HREF} className="font-medium underline">Ir al Departamento de Prevención</Link>
+          {canOpenExpertRegistry ? (
+            <>
+              {PDTP_NO_EXPERT_NOTICE}.{" "}
+              <Link href={PDTP_EXPERT_REGISTRY_HREF} className="inline-flex min-h-6 items-center font-medium underline pointer-coarse:min-h-11">Ir al Departamento de Prevención</Link>
+            </>
+          ) : "Sin experto registrado. Pide a Prevención que lo registre."}
         </p>
       )}
 
@@ -129,7 +150,9 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
           compact
           align="start"
           title="Todavía no se ha cerrado ningún mes"
-          description="Cierra un mes desde la vista del programa, eligiendo la faena. Se congela el informe del mes y se avisa por correo a jefatura, responsables y comité paritario."
+          description={canClose
+            ? "Cierra un mes desde la vista del programa, eligiendo la faena. Se congela el informe del mes y se avisa por correo a jefatura, responsables y comité paritario."
+            : "Cuando se cierre un mes, su informe aparecerá aquí."}
           action={<Button asChild size="sm"><Link href={`/prevencion/pdtp/${programId}`}>Ir al programa</Link></Button>}
         />
       ) : (
@@ -153,7 +176,8 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
                 const notice = pdtpClosureNoticeState(closure)
                 const signature = pdtpClosureSignatureState(closure)
                 return (
-                  <TableRow key={closure.id}>
+                  // Enfocable: ahí vuelve el foco al reabrir el mes.
+                  <TableRow key={closure.id} tabIndex={-1}>
                     <TableCell>
                       <Link href={`/prevencion/pdtp/${programId}/cierres/${closure.id}`} className="underline">
                         {monthLabel}
@@ -187,7 +211,9 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
                         variant: notice.kind === "sent" ? "success" : notice.kind === "failed" ? "danger" : "warning",
                       }} />
                       <span className="mt-0.5 block text-2xs text-[var(--color-text-muted)]">
-                        {notice.kind === "sent" && closure.distributedAt ? `${formatDateTime(closure.distributedAt)} · ` : ""}{notice.detail}
+                        {notice.kind === "sent" && closure.distributedAt ? `${formatDateTime(closure.distributedAt)} · ` : ""}
+                        {/* Reabierto no hay «Reenviar»: no se manda a usar un botón que no está. */}
+                        {notice.kind === "failed" && closure.status === "reopened" ? "No se notificó a nadie." : notice.detail}
                       </span>
                       {closure.deliveredToCphsAt && (
                         <span className="block text-2xs text-[var(--color-text-muted)]">Entregado al comité paritario el {formatDateTime(closure.deliveredToCphsAt)}.</span>
@@ -205,7 +231,12 @@ export default async function PdtpPeriodClosuresPage({ params }: PageProps) {
                         {sessionIsExpert && closure.status === "closed" && !closure.expertSignedAt && (
                           <PdtpClosureSignButton closureId={closure.id} />
                         )}
-                        {canClose && <PdtpClosureResendButton closureId={closure.id} highlight={notice.kind !== "sent"} />}
+                        {canClose && closure.status === "closed" && <PdtpClosureResendButton closureId={closure.id} highlight={notice.kind !== "sent"} />}
+                        {canClose && closure.status === "reopened" && (
+                          <Button asChild size="sm" variant="ghost" className="min-h-11 sm:min-h-0">
+                            <Link href={buildPdtpProgramHref(programId, { faena: closure.worksiteId, cerrarMes: closure.month })}>Volver a cerrar</Link>
+                          </Button>
+                        )}
                         {canClose && closure.status === "closed" && (
                           <PdtpClosureReopenButton closureId={closure.id} monthLabel={monthLabel} />
                         )}

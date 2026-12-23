@@ -17,10 +17,12 @@
  *   vacío sin error.
  */
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
   pdtpActivities,
+  pdtpActivityExecutionConfigs,
+  pdtpActivityInstrumentLinks,
   pdtpActivityWorksiteExclusions,
   pdtpExecutionDeviations,
   pdtpExecutions,
@@ -29,6 +31,7 @@ import {
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
+import { todayInChile } from "@/lib/utils"
 import { resolvePdtpVersionOwningPeriod } from "./version-window"
 import { addPdtpChangeLogEntry } from "./helpers"
 import { pdtpExecutionHistorySnapshot, recordPdtpExecutionHistory } from "./execution-history"
@@ -45,6 +48,12 @@ export type PdtpAccreditationSourceType =
   | "inspeccion"
   | "capacitacion"
   | "capacitacion_ocurrencia"
+  /**
+   * Sesión de un curso con nómina, o cada asistencia válida de esa sesión
+   * (hecho nominal: lleva `subjectKey`). Cerrar la sesión con su nómina ya es
+   * la validación del hecho, igual que cerrar una ocurrencia.
+   */
+  | "capacitacion_sesion"
   | "epp"
   | "cphs"
   | "emergencia"
@@ -125,6 +134,34 @@ export type AccreditationResult = {
    * cerrado: queda rechazado y visible en el libro de cumplimiento.
    */
   skippedYearClosed?: { occurredYear: number; programId: string; activityNumbers: number[]; catalogActivityIds?: string[] }
+  /**
+   * Actividades en modo `instrument` que el catálogo (o los números heredados)
+   * alcanzaba pero que no tienen un vínculo vigente con el instrumento en la
+   * fecha del hecho: sólo aceptan hechos de instrumentos vinculados, así que
+   * el hecho no las acredita. Diagnóstico: es lo que explica un «no cuenta».
+   */
+  skippedNotLinked?: Array<{ activityId: string; activityN: number }>
+  /**
+   * El hecho trajo instrumentos (`instrumentBindingIds`) y ninguno tenía un
+   * vínculo vigente —programa resuelto, faena, actividad activa y fecha del
+   * hecho dentro de la vigencia— con una actividad. Diagnóstico: el instrumento
+   * existía pero nadie lo había vinculado aún a este programa o faena.
+   */
+  noLinkForBindings?: string[]
+  /**
+   * Actividades descartadas por la regla de sujetos: un hecho con `subjectKey`
+   * sólo acredita actividades `distinct_subjects`, y un hecho sin él nunca las
+   * acredita.
+   */
+  skippedSubjectRule?: Array<{ activityId: string; activityN: number; reason: "subject_required" | "subject_not_applicable" }>
+  /**
+   * Actividades con un vínculo vigente que el motor ignoró porque su modo de
+   * acreditación no acepta instrumentos (`manual`, `native_event`): sólo el modo
+   * `instrument` y las actividades históricas (sin modo) aceptan vínculos. Un
+   * cambio de modo posterior a vincular puede dejar un vínculo abierto que ya no
+   * debe contar.
+   */
+  skippedLinkIgnored?: Array<{ activityId: string; activityN: number; mode: string }>
 }
 
 export type AccreditationInput = {
@@ -136,6 +173,29 @@ export type AccreditationInput = {
   catalogActivityIds?: string[]
   /** @deprecated Snapshot/entrada compatible del primer despliegue. */
   activityNumbers?: number[]
+  /**
+   * Compatibilidades (`pdtp_accreditation_bindings.id`) del instrumento que
+   * originó el hecho. El motor busca, entre los vínculos operativos
+   * (`pdtp_activity_instrument_links`) del programa resuelto, los que apuntan a
+   * alguna de ellas y cubren la faena y la fecha del hecho: esas actividades se
+   * suman a las que resuelve el catálogo. Una actividad en modo `instrument`
+   * sólo se acredita por esta vía.
+   */
+  instrumentBindingIds?: string[]
+  /**
+   * Sujeto de un hecho nominal (`worker:<id>`, ver `pdtpWorkerSubjectKey`). Con
+   * él sólo se acreditan actividades `coverage_counting = 'distinct_subjects'`;
+   * sin él, esas actividades nunca se acreditan. Se persiste en la ejecución.
+   */
+  subjectKey?: string | null
+  /**
+   * Restringe la acreditación a estas actividades anuales: las demás que el
+   * hecho también alcance no se tocan. Lo usa la reconciliación de un vínculo
+   * recién creado, que sólo debe contar el hecho en la actividad vinculada y
+   * no reabrir lo que otras actividades ya resolvieron (una ejecución
+   * rechazada por una revisión, por ejemplo).
+   */
+  onlyActivityIds?: string[]
   /**
    * Ignorado por la resolución. El programa destino siempre lo decide
    * `resolvePdtpActiveProgramForEvent` a partir de faena + fecha del evento +
@@ -216,8 +276,43 @@ function yearOfOccurrence(occurredAt: string): number {
   return parts.year!
 }
 
+/**
+ * La celda (año, mes, semana) con la que el motor resuelve la versión del
+ * programa dueña de un hecho: la planificada si el conector la trae; si no, la
+ * semana en que ocurrió; y si el año planificado no es el real, el borde del año
+ * planificado más cercano al hecho. Es la misma regla que usa
+ * `resolvePdtpActiveProgramForEvent`; la comparte con quien necesite saber qué
+ * versión recibiría un hecho (la reconciliación de vínculos) sin reimplementarla.
+ */
+export function pdtpFactPeriod(input: {
+  occurredAt: string
+  plannedPeriod?: { year: number; month: number; week: number } | null
+  plannedYear?: number | null
+}): { year: number; month: number; week: number } {
+  const actualYear = yearOfOccurrence(input.occurredAt)
+  const year = input.plannedPeriod?.year ?? input.plannedYear ?? actualYear
+  if (input.plannedPeriod) return { year, month: input.plannedPeriod.month, week: input.plannedPeriod.week }
+  if (year !== actualYear) return year < actualYear ? { year, month: 12, week: 4 } : { year, month: 1, week: 1 }
+  const slot = periodSlot(input.occurredAt)
+  return { year, month: slot.month, week: slot.week }
+}
+
+const CIVIL_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Día civil chileno (AAAA-MM-DD) en que ocurrió el hecho: contra él se mide la
+ * vigencia de un vínculo operativo. Una fecha ya civil se respeta tal cual; un
+ * instante se lleva a la hora de Chile (a las 21:00 de Santiago el día UTC ya
+ * es el siguiente).
+ */
+function civilDateOfFact(occurredAt: string): string {
+  if (CIVIL_DATE_PATTERN.test(occurredAt)) return occurredAt
+  const parsed = Date.parse(occurredAt)
+  return Number.isFinite(parsed) ? todayInChile(parsed) : occurredAt.slice(0, 10)
+}
+
 /** Construye la clave idempotente para una acreditación por evento. */
-function accreditationKey(
+export function accreditationKey(
   activityId: string,
   worksiteId: string,
   sourceType: string,
@@ -368,9 +463,7 @@ async function resolvePdtpActiveProgramForEvent(
    */
   // Un año planificado distinto del real (anual sin celda, hecho fuera de su
   // año): el período dueño es el borde del año planificado más cercano al hecho.
-  const ownerPeriod = !input.plannedPeriod && occurredYear !== actualOccurredYear
-    ? (occurredYear < actualOccurredYear ? { year: occurredYear, month: 12, week: 4 } : { year: occurredYear, month: 1, week: 1 })
-    : { year: occurredYear, month: slot.month, week: slot.week }
+  const ownerPeriod = pdtpFactPeriod(input)
   const owner = resolvePdtpVersionOwningPeriod(sameYear, ownerPeriod)
   const effectiveForDate = owner ? [owner] : []
   // El corte temporal fija una sola versión: la última que ya estaba vigente
@@ -523,6 +616,8 @@ export async function resolvePdtpActivityIdsForNumbers(
 const AUTO_APPROVE_SOURCE_TYPES_UNCONDITIONAL: readonly PdtpAccreditationSourceType[] = [
   "inspeccion",
   "capacitacion_ocurrencia",
+  // Cerrar la sesión con su nómina es la validación de cada asistencia.
+  "capacitacion_sesion",
 ]
 
 /**
@@ -576,7 +671,7 @@ async function accreditPdtpFromEventInTransaction(
     || AUTO_APPROVE_SOURCE_TYPES_WITH_REAL_EVIDENCE.includes(input.sourceType)
   if (input.autoApproveByUserId && !isAutoApproveEligibleSourceType) {
     throw new Error(
-      "Sólo las inspecciones, las ocurrencias de capacitación, el alcotest, los simulacros de emergencia, las actas del CGRD, las mediciones de higiene y el cierre de coordinaciones con el mandante pueden aprobar automáticamente su cumplimiento.",
+      "Sólo las inspecciones, las ocurrencias y sesiones de capacitación, el alcotest, los simulacros de emergencia, las actas del CGRD, las mediciones de higiene y el cierre de coordinaciones con el mandante pueden aprobar automáticamente su cumplimiento.",
     )
   }
   const activityNumbers = input.activityNumbers ?? []
@@ -584,9 +679,11 @@ async function accreditPdtpFromEventInTransaction(
   if (activityNumbers.length > 0 && catalogActivityIds.length > 0) {
     throw new Error("La acreditación debe indicar identidades de catálogo o números legados, no ambos.")
   }
-  if (activityNumbers.length === 0 && catalogActivityIds.length === 0) {
+  const instrumentBindingIds = [...new Set((input.instrumentBindingIds ?? []).filter(Boolean))]
+  if (activityNumbers.length === 0 && catalogActivityIds.length === 0 && instrumentBindingIds.length === 0) {
     return { accredited: [], skippedExcluded: [], skippedNotFound: [] }
   }
+  const subjectKey = input.subjectKey?.trim() || null
 
   const executedQuantity = input.executedQuantity ?? 1
   const now = new Date().toISOString()
@@ -681,30 +778,129 @@ async function accreditPdtpFromEventInTransaction(
   }
   const { program, occurredYear, slot } = resolved
 
-  // 2. Resolver las actividades del programa por identidad corporativa. Los
-  // números se conservan sólo como lectura compatible durante el despliegue 1.
-  const activityRows = await client
+  // 2. Resolver las actividades del programa.
+  //
+  //   (a) Por identidad corporativa (catálogo) o, en el despliegue 1, por los
+  //       números heredados. Las actividades en modo `instrument` se descartan
+  //       de esta vía: sólo aceptan hechos de instrumentos vinculados.
+  //   (b) Por vínculo operativo: las actividades del programa resuelto con un
+  //       vínculo (`pdtp_activity_instrument_links`) a alguna de las
+  //       compatibilidades del hecho, de la faena (o de todas) y vigente en la
+  //       fecha civil chilena del hecho. La vigencia es por fecha: un vínculo
+  //       cerrado después del hecho todavía lo cubre al reprocesarlo.
+  //
+  // Unión sin duplicados; una actividad histórica (modo nulo) suma sus
+  // vínculos a lo que ya resolvía por catálogo, sin perder nada.
+  const factDate = civilDateOfFact(input.occurredAt)
+  const candidateSelect = {
+    id: pdtpActivities.id,
+    n: pdtpActivities.n,
+    catalogActivityId: pdtpActivities.catalogActivityId,
     // PDTP-001: se trae `evidenceRequirement` porque es la actividad, y no el
     // conector, la que declara si hay que documentar.
-    .select({
-      id: pdtpActivities.id,
-      n: pdtpActivities.n,
-      catalogActivityId: pdtpActivities.catalogActivityId,
-      evidenceRequirement: pdtpActivities.evidenceRequirement,
-    })
-    .from(pdtpActivities)
-    .where(
-      and(
+    evidenceRequirement: pdtpActivities.evidenceRequirement,
+    coverageCounting: pdtpActivities.coverageCounting,
+    accreditationMode: pdtpActivityExecutionConfigs.accreditationMode,
+  }
+  const onlyActivityIds = input.onlyActivityIds?.length ? new Set(input.onlyActivityIds) : null
+  const catalogRowsResolved = activityNumbers.length === 0 && catalogActivityIds.length === 0
+    ? []
+    : await client
+      .select(candidateSelect)
+      .from(pdtpActivities)
+      .leftJoin(pdtpActivityExecutionConfigs, eq(pdtpActivityExecutionConfigs.activityId, pdtpActivities.id))
+      .where(
+        and(
+          eq(pdtpActivities.programId, program.id),
+          catalogActivityIds.length > 0
+            ? inArray(pdtpActivities.catalogActivityId, catalogActivityIds)
+            : inArray(pdtpActivities.n, activityNumbers),
+        ),
+      )
+  const linkRowsResolved = instrumentBindingIds.length === 0
+    ? []
+    : await client
+      .select({ ...candidateSelect, linkId: pdtpActivityInstrumentLinks.id })
+      .from(pdtpActivityInstrumentLinks)
+      .innerJoin(pdtpActivities, eq(pdtpActivities.id, pdtpActivityInstrumentLinks.activityId))
+      .leftJoin(pdtpActivityExecutionConfigs, eq(pdtpActivityExecutionConfigs.activityId, pdtpActivities.id))
+      .where(and(
+        eq(pdtpActivityInstrumentLinks.programId, program.id),
         eq(pdtpActivities.programId, program.id),
-        catalogActivityIds.length > 0
-          ? inArray(pdtpActivities.catalogActivityId, catalogActivityIds)
-          : inArray(pdtpActivities.n, activityNumbers),
-      ),
-    )
+        eq(pdtpActivities.status, "active"),
+        inArray(pdtpActivityInstrumentLinks.bindingId, instrumentBindingIds),
+        or(isNull(pdtpActivityInstrumentLinks.worksiteId), eq(pdtpActivityInstrumentLinks.worksiteId, input.worksiteId)),
+        lte(pdtpActivityInstrumentLinks.validFrom, factDate),
+        or(isNull(pdtpActivityInstrumentLinks.validUntil), gt(pdtpActivityInstrumentLinks.validUntil, factDate)),
+      ))
+      .orderBy(pdtpActivityInstrumentLinks.id)
+  // `onlyActivityIds` acota lo que se acredita, no lo que se «encontró»: los
+  // números y el catálogo no encontrados se siguen informando sobre el total.
+  const catalogRows = onlyActivityIds ? catalogRowsResolved.filter((row) => onlyActivityIds.has(row.id)) : catalogRowsResolved
+  const linkRowsInScope = onlyActivityIds ? linkRowsResolved.filter((row) => onlyActivityIds.has(row.id)) : linkRowsResolved
+  // Sólo el modo `instrument` y las actividades históricas (sin modo) aceptan vínculos.
+  const linkRows = linkRowsInScope.filter((row) => row.accreditationMode === null || row.accreditationMode === "instrument")
+  const linkRowsIgnored = linkRowsInScope.filter((row) => row.accreditationMode !== null && row.accreditationMode !== "instrument")
 
-  const foundNs = new Set(activityRows.map((a) => a.n))
+  type CandidateActivity = {
+    id: string
+    n: number
+    catalogActivityId: string | null
+    evidenceRequirement: string | null
+    coverageCounting: string
+    /** Un vínculo operativo vigente la alcanzó (para dejar el rastro en la ejecución). */
+    instrumentLinkId: string | null
+    /** La resolvió también el catálogo (o los números heredados), con independencia del vínculo. */
+    viaCatalog: boolean
+  }
+  const candidates = new Map<string, CandidateActivity>()
+  const instrumentModeReachedByCatalog = new Map<string, { activityId: string; activityN: number }>()
+  for (const row of catalogRows) {
+    if (row.accreditationMode === "instrument") {
+      instrumentModeReachedByCatalog.set(row.id, { activityId: row.id, activityN: row.n })
+      continue
+    }
+    candidates.set(row.id, {
+      id: row.id,
+      n: row.n,
+      catalogActivityId: row.catalogActivityId,
+      evidenceRequirement: row.evidenceRequirement,
+      coverageCounting: row.coverageCounting,
+      instrumentLinkId: null,
+      viaCatalog: true,
+    })
+  }
+  for (const row of linkRows) {
+    const known = candidates.get(row.id)
+    if (known) {
+      known.instrumentLinkId ??= row.linkId
+      continue
+    }
+    candidates.set(row.id, {
+      id: row.id,
+      n: row.n,
+      catalogActivityId: row.catalogActivityId,
+      evidenceRequirement: row.evidenceRequirement,
+      coverageCounting: row.coverageCounting,
+      instrumentLinkId: row.linkId,
+      viaCatalog: false,
+    })
+  }
+  // Diagnóstico que acompaña a todos los resultados de esta resolución.
+  const diagnostics: Pick<AccreditationResult, "skippedNotLinked" | "noLinkForBindings" | "skippedSubjectRule" | "skippedLinkIgnored"> = {}
+  const skippedNotLinked = [...instrumentModeReachedByCatalog.values()].filter((entry) => !candidates.has(entry.activityId))
+  if (skippedNotLinked.length > 0) diagnostics.skippedNotLinked = skippedNotLinked
+  // Sólo cuando nada resolvió una actividad: si el catálogo la acreditó, que el
+  // instrumento no tuviera vínculo no explica nada.
+  if (instrumentBindingIds.length > 0 && linkRows.length === 0 && candidates.size === 0) diagnostics.noLinkForBindings = instrumentBindingIds
+  const skippedLinkIgnored = [...new Map(linkRowsIgnored.filter((row) => !candidates.has(row.id)).map((row) => [
+    row.id, { activityId: row.id, activityN: row.n, mode: row.accreditationMode ?? "" },
+  ])).values()]
+  if (skippedLinkIgnored.length > 0) diagnostics.skippedLinkIgnored = skippedLinkIgnored
+
+  const foundNs = new Set(catalogRowsResolved.map((a) => a.n))
   const skippedNotFound = activityNumbers.filter((n) => !foundNs.has(n))
-  const foundCatalogIds = new Set(activityRows.map((activity) => activity.catalogActivityId).filter(Boolean))
+  const foundCatalogIds = new Set(catalogRowsResolved.map((activity) => activity.catalogActivityId).filter(Boolean))
   const skippedCatalogNotFound = catalogActivityIds.filter((id) => !foundCatalogIds.has(id))
   if (skippedNotFound.length > 0) {
     logger.warn(
@@ -713,11 +909,29 @@ async function accreditPdtpFromEventInTransaction(
     )
   }
 
+  // Regla de sujetos: un hecho nominal sólo acredita coberturas por personas
+  // distintas, y un hecho sin sujeto nunca las acredita (contaría una cantidad
+  // donde la meta pide personas).
+  const skippedSubjectRule: NonNullable<AccreditationResult["skippedSubjectRule"]> = []
+  const activityRows: CandidateActivity[] = []
+  for (const candidate of candidates.values()) {
+    const distinctSubjects = candidate.coverageCounting === "distinct_subjects"
+    if (subjectKey && !distinctSubjects) {
+      skippedSubjectRule.push({ activityId: candidate.id, activityN: candidate.n, reason: "subject_not_applicable" })
+    } else if (!subjectKey && distinctSubjects) {
+      skippedSubjectRule.push({ activityId: candidate.id, activityN: candidate.n, reason: "subject_required" })
+    } else {
+      activityRows.push(candidate)
+    }
+  }
+  if (skippedSubjectRule.length > 0) diagnostics.skippedSubjectRule = skippedSubjectRule
+
   if (activityRows.length === 0) {
     return {
       resolvedProgramId: program.id,
       accredited: [], skippedExcluded: [], skippedNotFound,
       ...(catalogActivityIds.length > 0 ? { skippedCatalogNotFound } : {}),
+      ...diagnostics,
     }
   }
 
@@ -743,6 +957,7 @@ async function accreditPdtpFromEventInTransaction(
       resolvedProgramId: program.id,
       accredited: [], skippedExcluded, skippedNotFound,
       ...(catalogActivityIds.length > 0 ? { skippedCatalogNotFound } : {}),
+      ...diagnostics,
     }
   }
 
@@ -866,6 +1081,12 @@ async function accreditPdtpFromEventInTransaction(
         automaticApprovedByUserId: input.autoApproveByUserId,
         automaticApprovalActors: { [idempotencyKey]: input.autoApproveByUserId },
       } : {}),
+      // Rastro de por qué cuenta: acreditó por el vínculo operativo y no (sólo)
+      // por la compatibilidad de catálogo. Sin él, «Ver cálculo» no podría decir
+      // cuál de los dos caminos aportó la ejecución.
+      ...(activity.instrumentLinkId
+        ? { accreditedVia: activity.viaCatalog ? "catalog_and_instrument_link" : "instrument_link", instrumentLinkId: activity.instrumentLinkId }
+        : {}),
       ...(input.metadata ?? {}),
     }
 
@@ -882,6 +1103,7 @@ async function accreditPdtpFromEventInTransaction(
           evidenceUrl: isStorageRef ? input.evidenceRef : null,
           evidenceStatus: evidenceStatusFor(activity.evidenceRequirement),
           sourceMetadataJson: sourceMetadata,
+          subjectKey,
           ...(input.actorUserId ? { executedByUserId: input.actorUserId, executedAt: input.occurredAt } : {}),
           updatedAt: now,
         })
@@ -924,6 +1146,7 @@ async function accreditPdtpFromEventInTransaction(
           sourceId: input.sourceId,
           idempotencyKey,
           sourceMetadataJson: sourceMetadata,
+          subjectKey,
           evidenceStatus: evidenceStatusFor(activity.evidenceRequirement),
           createdAt: now,
           updatedAt: now,
@@ -966,6 +1189,7 @@ async function accreditPdtpFromEventInTransaction(
     resolvedProgramId: program.id,
     accredited, skippedExcluded, skippedNotFound,
     ...(catalogActivityIds.length > 0 ? { skippedCatalogNotFound } : {}),
+    ...diagnostics,
   }
 }
 

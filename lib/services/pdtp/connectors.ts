@@ -1,5 +1,6 @@
 import type { PdtpScheduledInstance } from "@/db/schema"
 import type { Permission } from "@/modules/permissions"
+import type { PdtpInstrumentKind } from "./instrument-links-contract"
 
 export type PdtpCompletionPolicy = "manual_confirmed" | "source_completed" | "source_approved" | "checklist_completed"
 export type PdtpEvidenceKind = "file" | "photo" | "checklist" | "signature" | "generated_record"
@@ -8,6 +9,11 @@ export type PdtpConnectorEvent = {
   key: string
   label: string
   sourceType: string
+  /**
+   * `false` = el evento sólo dispara (abre obligaciones) y no puede acreditar
+   * una actividad por sí mismo (modo `native_event`). Por omisión acredita.
+   */
+  accredits?: boolean
 }
 
 export type ConnectorInstrument = {
@@ -40,6 +46,14 @@ export interface PdtpExecutionConnector {
   executePermission: Permission
   supportedEvents: readonly PdtpConnectorEvent[]
   supportedBindingSourceTypes: readonly string[]
+  /**
+   * Instrumentos que una actividad con este destino puede vincular (en los dos
+   * sentidos de la interfaz). Vacío = el destino no tiene instrumentos
+   * seleccionables: se acredita con sus hechos propios (`supportedEvents`) o
+   * con constancia. Que un tipo figure aquí no basta: el adaptador de
+   * `instrument-catalog.ts` es el que sabe listarlo y decir si está vigente.
+   */
+  instrumentKinds: readonly PdtpInstrumentKind[]
   supportedCompletionPolicies: readonly PdtpCompletionPolicy[]
   supportedEvidenceKinds: readonly PdtpEvidenceKind[]
   listInstruments(bindings?: readonly PdtpConnectorBinding[]): Promise<ConnectorInstrument[]>
@@ -59,12 +73,14 @@ function startHref(moduleHref: string, instance: PdtpExecutableInstance): string
   return `${moduleHref}?${params.toString()}`
 }
 
-function connector(input: Omit<PdtpExecutionConnector, "listInstruments" | "buildStartHref" | "supportedBindingSourceTypes"> & {
+function connector(input: Omit<PdtpExecutionConnector, "listInstruments" | "buildStartHref" | "supportedBindingSourceTypes" | "instrumentKinds"> & {
   supportedBindingSourceTypes?: readonly string[]
+  instrumentKinds?: readonly PdtpInstrumentKind[]
 }): PdtpExecutionConnector {
   return {
     ...input,
     supportedBindingSourceTypes: input.supportedBindingSourceTypes ?? [],
+    instrumentKinds: input.instrumentKinds ?? [],
     async listInstruments(bindings = []) {
       const supported = new Set(input.supportedBindingSourceTypes ?? [])
       return bindings
@@ -88,6 +104,10 @@ const CONNECTORS: readonly PdtpExecutionConnector[] = [
     key: "inspections", label: "Inspecciones", moduleHref: "/prevencion/inspecciones",
     configurePermission: "prevention:inspections:manage", executePermission: "prevention:inspections:execute",
     supportedBindingSourceTypes: ["inspeccion"],
+    instrumentKinds: [
+      { sourceType: "inspeccion", eventType: "execute", label: "Plantilla de inspección", eventLabel: "al declarar ejecutada una inspección" },
+      { sourceType: "inspeccion", eventType: "review", label: "Plantilla de inspección (revisión)", eventLabel: "al revisar y cerrar una inspección" },
+    ],
     supportedEvents: [{ key: "inspection_completed", label: "Inspección completada", sourceType: "inspeccion" }],
     supportedCompletionPolicies: ["source_completed", "source_approved", "manual_confirmed", "checklist_completed"],
     supportedEvidenceKinds: ALL_MANUAL_EVIDENCE,
@@ -95,7 +115,14 @@ const CONNECTORS: readonly PdtpExecutionConnector[] = [
   connector({
     key: "training", label: "Capacitación", moduleHref: "/prevencion/capacitacion",
     configurePermission: "prevention:training:record", executePermission: "prevention:training:record",
-    supportedBindingSourceTypes: ["capacitacion", "capacitacion_ocurrencia"],
+    // `capacitacion_sesion`: una sesión con nómina de un curso (y cada
+    // asistencia válida, para las coberturas por persona). El instrumento que
+    // se vincula sigue siendo el curso (`capacitacion_ocurrencia` + id del
+    // ítem del catálogo): una ocurrencia y una sesión son hechos del mismo curso.
+    supportedBindingSourceTypes: ["capacitacion", "capacitacion_ocurrencia", "capacitacion_sesion"],
+    instrumentKinds: [
+      { sourceType: "capacitacion_ocurrencia", eventType: "close", label: "Curso", eventLabel: "al cerrar una sesión o capacitación del curso" },
+    ],
     // M-22 (auditoría 2026-09-28): `session_closed` nadie lo emitía desde que se
     // retiraron los cursos por persona; la capacitación acredita por ocurrencia.
     supportedEvents: [],
@@ -106,7 +133,10 @@ const CONNECTORS: readonly PdtpExecutionConnector[] = [
     key: "campaigns", label: "Campañas", moduleHref: "/prevencion/campanas",
     configurePermission: "prevention:campaign:manage", executePermission: "prevention:campaign:manage",
     supportedBindingSourceTypes: ["campana"],
-    supportedEvents: [{ key: "campaign_closed", label: "Campaña cerrada", sourceType: "campana" }],
+    // Las campañas ya no se crean y su cierre no acredita (las CAM-* viven en
+    // Capacitación): el evento sigue disponible como disparador de una
+    // obligación, pero no como «evento del sistema» que acredita.
+    supportedEvents: [{ key: "campaign_closed", label: "Campaña cerrada", sourceType: "campana", accredits: false }],
     supportedCompletionPolicies: ["source_completed", "manual_confirmed"],
     supportedEvidenceKinds: ["file", "photo", "signature", "generated_record"],
   }),
@@ -114,9 +144,13 @@ const CONNECTORS: readonly PdtpExecutionConnector[] = [
     key: "documentation", label: "Documentación", moduleHref: "/prevencion/documentacion",
     configurePermission: "prevention:docs:manage", executePermission: "prevention:docs:publish",
     supportedBindingSourceTypes: ["documento"],
+    instrumentKinds: [
+      { sourceType: "documento", eventType: "publish", label: "Tipo de documento", eventLabel: "al publicar una versión vigente" },
+      { sourceType: "documento", eventType: "acknowledge", label: "Tipo de documento (acuse)", eventLabel: "cuando cada destinatario acusa recibo" },
+    ],
     supportedEvents: [
       { key: "document_published", label: "Documento publicado", sourceType: "documento" },
-      { key: "document_acknowledged", label: "Documento acusado", sourceType: "documento" },
+      { key: "document_acknowledged", label: "Acuse de recibo de un documento", sourceType: "documento" },
     ],
     supportedCompletionPolicies: ["source_completed", "source_approved"],
     supportedEvidenceKinds: ["file", "generated_record"],
@@ -125,6 +159,9 @@ const CONNECTORS: readonly PdtpExecutionConnector[] = [
     key: "emergencies", label: "Emergencias", moduleHref: "/prevencion/emergencias",
     configurePermission: "prevention:emergency:manage", executePermission: "prevention:emergency:drill_execute",
     supportedBindingSourceTypes: ["emergencia"],
+    instrumentKinds: [
+      { sourceType: "emergencia", eventType: "complete_drill", label: "Plan de emergencia", eventLabel: "al completar un simulacro con acta" },
+    ],
     supportedEvents: [
       { key: "drill_completed", label: "Simulacro completado", sourceType: "emergencia" },
       { key: "plan_approved", label: "Plan aprobado", sourceType: "emergencia" },
@@ -163,7 +200,7 @@ const CONNECTORS: readonly PdtpExecutionConnector[] = [
     key: "miper", label: "MIPER y requisitos legales", moduleHref: "/prevencion/miper",
     configurePermission: "prevention:risk:edit", executePermission: "prevention:risk:approve_legal",
     supportedBindingSourceTypes: ["miper", "requisito_legal"],
-    supportedEvents: [{ key: "review_published", label: "Revisión publicada", sourceType: "miper" }],
+    supportedEvents: [{ key: "review_published", label: "Revisión de la MIPER publicada", sourceType: "miper" }],
     supportedCompletionPolicies: ["source_completed", "source_approved"],
     supportedEvidenceKinds: ["file", "generated_record"],
   }),
@@ -230,6 +267,11 @@ const BY_KEY = new Map(CONNECTORS.map((item) => [item.key, item]))
 
 export function listPdtpExecutionConnectors(): readonly PdtpExecutionConnector[] {
   return CONNECTORS
+}
+
+/** Eventos propios del destino que pueden acreditar una actividad (`native_event`). */
+export function pdtpConnectorCompletionEvents(connector: Pick<PdtpExecutionConnector, "supportedEvents">): readonly PdtpConnectorEvent[] {
+  return connector.supportedEvents.filter((event) => event.accredits !== false)
 }
 
 export function getPdtpExecutionConnector(key: string | null | undefined): PdtpExecutionConnector | undefined {

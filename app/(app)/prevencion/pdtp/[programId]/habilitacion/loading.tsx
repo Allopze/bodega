@@ -9,7 +9,7 @@ import { PageContainer } from "@/components/ui/page-container"
 export default function Loading() {
   return (
     <PageContainer width="wide">
-      <PageHeader title="Habilitar actividades" />
+      <PageHeader title="Centro de vinculaciones" />
       <SkeletonPage rows={8} />
     </PageContainer>
   )

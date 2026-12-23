@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { ListDashes, Rows } from "@phosphor-icons/react"
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -19,9 +20,9 @@ import { MONTH_LABELS } from "@/lib/utils"
 
 type StatusConfig = { label: string; variant: "default" | "success" | "danger" | "outline" | "warning" }
 const STATUS_BADGE: Record<PdtpActivityStatus, StatusConfig> = {
-  executed: { label: "Ejecutado", variant: "success" },
+  executed: { label: "Ejecutada", variant: "success" },
   pending: { label: "Pendiente", variant: "default" },
-  overdue: { label: "Atrasado", variant: "danger" },
+  overdue: { label: "Atrasada", variant: "danger" },
   not_scheduled: { label: "No programada este mes", variant: "outline" },
   // Ámbar, no rojo: hay un motivo declarado. Sigue sin ejecutarse y sigue
   // contando en cero para el indicador, pero no es lo mismo que una deuda
@@ -29,20 +30,38 @@ const STATUS_BADGE: Record<PdtpActivityStatus, StatusConfig> = {
   not_performed: { label: "No realizada (con motivo)", variant: "warning" },
 }
 
+/** El nombre con que se creó y, debajo, su texto si dice algo más. */
+export function PdtpActivityName({ title, text }: { title?: string; text: string }) {
+  return (
+    <>
+      <p className="font-medium text-[var(--color-text)]">{title ?? text}</p>
+      {title && title.trim() !== text.trim() && <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{text}</p>}
+    </>
+  )
+}
+
 export function PdtpStatusBadge({
   status,
+  /**
+   * Cuándo se hace una actividad con fecha o frecuencia propia. Ocupa el lugar
+   * de «No programada este mes» y, si el mes sí tiene estado, va debajo: la
+   * grilla no muestra el día.
+   */
+  when = null,
   overdueMonths = 0,
   /** Motivos declarados del mes; se muestran en el tooltip del badge "No realizada". */
   notPerformedReasons,
 }: {
   status: PdtpActivityStatus
+  when?: string | null
   overdueMonths?: number
   notPerformedReasons?: string[]
 }) {
   const { label, variant } = STATUS_BADGE[status]
-  let displayLabel = label
+  let displayLabel = status === "not_scheduled" && when ? when : label
   if (status === "overdue" && overdueMonths > 0) {
-    displayLabel = `Atrasado · ${countOf(overdueMonths, "mes")}`
+    // Son los meses que quedaron sin cumplir, no la antigüedad del atraso.
+    displayLabel = `Atrasada · ${countOf(overdueMonths, "mes")} sin cumplir`
   }
   const showDot = status === "overdue" || status === "pending"
 
@@ -58,6 +77,14 @@ export function PdtpStatusBadge({
       <Tooltip side="top" content={notPerformedReasons.join(" · ")}>
         <span className="inline-flex">{badge}</span>
       </Tooltip>
+    )
+  }
+  if (when && status !== "not_scheduled") {
+    return (
+      <span className="flex flex-col items-start gap-1">
+        {badge}
+        <span className="text-xs text-[var(--color-text-muted)]">{when}</span>
+      </span>
     )
   }
   return badge
@@ -395,6 +422,7 @@ export function PdtpWorksitePicker({
   /** Id de objetivo seleccionado (`?objetivo=`); se conserva al cambiar de faena. */
   objetivo?: string
 }) {
+  useWorksiteFilterPresence()
   const router = useRouter()
   return (
     <div className="flex items-center gap-1.5">
@@ -419,7 +447,7 @@ export function PdtpWorksitePicker({
       >
         <SelectTrigger className="w-56" aria-label="Seleccionar faena"><SelectValue /></SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">Todas las faenas autorizadas</SelectItem>
+          <SelectItem value="all">Todas tus faenas</SelectItem>
           {worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}
         </SelectContent>
       </Select>

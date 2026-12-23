@@ -104,7 +104,7 @@ export function WorksiteAdjustmentsPanel({
           </Select>
         </Field>
         <p className="mt-2 text-xs text-[var(--color-text-muted)]">
-          Los valores no ajustados heredan la definición global. Una exclusión desactiva completamente la actividad en esta faena.
+          Lo que no ajustes queda igual que en el programa. Si excluyes una actividad, deja de exigirse en esta faena.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3">
           <Button
@@ -123,7 +123,7 @@ export function WorksiteAdjustmentsPanel({
       </Card>
 
       <Card className="overflow-hidden">
-        <div className="text-eyebrow grid grid-cols-[4rem_minmax(0,1fr)_8rem_7rem] gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-2">
+        <div className="text-eyebrow hidden grid-cols-[4rem_minmax(0,1fr)_8rem_7rem] gap-3 sm:grid border-b border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-2">
           <span>N°</span><span>Actividad</span><span>Estado</span><span className="text-right">Acción</span>
         </div>
         <div className="divide-y divide-[var(--color-border)]">
@@ -144,21 +144,24 @@ export function WorksiteAdjustmentsPanel({
                 ? "Excluido"
                 : adjusted
                   ? "Ajustado"
-                  : "Heredado"
+                  : "Sin ajustes"
             return (
-              <div key={activity.id} className="grid grid-cols-[4rem_minmax(0,1fr)_8rem_7rem] items-center gap-3 px-4 py-3 text-sm">
+              <div key={activity.id} className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm sm:grid-cols-[4rem_minmax(0,1fr)_8rem_7rem]">
                 <span className="font-mono text-xs text-[var(--color-text-subtle)]">{activity.n}</span>
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-[var(--color-text)]">{activity.activity}</p>
+                  <p className="font-medium text-[var(--color-text)] sm:truncate" title={activity.activity}>{activity.activity}</p>
                   <p className="mt-0.5 truncate text-xs text-[var(--color-text-muted)]">
-                    {param?.responsibleDisplay || activity.responsibleDisplay || "Sin responsable global"}
+                    {param?.responsibleDisplay || activity.responsibleDisplay || "Sin responsable"}
                   </p>
                 </div>
-                <MetaBadge meta={{ label: `${state}`, variant: state === "Retirado" ? "outline" : state === "Excluido" ? "danger" : state === "Ajustado" ? "warning" : "default" }} />
-                <div className="text-right">
-                  <Button type="button" size="sm" variant="ghost" disabled={activity.status === "retired"} onClick={() => setEditing(activity)}>
-                    Configurar
-                  </Button>
+                {/* En el teléfono, estado y botón bajan a su propia fila; desde `sm` son dos columnas. */}
+                <div className="col-start-2 flex items-center justify-between gap-2 sm:contents">
+                  <MetaBadge meta={{ label: `${state}`, variant: state === "Retirado" ? "outline" : state === "Excluido" ? "danger" : state === "Ajustado" ? "warning" : "default" }} className="sm:justify-self-start" />
+                  <div className="text-right">
+                    <Button type="button" size="sm" variant="ghost" aria-label={`Configurar actividad N°${activity.n}`} disabled={activity.status === "retired"} onClick={() => setEditing(activity)}>
+                      Configurar
+                    </Button>
+                  </div>
                 </div>
               </div>
             )
@@ -281,15 +284,15 @@ function AdjustmentDialog({
               <Select value={responsibleSlug} onValueChange={setResponsibleSlug}>
                 <SelectTrigger id="worksite-responsible"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={INHERIT}>Heredar responsable global</SelectItem>
+                  <SelectItem value={INHERIT}>El mismo del programa</SelectItem>
                   {responsibleCatalog.map((item) => <SelectItem key={item.slug} value={item.slug}>{item.displayName}</SelectItem>)}
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Sujetos esperados" htmlFor="worksite-expected" helper="Vacío = heredar.">
+            <Field label="Sujetos esperados" htmlFor="worksite-expected" helper="Vacío: igual que en el programa.">
               <Input id="worksite-expected" type="number" min={0} value={expected} onChange={(event) => setExpected(event.target.value)} />
             </Field>
-            <Field label="Meta de cobertura (%)" htmlFor="worksite-coverage" helper="Vacío = heredar.">
+            <Field label="Meta de cobertura (%)" htmlFor="worksite-coverage" helper="Vacío: igual que en el programa.">
               <Input id="worksite-coverage" type="number" min={0} max={100} step="0.01" value={coverage} onChange={(event) => setCoverage(event.target.value)} />
             </Field>
           </div>
@@ -298,18 +301,18 @@ function AdjustmentDialog({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-[var(--color-text)]">Planificación semanal</p>
-                <p className="text-xs text-[var(--color-text-muted)]">Hereda el calendario global o define las 48 celdas de esta faena.</p>
+                <p className="text-xs text-[var(--color-text-muted)]">Usa el calendario del programa o escribe uno propio para esta faena.</p>
               </div>
               <Select value={planMode} onValueChange={(value) => setPlanMode(value as "inherit" | "adjust")}>
                 <SelectTrigger className="w-48" aria-label="Modo de planificación"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="inherit">Heredar planificación</SelectItem>
-                  <SelectItem value="adjust">Ajustar planificación</SelectItem>
+                  <SelectItem value="inherit">Igual que el programa</SelectItem>
+                  <SelectItem value="adjust">Propia de esta faena</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             {planMode === "adjust" && (
-              <div className="mt-3 overflow-x-auto">
+              <div className="mt-3 relative overflow-x-auto">
                 <TableRoot framed={false}>
                 <Table className="text-xs">
                   <caption className="sr-only">Ajustes de programación por faena</caption>
@@ -353,7 +356,7 @@ function AdjustmentDialog({
             )}
           </div>
 
-          <Field label="Motivo del ajuste" htmlFor="worksite-adjustment-reason" required helper="También se exige al volver a la herencia.">
+          <Field label="Motivo del ajuste" htmlFor="worksite-adjustment-reason" required helper="Escribe al menos 10 caracteres. También se pide al quitar un ajuste.">
             <Textarea id="worksite-adjustment-reason" value={reason} onChange={(event) => setReason(event.target.value)} minLength={10} maxLength={3000} required />
           </Field>
           {message && <p role="status" className="text-sm text-[var(--color-danger)]">{message}</p>}

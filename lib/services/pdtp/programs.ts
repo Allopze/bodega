@@ -341,12 +341,19 @@ export function describePdtpCopyReport(report: PdtpProgramCopyReport): string {
   }
   const partial = report.scheduleNotes.filter((row) => row.notes.some((note) => note.kind === "partial_range")).map((row) => row.n)
   if (report.scheduleNotes.length > 0) {
-    parts.push(countOf(report.scheduleNotes.length, "programación re-anclada", "programaciones re-ancladas")
-      + (partial.length > 0 ? ` (rango parcial por revisar: N°${partial.join(", N°")})` : ""))
+    parts.push(countOf(report.scheduleNotes.length, "actividad con las fechas llevadas al año nuevo", "actividades con las fechas llevadas al año nuevo")
+      + (partial.length > 0 ? ` (revisa las fechas de N°${partial.join(", N°")})` : ""))
   }
   if (report.droppedScheduleOverrides > 0) parts.push(countOf(report.droppedScheduleOverrides, "ajuste por faena omitido", "ajustes por faena omitidos"))
   if (report.droppedSubjectCounts > 0) parts.push(countOf(report.droppedSubjectCounts, "padrón por faena en blanco", "padrones por faena en blanco"))
   if (report.skippedInactiveWorksiteIds.length > 0) parts.push(countOf(report.skippedInactiveWorksiteIds.length, "faena inactiva omitida", "faenas inactivas omitidas"))
+  // Informes guardados antes de que la copia llevara vínculos no traen el campo.
+  const links = report.instrumentLinks
+  if (links && links.copied > 0) parts.push(countOf(links.copied, "vínculo con instrumento copiado", "vínculos con instrumentos copiados"))
+  if (links && links.skipped.length > 0) {
+    const numbers = [...new Set(links.skipped.map((row) => row.activityN))].sort((a, b) => a - b)
+    parts.push(`${countOf(links.skipped.length, "vínculo no se pudo revalidar", "vínculos no se pudieron revalidar")} (N°${numbers.join(", N°")}): vuelve a vincularlos`)
+  }
   return `${parts.join("; ")}. No se copiaron ejecuciones, firmas ni asignaciones nominales (se traspasan al activar).`
 }
 

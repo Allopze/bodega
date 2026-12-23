@@ -1,8 +1,11 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { ArrowDown, ArrowUp, ArrowsClockwise, Copy, Plus, Trash } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -12,6 +15,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Callout } from "@/components/ui/callout"
+import { EmptyState } from "@/components/ui/empty-state"
+import { RowActions } from "@/components/ui/row-actions"
+import { describePdtpActivitySummary, describePdtpGoal, describePdtpWhen } from "@/lib/prevention/pdtp/activity-summary"
+import type { SavedActivity } from "@/components/prevention/pdtp-activity-creator/types"
+import { CREATOR_DIALOG_CLASS } from "../add-activity-dialog"
 import {
   updatePdtpActivityAction,
   duplicatePdtpActivityAction,
@@ -35,7 +43,7 @@ import {
   type PdtpScheduleCell,
   type PdtpScheduleHorizon,
 } from "@/lib/services/pdtp/recurrence"
-import type { PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
+import { expandPdtpScheduleDefinition, type PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
 import { pdtpAnnualMinimumAllowed } from "@/lib/services/pdtp/annual-minimum"
 import type { PdtpCompletionPolicy } from "@/lib/services/pdtp/connectors"
 import { todayLocalISO } from "@/lib/sst/date"
@@ -43,10 +51,85 @@ import { countOf, formatDate, MONTH_LABELS } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import type { pdtpActivityExecutionConfigs, pdtpActivityReminderRules } from "@/db/schema"
 import { DialogDescription } from "@/components/ui/dialog"
-import { PdtpActivityCreator, type PdtpActivityCreatorInitialValue } from "@/components/prevention/pdtp-activity-creator"
+import {
+  PdtpActivityCreator,
+  type CreatorCapabilityOption,
+  type CreatorConnectorOption,
+  type CreatorWorksiteOption,
+  type PdtpActivityCreatorInitialValue,
+  type PopulationHints,
+} from "@/components/prevention/pdtp-activity-creator"
+import { PdtpLinkStateBadge } from "@/components/prevention/pdtp-links/link-state-badge"
+import type { PdtpAccreditationMode, PdtpCoverageCounting, PdtpLinkState } from "@/lib/services/pdtp/instrument-links-contract"
 
 
 import type { PdtpActivityRow, PdtpScheduleRow } from "./types"
+
+/** Estado de vinculación de una actividad con sus instrumentos, tal como lo pinta la tabla. */
+export type PdtpActivityLinkStateRow = {
+  activityId: string
+  state: PdtpLinkState
+  reason: string
+  /** Qué hay que hacer para resolverlo (`link`, `enable`, `fix`, `manual`, `request`), o `null`. */
+  nextAction: string | null
+}
+
+/** Una actividad necesita atención cuando el vínculo falta, no está vigente o la configuración no puede acreditar. */
+function needsAttention(state: PdtpLinkState): boolean {
+  return state === "pending_link" || state === "pending_enablement" || state === "invalid"
+}
+
+const ATTENTION_ACTION_LABEL: Record<string, string> = {
+  link: "Vincular",
+  enable: "Habilitar",
+  fix: "Corregir",
+  request: "Revisar",
+  manual: "Revisar",
+}
+
+/** El Centro de vinculaciones, parado en la actividad. */
+function centerHref(programId: string, activityId: string): string {
+  return `/prevencion/pdtp/${programId}/habilitacion?pestana=actividades&actividad=${encodeURIComponent(activityId)}`
+}
+
+const LEGACY_FREQUENCY_TEXT: Record<PdtpRecurrenceFrequency, string> = {
+  weekly: "Cada semana",
+  monthly: "Cada mes",
+  quarterly: "Cada trimestre",
+  semiannual: "Cada semestre",
+  annual: "Una vez al año",
+  custom: "En meses elegidos",
+}
+
+/** «¿Para cuándo?» de una fila: su definición o, en las anteriores, la grilla de semanas. */
+function describeRowWhen(
+  activity: PdtpActivityRow,
+  cells: PdtpScheduleCell[],
+  period: { startDate: string; endDate: string },
+  connectors: CreatorConnectorOption[],
+): string {
+  const definition = activity.scheduleDefinition as PdtpScheduleDefinition | null
+  if (definition && definition.kind !== "legacy_grid") {
+    const eventLabel = definition.kind === "event"
+      ? connectors.find((connector) => connector.key === definition.triggerConnectorKey)
+          ?.supportedEvents.find((event) => event.key === definition.triggerEventKey)?.label
+      : null
+    let occurrences: number | null = null
+    if (definition.kind === "recurring") {
+      // Una definición guardada con fechas imposibles se describe sin la cuenta.
+      try { occurrences = expandPdtpScheduleDefinition(definition, period).length } catch { occurrences = null }
+    }
+    return describePdtpWhen(definition, { eventLabel, occurrences }) ?? "Sin fechas definidas"
+  }
+  if (activity.scheduleMode === "on_demand") return "Cuando se necesite"
+  if (activity.scheduleMode === "triggered") {
+    return activity.triggerDescription ? `Cuando ocurra: ${activity.triggerDescription}` : "Cuando ocurra un evento"
+  }
+  const weeks = cells.filter((cell) => cell.plannedQuantity > 0).length
+  if (weeks > 0) return countOf(weeks, "semana planificada", "semanas planificadas")
+  const rule = activity.recurrenceRule as PdtpRecurrenceRule | null
+  return rule ? LEGACY_FREQUENCY_TEXT[rule.frequency] : "Sin semanas planificadas"
+}
 
 export function ActividadesTab({
   programId,
@@ -57,12 +140,20 @@ export function ActividadesTab({
   schedule,
   responsibleCatalog,
   catalogActivities,
-  connectors = [],
-  instruments = [],
+  connectors,
+  programWorksites,
+  canLinkAllWorksites,
+  canCreateCatalogActivity = false,
+  adoptedTitles = {},
+  capabilities,
+  populationHints,
+  linkStates = [],
   activityExecutionConfigs = [],
   activityReminderRules = [],
   onSaved,
   objectives = [],
+  onAdd,
+  savedActivity = null,
 }: {
   programId: string
   programYear: number
@@ -74,19 +165,25 @@ export function ActividadesTab({
   schedule: PdtpScheduleRow[]
   responsibleCatalog: Array<{ slug: string; displayName: string }>
   catalogActivities: Array<PdtpActivityPickerOption & { executionGuidance: string; currentRevision: number }>
-  connectors?: Array<{
-    key: string
-    label: string
-    moduleHref: string
-    supportedEvents: Array<{ key: string; label: string }>
-    supportedBindingSourceTypes: readonly string[]
-    supportedCompletionPolicies: readonly import("@/lib/services/pdtp/connectors").PdtpCompletionPolicy[]
-    supportedEvidenceKinds: readonly import("@/lib/services/pdtp/connectors").PdtpEvidenceKind[]
-  }>
-  instruments?: Array<{ id: string; label: string; sourceType: string; catalogActivityId: string }>
+  connectors?: CreatorConnectorOption[]
+  /** Faenas del programa donde se puede vincular un instrumento. */
+  programWorksites?: CreatorWorksiteOption[]
+  canLinkAllWorksites?: boolean
+  /** `admin:pdtp_catalog`: al editar puede corregir el título y el texto de la actividad. */
+  canCreateCatalogActivity?: boolean
+  /** Por actividad, el título de la revisión de catálogo que este programa adoptó. */
+  adoptedTitles?: Record<string, string>
+  capabilities?: CreatorCapabilityOption[]
+  populationHints?: PopulationHints
+  /** Estado de vinculación por actividad; sin él la tabla no marca nada. */
+  linkStates?: PdtpActivityLinkStateRow[]
   activityExecutionConfigs?: Array<typeof pdtpActivityExecutionConfigs.$inferSelect>
   activityReminderRules?: Array<typeof pdtpActivityReminderRules.$inferSelect>
   onSaved?: () => void
+  /** Abre «Agregar actividad»; con la lista vacía se ofrece ahí mismo. */
+  onAdd?: () => void
+  /** La recién agregada: se trae a la vista, se destaca y recibe el foco. */
+  savedActivity?: SavedActivity | null
   /** Sin objetivos, la columna y el select por fila no se muestran: la tabla
    *  se ve igual que antes de que este programa tuviera objetivos. */
   objectives?: PdtpObjective[]
@@ -114,6 +211,9 @@ export function ActividadesTab({
   const [items, setItems] = React.useState(activities)
   const [editing, setEditing] = React.useState<PdtpActivityRow | null>(null)
   const [modernEditing, setModernEditing] = React.useState<PdtpActivityRow | null>(null)
+  // «Vincular» abre «Editar» ya parado en «¿Cómo se acredita?».
+  const [configureFocus, setConfigureFocus] = React.useState<"accreditation" | undefined>(undefined)
+  const [onlyAttention, setOnlyAttention] = React.useState(false)
   const [retiring, setRetiring] = React.useState<PdtpActivityRow | null>(null)
   const [retirementReason, setRetirementReason] = React.useState("")
   const [retirementDate, setRetirementDate] = React.useState(defaultRetirementDate)
@@ -222,6 +322,76 @@ export function ActividadesTab({
     return map
   }, [activityReminderRules])
 
+  const linkStateByActivity = React.useMemo(() => new Map(linkStates.map((row) => [row.activityId, row])), [linkStates])
+  const isAttention = (activity: PdtpActivityRow) => {
+    const row = linkStateByActivity.get(activity.id)
+    return activity.status !== "retired" && row !== undefined && needsAttention(row.state)
+  }
+  const attentionCount = items.filter(isAttention).length
+  // Si ya no queda nada por resolver, el filtro se apaga solo en vez de dejar una lista vacía.
+  const filterAttention = onlyAttention && attentionCount > 0
+  // La recién agregada se muestra aunque el filtro la dejaría fuera.
+  const visibleItems = filterAttention
+    ? items.filter((activity) => isAttention(activity) || activity.id === savedActivity?.activityId)
+    : items
+
+  const rowRefs = React.useRef(new Map<string, HTMLTableRowElement>())
+  const revealed = React.useRef<SavedActivity | null>(null)
+  const [highlightId, setHighlightId] = React.useState<string | null>(null)
+  // La fila llega con el `router.refresh()` del formulario, después del aviso de guardado.
+  const savedRowId = items.find((activity) => activity.id === savedActivity?.activityId)?.id
+  React.useEffect(() => {
+    if (!savedActivity || !savedRowId || revealed.current === savedActivity) return
+    revealed.current = savedActivity
+    const row = rowRefs.current.get(savedRowId)
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    row?.scrollIntoView?.({ block: "center", behavior: reducedMotion ? "auto" : "smooth" })
+    row?.querySelector<HTMLElement>("[data-row-edit]")?.focus({ preventScroll: true })
+    setHighlightId(savedRowId)
+  }, [savedActivity, savedRowId])
+  React.useEffect(() => {
+    if (!highlightId) return
+    const timer = window.setTimeout(() => setHighlightId(null), 1500)
+    return () => window.clearTimeout(timer)
+  }, [highlightId])
+
+  const capabilityName = (code: string) => capabilities?.find((capability) => capability.code === code)?.name ?? code
+  const summaryOf = (activity: PdtpActivityRow) => describePdtpActivitySummary({
+    responsible: activity.responsibleDisplay,
+    when: describeRowWhen(activity, cellsByActivity.get(activity.id) ?? [], { startDate: effectivePeriodStart, endDate: effectivePeriodEnd }, connectors ?? []),
+    goal: describePdtpGoal({
+      indicatorMode: activity.indicatorMode,
+      targetValue: activity.targetValue === null || activity.targetValue === undefined ? null : Number(activity.targetValue),
+      subjectSource: activity.subjectSource,
+      capabilityNames: Array.isArray(activity.subjectCapabilityCodes)
+        ? activity.subjectCapabilityCodes.filter((code): code is string => typeof code === "string").map(capabilityName)
+        : [],
+    }),
+  })
+  const isModern = (activity: PdtpActivityRow) => activity.scheduleDefinition != null && (activity.scheduleDefinition as PdtpScheduleDefinition).kind !== "legacy_grid"
+  function openConfigure(activity: PdtpActivityRow, focus?: "accreditation") {
+    setConfigureFocus(focus)
+    setModernEditing(activity)
+  }
+  // «Corregir» del Centro llega como `?corregir=<id>`: abre el formulario completo también en las
+  // actividades anteriores, porque el diálogo histórico no tiene responsable ni cómo se comprueba.
+  React.useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("corregir")
+    const activity = id ? activities.find((item) => item.id === id && item.status !== "retired") : undefined
+    if (activity) setModernEditing(activity)
+    // Sólo al llegar: un refresco de los datos no debe reabrir lo que la persona cerró.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  function closeConfigure() {
+    setModernEditing(null)
+    setConfigureFocus(undefined)
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has("corregir")) return
+    params.delete("corregir")
+    const query = params.toString()
+    router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, { scroll: false })
+  }
+
   function modernInitialValue(activity: PdtpActivityRow): PdtpActivityCreatorInitialValue {
     const config = configByActivity.get(activity.id)
     const acceptedEvidenceKinds = Array.isArray(config?.acceptedEvidenceKinds)
@@ -233,7 +403,10 @@ export function ActividadesTab({
       catalogActivityId: activity.catalogActivityId,
       activity: activity.activity,
       program: activity.program,
+      title: adoptedTitles[activity.id] ?? null,
+      catalogRevision: activity.catalogRevision,
       responsibleSlugs: Array.isArray(activity.responsibleSlugs) ? activity.responsibleSlugs.filter((value): value is string => typeof value === "string") : [],
+      responsibleDisplay: activity.responsibleDisplay,
       audienceRoles: Array.isArray(activity.audienceRoles) ? activity.audienceRoles.filter((value): value is string => typeof value === "string") : [],
       scheduleMode: activity.scheduleMode as "scheduled" | "on_demand" | "triggered",
       recurrenceRule: activity.recurrenceRule as PdtpActivityCreatorInitialValue["recurrenceRule"],
@@ -250,7 +423,16 @@ export function ActividadesTab({
         completionPolicy: config.completionPolicy as PdtpCompletionPolicy,
         evidenceRequired: config.evidenceRequired,
         acceptedEvidenceKinds,
+        accreditationMode: config.accreditationMode as PdtpAccreditationMode | null,
+        completionEventKey: config.completionEventKey,
       } : null,
+      measurement: {
+        indicatorMode: activity.indicatorMode,
+        coverageCounting: activity.coverageCounting as PdtpCoverageCounting,
+        targetValue: activity.targetValue,
+        subjectSource: activity.subjectSource,
+        subjectCapabilityCodes: activity.subjectCapabilityCodes,
+      },
       reminderRules: (remindersByActivity.get(activity.id) ?? []).map((rule) => ({ offsetValue: rule.offsetValue, offsetUnit: rule.offsetUnit as "hour" | "day" })),
     }
   }
@@ -262,6 +444,16 @@ export function ActividadesTab({
           {error}
         </p>
       )}
+      {attentionCount > 0 && (
+        <SegmentedControl
+          ariaLabel="Filtrar actividades"
+          variant="segmented"
+          items={[
+            { key: "all", label: `Todas (${items.length})`, active: !filterAttention, onClick: () => setOnlyAttention(false) },
+            { key: "attention", label: `Requiere tu atención (${attentionCount})`, active: filterAttention, onClick: () => setOnlyAttention(true) },
+          ]}
+        />
+      )}
       {items.length > 0 && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2">
           <p className="text-xs text-[var(--color-text-muted)]">{countOf(selectedIds.length, "actividad seleccionada", "actividades seleccionadas")}</p>
@@ -269,46 +461,86 @@ export function ActividadesTab({
         </div>
       )}
       {items.length === 0 ? (
-        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-6 text-center text-sm text-[var(--color-text-muted)]">
-          Sin actividades. Agrega una actividad para comenzar a ajustar este programa anual.
+        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+          <EmptyState
+            compact
+            title="Este programa aún no tiene actividades"
+            description="Agrega la primera: qué hay que hacer, quién responde y para cuándo."
+            action={onAdd ? <Button type="button" size="sm" onClick={onAdd}><Plus size={14} aria-hidden />Agregar actividad</Button> : undefined}
+          />
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+        <div className="relative overflow-x-auto rounded-lg border border-[var(--color-border)]">
           <TableRoot framed={false}>
-          <Table className="text-sm">
+          <Table className="text-sm max-sm:block">
             <caption className="sr-only">Actividades del programa PDTP</caption>
-            <TableHeader>
+            <TableHeader className="max-sm:hidden">
               <TableRow>
                 <TableHead className="w-10"><span className="sr-only">Seleccionar</span></TableHead>
-                <TableHead className="w-12">N°</TableHead><TableHead>Actividad</TableHead><TableHead>Guía de ejecución</TableHead>
+                <TableHead className="w-12">N°</TableHead><TableHead>Actividad</TableHead>
                 {hasObjectives && <TableHead className="w-56">Objetivo</TableHead>}
-                <TableHead className="w-56 text-right">Acciones</TableHead>
+                <TableHead className="w-40 text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {items.map((activity, index) => {
+            <TableBody className="max-sm:block">
+              {visibleItems.map((activity) => {
+                const index = items.indexOf(activity)
+                const linkRow = linkStateByActivity.get(activity.id)
+                const attention = isAttention(activity)
+                const attentionAction = linkRow?.nextAction ? ATTENTION_ACTION_LABEL[linkRow.nextAction] ?? "Revisar" : "Revisar"
                 const catalog = catalogActivities.find((entry) => entry.id === activity.catalogActivityId)
+                // El título que ESTE programa adoptó: el catálogo puede tener uno más nuevo.
+                const title = adoptedTitles[activity.id] ?? catalog?.title ?? activity.activity
                 const hasNewRevision = Boolean(catalog && activity.catalogRevision && activity.catalogRevision < catalog.currentRevision)
                 return (
-                <TableRow key={activity.id} className={activity.status === "retired" ? "bg-[var(--color-surface-2)] opacity-70" : "bg-[var(--color-surface)]"}>
-                  <TableCell><Checkbox labelHidden label={`Seleccionar actividad ${activity.n}`} disabled={activity.status === "retired"} checked={selectedIdSet.has(activity.id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, activity.id] : current.filter((id) => id !== activity.id))} /></TableCell>
-                  <TableCell className="font-mono text-xs text-[var(--color-text-subtle)]">{activity.n}</TableCell>
-                  <TableCell>
+                <TableRow
+                  key={activity.id}
+                  id={`actividad-${activity.n}`}
+                  ref={(node) => { if (node) rowRefs.current.set(activity.id, node); else rowRefs.current.delete(activity.id) }}
+                  data-highlight={highlightId === activity.id ? "" : undefined}
+                  className={`scroll-mt-4 max-sm:flex max-sm:flex-wrap max-sm:items-start ${activity.status === "retired" ? "bg-[var(--color-surface-2)] opacity-70" : "bg-[var(--color-surface)]"}`}
+                >
+                  <TableCell className="max-sm:block max-sm:pr-1"><Checkbox labelHidden label={`Seleccionar actividad ${activity.n}`} disabled={activity.status === "retired"} checked={selectedIdSet.has(activity.id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, activity.id] : current.filter((id) => id !== activity.id))} /></TableCell>
+                  <TableCell className="font-mono text-xs text-[var(--color-text-subtle)] max-sm:block max-sm:px-1">{activity.n}</TableCell>
+                  <TableCell className="max-sm:block max-sm:min-w-0 max-sm:flex-1 max-sm:pl-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium text-[var(--color-text)]">{catalog?.title ?? activity.activity}</p>
+                      <p className="font-medium text-[var(--color-text)]">{title}</p>
                       {activity.status === "retired" && <MetaBadge meta={{ label: "Retirada", variant: "outline" }} />}
-                      {activity.catalogRevision && <MetaBadge meta={{ label: `Rev. ${activity.catalogRevision}`, variant: "outline" }} />}
+                      {hasNewRevision && activity.status !== "retired" && <MetaBadge meta={{ label: "Hay un texto nuevo en el catálogo", variant: "outline" }} />}
                     </div>
-                    {catalog && <p className="mt-1 text-xs text-[var(--color-text-muted)]">{activity.activity}</p>}
+                    <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{summaryOf(activity)}</p>
+                    {catalog && activity.activity !== title && <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-subtle)]">{activity.activity}</p>}
+                    {attention && linkRow && (
+                      // Sólo se marca la fila que se sale de lo normal (TB2) y se dice qué hacer (TB3): el estado va con palabras y la acción al lado.
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <PdtpLinkStateBadge state={linkRow.state} />
+                        <span className="text-xs text-[var(--color-text-muted)]">{linkRow.reason}</span>
+                        {linkRow.nextAction === "link" && isModern(activity) ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={busyId !== null}
+                            aria-label={`${attentionAction} la actividad ${activity.n}`}
+                            onClick={() => openConfigure(activity, "accreditation")}
+                          >
+                            {attentionAction}
+                          </Button>
+                        ) : (
+                          <Button asChild size="sm" variant="secondary">
+                            <Link href={centerHref(programId, activity.id)} aria-label={`${attentionAction} la actividad ${activity.n} en el Centro de vinculaciones`}>{attentionAction}</Link>
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     {activity.status === "retired" && activity.retiredReason && (
                       <p className="mt-1 text-xs text-[var(--color-text-subtle)]">
                         Desde {activity.retiredEffectiveFrom ? formatDate(activity.retiredEffectiveFrom) : "fecha no disponible"} · {activity.retiredReason}
                       </p>
                     )}
                   </TableCell>
-                  <TableCell className="text-[var(--color-text-muted)]">{activity.program}</TableCell>
                   {hasObjectives && (
-                    <TableCell>
+                    <TableCell className="max-sm:block max-sm:w-full max-sm:py-1">
                       <Select
                         value={activity.objectiveId ?? "none"}
                         onValueChange={(value) => handleSetObjective(activity.id, value === "none" ? null : value)}
@@ -322,30 +554,26 @@ export function ActividadesTab({
                       </Select>
                     </TableCell>
                   )}
-                  <TableCell>
-                    <div className="flex items-center justify-end gap-1">
-                      <Button type="button" variant="ghost" size="sm" disabled={busyId !== null || activity.status === "retired" || index === 0} onClick={() => move(index, -1)} aria-label="Subir">↑</Button>
-                      <Button type="button" variant="ghost" size="sm" disabled={busyId !== null || activity.status === "retired" || index === items.length - 1} onClick={() => move(index, 1)} aria-label="Bajar">↓</Button>
-                      {!activity.catalogActivityId && <Button type="button" variant="ghost" size="sm" disabled={busyId !== null || activity.status === "retired"} onClick={() => handleDuplicate(activity.id)}>Duplicar</Button>}
-                      {hasNewRevision && <Button type="button" variant="ghost" size="sm" disabled={busyId !== null || activity.status === "retired"} onClick={() => handleAdoptRevision(activity.id)}>Adoptar revisión</Button>}
-                      <Button type="button" variant="ghost" size="sm" disabled={busyId !== null || activity.status === "retired"} onClick={() => {
-                        const modern = activity.scheduleDefinition != null && (activity.scheduleDefinition as PdtpScheduleDefinition).kind !== "legacy_grid"
-                        if (modern) setModernEditing(activity)
-                        else setEditing(activity)
-                      }}>{activity.scheduleDefinition != null && (activity.scheduleDefinition as PdtpScheduleDefinition).kind !== "legacy_grid" ? "Configurar" : "Editar"}</Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={busyId !== null || activity.status === "retired"}
-                        onClick={() => {
-                          setRetirementDate(defaultRetirementDate)
-                          setRetiring(activity)
-                        }}
-                      >
-                        Retirar
-                      </Button>
-                    </div>
+                  <TableCell className="max-sm:block max-sm:w-full max-sm:pt-0">
+                    {/* TB4: a la vista, «Editar» (y la acción de la señal, junto a la identidad); el resto en «⋯». */}
+                    {activity.status !== "retired" && (
+                      <div className="flex items-center justify-end gap-1">
+                        <Button type="button" variant="ghost" size="sm" data-row-edit disabled={busyId !== null} aria-label={`Editar la actividad ${activity.n}`} onClick={() => {
+                          if (isModern(activity)) openConfigure(activity)
+                          else setEditing(activity)
+                        }}>Editar</Button>
+                        <RowActions
+                          label={`la actividad ${activity.n}`}
+                          actions={[
+                            { label: "Subir", icon: <ArrowUp size={15} aria-hidden />, disabled: busyId !== null || index === 0, onSelect: () => move(index, -1) },
+                            { label: "Bajar", icon: <ArrowDown size={15} aria-hidden />, disabled: busyId !== null || index === items.length - 1, onSelect: () => move(index, 1) },
+                            { label: "Duplicar", icon: <Copy size={15} aria-hidden />, hidden: Boolean(activity.catalogActivityId), disabled: busyId !== null, onSelect: () => handleDuplicate(activity.id) },
+                            { label: "Usar el texto nuevo", icon: <ArrowsClockwise size={15} aria-hidden />, hidden: !hasNewRevision, disabled: busyId !== null, onSelect: () => handleAdoptRevision(activity.id) },
+                            { label: "Retirar", icon: <Trash size={15} aria-hidden />, tone: "danger", disabled: busyId !== null, onSelect: () => { setRetirementDate(defaultRetirementDate); setRetiring(activity) } },
+                          ]}
+                        />
+                      </div>
+                    )}
                   </TableCell>
                 </TableRow>
                 )
@@ -363,15 +591,18 @@ export function ActividadesTab({
         onClose={() => setEditing(null)}
         onSaved={() => router.refresh()}
       />
-      <Dialog open={modernEditing !== null} onOpenChange={(open) => { if (!open) setModernEditing(null) }}>
-        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+      <Dialog open={modernEditing !== null} onOpenChange={(open) => { if (!open) closeConfigure() }}>
+        {/* Alto estable: «¿Cómo se acredita?» y «¿Cómo se mide?» alternan
+            secciones según la opción elegida; sin esto la caja salta de alto. */}
+        <DialogContent stableHeight className={`max-w-3xl ${CREATOR_DIALOG_CLASS}`} onInteractOutside={(event) => event.preventDefault()}>
           <DialogHeader>
-            <DialogTitle>Configurar actividad N°{modernEditing?.n}</DialogTitle>
-            <DialogDescription>Los cambios actualizan la definición futura y conservan las ejecuciones ya registradas.</DialogDescription>
+            <DialogTitle>Editar actividad N°{modernEditing?.n}</DialogTitle>
+            <DialogDescription>Lo que no toques se conserva, y lo ya registrado no cambia.</DialogDescription>
           </DialogHeader>
           {modernEditing && (
             <PdtpActivityCreator
               mode="edit"
+              hideHeader
               programId={programId}
               responsibleCatalog={responsibleCatalog}
               catalogActivities={catalogActivities}
@@ -379,10 +610,15 @@ export function ActividadesTab({
               programPeriodStart={periodStart}
               programPeriodEnd={periodEnd}
               connectors={connectors}
-              instruments={instruments}
+              programWorksites={programWorksites}
+              canLinkAllWorksites={canLinkAllWorksites}
+              canCreateCatalogActivity={canCreateCatalogActivity}
+              capabilities={capabilities}
+              populationHints={populationHints}
               initialActivity={modernInitialValue(modernEditing)}
-              onSaved={() => { setModernEditing(null); onSaved?.() }}
-              onCancel={() => setModernEditing(null)}
+              focusSection={configureFocus}
+              onSaved={() => { closeConfigure(); onSaved?.() }}
+              onCancel={closeConfigure}
             />
           )}
         </DialogContent>
@@ -416,7 +652,7 @@ export function ActividadesTab({
                 ariaLabel="Fecha efectiva"
               />
             </Field>
-            <Field label="Motivo del retiro" htmlFor="retirement-reason" required>
+            <Field label="Motivo del retiro" htmlFor="retirement-reason" required helper="Escribe al menos 10 caracteres.">
               <Textarea id="retirement-reason" value={retirementReason} onChange={(event) => setRetirementReason(event.target.value)} minLength={10} maxLength={3000} required />
             </Field>
           </FieldGroup>
@@ -489,7 +725,7 @@ function BatchEditActivitiesDialog({ open, onOpenChange, programId, activityIds,
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Editar {activityIds.length} actividades</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Editar {countOf(activityIds.length, "actividad", "actividades")}</DialogTitle></DialogHeader>
         <FieldGroup className="gap-4">
           <Field label="Cambiar responsable" htmlFor="batch-responsible">
             <Select value={responsible} onValueChange={setResponsible}>
@@ -541,6 +777,8 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
   const [weekOfMonth, setWeekOfMonth] = React.useState(1)
   const [months, setMonths] = React.useState<number[]>([])
   const [replaceConfirmed, setReplaceConfirmed] = React.useState(false)
+  /** El calendario sólo se reescribe si la persona lo tocó: corregir una nota no planifica nada. */
+  const [scheduleTouched, setScheduleTouched] = React.useState(false)
   const [triggerDescription, setTriggerDescription] = React.useState("")
   const [dueDays, setDueDays] = React.useState(5)
   /** Texto del input: vacío = sin mínimo anual. */
@@ -567,6 +805,7 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
       // por tanto ineditable incluso para corregir su texto.
       setMonths(rule?.months ?? [])
       setReplaceConfirmed(false)
+      setScheduleTouched(false)
       setTriggerDescription(activity.triggerDescription ?? "")
       setDueDays(activity.dueDays ?? 5)
       setMinAnnualExecutions(activity.minAnnualExecutions != null ? String(activity.minAnnualExecutions) : "")
@@ -599,6 +838,23 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
     ? { frequency, interval, plannedQuantity, weekOfMonth, ...(frequency === "custom" ? { months } : {}) }
     : null
 
+  // Sin frecuencia guardada no hay «Mensual» que mostrar: se dice lo que tiene hoy.
+  const keepsCurrentPlan = activity !== null && !scheduleTouched
+    && (activity.scheduleMode ?? "scheduled") === "scheduled" && !activity.recurrenceRule
+  const plannedWeeks = currentCells.filter((cell) => cell.plannedQuantity > 0).length
+  const currentPlanLabel = plannedWeeks > 0 ? "Semanas marcadas a mano" : "Sin semanas todavía"
+  const offersCurrentPlan = activity !== null
+    && (activity.scheduleMode ?? "scheduled") === "scheduled" && !activity.recurrenceRule
+  // La importada sin programación llega «por confirmar» y así no se puede enviar
+  // a revisión. Lo que muestra el diálogo se confirma al guardar, y se dice:
+  // si ya estaba bien no hay ningún cambio que hacer para dejarla lista.
+  const awaitsConfirmation = !modernSchedule && !scheduleTouched
+    && activity?.scheduleClassificationStatus === "needs_review"
+  const changeSchedule = <T,>(set: (value: T) => void) => (value: T) => {
+    setScheduleTouched(true)
+    set(value)
+  }
+
   // Qué pasaría con la planificación vigente si se guarda esto. Se calcula con
   // los mismos helpers que usa el servidor, así que el aviso y la puerta de
   // confirmación del servicio no pueden discrepar.
@@ -618,7 +874,7 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
   // (mismo criterio que resolveScheduleWrite en el servicio). Sin esta guarda,
   // abrir el diálogo para corregir un texto ya avisaría y bloquearía Guardar en
   // toda actividad con matriz manual.
-  const scheduleWouldBeRewritten = activity !== null
+  const scheduleWouldBeRewritten = activity !== null && scheduleTouched
     && (scheduleMode !== (activity.scheduleMode ?? "scheduled")
       || !recurrenceRulesEqual(nextRule, activity.recurrenceRule as PdtpRecurrenceRule | null))
   const wouldReplaceManualSchedule = scheduleWouldBeRewritten
@@ -638,10 +894,11 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
         notes,
         // Fuera del modo que lo admite no se envía: el servicio lo limpia solo.
         ...(annualMinimumAllowed ? { minAnnualExecutions: parsedAnnualMinimum } : {}),
-        ...(modernSchedule ? {} : {
+        ...(modernSchedule || !(scheduleTouched || awaitsConfirmation) ? {} : {
           scheduleMode,
           scheduleClassificationStatus: "confirmed" as const,
-          recurrenceRule: nextRule,
+          // Confirmar no planifica: sin tocar el calendario, la frecuencia y las semanas quedan como están.
+          ...(awaitsConfirmation ? {} : { recurrenceRule: nextRule }),
           triggerDescription: scheduleMode === "triggered" ? triggerDescription : null,
           dueDays: scheduleMode === "scheduled" ? null : dueDays,
           ...(replaceConfirmed ? { scheduleReplaceConfirmed: true } : {}),
@@ -684,20 +941,37 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
               instrumento, evidencia y recordatorios. El editor histórico no la reemplaza por la grilla de cuatro semanas.
             </Callout>
           ) : (<>
-          <Field label="Cuándo se realiza" htmlFor="edit-schedule-mode">
-            <Select value={scheduleMode} onValueChange={(value) => setScheduleMode(value as typeof scheduleMode)}>
+          <Field
+            label="Cuándo se realiza"
+            htmlFor="edit-schedule-mode"
+            helper={awaitsConfirmation
+              ? "Falta confirmarlo. Si es correcto, guarda; si no, cámbialo."
+              : keepsCurrentPlan
+              ? plannedWeeks > 0
+                ? `${countOf(plannedWeeks, "semana marcada", "semanas marcadas")}. Se conservan si no cambias esto.`
+                : "Queda así si no cambias esto."
+              : undefined}
+          >
+            <Select
+              value={keepsCurrentPlan ? "keep" : scheduleMode}
+              onValueChange={(value) => {
+                setScheduleTouched(value !== "keep")
+                setScheduleMode(value === "keep" ? "scheduled" : value as typeof scheduleMode)
+              }}
+            >
               <SelectTrigger id="edit-schedule-mode"><SelectValue /></SelectTrigger>
               <SelectContent>
+                {offersCurrentPlan && <SelectItem value="keep">{currentPlanLabel}</SelectItem>}
                 <SelectItem value="scheduled">Con frecuencia</SelectItem>
                 <SelectItem value="on_demand">Cuando se necesite</SelectItem>
                 <SelectItem value="triggered">Cuando ocurra un evento</SelectItem>
               </SelectContent>
             </Select>
           </Field>
-          {scheduleMode === "scheduled" ? (
+          {keepsCurrentPlan ? null : scheduleMode === "scheduled" ? (
             <div className="grid gap-3 sm:grid-cols-4">
               <Field label="Frecuencia" htmlFor="edit-frequency">
-                <Select value={frequency} onValueChange={(value) => setFrequency(value as PdtpRecurrenceFrequency)}>
+                <Select value={frequency} onValueChange={(value) => changeSchedule(setFrequency)(value as PdtpRecurrenceFrequency)}>
                   <SelectTrigger id="edit-frequency"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="weekly">Semanal</SelectItem>
@@ -709,12 +983,12 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Cada" htmlFor="edit-interval"><Input id="edit-interval" type="number" min={1} max={52} value={interval} onChange={(event) => setRecurrenceInterval(Number(event.target.value))} /></Field>
-              <Field label="Cantidad" htmlFor="edit-planned-quantity"><Input id="edit-planned-quantity" type="number" min={0.01} step={0.25} value={plannedQuantity} onChange={(event) => setPlannedQuantity(Number(event.target.value))} /></Field>
-              <Field label="Semana" htmlFor="edit-week"><Input id="edit-week" type="number" min={1} max={4} value={weekOfMonth} onChange={(event) => setWeekOfMonth(Number(event.target.value))} /></Field>
+              <Field label="Cada" htmlFor="edit-interval"><Input id="edit-interval" type="number" min={1} max={52} value={interval} onChange={(event) => changeSchedule(setRecurrenceInterval)(Number(event.target.value))} /></Field>
+              <Field label="Cantidad" htmlFor="edit-planned-quantity"><Input id="edit-planned-quantity" type="number" min={0.01} step={0.25} value={plannedQuantity} onChange={(event) => changeSchedule(setPlannedQuantity)(Number(event.target.value))} /></Field>
+              <Field label="Semana" htmlFor="edit-week"><Input id="edit-week" type="number" min={1} max={4} value={weekOfMonth} onChange={(event) => changeSchedule(setWeekOfMonth)(Number(event.target.value))} /></Field>
             </div>
           ) : null}
-          {scheduleMode === "scheduled" && frequency === "custom" ? (
+          {!keepsCurrentPlan && scheduleMode === "scheduled" && frequency === "custom" ? (
             <fieldset className="rounded-[var(--radius)] border border-[var(--color-border)] p-3">
               <legend className="px-1 text-xs font-medium text-[var(--color-text-muted)]">Meses en que se realiza</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-2">
@@ -725,9 +999,9 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
                       key={month}
                       label={label}
                       checked={months.includes(month)}
-                      onChange={(event) => setMonths((prev) => (
-                        event.target.checked ? [...prev, month].sort((a, b) => a - b) : prev.filter((m) => m !== month)
-                      ))}
+                      onChange={(event) => changeSchedule(setMonths)(
+                        event.target.checked ? [...months, month].sort((a, b) => a - b) : months.filter((m) => m !== month),
+                      )}
                     />
                   )
                 })}
@@ -736,22 +1010,22 @@ function EditActivityDialog({ activity, horizon, currentCells, onClose, onSaved 
           ) : null}
           {scheduleMode === "triggered" ? (
             <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
-              <Field label="Evento disparador" htmlFor="edit-trigger" required><Input id="edit-trigger" value={triggerDescription} onChange={(event) => setTriggerDescription(event.target.value)} required /></Field>
-              <Field label="Plazo (días)" htmlFor="edit-trigger-days"><Input id="edit-trigger-days" type="number" min={0} max={3650} value={dueDays} onChange={(event) => setDueDays(Number(event.target.value))} /></Field>
+              <Field label="Evento disparador" htmlFor="edit-trigger" required><Input id="edit-trigger" value={triggerDescription} onChange={(event) => changeSchedule(setTriggerDescription)(event.target.value)} required /></Field>
+              <Field label="Plazo (días)" htmlFor="edit-trigger-days"><Input id="edit-trigger-days" type="number" min={0} max={3650} value={dueDays} onChange={(event) => changeSchedule(setDueDays)(Number(event.target.value))} /></Field>
             </div>
           ) : scheduleMode === "on_demand" ? (
-            <Field label="Plazo objetivo cuando haya un caso" htmlFor="edit-demand-days"><Input id="edit-demand-days" type="number" min={0} max={3650} value={dueDays} onChange={(event) => setDueDays(Number(event.target.value))} /></Field>
+            <Field label="Plazo objetivo cuando haya un caso" htmlFor="edit-demand-days"><Input id="edit-demand-days" type="number" min={0} max={3650} value={dueDays} onChange={(event) => changeSchedule(setDueDays)(Number(event.target.value))} /></Field>
           ) : null}
-          {activity && <RecurrenceImpactPreview
+          {activity && !keepsCurrentPlan && <RecurrenceImpactPreview
             activity={activity}
             horizon={horizon}
             nextMode={scheduleMode}
-            nextRule={nextRule}
+            nextRule={scheduleTouched ? nextRule : activity.recurrenceRule as PdtpRecurrenceRule | null}
           />}
           {wouldReplaceManualSchedule && (
             <Callout tone="warning" className="text-xs">
               <p>
-                Esta actividad tiene {countOf(currentCells.length, "semana planificada", "semanas planificadas")} que no vienen de esta frecuencia.
+                Esta actividad tiene {countOf(currentCells.length, "semana planificada que no viene", "semanas planificadas que no vienen")} de esta frecuencia.
                 Guardar las reemplaza: {countOf(scheduleDiff.removedCells.length, "semana", "semanas")} {scheduleDiff.removedCells.length === 1 ? "se elimina" : "se eliminan"} y la cantidad planificada
                 pasa de {scheduleDiff.currentPlannedTotal} a {scheduleDiff.nextPlannedTotal}.
               </p>

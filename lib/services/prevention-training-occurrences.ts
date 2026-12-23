@@ -45,6 +45,7 @@ import type { AccreditationInput, RevocationInput } from "@/lib/services/pdtp/ac
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { resolvePdtpAccreditationTarget } from "@/lib/services/pdtp/accreditation-bindings"
+import { hasPdtpAccreditationTarget, type PdtpAccreditationTargetLike } from "@/lib/services/pdtp/instrument-links-contract"
 import {
   loadObligationBackedCatalogActivities,
   onTrainingOccurrenceCompleted,
@@ -741,6 +742,8 @@ function pdtpCompletionInput(args: {
   scheduledWeek: number | null
   activityNumbers?: number[]
   catalogActivityIds?: string[]
+  /** Compatibilidades del curso: el motor aplica sus vínculos operativos. */
+  instrumentBindingIds?: string[]
   evidenceRef: string | null
   catalogCode: string
   catalogTitle: string
@@ -753,6 +756,7 @@ function pdtpCompletionInput(args: {
     sourceId: args.occurrenceId,
     worksiteId: args.worksiteId,
     ...(args.catalogActivityIds?.length ? { catalogActivityIds: args.catalogActivityIds } : { activityNumbers: args.activityNumbers }),
+    ...(args.instrumentBindingIds?.length ? { instrumentBindingIds: args.instrumentBindingIds } : {}),
     occurredAt: nowIso(),
     executedQuantity: 1,
     evidenceRef: args.evidenceRef ?? undefined,
@@ -813,23 +817,27 @@ function pdtpRevocationInput(occurrenceId: string, worksiteId: string, actorUser
  * se resuelve cada id a su número legado (`legacyPdtpActivityNumberForCatalogId`,
  * mismo puente que usa `lib/services/pdtp/fulfillment.ts`) para poder
  * comparar contra el mapa, que siempre habla en números.
+ *
+ * Los `instrumentBindingIds` pasan intactos: la exclusión se decide por número
+ * de actividad y un vínculo operativo no se expresa como número.
  */
 function excludeObligationBackedFromAccreditationTarget(
-  target: { catalogActivityIds?: string[]; activityNumbers?: number[] },
+  target: PdtpAccreditationTargetLike,
   obligationBackedNumbers: readonly number[],
-): { catalogActivityIds?: string[]; activityNumbers?: number[] } {
+): PdtpAccreditationTargetLike {
   if (obligationBackedNumbers.length === 0) return target
   const backed = new Set(obligationBackedNumbers)
+  const bindings = target.instrumentBindingIds?.length ? { instrumentBindingIds: target.instrumentBindingIds } : {}
   if (target.activityNumbers?.length) {
     const filtered = target.activityNumbers.filter((n) => !backed.has(n))
-    return filtered.length > 0 ? { activityNumbers: filtered } : {}
+    return filtered.length > 0 ? { activityNumbers: filtered, ...bindings } : { ...bindings }
   }
   if (target.catalogActivityIds?.length) {
     const filtered = target.catalogActivityIds.filter((id) => {
       const legacyNumber = legacyPdtpActivityNumberForCatalogId(id)
       return legacyNumber === null || !backed.has(legacyNumber)
     })
-    return filtered.length > 0 ? { catalogActivityIds: filtered } : {}
+    return filtered.length > 0 ? { catalogActivityIds: filtered, ...bindings } : { ...bindings }
   }
   return target
 }
@@ -954,7 +962,7 @@ export async function recordTrainingOccurrenceStatus(
       target,
       obligationBackedByItem.get(current.catalog.id) ?? [],
     )
-    if (nextStatus === "completed" && (directTarget.catalogActivityIds?.length || directTarget.activityNumbers?.length)) {
+    if (nextStatus === "completed" && hasPdtpAccreditationTarget(directTarget)) {
       completionEvent = pdtpCompletionInput({
         occurrenceId: current.occurrence.id,
         worksiteId: current.occurrence.worksiteId,
@@ -978,7 +986,7 @@ export async function recordTrainingOccurrenceStatus(
         worksiteId: current.occurrence.worksiteId,
         completedAt: now,
       }
-    } else if (current.occurrence.status === "completed" && (directTarget.catalogActivityIds?.length || directTarget.activityNumbers?.length)) {
+    } else if (current.occurrence.status === "completed" && hasPdtpAccreditationTarget(directTarget)) {
       /* La condición era `nextStatus === "not_completed"` literal. Con un tercer
        * estado eso dejaba viva la acreditación de una ocurrencia corregida a
        * "no aplica": el programa la seguía contando como cumplida. Lo que

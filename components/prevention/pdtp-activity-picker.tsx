@@ -13,6 +13,8 @@ export type PdtpActivityPickerOption = {
   description: string
   status: "draft" | "active" | "retired"
   annualNumber?: number | null
+  /** El programa ya la tiene: se ve, pero no se puede agregar otra vez. */
+  inProgram?: boolean
 }
 
 type SharedProps = {
@@ -20,6 +22,8 @@ type SharedProps = {
   label: string
   disabled?: boolean
   className?: string
+  /** `false` oculta el código interno, que a quien planifica no le dice nada. */
+  showCode?: boolean
 }
 
 type PickerProps = SharedProps & (
@@ -29,7 +33,7 @@ type PickerProps = SharedProps & (
 
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es-CL")
 
-export function PdtpActivityPicker(props: PickerProps) {
+export function PdtpActivityPicker({ showCode = true, ...props }: PickerProps) {
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState("")
   const selectedIds = React.useMemo(
@@ -49,7 +53,7 @@ export function PdtpActivityPicker(props: PickerProps) {
 
   function choose(option: PdtpActivityPickerOption) {
     const alreadySelected = selectedIds.has(option.id)
-    if (option.status !== "active" && !alreadySelected) return
+    if ((option.status !== "active" || option.inProgram) && !alreadySelected) return
     if (props.multiple) {
       props.onChange(alreadySelected ? props.value.filter((id) => id !== option.id) : [...props.value, option.id])
       return
@@ -86,7 +90,7 @@ export function PdtpActivityPicker(props: PickerProps) {
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar por título, descripción o código"
+              placeholder={showCode ? "Buscar por título, descripción o código" : "Buscar por título o descripción"}
               className="h-9 w-full rounded-(--radius-sm) border border-(--color-border) bg-(--color-surface) pl-8 pr-3 text-sm text-(--color-text) focus:border-(--color-primary) focus:outline-none focus:ring-2 focus:ring-(--color-primary-line)"
             />
           </div>
@@ -94,7 +98,7 @@ export function PdtpActivityPicker(props: PickerProps) {
             {visible.length === 0 && <p className="px-3 py-6 text-center text-sm text-(--color-text-muted)">No hay actividades que coincidan.</p>}
             {visible.map((option) => {
               const isSelected = selectedIds.has(option.id)
-              const unavailable = option.status !== "active"
+              const unavailable = option.status !== "active" || Boolean(option.inProgram)
               return (
                 <button
                   key={option.id}
@@ -118,7 +122,12 @@ export function PdtpActivityPicker(props: PickerProps) {
                       {option.annualNumber != null && <span className="text-xs font-semibold text-(--color-primary-ink)">N°{option.annualNumber}</span>}
                     </span>
                     <span className="mt-0.5 block text-sm leading-5 text-(--color-text-muted)">{option.description}</span>
-                    <span className="mt-1 block font-mono text-2xs text-(--color-text-subtle)">{option.code}{unavailable ? ` · ${option.status === "retired" ? "Retirada" : "Borrador"}` : ""}</span>
+                    {option.inProgram && <span className="mt-1 block text-xs font-medium text-(--color-text-muted)">Ya está en este programa</span>}
+                    {(showCode || option.status !== "active") && (
+                      <span className="mt-1 block font-mono text-2xs text-(--color-text-subtle)">
+                        {[showCode ? option.code : null, option.status === "retired" ? "Retirada" : option.status === "draft" ? "Borrador" : null].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
                   </span>
                 </button>
               )

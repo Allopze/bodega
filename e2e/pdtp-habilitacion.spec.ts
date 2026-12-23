@@ -2,18 +2,21 @@ import { test, expect } from "@playwright/test"
 import { login } from "./helpers"
 
 /**
- * E2E: la bandeja de habilitación del PDTP.
+ * E2E: el Centro de vinculaciones del PDTP (antes «Habilitar actividades»).
  *
  * El recorrido que el prevencionista no pudo completar en la prueba de
  * usabilidad: mirar la cobertura, entender qué le falta a una actividad
  * concreta, y llegar al registro donde se arregla.
+ *
+ * La ruta es la misma (`/habilitacion`). Desde el Centro la bandeja de lo que falta es la
+ * pestaña «Problemas» (`?pestana=problemas`); la pestaña por defecto es «Por actividad».
  *
  * El spec verifica el enlace profundo **en el destino**, no sólo la URL: el
  * modo de fallar que produjo el defecto es un enlace que llega a la pantalla
  * correcta con un parámetro que esa pantalla ignora, y eso una aserción sobre
  * `page.url()` no lo detecta.
  */
-test.describe("PDTP — habilitar actividades", () => {
+test.describe("PDTP — Centro de vinculaciones", () => {
   test.beforeEach(async ({ page }) => {
     await login(page)
   })
@@ -31,16 +34,26 @@ test.describe("PDTP — habilitar actividades", () => {
     await expect(resolver).toBeVisible()
     await resolver.click()
     await expect(page).toHaveURL(/\/prevencion\/pdtp\/pdtp-prog-e2e\/habilitacion/)
-    await expect(page.getByRole("heading", { name: "Habilitar actividades" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Centro de vinculaciones" })).toBeVisible()
   })
 
-  test("la bandeja carga con su encabezado y anuncia cuántas muestra", async ({ page }) => {
+  test("el Centro carga con su encabezado y abre en «Por actividad»", async ({ page }) => {
     await page.goto("/prevencion/pdtp/pdtp-prog-e2e/habilitacion")
-    await expect(page.getByRole("heading", { name: "Habilitar actividades" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Centro de vinculaciones" })).toBeVisible()
+    await expect(page.getByRole("tab", { name: "Por actividad" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  test("cada pestaña viaja en la URL y «Problemas» conserva la bandeja de siempre", async ({ page }) => {
+    await page.goto("/prevencion/pdtp/pdtp-prog-e2e/habilitacion")
+    await page.getByRole("tab", { name: "Por instrumento" }).click()
+    await expect(page).toHaveURL(/pestana=instrumentos/)
+    await page.getByRole("tab", { name: /^Problemas/ }).click()
+    await expect(page).toHaveURL(/pestana=problemas/)
+    await expect(page.getByRole("button", { name: /^Frenan la firma/ })).toBeVisible()
   })
 
   test("la explicación del grupo se muestra una vez, no en cada fila", async ({ page }) => {
-    await page.goto("/prevencion/pdtp/pdtp-prog-e2e/habilitacion")
+    await page.goto("/prevencion/pdtp/pdtp-prog-e2e/habilitacion?pestana=problemas")
 
     const table = page.getByRole("table")
     await expect(table).toBeVisible()
@@ -65,9 +78,9 @@ test.describe("PDTP — habilitar actividades", () => {
   })
 
   test("el chip de vista filtra y lo anuncia por lector de pantalla", async ({ page }) => {
-    await page.goto("/prevencion/pdtp/pdtp-prog-e2e/habilitacion")
+    await page.goto("/prevencion/pdtp/pdtp-prog-e2e/habilitacion?pestana=problemas")
 
-    // Los chips son las vistas rápidas de la bandeja (`QUICK_VIEWS` en
+    // Los chips son las vistas rápidas de la pestaña «Problemas» (`QUICK_VIEWS` en
     // `activity-readiness-workbench.tsx`): «Todas», «Frenan la firma», «Quedan
     // fuera del cálculo» y «Las respalda un tercero». El rótulo «No acreditan»
     // era el de una versión anterior del componente y ya no existe; el chip que
@@ -112,7 +125,7 @@ test.describe("PDTP — habilitar actividades", () => {
     // así que sus filas dicen «Pídeselo a quien administra el programa» y no hay ningún enlace:
     // el test se saltaba siempre por «Ninguna fila ofrece un enlace directo». El borrador del
     // fixture (`pdtp-draft-e2e`) sí trae filas con «Abrir en el editor».
-    await page.goto("/prevencion/pdtp/pdtp-draft-e2e/habilitacion")
+    await page.goto("/prevencion/pdtp/pdtp-draft-e2e/habilitacion?pestana=problemas")
     const table = page.getByRole("table")
     await expect(table).toBeVisible()
 

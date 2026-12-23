@@ -48,13 +48,23 @@ const permissions = {
   canManageLifecycle: true,
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  window.localStorage.clear()
+})
 
 const MINIMUM_ROWS = [
-  { key: "alcohol_drogas", label: "Prevención del consumo de alcohol y drogas", basis: "Art. 8 inc. 2 del DS 44", status: "included", foundNumbers: [87], verifyNote: null },
-  { key: "epp_art13", label: "Capacitación en elementos de protección personal (1 hora, con refuerzo anual)", basis: "Art. 13 del DS 44", status: "missing", foundNumbers: [], verifyNote: null },
-  { key: "curso_art16", label: "Curso de capacitación en prevención (8 horas, al menos cada 2 años)", basis: "Art. 16 del DS 44", status: "included", foundNumbers: [15], verifyNote: "Verificar: confirmar que la actividad define la periodicidad." },
+  { key: "alcohol_drogas", label: "Prevención del consumo de alcohol y drogas", basis: "Art. 8 inc. 2 del DS 44", status: "included", foundNumbers: [87], expectedNumbers: [87], verifyNote: null },
+  { key: "epp_art13", label: "Capacitación en elementos de protección personal (1 hora, con refuerzo anual)", basis: "Art. 13 del DS 44", status: "missing", foundNumbers: [], expectedNumbers: [63], verifyNote: null },
+  { key: "curso_art16", label: "Curso de capacitación en prevención (8 horas, al menos cada 2 años)", basis: "Art. 16 del DS 44", status: "included", foundNumbers: [15], expectedNumbers: [], verifyNote: "Verificar: confirmar que la actividad define la periodicidad." },
 ] as const
+const MINIMUM_CONTENT = {
+  rows: [...MINIMUM_ROWS],
+  activities: [
+    { id: "act-epp", n: 164, title: "Uso y cuidado de los elementos de protección" },
+    { id: "act-charla", n: 12, title: "Charla de seguridad" },
+  ],
+}
 
 const inReview = {
   ...baseProgram,
@@ -103,8 +113,9 @@ describe("ProgramLifecycleControls", () => {
     }} permissions={permissions} />)
 
     expect(screen.getByText("En revisión")).toBeInTheDocument()
-    expect(screen.getByText("contenido v3")).toBeInTheDocument()
-    expect(screen.getByText(/SHA-256 abcdef123456/)).toBeInTheDocument()
+    // La huella va plegada: es para una auditoría, no para el trabajo diario.
+    expect(screen.getByText("Ver huella de lo firmado").closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByText(/Contenido v3 · SHA-256 abcdef123456/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Aprobar: Revisión JDPR" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Aprobar: Decisión Legal" })).not.toBeInTheDocument()
     expect(screen.getByText("Registrada")).toBeInTheDocument()
@@ -357,7 +368,7 @@ describe("ProgramLifecycleControls", () => {
 
   describe("contenido mínimo del programa (PRG-03)", () => {
     it("muestra una fila por elemento con Incluido o Falta y no bloquea el envío", () => {
-      render(<ProgramLifecycleControls program={baseProgram} permissions={permissions} minimumContent={[...MINIMUM_ROWS]} />)
+      render(<ProgramLifecycleControls program={baseProgram} permissions={permissions} minimumContent={MINIMUM_CONTENT} />)
       const region = screen.getByRole("region", { name: "Contenido mínimo del programa" })
       const items = within(region).getAllByRole("listitem")
       expect(items).toHaveLength(3)
@@ -368,7 +379,7 @@ describe("ProgramLifecycleControls", () => {
     })
 
     it("«No aplica» pide un motivo y lo manda al enviar a revisión", async () => {
-      render(<ProgramLifecycleControls program={baseProgram} permissions={permissions} minimumContent={[...MINIMUM_ROWS]} />)
+      render(<ProgramLifecycleControls program={baseProgram} permissions={permissions} minimumContent={MINIMUM_CONTENT} />)
       fireEvent.click(screen.getByRole("button", { name: "No aplica" }))
       const reason = "La faena no entrega EPP propios: lo hace el mandante."
       fireEvent.change(screen.getByLabelText(/Motivo por el que no aplica/), { target: { value: reason } })
@@ -377,7 +388,61 @@ describe("ProgramLifecycleControls", () => {
       const buttons = await screen.findAllByRole("button", { name: "Enviar a revisión" })
       fireEvent.click(buttons.at(-1)!)
 
-      await waitFor(() => expect(actions.submit).toHaveBeenCalledWith("program-1", { epp_art13: reason }))
+      await waitFor(() => expect(actions.submit).toHaveBeenCalledWith("program-1", { epp_art13: reason }, {}))
+    })
+
+    describe("F126: una actividad propia del programa que el número no reconoce", () => {
+      const row = () => within(screen.getByRole("region", { name: "Contenido mínimo del programa" })).getAllByRole("listitem")[1]!
+      const renderDraft = (minimumContent: typeof MINIMUM_CONTENT = MINIMUM_CONTENT) =>
+        render(<ProgramLifecycleControls program={baseProgram} permissions={permissions} minimumContent={minimumContent} />)
+      const chooseEpp = () => {
+        fireEvent.click(within(row()).getByRole("button", { name: "Ya está en el programa" }))
+        fireEvent.focus(within(row()).getByLabelText("¿Qué actividad lo cubre?"))
+        fireEvent.mouseDown(within(row()).getByRole("option", { name: /N°164/ }))
+      }
+
+      it("dice qué actividad buscó y deja indicar otra, sin preseleccionar ninguna", () => {
+        renderDraft()
+        expect(within(row()).getByText(/No está en el programa la actividad N°63 del programa base/)).toBeInTheDocument()
+        fireEvent.click(within(row()).getByRole("button", { name: "Ya está en el programa" }))
+        expect(within(row()).getByLabelText("¿Qué actividad lo cubre?")).toHaveValue("")
+        expect(within(row()).getByText("Falta")).toBeInTheDocument()
+      })
+
+      it("al indicarla queda incluida, se cuenta y viaja al enviar a revisión", async () => {
+        renderDraft()
+        expect(screen.getByText("1 falta; no impide el envío")).toBeInTheDocument()
+        chooseEpp()
+        expect(within(row()).getByText("Incluido")).toBeInTheDocument()
+        expect(within(row()).getByText(/Lo cubre la N°164 «Uso y cuidado de los elementos de protección»/)).toBeInTheDocument()
+        expect(within(row()).getByRole("button", { name: /^Quitar la actividad/ })).toHaveFocus()
+        expect(screen.getByText("Nada pendiente")).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole("button", { name: "Enviar a revisión" }))
+        fireEvent.click((await screen.findAllByRole("button", { name: "Enviar a revisión" })).at(-1)!)
+        await waitFor(() => expect(actions.submit).toHaveBeenCalledWith("program-1", {}, { epp_art13: "act-epp" }))
+      })
+
+      it("sigue indicada al volver de editar el programa, y vuelve a faltar si la actividad ya no está", () => {
+        const first = renderDraft()
+        chooseEpp()
+        first.unmount()
+
+        const second = renderDraft()
+        expect(within(row()).getByText("Incluido")).toBeInTheDocument()
+        second.unmount()
+
+        renderDraft({ ...MINIMUM_CONTENT, activities: MINIMUM_CONTENT.activities.slice(1) })
+        expect(within(row()).getByText("Falta")).toBeInTheDocument()
+      })
+
+      it("«Quitar» la devuelve a «Falta»", () => {
+        renderDraft()
+        chooseEpp()
+        fireEvent.click(within(row()).getByRole("button", { name: /^Quitar la actividad/ }))
+        expect(within(row()).getByText("Falta")).toBeInTheDocument()
+        expect(within(row()).getByRole("button", { name: "No aplica" })).toBeInTheDocument()
+      })
     })
   })
 })

@@ -19,7 +19,7 @@ export default function ReadinessError({ error, reset }: { error: Error & { dige
       <EmptyState
         as="h1"
         icon={<Wrench size={24} />}
-        title="No pudimos cargar lo que le falta a las actividades"
+        title="No pudimos cargar el Centro de vinculaciones"
         description="Intenta actualizar la vista. Si el problema continúa, reporta el error para revisar la fuente afectada."
         action={
           <div className="flex flex-wrap gap-2">

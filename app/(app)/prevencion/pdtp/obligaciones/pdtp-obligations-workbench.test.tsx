@@ -5,10 +5,11 @@
  * filtros de la plataforma) y el texto se busca en la base con su propio
  * input. PREV-I03: "Reportar trabajo" sólo en los casos propios.
  */
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ShellHeaderProvider } from "@/components/layout/header-context"
 import { PdtpObligationsWorkbench as Workbench } from "./pdtp-obligations-workbench"
+import { createPdtpObligationAction, reportPdtpObligationAction } from "./actions"
 
 /** PageHeader proyecta su contenido en el TopBar: necesita el proveedor del shell. */
 function PdtpObligationsWorkbench(props: React.ComponentProps<typeof Workbench>) {
@@ -22,6 +23,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/prevencion/pdtp/obligaciones",
   useSearchParams: () => nav.search,
 }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock("@/lib/toast", () => ({ toast }))
 vi.mock("./actions", () => ({
   createPdtpObligationAction: vi.fn(),
   reportPdtpObligationAction: vi.fn(),
@@ -54,6 +57,9 @@ const BASE = {
   filters: { status: "open" as const, worksiteId: "all", search: "" },
   canExecute: true,
   canCancel: false,
+  canApprove: true,
+  fileRequiredObligationIds: [] as string[],
+  reporterByObligationId: {} as Record<string, string>,
 }
 
 describe("PdtpObligationsWorkbench — filtros en la URL", () => {
@@ -74,6 +80,14 @@ describe("PdtpObligationsWorkbench — filtros en la URL", () => {
     render(<PdtpObligationsWorkbench {...BASE} />)
     expect(screen.getByRole("searchbox", { name: "Buscar casos" })).toBeDefined()
     expect(screen.getByRole("navigation", { name: "Paginación" })).toBeDefined()
+  })
+
+  it("un caso cuyo reporte se rechazó dice el motivo mientras siga abierto", () => {
+    const rejected = (id: string, status: "pending" | "reported") => ({ ...(row(id, `Caso ${id}`, status) as object), rejectionReason: "Falta la firma del jefe de terreno" }) as never
+    render(<PdtpObligationsWorkbench {...BASE} obligations={[rejected("o-1", "pending"), rejected("o-2", "reported")]} />)
+    const reasons = screen.getAllByText("Se rechazó el reporte. Motivo: Falta la firma del jefe de terreno")
+    expect(reasons).toHaveLength(1)
+    expect(reasons[0]!.closest("article")).toHaveTextContent("Caso o-1")
   })
 
   it("sin resultados con filtros ofrece limpiarlos", () => {
@@ -125,5 +139,77 @@ describe("PdtpObligationsWorkbench — PREV-I03", () => {
     const foreign = screen.getByText("Inducción de hombre nuevo").closest("article")!
     expect(within(own).queryByRole("button", { name: "Reportar trabajo" })).not.toBeNull()
     expect(within(foreign).queryByRole("button", { name: "Reportar trabajo" })).toBeNull()
+  })
+})
+
+describe("PdtpObligationsWorkbench — aprobación y responsable", () => {
+  it("sin permiso de aprobar no ofrece ir a Aprobaciones: dice que espera aprobación", () => {
+    render(<PdtpObligationsWorkbench {...BASE} canApprove={false} obligations={[row("o-3", "Charla de inducción", "reported")]} />)
+    expect(screen.queryByRole("button", { name: "Ir a aprobación" })).toBeNull()
+    expect(screen.getByText("Esperando aprobación")).toBeDefined()
+  })
+
+  it("con permiso de aprobar ofrece ir a Aprobaciones", () => {
+    render(<PdtpObligationsWorkbench {...BASE} obligations={[row("o-3", "Charla de inducción", "reported")]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Ir a aprobación" }))
+    expect(nav.push).toHaveBeenCalledWith("/prevencion/pdtp/aprobaciones")
+  })
+
+  it("en un caso ajeno dice quién lo reporta", () => {
+    render(<PdtpObligationsWorkbench {...BASE} reportableObligationIds={["o-2"]} reporterByObligationId={{ "o-1": "Prevencionista de faena" }} />)
+    const foreign = screen.getByText("Inducción de hombre nuevo").closest("article")!
+    expect(within(foreign).getByText("La reporta: Prevencionista de faena")).toBeDefined()
+  })
+})
+
+const ACTIVITY = { id: "act-1", n: 4, activity: "Investigación", mode: "on_demand", triggerDescription: null, dueDays: 2, dueHours: null, evidenceRequirement: "Informe", programYear: 2026 }
+
+describe("PdtpObligationsWorkbench — reportar trabajo", () => {
+  function openReport(required: string[]) {
+    render(<PdtpObligationsWorkbench {...BASE} fileRequiredObligationIds={required} />)
+    fireEvent.click(screen.getAllByRole("button", { name: "Reportar trabajo" })[0]!)
+    return within(screen.getByRole("dialog"))
+  }
+
+  it("si la actividad exige archivo, la descripción sola no habilita el envío", () => {
+    const dialog = openReport(["o-1"])
+    fireEvent.change(dialog.getByLabelText(/Descripción/), { target: { value: "Hecho en terreno" } })
+    expect(dialog.getByRole("button", { name: "Enviar a aprobación" }).hasAttribute("disabled")).toBe(true)
+    expect(dialog.getByText("Esta actividad exige un archivo: adjunta una foto o un PDF.")).toBeDefined()
+  })
+
+  it("si basta la observación, envía con la descripción y avisa el éxito", async () => {
+    vi.mocked(reportPdtpObligationAction).mockResolvedValue({ ok: true })
+    const dialog = openReport([])
+    expect(dialog.getByText("Puedes adjuntar una foto o un PDF, o describir abajo dónde está el respaldo.")).toBeDefined()
+    fireEvent.change(dialog.getByLabelText(/Descripción/), { target: { value: "Hecho en terreno" } })
+    fireEvent.click(dialog.getByRole("button", { name: "Enviar a aprobación" }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Trabajo reportado. Queda esperando aprobación."))
+  })
+})
+
+describe("PdtpObligationsWorkbench — registrar necesidad o evento", () => {
+  function openCreate() {
+    render(<PdtpObligationsWorkbench {...BASE} activities={[ACTIVITY] as never} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar necesidad o evento" }))
+    const dialog = within(screen.getByRole("dialog"))
+    fireEvent.change(dialog.getByLabelText(/Motivo del registro manual/), { target: { value: "Se produjo un incidente en faena" } })
+    return dialog
+  }
+
+  it("la cantidad vacía queda vacía, muestra su error y no deja enviar", () => {
+    const dialog = openCreate()
+    const quantity = dialog.getByLabelText(/Cantidad esperada/) as HTMLInputElement
+    fireEvent.change(quantity, { target: { value: "" } })
+    expect(quantity.value).toBe("")
+    expect(dialog.getByText("Escribe una cantidad mayor que cero.")).toBeDefined()
+    expect(dialog.getByRole("button", { name: "Abrir obligación" }).hasAttribute("disabled")).toBe(true)
+  })
+
+  it("al abrir la obligación avisa el éxito", async () => {
+    vi.mocked(createPdtpObligationAction).mockResolvedValue({ ok: true })
+    const dialog = openCreate()
+    fireEvent.click(dialog.getByRole("button", { name: "Abrir obligación" }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Caso registrado."))
   })
 })

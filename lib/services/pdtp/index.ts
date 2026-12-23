@@ -140,7 +140,7 @@ export {
 } from "./approval-flow"
 export type { PdtpApprovalStepInput, PdtpApprovalSegregationRule } from "./approval-flow"
 export { getPdtpAggregatedSheetViewByProgram, getPdtpSheetView, getPdtpSheetViewByProgram, buildPdtpExport } from "./sheets"
-export { markPdtpExecution, markPdtpActivityDeclarative, approvePdtpExecution, rejectPdtpExecution, listPendingPdtpExecutions, getPendingPdtpApprovalsForView, getPdtpChangeLog, countPdtpChangeLog } from "./executions"
+export { markPdtpExecution, markPdtpActivityDeclarative, approvePdtpExecution, approvePdtpExecutions, rejectPdtpExecution, listPendingPdtpExecutions, getPendingPdtpApprovalsForView, getPdtpChangeLog, countPdtpChangeLog } from "./executions"
 export {
   getPdtpComplianceIndicators, getPdtpComplianceIndicatorsForScope, getPdtpComplianceByCategoryForScope,
   effectiveApprovedExecutionsByCell,
@@ -211,6 +211,7 @@ export {
   deviationsByActivityMonth,
   getPdtpDeviationKind,
   getPdtpDeviationKindAndActivity,
+  listOwnPdtpDeviationIds,
   listPdtpDeviationsForProgram,
 } from "./deviations"
 export type { PdtpDeviationKind, PdtpPendingNotApplicable } from "./deviations"

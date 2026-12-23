@@ -45,6 +45,7 @@ import {
 import { LEGACY_SURVEILLANCE_EXEMPT_REASON_PLACEHOLDER } from "@/lib/prevention/hygiene"
 import { WORKER_CAPABILITY_CODE_PATTERN } from "@/lib/services/worker-positions/normalization"
 import { countOf, todayInChile } from "@/lib/utils"
+import { pdtpWorkerSubjectKey } from "./instrument-links-contract"
 
 /** Las fuentes que `pdtp_activities.subject_source` admite (CHECK en la tabla). */
 export const PDTP_SUBJECT_SOURCES = [
@@ -478,6 +479,64 @@ export async function resolvePdtpSubjectRoster(
     default: return null
   }
   return { ...countRosterSummary(source, count), members: [] }
+}
+
+export type PdtpNominalRosterMember = {
+  /** `worker:<id>`: la misma identidad que llevan las ejecuciones nominales. */
+  subjectKey: string
+  workerId: string
+  label: string
+}
+
+export type PdtpNominalRoster = {
+  /**
+   * `not_nominal`: la fuente sólo cuenta sujetos (extintores, GES, equipos,
+   * trabajadores nuevos) y no puede decir quiénes son. Una cobertura por
+   * personas distintas no se puede medir contra ella.
+   */
+  status: PdtpSubjectRosterResolution["status"] | "not_nominal"
+  members: PdtpNominalRosterMember[]
+}
+
+/**
+ * El padrón de una cobertura por personas distintas: quiénes son, no cuántos.
+ *
+ * Sólo las fuentes con identidades —`dotacion` y `trabajadores_capacidad`—
+ * tienen padrón nominal; es lo que permite intersectar a las personas que
+ * acreditaron con las que hoy deben estar capacitadas (una persona dada de
+ * baja deja el numerador y el denominador a la vez). El padrón se lee vigente:
+ * `workers` no guarda fechas de alta ni de baja, así que `asOf` queda en la
+ * firma para cuando exista esa historia y hoy no cambia el resultado.
+ *
+ * No toca las funciones de conteo: el indicador histórico sigue usándolas.
+ */
+export async function resolvePdtpNominalRoster(input: {
+  subjectSource: string | null
+  capabilityCodes?: readonly string[] | null
+  worksiteId: string
+  asOf?: string
+}): Promise<PdtpNominalRoster> {
+  if (input.subjectSource === "trabajadores_capacidad") {
+    const roster = await resolveCapabilityRoster(input.worksiteId, input.capabilityCodes)
+    return {
+      status: roster.status,
+      members: roster.members.map((member) => ({
+        subjectKey: pdtpWorkerSubjectKey(member.workerId),
+        workerId: member.workerId,
+        label: member.workerName,
+      })),
+    }
+  }
+  if (input.subjectSource === "dotacion") {
+    const rows = await db.select({ id: workers.id, firstName: workers.firstName, lastName: workers.lastName })
+      .from(workers)
+      .where(and(eq(workers.worksiteId, input.worksiteId), eq(workers.isActive, true)))
+    const members = rows
+      .map((row) => ({ subjectKey: pdtpWorkerSubjectKey(row.id), workerId: row.id, label: `${row.firstName} ${row.lastName}`.trim() }))
+      .sort((left, right) => left.label.localeCompare(right.label) || left.workerId.localeCompare(right.workerId))
+    return { status: members.length > 0 ? "resolved" : "pending_classification", members }
+  }
+  return { status: "not_nominal", members: [] }
 }
 
 /**

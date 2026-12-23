@@ -20,8 +20,12 @@ import {
   resolveActivePdtpProgramId,
   type PdtpManagementReportFilters,
 } from "@/lib/services/prevention-pdtp"
-import { encodeContentDisposition } from "@/lib/utils"
+import { PDTP_REPORT_ACTIVITY_STATUS_LABELS, pdtpReportActivityStatus } from "@/lib/prevention/pdtp"
+import { countOf, encodeContentDisposition } from "@/lib/utils"
 import { logger } from "@/lib/logger"
+import { getAppBaseUrl } from "@/lib/email/smtp"
+import { getPdtpActivityIdsByNumber } from "@/lib/services/pdtp/management-report"
+import { buildPdtpActivitiesHref } from "@/app/(app)/prevencion/pdtp/pdtp-context"
 import { recordAudit } from "@/lib/audit"
 
 /** "2 no realizadas · 1 reprogramada", o "Sin desvíos". Nunca el enum crudo. */
@@ -45,6 +49,10 @@ function parseFilters(url: URL): PdtpManagementReportFilters {
   if (Number.isFinite(monthFrom) && monthFrom >= 1 && monthFrom <= 12) filters.monthFrom = monthFrom
   const monthTo = Number.parseInt(url.searchParams.get("hasta") ?? "", 10)
   if (Number.isFinite(monthTo) && monthTo >= 1 && monthTo <= 12) filters.monthTo = monthTo
+  // Un rango al revés dejaba todo «sin plan»: se ordena, igual que en la pantalla.
+  if (filters.monthFrom !== undefined && filters.monthTo !== undefined && filters.monthFrom > filters.monthTo) {
+    [filters.monthFrom, filters.monthTo] = [filters.monthTo, filters.monthFrom]
+  }
   return filters
 }
 
@@ -124,6 +132,9 @@ export async function GET(request: NextRequest) {
     workbook.creator = "Plataforma Chome"
     workbook.created = new Date()
 
+    // Sólo si hay metas de personas: ahí «Ejecutado» es la meta cumplida y el
+    // avance se lee en esta columna, igual que en la pantalla.
+    const hasPeopleGoals = report.activities.some((row) => row.peopleGoal)
     const summary = workbook.addWorksheet("Resumen por actividad")
     summary.columns = [
       { header: "N°", key: "order", width: 6 },
@@ -131,13 +142,17 @@ export async function GET(request: NextRequest) {
       { header: "Planificado", key: "planned", width: 14 },
       { header: "Ejecutado", key: "executed", width: 14 },
       { header: "Avance", key: "percent", width: 12 },
-      { header: "Estado", key: "status", width: 16 },
+      { header: "Estado", key: "status", width: 24 },
       { header: "Responsables", key: "responsibles", width: 40 },
       // Explica el avance sin corregirlo: los tres tipos ya están reflejados
       // en Planificado/Ejecutado por la costura única.
       { header: "Desvíos declarados", key: "deviations", width: 34 },
+      ...(hasPeopleGoals ? [{ header: "Meta de personas", key: "peopleGoal", width: 22 }] : []),
       { header: "Ver registros", key: "href", width: 60 },
     ]
+    const activityIds = await getPdtpActivityIdsByNumber(report.programId)
+    // `url.origin` en el servidor es `http://0.0.0.0:puerto` (HOSTNAME).
+    const appUrl = getAppBaseUrl()
     for (const row of report.activities) {
       summary.addRow({
         order: row.activityNumber,
@@ -145,15 +160,16 @@ export async function GET(request: NextRequest) {
         planned: row.planned,
         executed: row.executed,
         percent: row.percent !== null ? `${Math.round(row.percent * 100)}%` : "Sin datos",
-        status: row.meetsTarget ? "Cumple meta" : "En desviación",
+        status: PDTP_REPORT_ACTIVITY_STATUS_LABELS[pdtpReportActivityStatus(row)],
         responsibles: safe(row.responsibles.join(", ")),
         deviations: describeDeviations(row.deviations),
-        href: `${url.origin}/prevencion/pdtp/${report.programId}?faena=${report.worksiteId}#registros-pdtp`,
+        ...(row.peopleGoal ? { peopleGoal: `${row.peopleGoal.counted} de ${countOf(row.peopleGoal.needed, "persona")}` } : {}),
+        href: `${appUrl}${buildPdtpActivitiesHref({ programa: report.programId, anio: String(report.year), faena: report.worksiteId, vista: "anual", actividad: activityIds.get(row.activityNumber) })}`,
       })
     }
     summary.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } }
     summary.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2563EB" } }
-    summary.autoFilter = { from: "A1", to: "I1" }
+    summary.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: summary.columnCount } }
 
     const indicators = workbook.addWorksheet("Indicadores")
     indicators.columns = [

@@ -48,7 +48,7 @@ export type RequestTarget =
  * disponible: el servicio deduplica por día, así que volver a pulsarlo no hace
  * nada y dejarlo activo sugiere lo contrario.
  */
-export function RequestInstrumentApprovalButton({ target, label }: { target: RequestTarget; label: string }) {
+export function RequestInstrumentApprovalButton({ target, label, ariaLabel }: { target: RequestTarget; label: string; ariaLabel?: string }) {
   const operation = useOperation()
   const [sent, setSent] = React.useState(false)
 
@@ -67,6 +67,7 @@ export function RequestInstrumentApprovalButton({ target, label }: { target: Req
         size="sm"
         variant="secondary"
         disabled={operation.pending}
+        aria-label={ariaLabel}
         onClick={() => operation.run(
           () => {
             if (target.kind === "template") return remindTemplateApprovalAction({ templateId: target.templateId })
@@ -94,11 +95,25 @@ export function RequestInstrumentApprovalButton({ target, label }: { target: Req
 export function ResolveAction({
   resolution,
   activityLabel,
+  detail,
+  showLabel = false,
 }: {
   resolution: ReadinessResolution
   /** Para el nombre accesible: con veinte filas, veinte "Abrir" idénticos
    *  dejan el árbol de accesibilidad sin forma de distinguirlas. */
   activityLabel: string
+  /**
+   * Qué alternativa es, cuando la fila tiene varias («Plantilla INS-014»): dos plantillas
+   * distintas dirían las dos «Abrir la plantilla · N°24», y el nombre accesible tiene que
+   * distinguirlas.
+   */
+  detail?: string
+  /**
+   * Muestra el verbo siempre. Con una sola acción por fila el verbo aparece al posar o enfocar
+   * (la flecha basta para recorrer); con varias alternativas en la misma fila una flecha sola
+   * no dice cuál es cuál.
+   */
+  showLabel?: boolean
 }) {
   if (resolution.kind === "none") return null
 
@@ -108,11 +123,12 @@ export function ResolveAction({
     return (
       <div className="flex items-center justify-end">
         <Button asChild size="sm" variant="ghost">
-          <Link href={href} aria-label={`${label} · ${activityLabel}`}>
+          <Link href={href} aria-label={`${label}${detail ? ` (${detail})` : ""} · ${activityLabel}`}>
             {/* El verbo repetido en cada fila era una columna de texto idéntico
                 leída de arriba abajo. La flecha queda siempre; el verbo aparece
-                al posar o al enfocar la fila, y `aria-label` lo conserva. */}
-            <span aria-hidden className="opacity-0 transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100 group-focus-within:opacity-100">
+                al posar o al enfocar la fila, y `aria-label` lo conserva. Con dedo no
+                hay «posar»: se ve siempre. */}
+            <span aria-hidden className={showLabel ? undefined : "opacity-0 transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"}>
               {label}
             </span>
             <ArrowRight size={14} />
@@ -133,7 +149,11 @@ export function ResolveAction({
   if (resolution.kind === "request") {
     return (
       <div className="flex items-center justify-end">
-        <RequestInstrumentApprovalButton target={resolution.target} label={resolution.label} />
+        <RequestInstrumentApprovalButton
+          target={resolution.target}
+          label={resolution.label}
+          ariaLabel={detail ? `${resolution.label} (${detail}) · ${activityLabel}` : undefined}
+        />
       </div>
     )
   }

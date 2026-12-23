@@ -25,7 +25,7 @@ import { InlineError } from "../../_components/form-dialog"
  * monta el panel (un `DialogTrigger` dentro de un ítem de menú se desmonta con
  * el menú), de modo que acá sólo se decide qué ofrecer y se avisa cuál se eligió.
  */
-export type TemplateDialogKind = "preview" | "pdtp" | "deviations" | "link" | "parity" | "approve" | "retire" | "rollback"
+export type TemplateDialogKind = "preview" | "programa" | "deviations" | "link" | "parity" | "approve" | "retire" | "rollback"
 
 export type TemplateOpenDialog = (kind: TemplateDialogKind, item: TemplateItem) => void
 
@@ -52,7 +52,10 @@ export function describeTemplateActions(
   else if (state.requestApproval) primary = { kind: "request", label: "Solicitar aprobación" }
 
   const menu: MenuAction[] = [{ kind: "preview", label: "Ver cuestionario" }]
-  if (state.pdtp) menu.push({ kind: "pdtp", label: "Acreditación PDTP" })
+  // «Programa preventivo» reemplaza a «Acreditación PDTP» como entrada del menú: el diálogo de siempre
+  // (vínculo general de catálogo) sigue existiendo, dentro de este panel. Quien administra plantillas
+  // lo ve también en una retirada, porque puede tener vínculos que cerrar.
+  if (ctx.canManage) menu.push({ kind: "programa", label: "Programa preventivo" })
   if (state.deviations) {
     const pending = item.unclassifiedDeviations.length
     menu.push({ kind: "deviations", label: pending > 0 ? `Desviaciones (${pending})` : "Desviaciones" })

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { pdtpActivities, pdtpActivityWorksiteAssignees, pdtpActivityWorksiteExclusions, pdtpExecutionDeviations, pdtpExecutions, pdtpChangeLog, pdtpObligations, pdtpPrograms, worksites } from "@/db/schema"
+import { pdtpActivities, pdtpActivityWorksiteAssignees, pdtpActivityWorksiteExclusions, pdtpExecutionDeviations, pdtpExecutions, pdtpChangeLog, pdtpObligations, pdtpPrograms, users, worksites } from "@/db/schema"
 import { pdtpExecutionId } from "./helpers"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, assertWorksiteAccess, pdtpCellLockKey } from "./helpers"
 import type { WorksiteScope } from "./helpers"
@@ -16,9 +16,11 @@ import { assertPdtpPeriodOpen } from "./period-guard"
 import { syncPdtpScheduledInstanceFromExecution } from "./scheduled-execution"
 import { todayInChile } from "@/lib/utils"
 import { assertPdtpCellNotInFuture } from "./period"
-import { PDTP_REASON_MIN_LENGTH } from "@/lib/prevention/pdtp"
+import { PDTP_BATCH_APPROVAL_LIMIT, PDTP_REASON_MIN_LENGTH } from "@/lib/prevention/pdtp"
 import { hashPdtpEvidenceFiles } from "./evidence-files"
 import { createPdtpRevision } from "./programs"
+import { notifyAfterCommit } from "@/lib/services/notification-create"
+import { notifyPdtpExecutionRejected } from "./rejection-notify"
 import { assertPdtpEvidenceLinkable } from "./evidence-references"
 import { assertPdtpActorMayRegister, type PdtpRegistrationActor } from "./registration-authority"
 import {
@@ -546,6 +548,35 @@ export function mergePdtpEvidence(
   return { evidenceUrl, evidencePhotos }
 }
 
+type ApprovalEvidenceRow = {
+  origin: string
+  executedQuantity: number | string
+  evidenceUrl: string | null
+  evidencePhotos: unknown
+  evidenceText: string | null
+  evidenceStatus: string
+}
+
+/**
+ * Una ejecución manual sin respaldo no se puede aprobar por ningún camino: sólo
+ * rechazarla. La usan la aprobación y la bandeja, que así no ofrece un botón
+ * que el servidor siempre niega.
+ */
+function manualExecutionLacksEvidence(execution: ApprovalEvidenceRow, manualEvidencePolicy: string | undefined): boolean {
+  if (Number(execution.executedQuantity) <= 0 || execution.origin === "integration") return false
+  const photos = Array.isArray(execution.evidencePhotos) ? execution.evidencePhotos as string[] : []
+  const hasFile = [execution.evidenceUrl, ...photos].some((url) => typeof url === "string" && pdtpEvidenceFileExists(url))
+  if (hasFile) return false
+  // PREV-M03: el texto automático de una fila migrada ("Migrado desde…; sin
+  // evidencia adjunta") no es una declaración de nadie. Mientras nadie la
+  // reenvíe con evidencia propia, no se aprueba ni por la excepción.
+  return !(
+    manualEvidencePolicy === "declaration_allowed"
+    && execution.evidenceText?.trim()
+    && execution.evidenceStatus !== "migrated_without_attachment"
+  )
+}
+
 /**
  * PREV-B02: la aprobación vuelve a exigir evidencia verificable. Una ejecución
  * puede llegar a la cola sin archivo (importada, o con un archivo que después
@@ -553,14 +584,7 @@ export function mergePdtpEvidence(
  * integración se respaldan en su registro de origen, no en un archivo.
  */
 function assertExecutionHasEvidenceForApproval(
-  execution: {
-    origin: string
-    executedQuantity: number | string
-    evidenceUrl: string | null
-    evidencePhotos: unknown
-    evidenceText: string | null
-    evidenceStatus: string
-  },
+  execution: ApprovalEvidenceRow,
   manualEvidencePolicy: string | undefined,
   approvalReason: string | undefined,
 ) {
@@ -575,17 +599,7 @@ function assertExecutionHasEvidenceForApproval(
     }
     return
   }
-  const photos = Array.isArray(execution.evidencePhotos) ? execution.evidencePhotos as string[] : []
-  const hasFile = [execution.evidenceUrl, ...photos].some((url) => typeof url === "string" && pdtpEvidenceFileExists(url))
-  if (hasFile) return
-  // PREV-M03: el texto automático de una fila migrada ("Migrado desde…; sin
-  // evidencia adjunta") no es una declaración de nadie. Mientras nadie la
-  // reenvíe con evidencia propia, no se aprueba ni por la excepción.
-  if (
-    manualEvidencePolicy === "declaration_allowed"
-    && execution.evidenceText?.trim()
-    && execution.evidenceStatus !== "migrated_without_attachment"
-  ) return
+  if (!manualExecutionLacksEvidence(execution, manualEvidencePolicy)) return
   throw new Error("No se puede aprobar: la ejecución está sin evidencia verificable (no se adjuntó un archivo o ya no existe). Recházala para que se corrija.")
 }
 
@@ -649,12 +663,11 @@ export async function approvePdtpExecution(
     // #23: una rechazada vuelve al ejecutor para corregirse; sólo su reenvío
     // (`markPdtpExecution`, que la deja en 'submitted') la devuelve a la cola.
     // Aprobarla directo daba por cumplido justo lo que el revisor objetó.
-    if (execution.status !== "submitted") {
-      throw new Error("Solo se pueden aprobar ejecuciones en estado 'submitted'. Una rechazada debe reenviarse antes de aprobarse.")
-    }
+    if (execution.status === "rejected") throw new Error("Ya fue rechazada: hay que corregirla y enviarla de nuevo antes de aprobarla.")
+    if (execution.status !== "submitted") throw new Error("Todavía no se envía a aprobación.")
     // Segregación: quien registró el cumplimiento no puede ser quien lo
-    // aprueba. `executedByUserId` es null en las de `origin: 'integration'`
-    // (nadie "tecleó" nada), así que esto sólo aplica a las manuales —mismo
+    // aprueba. En las de `origin: 'integration'`, `executedByUserId` es el
+    // autor del hecho de origen (PRV-02), que tampoco lo aprueba aquí: mismo
     // criterio que el resto de Prevención (`prevention-risk-legal.ts`,
     // `prevention-indicadores.ts`). Faltaba acá: un usuario con `execute` y
     // `approve` podía aprobar lo suyo (hallazgo del 2026-09-02).
@@ -742,6 +755,79 @@ export async function approvePdtpExecution(
   })
 }
 
+type BatchApprovalRow = Pick<ApprovalEvidenceRow, "origin" | "executedQuantity" | "evidenceUrl" | "evidencePhotos" | "evidenceText" | "evidenceStatus">
+
+/**
+ * Qué se puede aprobar junto con otras: sólo lo que muestra su evidencia y no
+ * pide mirarlo aparte. Queda fuera una cantidad 0 (no suma cumplimiento), lo que
+ * llegó de otro módulo sin verificar (exige motivo) y lo que no tiene respaldo.
+ */
+function allowsBatchApproval(row: BatchApprovalRow, manualEvidencePolicy: string | undefined): boolean {
+  const photos = Array.isArray(row.evidencePhotos) ? row.evidencePhotos as string[] : []
+  const showsEvidence = Boolean(row.evidenceUrl) || photos.length > 0 || Boolean(row.evidenceText?.trim())
+  return Number(row.executedQuantity) > 0
+    && showsEvidence
+    && !pdtpExecutionNeedsApprovalReason(row)
+    && !manualExecutionLacksEvidence(row, manualEvidencePolicy)
+}
+
+export type PdtpBatchApprovalResult = {
+  approvedIds: string[]
+  /** Lo que no se aprobó, con el error de su propia aprobación. */
+  failures: Array<{ executionId: string; error: unknown }>
+}
+
+/**
+ * Aprueba varias semanas de UNA faena. Cada una pasa por `approvePdtpExecution`
+ * —mismas reglas, misma traza y su propia transacción—: si una no se puede
+ * (alguien la resolvió antes, el mes se cerró), las demás quedan aprobadas y esa
+ * vuelve con su motivo.
+ */
+export async function approvePdtpExecutions(
+  executionIds: readonly string[],
+  userId: string,
+  scope: WorksiteScope,
+): Promise<PdtpBatchApprovalResult> {
+  const ids = [...new Set(executionIds)]
+  if (ids.length === 0) throw new Error("Elige al menos una semana para aprobar.")
+  if (ids.length > PDTP_BATCH_APPROVAL_LIMIT) {
+    throw new Error(`Se pueden aprobar hasta ${PDTP_BATCH_APPROVAL_LIMIT} semanas a la vez.`)
+  }
+  const rows = await db.select({
+    id: pdtpExecutions.id,
+    worksiteId: pdtpExecutions.worksiteId,
+    origin: pdtpExecutions.origin,
+    executedQuantity: pdtpExecutions.executedQuantity,
+    evidenceUrl: pdtpExecutions.evidenceUrl,
+    evidencePhotos: pdtpExecutions.evidencePhotos,
+    evidenceText: pdtpExecutions.evidenceText,
+    evidenceStatus: pdtpExecutions.evidenceStatus,
+    manualEvidencePolicy: pdtpActivities.manualEvidencePolicy,
+  }).from(pdtpExecutions)
+    .innerJoin(pdtpActivities, eq(pdtpActivities.id, pdtpExecutions.activityId))
+    .where(inArray(pdtpExecutions.id, ids))
+  const worksiteIds = new Set(rows.map((row) => row.worksiteId))
+  for (const worksiteId of worksiteIds) assertWorksiteAccess(worksiteId, scope)
+  if (worksiteIds.size > 1) throw new Error("Elige semanas de una sola faena.")
+
+  const rowById = new Map(rows.map((row) => [row.id, row]))
+  const result: PdtpBatchApprovalResult = { approvedIds: [], failures: [] }
+  for (const executionId of ids) {
+    try {
+      const row = rowById.get(executionId)
+      if (!row) throw new Error("Ejecución PDTP no encontrada.")
+      if (!allowsBatchApproval(row, row.manualEvidencePolicy)) {
+        throw new Error("No muestra evidencia que respalde el trabajo: revísala por separado.")
+      }
+      await approvePdtpExecution(executionId, userId, scope)
+      result.approvedIds.push(executionId)
+    } catch (error) {
+      result.failures.push({ executionId, error })
+    }
+  }
+  return result
+}
+
 export async function rejectPdtpExecution(
   executionId: string,
   userId: string,
@@ -759,13 +845,13 @@ export async function rejectPdtpExecution(
   if (reason.length > 1000) {
     throw new Error("El motivo del rechazo no puede superar 1000 caracteres.")
   }
-  return db.transaction(async (tx) => {
+  const rejected = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM ${pdtpExecutions} WHERE id = ${executionId} FOR UPDATE`)
     const [execution] = await tx.select().from(pdtpExecutions).where(eq(pdtpExecutions.id, executionId)).limit(1)
     if (!execution) throw new Error("Ejecución PDTP no encontrada.")
     if (execution.status === "approved") throw new Error("La ejecución ya fue aprobada, no se puede rechazar.")
     if (execution.status === "rejected") throw new Error("La ejecución ya fue rechazada.")
-    if (execution.status !== "submitted") throw new Error("Solo se pueden rechazar ejecuciones en estado 'submitted'.")
+    if (execution.status !== "submitted") throw new Error("Todavía no se envía a aprobación.")
     assertWorksiteAccess(execution.worksiteId, scope)
     await assertPdtpPeriodOpenForExecution(tx, execution)
 
@@ -827,6 +913,9 @@ export async function rejectPdtpExecution(
     }
     return updated
   })
+  // Después del commit: quien la registró se entera sin tener que volver a mirar.
+  notifyAfterCommit(() => notifyPdtpExecutionRejected(rejected))
+  return rejected
 }
 
 export type PendingPdtpExecution = {
@@ -844,9 +933,14 @@ export type PendingPdtpExecution = {
   evidenceUrl: string | null
   evidencePhotos: string[]
   executedByUserId: string | null
+  executedByName: string | null
   executedAt: string | null
+  /** Manual y sin respaldo: el servidor no la aprueba, sólo se puede rechazar. */
+  lacksEvidence: boolean
   /** PRV-02: llegó de otro módulo sin evidencia verificada; aprobarla exige motivo. */
   needsApprovalReason: boolean
+  /** Muestra su evidencia y no pide revisarla aparte: se puede aprobar junto con otras. */
+  allowsBatchApproval: boolean
   origin: string
 }
 
@@ -880,13 +974,16 @@ export async function listPendingPdtpExecutions(
       evidenceUrl: pdtpExecutions.evidenceUrl,
       evidencePhotos: pdtpExecutions.evidencePhotos,
       executedByUserId: pdtpExecutions.executedByUserId,
+      executedByName: users.name,
       executedAt: pdtpExecutions.executedAt,
       origin: pdtpExecutions.origin,
       evidenceStatus: pdtpExecutions.evidenceStatus,
+      manualEvidencePolicy: pdtpActivities.manualEvidencePolicy,
     })
     .from(pdtpExecutions)
     .innerJoin(pdtpActivities, eq(pdtpExecutions.activityId, pdtpActivities.id))
     .innerJoin(worksites, eq(pdtpExecutions.worksiteId, worksites.id))
+    .leftJoin(users, eq(pdtpExecutions.executedByUserId, users.id))
     .where(and(
       eq(pdtpExecutions.status, "submitted"),
       filter.programId ? eq(pdtpActivities.programId, filter.programId) : undefined,
@@ -895,9 +992,11 @@ export async function listPendingPdtpExecutions(
     ))
     .orderBy(asc(worksites.name), asc(pdtpExecutions.month), asc(pdtpExecutions.week))
 
-  return rows.map(({ origin, evidenceStatus, ...r }) => ({
+  return rows.map(({ origin, evidenceStatus, manualEvidencePolicy, ...r }) => ({
     ...r,
     origin,
+    lacksEvidence: manualExecutionLacksEvidence({ ...r, origin, evidenceStatus }, manualEvidencePolicy),
+    allowsBatchApproval: allowsBatchApproval({ ...r, origin, evidenceStatus }, manualEvidencePolicy),
     evidencePhotos: Array.isArray(r.evidencePhotos) ? r.evidencePhotos : [],
     needsApprovalReason: pdtpExecutionNeedsApprovalReason({ origin, evidenceStatus }),
   }))
@@ -927,7 +1026,7 @@ export async function getPendingPdtpApprovalsForView(params: {
   worksiteId: string
   year: number
   activityIds: string[]
-}): Promise<Array<{ id: string; activityId: string; month: number; week: number; needsApprovalReason: boolean }>> {
+}): Promise<Array<{ id: string; activityId: string; month: number; week: number; origin: string; executedByUserId: string | null; needsApprovalReason: boolean }>> {
   if (params.activityIds.length === 0) return []
   const rows = await db
     .select({
@@ -936,6 +1035,7 @@ export async function getPendingPdtpApprovalsForView(params: {
       month: pdtpExecutions.month,
       week: pdtpExecutions.week,
       origin: pdtpExecutions.origin,
+      executedByUserId: pdtpExecutions.executedByUserId,
       evidenceStatus: pdtpExecutions.evidenceStatus,
     })
     .from(pdtpExecutions)
@@ -945,9 +1045,9 @@ export async function getPendingPdtpApprovalsForView(params: {
       eq(pdtpExecutions.year, params.year),
       inArray(pdtpExecutions.activityId, params.activityIds),
     ))
-  return rows.map(({ origin, evidenceStatus, ...row }) => ({
+  return rows.map(({ evidenceStatus, ...row }) => ({
     ...row,
-    needsApprovalReason: pdtpExecutionNeedsApprovalReason({ origin, evidenceStatus }),
+    needsApprovalReason: pdtpExecutionNeedsApprovalReason({ origin: row.origin, evidenceStatus }),
   }))
 }
 

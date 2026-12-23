@@ -5,12 +5,20 @@ import { cn } from "@/lib/utils"
  * Contrato móvil para una fila de DataTable. La tabla conserva todas sus
  * columnas en escritorio; bajo `md` se muestran identidad, estado, los datos
  * que permiten decidir y una acción que se pueda pulsar sin precisión fina.
+ *
+ * Si la lista que las contiene es un `grid`, declara su columna con
+ * `grid-cols-1` (`minmax(0, 1fr)`) y deja `min-w-0` en cada `li`: el título es
+ * de una sola línea (`truncate`) y, con la columna implícita (`auto`), un título
+ * largo fija el ancho mínimo de la columna y ensancha todas las tarjetas
+ * (1.642 px a 390 px en «Cursos» de Capacitación). Una lista con `space-y-*` no
+ * tiene el problema.
  */
 export function ResponsiveDataListCard({
   title,
   description,
   status,
   children,
+  footer,
   actions,
   className,
   headingLevel = 3,
@@ -18,7 +26,10 @@ export function ResponsiveDataListCard({
   title: React.ReactNode
   description?: React.ReactNode
   status?: React.ReactNode
+  /** Sólo `ResponsiveDataListField`: van dentro de un `<dl>`. */
   children?: React.ReactNode
+  /** Contenido libre (registros, avisos) entre los campos y las acciones. */
+  footer?: React.ReactNode
   actions?: React.ReactNode
   className?: string
   /**
@@ -32,7 +43,7 @@ export function ResponsiveDataListCard({
   return (
     <article
       className={cn(
-        "rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)]",
+        "min-w-0 rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)]",
         className,
       )}
     >
@@ -56,6 +67,8 @@ export function ResponsiveDataListCard({
           {children}
         </dl>
       )}
+
+      {footer && <div className="mt-2 min-w-0">{footer}</div>}
 
       {actions && (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2">

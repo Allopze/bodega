@@ -166,6 +166,14 @@ export const pgliteTestFiles = [
   "lib/__tests__/generated-documents-archive.test.ts",
   "lib/__tests__/pdtp-catalog-activities.test.ts",
   "lib/__tests__/pdtp-accreditation-bindings.test.ts",
+  // Vínculos operativos actividad ↔ instrumento: servicio, estado por faena, lote, permisos, copia (plan de vinculación bidireccional).
+  "lib/__tests__/pdtp-instrument-links.test.ts",
+  // Motor de acreditación con vínculos operativos, regla de sujetos y evento propio.
+  "lib/__tests__/pdtp-instrument-link-accreditation.test.ts",
+  // Reconciliación de un vínculo con los hechos anteriores (libro y proveedores nativos).
+  "lib/__tests__/pdtp-link-reconciliation.test.ts",
+  // Capacitación → PDTP: cursos de usuario, cobertura por personas distintas (caso 6 y 7), «Ver cálculo» y su paridad con el indicador.
+  "lib/__tests__/pdtp-training-coverage.test.ts",
   "lib/__tests__/prevention-training-occurrences-migration.test.ts",
   "lib/__tests__/prevention-training-occurrences-pglite.test.ts",
   "lib/__tests__/prevention-program-slots-pglite.test.ts",
@@ -281,10 +289,16 @@ export const pgliteTestFiles = [
   "lib/__tests__/pdtp-period-closures.test.ts",
   "lib/__tests__/pdtp-closure-distribution.test.ts",
   "lib/__tests__/pdtp-re36-document.test.ts",
+  // Actividades con fecha o frecuencia propia en la planilla y los dos Excel.
+  "lib/__tests__/pdtp-own-date-sheet.test.ts",
   "lib/__tests__/pdtp-capability-subjects.test.ts",
   "lib/__tests__/pdtp-action-plan.test.ts",
   "lib/__tests__/pdtp-fulfillment.test.ts",
   "lib/__tests__/pdtp-lifecycle-instrument-gate.test.ts",
+  // Configuración de actividad: cómo se acredita y cómo se mide (instrumento, evento, constancia; cobertura por personas).
+  "lib/__tests__/pdtp-activity-accreditation-config.test.ts",
+  // Alta sólo con título (código generado), corrección de texto en borrador y aviso de actividades sin fechas.
+  "lib/__tests__/pdtp-activity-creation-texto.test.ts",
   "lib/__tests__/pdtp-approval-notices-pglite.test.ts",
   // Red de caracterización del rediseño "bandeja de habilitación": afirma el
   // conjunto exacto de (n, status) que emite la compuerta, que es lo que el
@@ -299,6 +313,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/pdtp-delete-restrict.test.ts",
   // Auditoría 2026-09-26: evidencia obligatoria, envíos ajenos y asignación nominal.
   "lib/__tests__/pdtp-execution-integrity.test.ts",
+  // Aprobar varias semanas de una faena y avisar el rechazo a quien registró.
+  "lib/__tests__/pdtp-approval-batch-and-rejection.test.ts",
   // Auditoría de production readiness 2026-09-28: prueba de realidad de 10
   // actividades más PRV-01/02/03 (evidencia verificada, segregación, futuro).
   "lib/__tests__/pdtp-production-readiness.test.ts",
@@ -363,6 +379,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/prevention-risk-information-pglite.test.ts",
   "lib/__tests__/prevention-substances-pglite.test.ts",
   "lib/__tests__/prevention-courses-pglite.test.ts",
+  // Ficha de un curso de Capacitación (sesiones y asistentes por curso, alcance por faena, asistencias anuladas).
+  "lib/__tests__/prevention-training-course-detail-pglite.test.ts",
   "lib/__tests__/miper-coverage-pglite.test.ts",
   "lib/__tests__/prevention-riohs-filings-pglite.test.ts",
   "lib/__tests__/pdtp-miper-coverage-pglite.test.ts",

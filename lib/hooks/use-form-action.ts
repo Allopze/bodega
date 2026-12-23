@@ -93,6 +93,27 @@ export function runFormActionFor<State extends FormActionState>(
 }
 
 /**
+ * `onSubmit` para un formulario que no puede perder lo elegido si el servidor
+ * rechaza. React 19 reinicia un `<form action>` al terminar la acción, también
+ * con `ok: false`: `keep` devuelve los textos, pero un número vuelve a su valor
+ * inicial, un archivo se suelta y una casilla o un radio controlados quedan
+ * mostrando otra cosa que el estado. Enviado así, React no lo reinicia.
+ *
+ *   const [state, formAction, pending] = useFormAction(action)
+ *   <form onSubmit={submitWithoutReset(formAction)}>…</form>
+ *
+ * Tampoco se limpia al guardar bien: sirve para un diálogo que se cierra (y
+ * desmonta sus campos) o para un formulario que se limpia por su cuenta.
+ */
+export function submitWithoutReset(dispatch: (formData: FormData) => void) {
+  return (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    React.startTransition(() => dispatch(formData))
+  }
+}
+
+/**
  * `useActionState` de un `<form action>` con el rechazo de la acción atrapado.
  *
  *   const [state, action, pending, fieldError] = useFormAction(adjustStockAction, {

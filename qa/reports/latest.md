@@ -1,3 +1,7 @@
+# Vinculación bidireccional del PDTP · 22 de diciembre de 2026
+
+El [informe de la vinculación](2026-12-21-pdtp-vinculacion-bidireccional/README.md) reúne el vínculo entre actividades e instrumentos, el creador de actividades, la revisión completa del PDTP y la fusión con `main` (migración 0436). Falta ver a la jefa de prevención crear una actividad sin ayuda.
+
 # Correcciones de peajes · 21 de diciembre de 2026
 
 El [informe de correcciones](2026-12-21-correcciones-peajes.md) registra la validación de los doce hallazgos, el intercambio de archivos con el extractor y los límites del cierre de noviembre.

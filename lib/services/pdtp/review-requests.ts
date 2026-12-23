@@ -33,7 +33,7 @@ import {
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { PDTP_REASON_MIN_LENGTH } from "@/lib/prevention/pdtp"
-import { chileDateParts } from "@/lib/utils"
+import { chileDateParts, MONTH_LABELS } from "@/lib/utils"
 import { recordOperationalActivity } from "@/lib/services/operational-activity"
 import { addPdtpChangeLogEntry, assertWorksiteAccess, type WorksiteScope } from "./helpers"
 import { applyPdtpObligationCancellation } from "./obligations"
@@ -58,6 +58,11 @@ export const pdtpReviewRequestDecisionSchema = z.object({
   decision: z.enum(["approve", "reject"]),
   reason: z.string().trim().max(1000).optional(),
 })
+
+/** «Feb · semana 4»: el período como lo dice el resto del programa. */
+function periodLabel(month: number | undefined, week: number | undefined) {
+  return `${month ? MONTH_LABELS[month - 1] : "?"} · semana ${week ?? "?"}`
+}
 
 async function programVersion(tx: Tx, programId: string) {
   const [program] = await tx.select({ version: pdtpPrograms.version, year: pdtpPrograms.year }).from(pdtpPrograms)
@@ -125,6 +130,18 @@ async function insertRequest(tx: Tx, values: {
   return created!
 }
 
+/** Para que el detalle diga «en revisión» en vez de ofrecer pedirla otra vez. */
+export async function hasPendingPdtpExecutionAnnulment(executionId: string): Promise<boolean> {
+  const [pending] = await db.select({ id: pdtpReviewRequests.id }).from(pdtpReviewRequests)
+    .where(and(
+      eq(pdtpReviewRequests.kind, "execution_annulment"),
+      eq(pdtpReviewRequests.targetId, executionId),
+      eq(pdtpReviewRequests.status, "pending_review"),
+    ))
+    .limit(1)
+  return Boolean(pending)
+}
+
 /** PRV-05: pedir que se cancele una obligación pendiente o vencida. */
 export async function requestPdtpObligationCancellation(input: unknown, userId: string, scope: WorksiteScope): Promise<PdtpReviewRequest> {
   const data = pdtpReviewRequestCreateSchema.parse(input)
@@ -163,7 +180,7 @@ export async function requestPdtpExecutionAnnulment(input: unknown, userId: stri
     await addPdtpChangeLogEntry(
       activity.programId, program.version, userId, `review-request:${request.id}`,
       null, { kind: request.kind, targetId: execution.id, status: "pending_review", reason: data.reason },
-      `Anulación de la ejecución de la N°${activity.n} (mes ${execution.month}, semana ${execution.week}) solicitada; queda en revisión.`,
+      `Anulación de la ejecución de la N°${activity.n} (${periodLabel(execution.month, execution.week)}) solicitada; queda en revisión.`,
       tx,
     )
     return request
@@ -382,10 +399,10 @@ export async function listPendingPdtpReviewRequests(
     const reduction = request.kind === "override_reduction" ? request.payloadJson as PdtpOverrideReductionPayload | null : null
     const reductionActivity = reduction ? reductionActivityById.get(reduction.activityId) : undefined
     const description = reduction
-      ? `Bajar la meta de la N°${reductionActivity?.n ?? "?"} ${reductionActivity?.name ?? ""} (mes ${reduction.month}, semana ${reduction.week}) de ${reduction.previousQuantity} a ${reduction.plannedQuantity}${reduction.mode === "delete" ? " (vuelve al catálogo)" : ""}`.replace(/\s+/g, " ")
+      ? `Bajar la meta de la N°${reductionActivity?.n ?? "?"} ${reductionActivity?.name ?? ""} (${periodLabel(reduction.month, reduction.week)}) de ${reduction.previousQuantity} a ${reduction.plannedQuantity}${reduction.mode === "delete" ? " (vuelve al catálogo)" : ""}`.replace(/\s+/g, " ")
       : request.kind === "obligation_cancellation"
       ? `Cancelar la obligación de la N°${obligation?.n ?? "?"} ${obligation?.name ?? ""}`.trim()
-      : `Anular la ejecución aprobada de la N°${execution?.n ?? "?"} ${execution?.name ?? ""} (mes ${execution?.month ?? "?"}, semana ${execution?.week ?? "?"})`.trim()
+      : `Anular la ejecución aprobada de la N°${execution?.n ?? "?"} ${execution?.name ?? ""} (${periodLabel(execution?.month, execution?.week)})`.trim()
     return {
       id: request.id,
       kind: request.kind as PdtpReviewRequestKind,

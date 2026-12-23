@@ -79,6 +79,9 @@ export function MetadataTab({ program, canDelete, activities = [] }: {
     // evita dos envíos superpuestos si el usuario retoma la escritura justo
     // cuando el autoguardado previo todavía no responde.
     if (!isDirty || updatePending) return
+    // Lo que el servidor acaba de rechazar no se reenvía solo: sería un bucle.
+    const sent = submittedRef.current
+    if (updateState && !updateState.ok && title === sent.title && compliancePercent === sent.compliancePercent) return
     const timeout = setTimeout(() => {
       const snapshot = { title, compliancePercent }
       submittedRef.current = snapshot
@@ -91,7 +94,7 @@ export function MetadataTab({ program, canDelete, activities = [] }: {
       React.startTransition(() => updateAction(formData))
     }, AUTOSAVE_DEBOUNCE_MS)
     return () => clearTimeout(timeout)
-  }, [title, compliancePercent, isDirty, updatePending, program.id, updateAction])
+  }, [title, compliancePercent, isDirty, updatePending, updateState, program.id, updateAction])
 
   React.useEffect(() => {
     function warnBeforeUnload(event: BeforeUnloadEvent) {
@@ -102,6 +105,11 @@ export function MetadataTab({ program, canDelete, activities = [] }: {
     window.addEventListener("beforeunload", warnBeforeUnload)
     return () => window.removeEventListener("beforeunload", warnBeforeUnload)
   }, [isDirty])
+
+  const rejected = updateState && !updateState.ok ? updateState : null
+  const titleError = rejected?.fieldErrors?.title?.[0]
+  // Lo que no es del título se sigue mostrando bajo la meta.
+  const complianceError = rejected?.fieldErrors?.complianceTargetPercent?.[0] ?? (titleError ? undefined : rejected?.message)
 
   const autosaveStatus = updatePending ? "Guardando…" : isDirty ? "Cambios sin guardar" : "Guardado"
 
@@ -126,8 +134,8 @@ export function MetadataTab({ program, canDelete, activities = [] }: {
             <input type="hidden" name="programId" value={program.id} />
 
             <FieldGroup className="gap-4">
-              <Field label="Título del programa" htmlFor="meta-title" required>
-                <Input id="meta-title" name="title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+              <Field label="Título del programa" htmlFor="meta-title" required error={titleError}>
+                <Input id="meta-title" name="title" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} required />
               </Field>
 
               {/* readOnly, no disabled: `disabled` lo saca del orden de
@@ -141,7 +149,7 @@ export function MetadataTab({ program, canDelete, activities = [] }: {
                 htmlFor="meta-compliance"
                 required
                 helper="Porcentaje de actividades ejecutadas que se considera cumplido. Ej: 90."
-                error={updateState?.message && !updateState.ok ? updateState.message : undefined}
+                error={complianceError}
               >
                 <Input
                   id="meta-compliance"

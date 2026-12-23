@@ -69,20 +69,21 @@ export function buildRunFacts(model: RunFactsModel): RunFact[] {
       },
     )
   }
-  facts.push(
-    { id: "location", label: "Ubicación", value: coords ? `${coords.lat}, ${coords.lon} · dato de apoyo opcional` : "No capturada · opcional" },
-    // Qué acredita en el programa anual, y en qué etapa. El estado del run dice
-    // si ya ocurrió: `completed` cierra la primera, `reviewed` la segunda.
-    {
+  facts.push({ id: "location", label: "Ubicación", value: coords ? `${coords.lat}, ${coords.lon} · dato de apoyo opcional` : "No capturada · opcional" })
+  // A qué actividades cuenta hoy la dice la cabecera («Se imputará a…», con el motor). Esta línea queda sólo
+  // para los números históricos de la plantilla, y nunca afirma «no acredita»: con vínculos por actividad
+  // esa frase sería falsa.
+  if (pdtpActivityNumbers.length > 0 || pdtpReviewActivityNumbers.length > 0) {
+    facts.push({
       id: "pdtp",
-      label: "Acredita en el PDTP",
+      label: "Números históricos del PDTP",
       hint: { term: "PDTP", text: "Programa de trabajo preventivo" },
       value: [
         pdtpActivityNumbers.length > 0 ? `N° ${pdtpActivityNumbers.join(", ")} al ejecutar` : null,
         pdtpReviewActivityNumbers.length > 0 ? `N° ${pdtpReviewActivityNumbers.join(", ")} al revisar` : null,
-      ].filter(Boolean).join(" · ") || "No acredita ninguna actividad",
-    },
-  )
+      ].filter(Boolean).join(" · "),
+    })
+  }
   return facts
 }
 

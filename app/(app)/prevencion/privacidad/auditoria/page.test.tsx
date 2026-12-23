@@ -46,7 +46,7 @@ afterEach(() => {
   mocks.actors.mockResolvedValue([])
 })
 
-describe("Auditoría de accesos sensibles — fecha y hora", () => {
+describe("Auditoría de accesos — fecha y hora", () => {
   it("convierte la hora a Chile, con el formato de la plataforma, en las dos tablas", async () => {
     // 2026-11-01 01:30Z = 31-10-2026 22:30 en Chile (UTC-3).
     mocks.domainAudit.mockResolvedValue([{
@@ -68,7 +68,7 @@ describe("Auditoría de accesos sensibles — fecha y hora", () => {
   })
 })
 
-describe("Auditoría de accesos sensibles — el actor y los códigos se leen", () => {
+describe("Auditoría de accesos — el actor y los códigos se leen", () => {
   it("muestra el nombre del usuario, no su id, en las dos tablas", async () => {
     mocks.actors.mockResolvedValue([{ id: "u-9", name: "Ana Soto", email: "ana@ejemplo.cl" }])
     mocks.domainAudit.mockResolvedValue([{
@@ -94,7 +94,7 @@ describe("Auditoría de accesos sensibles — el actor y los códigos se leen", 
   })
 })
 
-describe("Auditoría de accesos sensibles — estado vacío", () => {
+describe("Auditoría de accesos — estado vacío", () => {
   it("sin filas explica qué se registra aquí en vez de dejar dos tablas con sólo cabeceras", async () => {
     mocks.domainAudit.mockResolvedValue([])
     mocks.libraryAudit.mockResolvedValue([])

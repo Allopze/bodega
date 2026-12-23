@@ -13,8 +13,8 @@ import type { PdtpCoverageReport } from "@/lib/services/prevention-pdtp"
  * con problema, cada una con su motivo y ninguna con una acción. En prueba de
  * usabilidad un prevencionista no pudo resolver ninguna: el panel era un
  * informe en una página que ya apila seis secciones, y el trabajo de resolverlo
- * no cabía ahí. El detalle se mudó a `./habilitacion`, que es una bandeja con
- * filtros y acciones; acá queda la medida y la puerta.
+ * no cabía ahí. El detalle se mudó a `./habilitacion` (el Centro de vinculaciones), que es
+ * una bandeja con filtros y acciones; acá queda la medida y la puerta.
  *
  * El `67/81` tampoco se lee igual: estaba en `font-mono text-xs` alineado a la
  * derecha, a un ancho de pantalla del título. En este repo `font-mono` es para
@@ -24,12 +24,15 @@ export function CoverageSummaryCard({
   report,
   programId,
   programStatus = "draft",
+  canResolve = true,
 }: {
   report: PdtpCoverageReport
   programId: string
   /** PREV-I14: la firma sólo está por delante de un borrador; un programa
    * activo ya la tiene y el bloqueo significa que la actividad no acredita. */
   programStatus?: string
+  /** Falso para quien sólo mira: el Centro le muestra qué falta, sin poder vincular. */
+  canResolve?: boolean
 }) {
   // Un programa sin actividades activas no tiene nada que medir; la página ya
   // muestra su propio estado vacío.
@@ -37,17 +40,21 @@ export function CoverageSummaryCard({
 
   const blocking = report.groups.filter((group) => group.blocks)
   const segregated = report.groups.filter((group) => group.status === "segregated_valid")
-  const pending = report.groups.filter((group) => !group.blocks && group.status !== "segregated_valid")
+  // «Pendientes de vinculación» va aparte del resto: es lo único que se resuelve sin salir del
+  // Centro y tiene su propio enlace, ya filtrado a esas actividades.
+  const linkRequired = report.groups.filter((group) => group.status === "link_required")
+  const pending = report.groups.filter((group) => !group.blocks && group.status !== "segregated_valid" && group.status !== "link_required")
 
   const countOfIssues = (groups: typeof report.groups) =>
     new Set(groups.flatMap((group) => group.issues.map((issue) => issue.n))).size
   const blockingCount = countOfIssues(blocking)
+  const linkRequiredCount = countOfIssues(linkRequired)
   const pendingCount = countOfIssues(pending)
   const segregatedCount = countOfIssues(segregated)
 
   /* Nada pendiente: una tarjeta completa con barra llena y un CTA que no lleva
    * a ningún trabajo es ruido. Una línea dice lo mismo. */
-  if (blockingCount === 0 && pendingCount === 0) {
+  if (blockingCount === 0 && pendingCount === 0 && linkRequiredCount === 0) {
     return (
       <section className="flex items-center gap-2 rounded-xl border border-[var(--color-success-line)] bg-[var(--color-success-tint)] px-4 py-3">
         <CheckCircle size={18} weight="fill" className="shrink-0 text-[var(--color-success-ink)]" />
@@ -85,6 +92,17 @@ export function CoverageSummaryCard({
               : "no se pueden ejecutar todavía"}
           </li>
         )}
+        {linkRequiredCount > 0 && (
+          <li className="text-[var(--color-warning-ink)]">
+            <Link
+              href={`/prevencion/pdtp/${programId}/habilitacion?pestana=actividades&estado=pending_link`}
+              className="underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+            >
+              <strong className="font-semibold tabular-nums">{linkRequiredCount}</strong>{" "}
+              {linkRequiredCount === 1 ? "pendiente de vinculación" : "pendientes de vinculación"}
+            </Link>
+          </li>
+        )}
         {pendingCount > 0 && (
           <li className="text-[var(--color-warning-ink)]">
             <strong className="font-semibold tabular-nums">{pendingCount}</strong> todavía no cuentan para el cumplimiento
@@ -101,14 +119,14 @@ export function CoverageSummaryCard({
       </ul>
 
       <div className="mt-4">
-        <Button asChild size="sm">
+        <Button asChild size="sm" variant={canResolve ? "primary" : "secondary"}>
           <Link href={`/prevencion/pdtp/${programId}/habilitacion`}>
-            Resolver lo que falta
+            {canResolve ? "Resolver lo que falta" : "Ver qué falta"}
             <ArrowRight size={14} />
           </Link>
         </Button>
         <p className="mt-2 text-xs text-[var(--color-text-subtle)]">
-          Revisa qué le falta a cada una y ábrela donde se arregla.
+          Abre el Centro de vinculaciones: ahí ves qué le falta a cada una{canResolve ? " y la vinculas con su instrumento" : ""}.
         </p>
       </div>
     </Card>

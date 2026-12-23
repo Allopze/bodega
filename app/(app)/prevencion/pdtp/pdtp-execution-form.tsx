@@ -17,11 +17,11 @@ import {
 import { PencilSimple } from "@phosphor-icons/react"
 import { markPdtpActivityDeclarativeAction, markPdtpExecutionFormAction } from "./actions"
 import { Textarea } from "@/components/ui/textarea"
+import { submitWithoutReset, useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { useOperation } from "@/lib/hooks/use-operation"
-import { currentPdtpPeriod, isPdtpCellInFuture, type PdtpPeriod } from "@/lib/services/pdtp/period"
+import { currentPdtpPeriod, type PdtpPeriod } from "@/lib/services/pdtp/period"
+import { listPdtpEffectiveWeeks } from "@/lib/services/pdtp/retirement"
 import { codeYear, MONTH_LABELS } from "@/lib/utils"
-
-type ExecState = { ok: boolean; message?: string; fieldErrors?: Record<string, string[]> } | null
 
 type PdtpExecutionFormProps = {
   activityId: string
@@ -37,6 +37,8 @@ type PdtpExecutionFormProps = {
   defaultMonth?: number
   defaultWeek?: number
   effectiveFrom?: PdtpPeriod | null
+  /** Fecha desde la que rige el retiro de la actividad: sólo se ofrecen las semanas anteriores (F125). */
+  retiredFrom?: string | null
   evidenceRequirement?: string | null
   /**
    * Ronda de corrección (2026-09-23): mientras `markPdtpExecution` restauró
@@ -54,6 +56,8 @@ type PdtpExecutionFormProps = {
   manualEvidencePolicy?: string | null
   /** PRV-08: semanas ya aprobadas por debajo de lo planificado. */
   partialApprovedCells?: Array<{ month: number; week: number; executed: number; planned: number }>
+  /** Semanas rechazadas que hay que corregir, con el motivo de quien revisó. */
+  rejectedCells?: Array<{ month: number; week: number; reason: string }>
   /**
    * FR-06: quien gestiona el programa (`prevention:pdtp:program:manage`) puede
    * marcar la actividad como declarativa desde aquí. La acción del servidor
@@ -65,35 +69,34 @@ type PdtpExecutionFormProps = {
 /** Mismo tope que `POST /api/prevencion/pdtp/evidence`. */
 const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024
 
-export function PdtpExecutionForm({ activityId, activityN, activityName, worksiteId, year, defaultMonth, defaultWeek, effectiveFrom, evidenceRequirement, mechanism, manualEvidencePolicy, partialApprovedCells = [], canMarkDeclarative = false }: PdtpExecutionFormProps) {
+export function PdtpExecutionForm({ activityId, activityN, activityName, worksiteId, year, defaultMonth, defaultWeek, effectiveFrom, retiredFrom, evidenceRequirement, mechanism, manualEvidencePolicy, partialApprovedCells = [], rejectedCells = [], canMarkDeclarative = false }: PdtpExecutionFormProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const [open, setOpen] = React.useState(false)
   const programYear = year ?? codeYear()
   const firstEffectiveMonth = effectiveFrom?.year === programYear ? effectiveFrom.month : 1
   // PRV-03 (auditoría 2026-09-28): una semana que todavía no ocurre no se
-  // ofrece; el servidor la rechaza de todos modos.
-  const today = currentPdtpPeriod()
-  const allowedMonths = Array.from(
-    { length: MONTH_LABELS.length - firstEffectiveMonth + 1 },
-    (_, index) => index + firstEffectiveMonth,
-  ).filter((month) => !isPdtpCellInFuture({ year: programYear, month, week: 1 }, today))
+  // ofrece, ni una en que la actividad ya estaba retirada; el servidor las
+  // rechaza de todos modos.
+  const allowedWeeks = listPdtpEffectiveWeeks(
+    { status: retiredFrom ? "retired" : "active", retiredEffectiveFrom: retiredFrom ?? null },
+    programYear,
+    { effectiveFrom, until: currentPdtpPeriod() },
+  )
+  const allowedMonths = [...new Set(allowedWeeks.map((cell) => cell.month))]
   const initialMonth = Math.min(
     allowedMonths.at(-1) ?? firstEffectiveMonth,
     Math.max(firstEffectiveMonth, defaultMonth ?? firstEffectiveMonth),
   )
-  const weeksForMonth = (month: number) => [1, 2, 3, 4].filter((week) => (
-    (effectiveFrom?.year !== programYear
-      || month !== effectiveFrom.month
-      || week >= effectiveFrom.week)
-    && !isPdtpCellInFuture({ year: programYear, month, week }, today)
-  ))
+  const weeksForMonth = (month: number) => allowedWeeks.filter((cell) => cell.month === month).map((cell) => cell.week)
   const initialWeeks = weeksForMonth(initialMonth)
   const initialWeekCandidate = defaultWeek ?? initialWeeks[0] ?? 1
+  // La más cercana: antes de la activación, la primera; después del retiro, la última.
+  const nearestWeek = initialWeekCandidate < (initialWeeks[0] ?? 1) ? initialWeeks[0] : initialWeeks.at(-1)
   const [selectedMonth, setSelectedMonth] = React.useState(String(initialMonth))
-  const [selectedWeek, setSelectedWeek] = React.useState(String(
-    initialWeeks.includes(initialWeekCandidate) ? initialWeekCandidate : initialWeeks[0] ?? 1,
-  ))
-  const [state, formAction] = React.useActionState<ExecState, FormData>(
+  const initialWeekValue = String(initialWeeks.includes(initialWeekCandidate) ? initialWeekCandidate : nearestWeek ?? 1)
+  const [selectedWeek, setSelectedWeek] = React.useState(initialWeekValue)
+  const [isZero, setIsZero] = React.useState(false)
+  const [state, formAction, pending] = useFormAction<FormActionState>(
     async (_prev, formData) => {
       const { toast } = await import("@/lib/toast")
       const file = fileInputRef.current?.files?.[0]
@@ -134,13 +137,12 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
       }
       return result
     },
-    null,
   )
-  const [pending, startTransition] = React.useTransition()
   const declarative = useOperation({ feedback: "toast" })
   const [declarativeOpen, setDeclarativeOpen] = React.useState(false)
   const [declarativeReason, setDeclarativeReason] = React.useState("")
   const partialCell = partialApprovedCells.find((cell) => String(cell.month) === selectedMonth && String(cell.week) === selectedWeek)
+  const rejectedCell = rejectedCells.find((cell) => String(cell.month) === selectedMonth && String(cell.week) === selectedWeek)
   // PREV-B02 (ver `markPdtpExecution`): declarar una cantidad exige un
   // archivo, salvo la excepción declarada en la actividad —y una `constancia`
   // con requisito nunca la admite—. La observación sólo reemplaza al archivo
@@ -159,7 +161,14 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
     : "Adjunta una foto o un PDF: sin un archivo la actividad no se puede declarar realizada."
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    // Sigue montado tras guardar: cada apertura parte de la semana pendiente de ahora.
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) { setSelectedMonth(String(initialMonth)); setSelectedWeek(initialWeekValue); setIsZero(false) }
+        setOpen(next)
+      }}
+    >
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="secondary">
           <PencilSimple size={13} className="mr-1" />
@@ -181,12 +190,19 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
           </DialogDescription>
         </DialogHeader>
         <form
-          action={(fd) => startTransition(() => formAction(fd))}
+          // Sin reinicio al rechazar: la cantidad volvía a 1 y el reintento
+          // registraba otra cosa (F133).
+          onSubmit={submitWithoutReset(formAction)}
           className="flex flex-col gap-4"
         >
           <input type="hidden" name="activityId" value={activityId} />
           <input type="hidden" name="worksiteId" value={worksiteId} />
           <input type="hidden" name="year" value={programYear} />
+          {rejectedCell && (
+            <p role="status" className="rounded-[var(--radius)] bg-[var(--color-warning-tint)] px-3 py-2 text-xs text-[var(--color-warning-ink)]">
+              Esta semana se rechazó. Motivo: {rejectedCell.reason}
+            </p>
+          )}
           {partialCell && (
             <p role="status" className="rounded-[var(--radius)] bg-[var(--color-surface-2)] px-3 py-2 text-xs text-[var(--color-text-muted)]">
               Esta semana ya tiene {partialCell.executed} de {partialCell.planned} aprobadas. Lo que registres se suma como complemento y queda en revisión; lo aprobado no cambia.
@@ -200,15 +216,15 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
                 value={selectedMonth}
                 onValueChange={(value) => {
                   setSelectedMonth(value)
-                  const allowedWeeks = weeksForMonth(Number(value))
-                  if (!allowedWeeks.includes(Number(selectedWeek))) setSelectedWeek(String(allowedWeeks[0]))
+                  const monthWeeks = weeksForMonth(Number(value))
+                  if (!monthWeeks.includes(Number(selectedWeek))) setSelectedWeek(String(monthWeeks[0]))
                 }}
               >
                 <SelectTrigger
                   id="exec-month"
                   className="h-9 text-sm"
-                  error={!!state?.fieldErrors?.month}
-                  aria-invalid={!!state?.fieldErrors?.month}
+                  error={!!state.fieldErrors?.month}
+                  aria-invalid={!!state.fieldErrors?.month}
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -224,8 +240,8 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
                 <SelectTrigger
                   id="exec-week"
                   className="h-9 text-sm"
-                  error={!!state?.fieldErrors?.week}
-                  aria-invalid={!!state?.fieldErrors?.week}
+                  error={!!state.fieldErrors?.week}
+                  aria-invalid={!!state.fieldErrors?.week}
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -245,12 +261,19 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
                 max="100000"
                 step="0.25"
                 defaultValue="1"
+                onChange={(event) => setIsZero(event.target.value !== "" && Number(event.target.value) === 0)}
                 aria-label="Cantidad"
                 className="h-9 rounded-md border border-[var(--color-border-control)] bg-[var(--color-surface)] px-2 text-sm text-[var(--color-text)]"
-                aria-invalid={!!state?.fieldErrors?.executedQuantity}
+                aria-invalid={!!state.fieldErrors?.executedQuantity}
               />
             </Field>
           </div>
+
+          {isZero && (
+            <p role="status" className="rounded-md bg-[var(--color-warning-tint)] px-3 py-2 text-xs text-[var(--color-warning-ink)]">
+              Con 0 no suma cumplimiento. Si no se hizo, declárala como desvío en vez de registrarla.
+            </p>
+          )}
 
           {evidenceRequirement && (
             <p className="rounded-md bg-[var(--color-surface-2)] px-3 py-2 text-xs text-[var(--color-text-muted)]">
@@ -333,7 +356,7 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
             </div>
           )}
 
-          {state && !state.ok && state.message && (
+          {!state.ok && state.message && (
             <p className="text-xs text-[var(--color-danger)]" role="alert">
               {state.message}
             </p>

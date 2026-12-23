@@ -25,6 +25,8 @@ import {
 } from "@/lib/services/prevention-pdtp"
 import type { ActionState } from "@/lib/validation/prevention"
 import { adoptLatestCatalogRevision } from "@/lib/services/pdtp/catalog-activities"
+import { getPdtpActivityDestinationConnectorKey } from "@/lib/services/pdtp/activities"
+import { pdtpLinkActorFromSession } from "@/lib/services/pdtp/instrument-links"
 import {
   addCatalogActivityToProgram,
   createPublishedCatalogActivityAndAddToProgram,
@@ -118,11 +120,25 @@ export async function updatePdtpActivityAction(input: unknown): Promise<ActionSt
   const session = guard.session
   try {
     const parsed = pdtpActivityUpdateSchema.parse(input)
-    assertExecutionConfigurationPermission(session, parsed.executionConfig, parsed.scheduleDefinition)
+    // Corregir el texto publica una revisión del catálogo corporativo.
+    if (parsed.text && !can(session, "admin:pdtp_catalog")) {
+      return { ok: false, message: "No tienes permiso para corregir el texto de la actividad. Pídelo a quien administra el catálogo." }
+    }
+    // Cambiar cómo se acredita sin tocar el destino también es configurar ese
+    // submódulo: se exige el permiso del destino que la actividad ya tiene.
+    const destinationConnectorKey = parsed.executionConfig?.destinationConnectorKey
+      ?? (parsed.accreditation ? await getPdtpActivityDestinationConnectorKey(parsed.activityId) : null)
+    assertExecutionConfigurationPermission(
+      session,
+      destinationConnectorKey ? { destinationConnectorKey } : undefined,
+      parsed.scheduleDefinition,
+    )
     const updated = await updatePdtpActivity(parsed, session.user.id)
     revalidatePath(REVALIDATE)
     revalidatePath(`${REVALIDATE}/${updated.programId}`)
     revalidatePath(`${REVALIDATE}/${updated.programId}/editar`)
+    revalidatePath(`${REVALIDATE}/${updated.programId}/habilitacion`)
+    if (parsed.text) revalidatePath("/admin/pdtp-catalogos")
     return { ok: true }
   } catch (e) {
     return fail(e)
@@ -170,12 +186,16 @@ export async function savePdtpProgramActivityAction(input: unknown): Promise<Act
       triggerType: parsed.scheduleMode === "triggered" ? parsed.triggerType ?? "evento_operacional" : null,
       triggerDescription: parsed.scheduleMode === "triggered" ? parsed.triggerDescription : null,
       evidenceRequirement: parsed.evidenceRequirement,
-      indicatorMode: parsed.scheduleMode === "scheduled" ? "planned_vs_completed" as const : "closed_on_time" as const,
-      targetValue: 100,
-      targetUnit: "%",
+      // Cómo se acredita y cómo se mide lo elige la persona; sin ellos el
+      // servicio aplica los valores históricos del creador. El servidor ya no
+      // fija modo, meta ni unidad por su cuenta.
+      accreditation: parsed.accreditation,
+      measurement: parsed.measurement,
       notes: parsed.notes,
     }
-    const actor = { userId: session.user.id, userEmail: session.user.email ?? undefined }
+    // El alcance viaja para el vínculo inicial: una faena fuera de tu alcance, o
+    // «todas las faenas» sin alcance global, se rechaza dentro de la transacción.
+    const actor = pdtpLinkActorFromSession(session)
     const result = parsed.source.kind === "new"
       ? await createPublishedCatalogActivityAndAddToProgram({
         programId: parsed.programId,
@@ -191,6 +211,7 @@ export async function savePdtpProgramActivityAction(input: unknown): Promise<Act
     revalidatePath(REVALIDATE)
     revalidatePath(`${REVALIDATE}/${parsed.programId}`)
     revalidatePath(`${REVALIDATE}/${parsed.programId}/editar`)
+    revalidatePath(`${REVALIDATE}/${parsed.programId}/habilitacion`)
     revalidatePath("/admin/pdtp-catalogos")
     return { ok: true, data: result }
   } catch (error) {

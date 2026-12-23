@@ -205,7 +205,7 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
     <div>
       <h3 className="mb-2 text-h3 text-[var(--color-text)]">Migrar un programa desde Excel</h3>
       <p className="mb-3 max-w-2xl text-xs leading-5 text-[var(--color-text-muted)]">
-        El archivo se analiza primero y no cambia el programa hasta que confirmes el preview. El adaptador traduce su contenido al modelo general; no convierte la planilla en la interfaz de trabajo.
+        Primero revisamos el archivo y te mostramos qué cambiaría. El programa no cambia hasta que lo confirmes.
       </p>
       {!preview ? (
         <form ref={formRef} onSubmit={handleStage} className="max-w-md space-y-3">
@@ -218,7 +218,7 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
         <Card className="space-y-4 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-semibold text-[var(--color-text)]">Preview listo: {preview.source.fileName}</p>
+              <p className="text-sm font-semibold text-[var(--color-text)]">Archivo revisado: {preview.source.fileName}</p>
               <p className="mt-1 font-mono text-2xs text-[var(--color-text-subtle)]">SHA-256 {preview.source.checksumSha256.slice(0, 16)}…</p>
             </div>
             <MetaBadge meta={{ label: "Sin aplicar", variant: "info" }} />
@@ -257,7 +257,7 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
             </div>
             {preview.calendarChanges.length > 0 && (
               <details className="sm:col-span-2">
-                <summary className="cursor-pointer font-medium text-[var(--color-text)]">Ver {countOf(preview.calendarChanges.length, "actividad con cambio de calendario", "actividades con cambio de calendario")}</summary>
+                <summary className="cursor-pointer py-1 pointer-coarse:py-3.5 font-medium text-[var(--color-text)]">Ver {countOf(preview.calendarChanges.length, "actividad con cambio de calendario", "actividades con cambio de calendario")}</summary>
                 <ul className="mt-2 max-h-36 overflow-y-auto space-y-1 text-[var(--color-text-subtle)]">
                   {preview.calendarChanges.map((change) => <li key={change.activityNumber}>Actividad {change.activityNumber}: +{change.added} · ~{change.updated} · −{change.removed}</li>)}
                 </ul>
@@ -315,7 +315,7 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
           )}
           {confirmCancel && (
             <div className="rounded-lg border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3">
-              <Field label="Motivo para cancelar el preview" htmlFor="pdtp-import-cancel-reason" helper="El lote quedará en el historial; el programa seguirá intacto.">
+              <Field label="Motivo para descartar el archivo" htmlFor="pdtp-import-cancel-reason" helper="Escribe al menos 10 caracteres. Queda en el historial y el programa no cambia.">
                 <Textarea id="pdtp-import-cancel-reason" value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} rows={2} placeholder="Ej.: el archivo no corresponde a la versión vigente" />
               </Field>
             </div>
@@ -324,13 +324,13 @@ export function ImportExcelSection({ programId, visibleWorksites, catalogActivit
             {confirmCancel ? (
               <>
                 <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => { setConfirmCancel(false); setCancelReason("") }}>Volver</Button>
-                <Button type="button" variant="destructive" size="sm" disabled={pending || cancelReason.trim().length < 10} onClick={handleCancel}>{pending ? "Cancelando..." : "Confirmar cancelación"}</Button>
+                <Button type="button" variant="destructive" size="sm" disabled={pending || cancelReason.trim().length < 10} onClick={handleCancel}>{pending ? "Descartando..." : "Confirmar descarte"}</Button>
               </>
             ) : (
-              <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => { setConfirmCancel(true); setState(null) }}>Cancelar preview</Button>
+              <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => { setConfirmCancel(true); setState(null) }}>Descartar archivo</Button>
             )}
             <Button type="button" size="sm" disabled={pending || preview.blockingErrors.length > 0 || pendingCandidates.length > 0 || (preview.counts.executedCells > 0 && (!worksiteId || !acceptMissingEvidence || acceptanceReason.trim().length < 10))} onClick={handleApply}>
-              {pending ? "Aplicando..." : preview.revision ? "Cargar en la revisión" : "Aplicar lote"}
+              {pending ? "Aplicando..." : preview.revision ? "Cargar en la revisión" : "Aplicar cambios"}
             </Button>
           </div>
         </Card>

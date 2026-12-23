@@ -36,6 +36,28 @@ describe("PdtpExecutionForm", () => {
     expect(screen.getByText(/ya tiene 1 de 3 aprobadas/)).toBeTruthy()
   })
 
+  it("en una semana rechazada dice el motivo; en otra no", () => {
+    const rejectedCells = [{ month: 3, week: 1, reason: "La foto no muestra la fecha" }]
+    const { unmount } = render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} defaultMonth={3} defaultWeek={1} rejectedCells={rejectedCells} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.getByText("Esta semana se rechazó. Motivo: La foto no muestra la fecha")).toBeTruthy()
+    unmount()
+    cleanup()
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} defaultMonth={3} defaultWeek={2} rejectedCells={rejectedCells} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.queryByText(/se rechazó/)).toBeNull()
+  })
+
+  it("de una actividad retirada sólo ofrece las semanas anteriores al retiro, y abre en la última (F125)", async () => {
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} defaultMonth={9} defaultWeek={4} retiredFrom="2025-03-15" />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.getByLabelText("Mes")).toHaveTextContent(/^Mar/)
+    expect(screen.getByLabelText("Semana")).toHaveTextContent("2")
+    const options = (name: string) => [...document.querySelectorAll<HTMLOptionElement>(`select[name="${name}"] option`)].map((option) => option.value).filter(Boolean)
+    expect(options("month")).toEqual(["1", "2", "3"])
+    expect(options("week")).toEqual(["1", "2"])
+  })
+
   it("vincula la subida de evidencia con la actividad que se está acreditando", async () => {
     render(<PdtpExecutionForm activityId="activity-constancia" worksiteId="ws-1" year={2026} />)
 
@@ -98,6 +120,16 @@ describe("PdtpExecutionForm", () => {
     expect((screen.getByLabelText("Cantidad") as HTMLInputElement).max).toBe("100000")
   })
 
+  it("con cantidad 0 dice que no suma cumplimiento y ofrece el desvío; con otra no", () => {
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2026} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.queryByText(/Con 0 no suma cumplimiento/)).toBeNull()
+    fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "0" } })
+    expect(screen.getByText(/Con 0 no suma cumplimiento/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "2" } })
+    expect(screen.queryByText(/Con 0 no suma cumplimiento/)).toBeNull()
+  })
+
   it("en una actividad sin fuente automática no muestra el aviso de fuente única", () => {
     render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2026} mechanism="constancia" />)
     fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
@@ -110,6 +142,38 @@ describe("PdtpExecutionForm", () => {
     const dialog = screen.getByRole("dialog")
     expect(within(dialog).getByRole("heading", { name: /N°42/ })).toBeTruthy()
     expect(within(dialog).getByText("Inspección de extintores")).toBeTruthy()
+  })
+
+  it("si el servidor rechaza, lo escrito sigue puesto y el reintento registra lo mismo (F133)", async () => {
+    mockMarkPdtpExecutionFormAction.mockResolvedValueOnce({ ok: false, message: "El mes está cerrado para esta faena." } as never)
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} defaultMonth={3} defaultWeek={2} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "7" } })
+    fireEvent.change(screen.getByLabelText("Observación"), { target: { value: "Acta en la carpeta 3" } })
+    const file = new File(["%PDF-1.4"], "acta.pdf", { type: "application/pdf" })
+    fireEvent.change(screen.getByLabelText("Evidencia (foto o PDF)"), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole("button", { name: "Guardar ejecución" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/está cerrado/)
+    expect(screen.getByLabelText("Cantidad")).toHaveValue(7)
+    expect(screen.getByLabelText("Observación")).toHaveValue("Acta en la carpeta 3")
+
+    fireEvent.click(screen.getByRole("button", { name: "Guardar ejecución" }))
+    await waitFor(() => expect(mockMarkPdtpExecutionFormAction).toHaveBeenCalledTimes(2))
+    const [first, retry] = mockMarkPdtpExecutionFormAction.mock.calls.map((call) => Object.fromEntries((call as unknown as [FormData])[0]))
+    expect(retry).toEqual(first)
+    expect(retry).toMatchObject({ month: "3", week: "2", executedQuantity: "7", evidenceText: "Acta en la carpeta 3", evidenceUrl: "storage/pdtp-evidence/acta.pdf" })
+  })
+
+  it("sin señal avisa y conserva lo escrito, en vez de tumbar la página (F133)", async () => {
+    mockMarkPdtpExecutionFormAction.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "7" } })
+    fireEvent.click(screen.getByRole("button", { name: "Guardar ejecución" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Sin conexión/)
+    expect(screen.getByLabelText("Cantidad")).toHaveValue(7)
   })
 
   it("rechaza en el cliente un archivo sobre 25 MB sin intentar subirlo (PREV-I09)", async () => {

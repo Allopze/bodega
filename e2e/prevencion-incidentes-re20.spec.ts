@@ -449,6 +449,22 @@ test.describe.serial("RE-20 — accidente con tiempo perdido, de punta a punta",
     await expect(page.getByRole("button", { name: "Terminar el informe preliminar", exact: true })).toBeEnabled()
     await expect(textoVisible(page, /Faltan \d+ datos: toca «Terminar»/)).toBeVisible()
 
+    // F128: el campo que falta está en un bloque plegado que se abre animado. El salto tiene que dejar
+    // el cursor puesto ahí y el campo a la vista, no sólo abrir el bloque.
+    await page.getByRole("button", { name: /^Ver todo \(\d+\)$/ }).filter({ visible: true }).click()
+    await expect(campo(page, "re20-preliminar-injuryElement")).toBeHidden()
+    await page.getByRole("listitem").getByRole("button", { name: "Elemento que provocó la lesión", exact: true }).filter({ visible: true }).click()
+    await expect(campo(page, "re20-preliminar-injuryElement")).toBeFocused()
+    await expect(campo(page, "re20-preliminar-injuryElement")).toBeInViewport({ ratio: 1 })
+    await page.getByRole("button", { name: "Ocultar lista", exact: true }).filter({ visible: true }).click()
+    // «Terminar» abre los incompletos por su cuenta y lleva al primero, aunque lo hayan plegado. Jefatura,
+    // fecha, potencial y relato ya vienen del reporte: lo primero que falta es la parte del cuerpo.
+    await page.locator("summary").filter({ hasText: /^Lesión/ }).click()
+    await expect(campo(page, "re20-preliminar-bodyZone")).toBeHidden()
+    await page.getByRole("button", { name: "Terminar el informe preliminar", exact: true }).click()
+    await expect(campo(page, "re20-preliminar-bodyZone")).toBeFocused()
+    await expect(campo(page, "re20-preliminar-bodyZone")).toBeInViewport({ ratio: 1 })
+
     // Los bloques abiertos «porque falta su dato» siguen abiertos mientras se escribe en ellos.
     await abrirBloque(page, /^Datos del informe/)
     await campo(page, "re20-preliminar-managerName").fill("Jefe de Terreno E2E")

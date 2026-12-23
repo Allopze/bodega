@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { pdtpActivities, pdtpActivitySchedule, pdtpPrograms } from "@/db/schema"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState } from "./helpers"
 import { PdtpScheduleConflictError, writePdtpActivitySchedule } from "./activities"
+import { hasPdtpOwnCalendar } from "./schedule-definition"
 import {
   derivePdtpScheduleSource,
   deriveScheduleHorizon,
@@ -16,6 +17,7 @@ import { countOf, pluralize } from "@/lib/utils"
 export type PdtpScheduleBatchSkipReason =
   | "manual_schedule_would_be_replaced"
   | "not_scheduled_mode"
+  | "has_own_calendar"
   | "retired"
   | "preset_produced_no_cells"
 
@@ -150,6 +152,12 @@ export async function applyPdtpSchedulePresetToActivities(
         continue
       }
 
+      // Sus fechas salen de la definición: celdas encima se sumarían a ellas.
+      if (hasPdtpOwnCalendar(activity.scheduleDefinition)) {
+        skippedConflicts.push({ activityId, n: activity.n, reason: "has_own_calendar" })
+        continue
+      }
+
       const currentScheduleMode = activity.scheduleMode as PdtpScheduleMode
       const currentRecurrenceRule = activity.recurrenceRule as PdtpRecurrenceRule | null
 
@@ -238,7 +246,7 @@ export async function applyPdtpSchedulePresetToActivities(
       const knownConflicts = skippedConflicts.filter((skip) =>
         skip.reason === "manual_schedule_would_be_replaced" || skip.reason === "preset_produced_no_cells").length
       const notEligible = skippedConflicts.length - knownConflicts
-      const note = `Preset "${input.preset}" (${input.mode === "fill_empty" ? "solo vacías" : "reemplazo"}) aplicado a ${countOf(applied.length, "actividad", "actividades")}; ${knownConflicts} en conflicto conocido; ${notEligible} no ${pluralize(notEligible, "elegible", "elegibles")} (retirada o modo no planificable).`
+      const note = `Preset "${input.preset}" (${input.mode === "fill_empty" ? "solo vacías" : "reemplazo"}) aplicado a ${countOf(applied.length, "actividad", "actividades")}; ${knownConflicts} en conflicto conocido; ${notEligible} no ${pluralize(notEligible, "elegible", "elegibles")} (retirada, modo no planificable o con calendario propio).`
       await addPdtpChangeLogEntry(
         input.programId,
         program.version,

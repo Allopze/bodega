@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { ShellHeaderProvider } from "@/components/layout/header-context"
 import { CatalogTabs, type PdtpTab } from "./catalog-tabs"
 
@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({
 // Las server actions no se pueden importar en jsdom; la vista sólo las pasa como `action`.
 vi.mock("./actions", () => ({
   publishPdtpCatalogActivityAction: vi.fn(),
-  retirePdtpCatalogActivityAction: vi.fn(),
+  retirePdtpCatalogActivityAction: vi.fn(async () => ({ ok: true, message: "Actividad retirada" })),
   togglePdtpResponsibleActiveAction: vi.fn(),
   togglePdtpSheetActiveAction: vi.fn(),
 }))
@@ -49,8 +49,9 @@ function renderTabs(tab: PdtpTab, extra: { withRoles?: boolean } = {}) {
         roleLabels={extra.withRoles ? ROLE_LABELS : undefined}
         responsibles={extra.withRoles ? RESPONSIBLES : [RESPONSIBLES[0]!]}
         sheets={[
-          { id: "s1", code: "HJ-01", programId: "pdtp_general", label: "Capacitación", area: "Personas", defaultScopeRoles: extra.withRoles ? ["jefa_chome", "rol_personalizado"] : [], isActive: true },
+          { id: "s1", code: "HJ-01", programId: "pdtp_general", label: "Capacitación", area: "Personas", defaultScopeRoles: extra.withRoles ? ["jefa_chome", "rol_personalizado"] : [], isActive: true, locked: true },
           { id: "s2", code: "HJ-02", programId: "", label: "Plantilla", area: "General", defaultScopeRoles: [], isActive: true },
+          { id: "s3", code: "HJ-01", programId: "pdtp-draft-e2e", label: "Capacitación", area: "Personas", defaultScopeRoles: [], isActive: true },
         ]}
         programs={PROGRAMS}
         draftPrograms={[PROGRAMS[1]!]}
@@ -111,5 +112,47 @@ describe("CatalogTabs", () => {
     expect(within(panel).getAllByText("Jefatura").length).toBeGreaterThan(0)
     expect(within(panel).queryByText("jefa_chome")).toBeNull()
     expect(within(panel).getAllByText("rol_personalizado").length).toBeGreaterThan(0)
+  })
+
+  it("los tipos que escribe la carga inicial salen en español", () => {
+    render(
+      <ShellHeaderProvider>
+        <CatalogTabs
+          tab="responsibles" onTabChange={() => {}} activities={[]} roleOptions={[]} sheets={[]} programs={[]} draftPrograms={[]} canManagePrograms
+          responsibles={[
+            { slug: "a", displayName: "A", roleName: "", kind: "rbac_role", notes: "", isActive: true },
+            { slug: "b", displayName: "B", roleName: "", kind: "worker_group", notes: "", isActive: true },
+          ]}
+        />
+      </ShellHeaderProvider>,
+    )
+    expect(screen.getAllByText("Rol del sistema").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Grupo de personas").length).toBeGreaterThan(0)
+    expect(screen.queryByText("rbac_role")).toBeNull()
+    expect(screen.queryByText("worker_group")).toBeNull()
+  })
+
+  it("la hoja de un programa congelado no ofrece acciones y dice por qué", () => {
+    renderTabs("sheets")
+    expect(screen.queryByRole("button", { name: /Acciones de hoja Capacitación, programa 2026/ })).toBeNull()
+    expect(screen.getByText(/Sólo se cambian las plantillas y las hojas de programas en borrador/)).toBeInTheDocument()
+  })
+
+  it("el botón de cada hoja dice de qué programa es, y la columna muestra el año", () => {
+    renderTabs("sheets")
+    expect(screen.getAllByRole("button", { name: "Acciones de hoja Capacitación, programa 2027 v1" }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole("button", { name: "Acciones de hoja Plantilla, plantilla global" }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText("PDTP 2027 · v1").length).toBeGreaterThan(0)
+  })
+
+  it("al retirar una actividad el foco queda en su fila, no en la página", async () => {
+    renderTabs("activities")
+    fireEvent.keyDown(screen.getAllByRole("button", { name: "Acciones de actividad Inducción de ingreso" })[0]!, { key: "Enter" })
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Retirar" }))
+    const dialog = await screen.findByRole("dialog")
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Ya no se usa en faena" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retirar actividad" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("Ver guía e historial"))
   })
 })

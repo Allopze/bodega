@@ -14,8 +14,12 @@ const getPdtpScheduledInstanceStartContext = vi.hoisted(() => vi.fn())
 const reviewPdtpScheduledInstanceOutcome = vi.hoisted(() => vi.fn())
 const withdrawPdtpScheduledInstanceOutcomeRequest = vi.hoisted(() => vi.fn())
 const guardPermission = vi.hoisted(() => vi.fn())
+const guardAnyPermission = vi.hoisted(() => vi.fn())
+const getPdtpScheduledInstanceWorksiteId = vi.hoisted(() => vi.fn())
+const listPdtpScheduledOutcomeDates = vi.hoisted(() => vi.fn())
 
-vi.mock("@/lib/auth/can", () => ({ guardAuth, guardPermission }))
+vi.mock("@/lib/auth/can", () => ({ guardAuth, guardPermission, guardAnyPermission }))
+vi.mock("@/lib/services/pdtp/scheduled-outcome-options", () => ({ getPdtpScheduledInstanceWorksiteId, listPdtpScheduledOutcomeDates }))
 vi.mock("@/lib/auth/scope", () => ({ resolveWorksiteScope }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
 vi.mock("@/lib/services/pdtp/scheduled-execution", () => ({
@@ -29,6 +33,7 @@ vi.mock("@/lib/services/pdtp/scheduled-outcome-review", () => ({
 }))
 
 import {
+  listPdtpScheduledOutcomeDatesAction,
   recordPdtpScheduledInstanceOutcomeAction,
   reviewPdtpScheduledInstanceOutcomeAction,
   withdrawPdtpScheduledInstanceOutcomeAction,
@@ -87,10 +92,9 @@ describe("'no aplica' y cancelación de una ocurrencia en revisión (PREV-C07, 0
     guardAuth.mockResolvedValue({ session, error: null })
     guardPermission.mockResolvedValue({ session: { user: { id: "revisor", permissions: ["prevention:pdtp:approve"] } }, error: null })
     resolveWorksiteScope.mockReturnValue({ mode: "some", ids: ["ws-1"] })
-    getPdtpScheduledInstanceStartContext.mockResolvedValue({
-      instance: { id: "inst-1", worksiteId: "ws-1", programId: "prog-1" },
-      connector: { key: "inspections", executePermission: "prevention:inspections:execute" },
-    })
+    // Sin formulario de destino el contexto de inicio no existe: pedirlo no depende de él.
+    getPdtpScheduledInstanceStartContext.mockResolvedValue(null)
+    getPdtpScheduledInstanceWorksiteId.mockResolvedValue("ws-1")
   })
 
   it("al pedir 'no aplica' avisa que queda en revisión", async () => {
@@ -98,6 +102,35 @@ describe("'no aplica' y cancelación de una ocurrencia en revisión (PREV-C07, 0
     const result = await recordPdtpScheduledInstanceOutcomeAction({ instanceId: "inst-1", action: "not_applicable", reason: "La faena estuvo detenida" })
     expect(result).toMatchObject({ ok: true, data: { instanceId: "inst-1", status: "pending", outcomeRequestId: "req-1", pendingReview: true } })
     expect(result.message).toMatch(/revisión/)
+  })
+
+  it("cada resultado exige su permiso y el alcance de la faena", async () => {
+    recordPdtpScheduledInstanceOutcome.mockResolvedValue({ id: "inst-1", programId: "prog-1", status: "pending", outcomeRequestId: "req-1" })
+    const ask = (action: string) => recordPdtpScheduledInstanceOutcomeAction({ instanceId: "inst-1", action, reason: "La faena estuvo detenida" })
+    guardAuth.mockResolvedValue({ session: { user: { id: "u", permissions: ["prevention:pdtp:override:manage"] } }, error: null })
+    expect((await ask("not_applicable")).ok).toBe(true)
+    expect(await ask("cancel")).toMatchObject({ ok: false, message: expect.stringMatching(/permiso/) })
+    guardAuth.mockResolvedValue({ session: { user: { id: "u", permissions: ["prevention:pdtp:obligation:cancel"] } }, error: null })
+    expect((await ask("cancel")).ok).toBe(true)
+    expect(recordPdtpScheduledInstanceOutcome).toHaveBeenCalledTimes(2)
+
+    getPdtpScheduledInstanceWorksiteId.mockResolvedValue("ws-ajena")
+    expect((await ask("cancel")).ok).toBe(false)
+    getPdtpScheduledInstanceWorksiteId.mockResolvedValue(null)
+    expect(await ask("cancel")).toMatchObject({ ok: false, message: "Instancia programada no encontrada." })
+    expect(recordPdtpScheduledInstanceOutcome).toHaveBeenCalledTimes(2)
+  })
+
+  it("las fechas se listan con cualquiera de los dos permisos y dentro del alcance", async () => {
+    guardAnyPermission.mockResolvedValue({ session, error: null })
+    listPdtpScheduledOutcomeDates.mockResolvedValue([{ instanceId: "inst-1", scheduledFor: "2026-06-15", isFuture: false }])
+    expect(await listPdtpScheduledOutcomeDatesAction("act-1", "ws-1")).toMatchObject({ ok: true, dates: [{ instanceId: "inst-1" }] })
+    expect(guardAnyPermission).toHaveBeenCalledWith(["prevention:pdtp:override:manage", "prevention:pdtp:obligation:cancel"])
+    expect(listPdtpScheduledOutcomeDates).toHaveBeenCalledWith({ activityId: "act-1", worksiteId: "ws-1" }, ["ws-1"])
+
+    guardAnyPermission.mockResolvedValue({ session: null, error: { ok: false, message: "Sin permiso" } })
+    expect(await listPdtpScheduledOutcomeDatesAction("act-1", "ws-1")).toEqual({ ok: false, message: "Sin permiso" })
+    expect(listPdtpScheduledOutcomeDates).toHaveBeenCalledTimes(1)
   })
 
   it("revisar exige prevention:pdtp:approve y pasa el alcance del revisor", async () => {

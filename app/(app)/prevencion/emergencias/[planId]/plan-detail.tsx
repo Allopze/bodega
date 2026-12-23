@@ -55,6 +55,7 @@ import { Field } from "@/components/ui/field"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { todayInChile, toLocalInputValue } from "@/lib/utils"
 import { PdtpActivityPicker, type PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
+import { ProgramaPreventivoSection } from "@/components/prevention/pdtp-links/programa-preventivo-section"
 import { OperationMessage } from "@/components/prevention/operation-message"
 
 interface PlanInfo {
@@ -133,11 +134,11 @@ export function PlanDetail({
     // RIE-13: quién aprobó, cuándo y qué versión es.
     { label: "Aprobación", value: plan.approvedAt ? `${plan.approverName ?? "Aprobado"} · ${formatDate(plan.approvedAt)}` : "Sin aprobar" },
     { label: "Versión", value: `Versión ${plan.version}` },
-    // Sin actividades declaradas, completar un simulacro no acredita nada en el
-    // programa anual: el conector es un no-op (EMERGENCIAS-05).
+    // Sólo el vínculo general de catálogo: lo que el plan acredita en cada programa, por actividad
+    // y faena, está en «Programa preventivo» más abajo y no cabe en una línea.
     {
-      label: "Acreditación PDTP",
-      value: catalogActivityIds.length > 0 ? `${catalogActivityIds.length} actividad(es) de catálogo` : plan.pdtpActivityNumbers.length > 0 ? `N° ${plan.pdtpActivityNumbers.join(", ")} (histórico)` : "No acredita",
+      label: "Acreditación general",
+      value: catalogActivityIds.length > 0 ? `${catalogActivityIds.length} actividad(es) de catálogo` : plan.pdtpActivityNumbers.length > 0 ? `N° ${plan.pdtpActivityNumbers.join(", ")} (histórico)` : "Ninguna",
     },
   ]
   return (
@@ -175,15 +176,24 @@ export function PlanDetail({
           {canApproveThis && (
             <ApprovePlanControl planId={plan.id} version={plan.version} ready={readiness.ready} missing={missingScenarios} />
           )}
-          {/* Disponible con el plan aprobado, no sólo en borrador: los simulacros
-              sólo existen sobre un plan aprobado, y el cableado al programa
-              anual no es contenido del documento congelado. */}
-          {canManage && <PdtpActivitiesDialog planId={plan.id} code={plan.code} version={plan.version} current={catalogActivityIds} options={catalogActivities} />}
           {canApprove && <ArchivePlanDialog planId={plan.id} code={plan.code} version={plan.version} />}
         </div>
       )}
       {/* FR-20: quién puede aprobar. Quien creó el plan no lo aprueba. */}
       {isDraft && approvalNote}
+
+      {/* Qué actividades del programa preventivo cuenta cada simulacro completado con acta. El
+          editor del vínculo general de catálogo (el diálogo de siempre) vive aquí. Disponible con
+          el plan aprobado, no sólo en borrador: los simulacros sólo existen sobre un plan
+          aprobado, y el cableado al programa anual no es contenido del documento congelado. */}
+      <ProgramaPreventivoSection
+        instrument={{ sourceType: "emergencia", sourceId: plan.id, eventType: "complete_drill" }}
+        instrumentLabel={`${plan.code} · ${worksiteName}`}
+        kindLabel="Plan de emergencia"
+        catalogEditor={canManage && plan.status !== "archived"
+          ? <PdtpActivitiesDialog planId={plan.id} code={plan.code} version={plan.version} current={catalogActivityIds} options={catalogActivities} />
+          : undefined}
+      />
 
       <MinimumScenariosCard coverage={minimumCoverage} justification={missingScenariosJustification} isDraft={isDraft} />
 
@@ -949,7 +959,7 @@ function PdtpActivitiesDialog({ planId, code, version, current, options }: {
   }
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setSelected(current) }}>
-      <DialogTrigger asChild><Button size="sm" variant="ghost">Acreditación PDTP</Button></DialogTrigger>
+      <DialogTrigger asChild><Button type="button" size="sm" variant="secondary">Editar acreditación general</Button></DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>

@@ -3053,6 +3053,13 @@
       "when": 1797891785858,
       "tag": "0435_fleet_toll_time_known",
       "breakpoints": true
+    },
+    {
+      "idx": 436,
+      "version": "7",
+      "when": 1797986839013,
+      "tag": "0436_pdtp_vinculacion_bidireccional",
+      "breakpoints": true
     }
   ]
 }

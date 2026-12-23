@@ -14,6 +14,9 @@ import { login } from "./helpers"
  *  - un "no aplica" y una cancelación pedidos por el jefe de terreno (el
  *    admin, que es quien corre la prueba, puede revisarlos);
  *  - un "no aplica" pedido por el propio admin: no lo revisa, lo retira.
+ *
+ * El segundo bloque parte de más atrás: la solicitud se hace desde la fila de la
+ * planilla (F131). Usa su propia hoja y la N°82, planificada con fechas propias.
  */
 
 const PROGRAM_ID = "pdtp-prog-e2e"
@@ -149,4 +152,109 @@ test.describe.serial("PDTP — revisión del 'no aplica' y la cancelación de oc
       expect(instance!.status).toBe("pending")
     } finally { await sql.end() }
   })
+})
+
+const SHEET_ID = "pdtp-sheet-fechas-e2e"
+const SHEET_CODE = "s-fechas-e2e"
+const DATED_ID = "pdtp-act-fechas-propias-e2e"
+const DATED_N = 82
+const DATED_NAME = "Revisión de grúas horquilla E2E (fechas propias)"
+const DATED_INSTANCES = [
+  { id: "pdtp-inst-fechas-e2e-jul", date: "2026-07-13", isoWeek: 29 },
+  { id: "pdtp-inst-fechas-e2e-dic", date: "2026-12-28", isoWeek: 53 },
+] as const
+const SHEET_URL = `/prevencion/pdtp/${PROGRAM_ID}?hoja=${SHEET_CODE}&faena=${WORKSITE_ID}`
+
+test.describe.serial("PDTP — pedir 'no aplica' o cancelar una fecha desde la planilla (F131)", () => {
+  test.beforeAll(async () => {
+    const sql = openDb()
+    try {
+      const stamp = new Date().toISOString()
+      const definition = { version: 1, kind: "recurring", startDate: "2026-07-13", endDate: "2026-12-31", every: 24, unit: "week", weekdays: [1] }
+      await sql`
+        insert into pdtp_sheets (id, code, program_id, label, area, default_scope_roles, is_active)
+        values (${SHEET_ID}, ${SHEET_CODE}, ${PROGRAM_ID}, 'Fechas propias E2E', 'SG-SST', '[]'::jsonb, true)
+        on conflict (id) do nothing
+      `
+      await sql`
+        insert into pdtp_activities (
+          id, program_id, n, display_order, status, activity, program, responsible_slugs, responsible_display,
+          schedule_mode, schedule_classification_status, schedule_definition, source_sheet_row, created_at, updated_at
+        ) values (
+          ${DATED_ID}, ${PROGRAM_ID}, ${DATED_N}, ${DATED_N}, 'active', ${DATED_NAME}, 'Programa E2E', '[]'::jsonb, 'Prevencionista',
+          'scheduled', 'confirmed', ${sql.json(definition)}, ${DATED_N}, ${stamp}, ${stamp}
+        ) on conflict (id) do nothing
+      `
+      await sql`
+        insert into pdtp_sheet_activities (id, sheet_id, sheet_code, activity_id, sheet_row, display_order)
+        values (${`${DATED_ID}-sheet`}, ${SHEET_ID}, ${SHEET_CODE}, ${DATED_ID}, 1, 1)
+        on conflict (id) do nothing
+      `
+      for (const instance of DATED_INSTANCES) {
+        await sql`
+          insert into pdtp_scheduled_instances (
+            id, program_id, activity_id, worksite_id, scheduled_for, iso_week_year, iso_week,
+            planned_quantity, status, idempotency_key, source_metadata_json, created_at, updated_at
+          ) values (
+            ${instance.id}, ${PROGRAM_ID}, ${DATED_ID}, ${WORKSITE_ID}, ${instance.date}, 2026, ${instance.isoWeek},
+            1, 'pending', ${`e2e:${instance.id}`}, '{}'::jsonb, ${stamp}, ${stamp}
+          ) on conflict (id) do nothing
+        `
+      }
+    } finally { await sql.end() }
+  })
+
+  test.afterAll(async () => {
+    const sql = openDb()
+    try {
+      await sql`delete from pdtp_scheduled_instances where activity_id = ${DATED_ID}`
+      await sql`delete from pdtp_change_log where program_id = ${PROGRAM_ID} and section = ${`scheduled_instance:${DATED_N}`}`
+      await sql`delete from pdtp_sheet_activities where activity_id = ${DATED_ID}`
+      await sql`delete from pdtp_activities where id = ${DATED_ID}`
+      await sql`delete from pdtp_sheets where id = ${SHEET_ID}`
+    } finally { await sql.end() }
+  })
+
+  const requests = [
+    { option: "No aplica", chip: "No aplica", outcome: "not_applicable", instance: DATED_INSTANCES[0], shown: "13-07-2026", reason: "La grúa estuvo en mantención externa todo ese mes (E2E)." },
+    { option: "Cancelar la fecha", chip: "Cancelación", outcome: "cancelled", instance: DATED_INSTANCES[1], shown: "28-12-2026", reason: "La faena termina antes de esa fecha (E2E)." },
+  ] as const
+
+  for (const request of requests) {
+    test(`«${request.option}» se pide desde la fila, queda en revisión y se puede retirar`, async ({ page }) => {
+      await login(page)
+      await page.goto(SHEET_URL)
+      const row = page.getByRole("row").filter({ hasText: DATED_NAME })
+      await row.getByRole("button", { name: new RegExp(`Declarar desvío en la actividad N°${DATED_N}`) }).click()
+      const dialog = page.getByRole("dialog", { name: /Declarar desvío/ })
+      await dialog.getByLabel(request.option, { exact: true }).check()
+      // La fecha se ofrece por su día, no por la semana de la grilla.
+      await expect(dialog.getByLabel("Semana", { exact: true })).toHaveCount(0)
+      await dialog.getByRole("combobox", { name: "Fecha" }).click()
+      await page.getByRole("option", { name: request.shown }).click()
+      await dialog.getByLabel("Motivo", { exact: true }).fill(request.reason)
+      await dialog.getByRole("button", { name: "Enviar a revisión" }).click()
+      await expect(dialog).not.toBeVisible()
+
+      const pending = row.getByRole("listitem").filter({ hasText: request.reason })
+      await expect(pending.getByText(request.chip, { exact: true })).toBeVisible()
+      await expect(pending.getByText("En revisión")).toBeVisible()
+
+      const sql = openDb()
+      try {
+        const [saved] = await sql`select outcome, status, requested_by_user_id from pdtp_scheduled_instance_outcome_requests where instance_id = ${request.instance.id}`
+        expect(saved).toMatchObject({ outcome: request.outcome, status: "pending_review", requested_by_user_id: ADMIN_ID })
+        // Pedirlo no cambia lo exigido: la fecha sigue pendiente hasta que otra persona apruebe.
+        const [instance] = await sql`select status from pdtp_scheduled_instances where id = ${request.instance.id}`
+        expect(instance!.status).toBe("pending")
+
+        await pending.getByRole("button", { name: `Retirar la solicitud del ${request.shown}` }).click()
+        await page.getByRole("dialog").getByRole("button", { name: "Retirar solicitud" }).click()
+        await expect(page.locator("[data-sonner-toast]").getByText("Solicitud retirada.")).toBeVisible()
+        await expect(row.getByRole("listitem").filter({ hasText: request.reason })).toHaveCount(0)
+        const [withdrawn] = await sql`select status from pdtp_scheduled_instance_outcome_requests where instance_id = ${request.instance.id}`
+        expect(withdrawn!.status).toBe("withdrawn")
+      } finally { await sql.end() }
+    })
+  }
 })

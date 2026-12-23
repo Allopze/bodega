@@ -48,7 +48,7 @@
  */
 
 import { createHash } from "node:crypto"
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 import { db, type DB, type Tx } from "@/db"
 import {
   pdtpActivities,
@@ -64,6 +64,7 @@ import {
 import { recordAudit } from "@/lib/audit"
 import { getActiveExpert } from "@/lib/services/prevention-experts"
 import { closePdtpPeriodSchema, reopenPdtpPeriodSchema } from "@/lib/validation/prevention"
+import { MONTH_NAMES } from "@/lib/utils"
 import {
   addPdtpChangeLogEntry,
   assertWorksiteAccess,
@@ -161,7 +162,7 @@ function canonicalJson(value: unknown): string {
  * Excel del cierre: lo que se excluye es su participación en la comparación,
  * no su presencia en la foto.
  */
-function digestOf(snapshot: PdtpPeriodClosureSnapshot): string {
+export function pdtpClosureSnapshotDigest(snapshot: PdtpPeriodClosureSnapshot): string {
   // `integral` tampoco entra: es una cifra corrida del año (su eje de
   // ejecución es el anual y sus ejes de verificación y cierre miran todas las
   // acciones abiertas), así que cambia con el trabajo de meses posteriores.
@@ -169,14 +170,22 @@ function digestOf(snapshot: PdtpPeriodClosureSnapshot): string {
   // PRG-17 / PRG-05: el reporte de gestión ganó `counts`, `retired` y
   // `objectiveId` después de que se firmaron los primeros cierres. No entran a
   // la huella: si entraran, todo cierre anterior aparecería «con cambios».
+  // `ownDateCells` del RE-36, por lo mismo: repite en la grilla lo que
+  // `isoCalendar` y los indicadores ya aportan a la huella.
+  // `peopleGoal` del reporte tampoco: cuenta las personas de todo el año, así
+  // que se mueve con el trabajo de meses posteriores, como `integral`.
   const { counts: _counts, ...reportWithoutCounts } = snapshot.managementReport
   const comparable = {
     ...snapshot,
-    re36: { ...snapshot.re36, changeControl: null },
+    re36: {
+      ...snapshot.re36,
+      changeControl: null,
+      sheets: snapshot.re36.sheets.map((sheet) => ({ ...sheet, rows: sheet.rows.map(({ ownDateCells: _ownDateCells, ...row }) => row) })),
+    },
     integral: null,
     managementReport: {
       ...reportWithoutCounts,
-      activities: snapshot.managementReport.activities.map(({ retired: _retired, objectiveId: _objectiveId, ...row }) => row),
+      activities: snapshot.managementReport.activities.map(({ retired: _retired, objectiveId: _objectiveId, peopleGoal: _peopleGoal, ...row }) => row),
     },
   }
   return createHash("sha256").update(canonicalJson(comparable)).digest("hex")
@@ -193,8 +202,19 @@ export type PdtpPeriodClosureObjective = {
   percent: number | null
 }
 
+/**
+ * La regla con que se midió la foto. En la 1 el reporte de gestión y los
+ * objetivos sólo leían la grilla de semanas; desde la 2 cuentan también las
+ * actividades con fecha o frecuencia propia.
+ *
+ * Una foto se recalcula siempre con su propia regla: la fórmula nueva rige los
+ * cierres nuevos y un mes ya firmado no aparece «con cambios» por ella.
+ */
+export type PdtpPeriodClosureSchemaVersion = 1 | 2
+const CURRENT_CLOSURE_SCHEMA_VERSION: PdtpPeriodClosureSchemaVersion = 2
+
 export type PdtpPeriodClosureSnapshot = {
-  schemaVersion: 1
+  schemaVersion: PdtpPeriodClosureSchemaVersion
   cutoff: { year: number; month: number; asOf: string }
   re36: PdtpRe36Document
   indicators: PdtpComplianceIndicators
@@ -216,8 +236,16 @@ export type PdtpPeriodClosureSnapshot = {
  * del RE-36 son subconjuntos **solapados** —la actividad 6 vive en "GENERAL" y
  * en la hoja de cargo—, y sumarlas sin deduplicar contaría dos veces lo mismo.
  * Sólo se acumulan los meses hasta el corte.
+ *
+ * Una actividad con fecha propia se mide por `ownDateCells`, las celdas que
+ * dibuja el RE-36; `countOwnDates: false` reproduce la regla de los cierres de
+ * `schemaVersion` 1, que sólo miraba `cells`.
  */
-export function objectivesFromRe36(document: PdtpRe36Document, cutoffMonth: number): PdtpPeriodClosureObjective[] {
+export function objectivesFromRe36(
+  document: PdtpRe36Document,
+  cutoffMonth: number,
+  { countOwnDates = true }: { countOwnDates?: boolean } = {},
+): PdtpPeriodClosureObjective[] {
   const seenActivityIds = new Set<string>()
   const totals = new Map<string, { code: string; name: string; planned: number; executed: number }>()
 
@@ -228,11 +256,12 @@ export function objectivesFromRe36(document: PdtpRe36Document, cutoffMonth: numb
       const code = row.objectiveCode ?? "sin-objetivo"
       const name = row.objectiveName ?? "Sin objetivo declarado"
       const entry = totals.get(code) ?? { code, name, planned: 0, executed: 0 }
+      const cells = countOwnDates ? row.ownDateCells ?? row.cells : row.cells
       for (let month = 1; month <= cutoffMonth; month++) {
         let monthPlanned = 0
         let monthExecuted = 0
         for (let week = 1; week <= 4; week++) {
-          const cell = row.cells[(month - 1) * 4 + (week - 1)]
+          const cell = cells[(month - 1) * 4 + (week - 1)]
           if (!cell) continue
           monthPlanned += cell.p ?? 0
           monthExecuted += cell.e ?? 0
@@ -267,8 +296,12 @@ export async function buildPdtpPeriodClosureSnapshot(input: {
   year: number
   month: number
   scope: WorksiteScope
+  /** Sólo al recalcular una foto ya guardada: la regla con que se firmó. */
+  schemaVersion?: PdtpPeriodClosureSchemaVersion
 }): Promise<PdtpPeriodClosureSnapshot> {
   assertWorksiteAccess(input.worksiteId, input.scope)
+  const schemaVersion = input.schemaVersion ?? CURRENT_CLOSURE_SCHEMA_VERSION
+  const countOwnDates = schemaVersion >= 2
 
   const [program] = await db.select({
     version: pdtpPrograms.version,
@@ -293,13 +326,14 @@ export async function buildPdtpPeriodClosureSnapshot(input: {
       worksiteId: input.worksiteId,
       scope: input.scope,
       filters: { monthFrom: 1, monthTo: input.month },
+      countOwnDates,
     }),
   ])
   if (!indicators) throw new Error("No se pudo calcular el indicador de cumplimiento del programa para esta faena.")
   if (!managementReport) throw new Error("No se pudo calcular el reporte de gestión del programa para esta faena.")
 
   return {
-    schemaVersion: 1,
+    schemaVersion,
     cutoff: { year: input.year, month: input.month, asOf },
     re36,
     // W1-N02: el indicador se congela al mes del corte. Sin recortarlo, lo
@@ -310,7 +344,7 @@ export async function buildPdtpPeriodClosureSnapshot(input: {
     integral,
     managementReport,
     deviations: re36.deviations,
-    objectives: objectivesFromRe36(re36, input.month),
+    objectives: objectivesFromRe36(re36, input.month, { countOwnDates }),
     programVersion: { version: program.version, contentDigest: program.contentDigest },
   }
 }
@@ -433,34 +467,38 @@ async function assertNoPendingSubmissions(client: DB | Tx, programId: string, wo
 }
 
 /**
- * PRG-12: cuántas ejecuciones esperan aprobación (de todos los meses) en las
- * faenas dadas. El cumplimiento formal sólo cuenta las aprobadas, así que este
- * número explica por qué el indicador puede marcar 0 % con trabajo cargado.
- */
-export async function countPdtpExecutionsAwaitingApproval(programId: string, worksiteIds: string[]): Promise<number> {
-  if (worksiteIds.length === 0) return 0
-  const [row] = await db.select({ pending: sql<number>`count(*)::int` })
-    .from(pdtpExecutions)
-    .innerJoin(pdtpActivities, eq(pdtpActivities.id, pdtpExecutions.activityId))
-    .where(and(
-      eq(pdtpActivities.programId, programId),
-      inArray(pdtpExecutions.worksiteId, worksiteIds),
-      eq(pdtpExecutions.status, "submitted"),
-    ))
-  return Number(row?.pending ?? 0)
-}
-
-/**
  * PRG-13: lo que impide cerrar el mes, para mostrarlo ANTES de pulsar «Cerrar
  * mes» (en la ficha y en el diálogo). Son los mismos conteos que hacen fallar
  * `closePdtpPeriod`; cada bloqueo trae la acción para resolverlo.
  */
 export type PdtpPeriodCloseBlocker = {
-  key: "submissions" | "deviations" | "not_started" | "not_ended" | "no_program_month"
+  key: "submissions" | "deviations" | "not_started" | "not_ended" | "no_program_month" | "already_closed"
   message: string
   /** Enlace a donde se resuelve, si lo hay. */
   href?: string
   actionLabel?: string
+  /** El destino es la bandeja de aprobaciones: quien cierra no siempre puede abrirla. */
+  hrefRequiresApproval?: boolean
+}
+
+/** Un mes cerrado no es algo que «falte resolver»: la ficha lo dice de otra forma. */
+export function isPdtpPeriodAlreadyClosed(blockers: readonly PdtpPeriodCloseBlocker[]): boolean {
+  return blockers.some((blocker) => blocker.key === "already_closed")
+}
+
+/** Volver a cerrar borra la firma, la entrega al CPHS y la distribución: antes hay que reabrir. */
+function alreadyClosedMessage(year: number, month: number): string {
+  const name = MONTH_NAMES[month - 1] ?? String(month)
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${year} ya está cerrado. Para corregirlo, reábrelo desde Cierres.`
+}
+
+function closureOfPeriod(programId: string, worksiteId: string, year: number, month: number) {
+  return and(
+    eq(pdtpPeriodClosures.programId, programId),
+    eq(pdtpPeriodClosures.worksiteId, worksiteId),
+    eq(pdtpPeriodClosures.year, year),
+    eq(pdtpPeriodClosures.month, month),
+  )
 }
 
 export async function getPdtpPeriodCloseBlockers(input: {
@@ -470,6 +508,17 @@ export async function getPdtpPeriodCloseBlockers(input: {
   month: number
   now?: { year: number; month: number }
 }): Promise<PdtpPeriodCloseBlocker[]> {
+  const [existing] = await db.select({ status: pdtpPeriodClosures.status }).from(pdtpPeriodClosures)
+    .where(closureOfPeriod(input.programId, input.worksiteId, input.year, input.month)).limit(1)
+  // Cerrado: lo demás no importa hasta que se reabra.
+  if (existing?.status === "closed") {
+    return [{
+      key: "already_closed",
+      message: alreadyClosedMessage(input.year, input.month),
+      href: `/prevencion/pdtp/${input.programId}/cierres`,
+      actionLabel: "Ver cierres",
+    }]
+  }
   const blockers: PdtpPeriodCloseBlocker[] = []
   const label = monthLabel(input.year, input.month)
   const current = input.now ?? currentPdtpPeriod()
@@ -494,6 +543,7 @@ export async function getPdtpPeriodCloseBlockers(input: {
       message: `${submissions === 1 ? "1 envío sin aprobar" : `${submissions} envíos sin aprobar`} en ${label}.`,
       href: `/prevencion/pdtp/aprobaciones?programId=${input.programId}&faena=${input.worksiteId}`,
       actionLabel: "Ir a aprobar",
+      hrefRequiresApproval: true,
     })
   }
   if (deviations > 0) {
@@ -502,6 +552,7 @@ export async function getPdtpPeriodCloseBlockers(input: {
       message: `${deviations === 1 ? "1 desvío («no aplica» o reprogramación) por resolver" : `${deviations} desvíos («no aplica» o reprogramación) por resolver`} en ${label}.`,
       href: `/prevencion/pdtp/aprobaciones?programId=${input.programId}&faena=${input.worksiteId}`,
       actionLabel: "Ir a resolver",
+      hrefRequiresApproval: true,
     })
   }
   return blockers
@@ -522,7 +573,7 @@ export async function closePdtpPeriod(
     month: data.month,
     scope,
   })
-  const digest = digestOf(snapshot)
+  const digest = pdtpClosureSnapshotDigest(snapshot)
   const now = new Date().toISOString()
   const id = pdtpPeriodClosureId(data.programId, data.worksiteId, data.year, data.month)
 
@@ -537,7 +588,10 @@ export async function closePdtpPeriod(
     const expertId = expert?.id ?? null
     const expertSignedAt = expert && expert.userId === userId ? now : null
     const [previous] = await tx.select({ version: pdtpPeriodClosures.version, status: pdtpPeriodClosures.status, digest: pdtpPeriodClosures.digest })
-      .from(pdtpPeriodClosures).where(eq(pdtpPeriodClosures.id, id)).limit(1)
+      .from(pdtpPeriodClosures)
+      .where(closureOfPeriod(data.programId, data.worksiteId, data.year, data.month))
+      .limit(1).for("update")
+    if (previous?.status === "closed") throw new Error(alreadyClosedMessage(data.year, data.month))
 
     const [closure] = await tx.insert(pdtpPeriodClosures).values({
       id,
@@ -581,8 +635,11 @@ export async function closePdtpPeriod(
         deliveredToCphsAt: null,
         updatedAt: now,
       },
+      // La primera vez no hay fila que bloquear: si otro cierre la insertó
+      // mientras tanto, no se pisa.
+      setWhere: eq(pdtpPeriodClosures.status, "reopened"),
     }).returning()
-    if (!closure) throw new Error("No se pudo cerrar el mes del programa.")
+    if (!closure) throw new Error(alreadyClosedMessage(data.year, data.month))
 
     await addPdtpChangeLogEntry(
       data.programId, program.version, userId,
@@ -792,10 +849,11 @@ export async function listPdtpPeriodClosures(
 
 /**
  * Detalle de un cierre, con `driftedSinceClose`: recalcula la foto del mes con
- * los datos vigentes y compara el digest. `true` significa que algo del mes
- * cambió desde el cierre — típicamente una acreditación por integración, que a
- * propósito no se bloquea. No corrige nada: avisa, para que quien lee el
- * documento congelado sepa que la base ya no dice exactamente eso.
+ * los datos vigentes y la regla con que se firmó, y compara el digest. `true`
+ * significa que algo del mes cambió desde el cierre — típicamente una
+ * acreditación por integración, que a propósito no se bloquea. No corrige nada:
+ * avisa, para que quien lee el documento congelado sepa que la base ya no dice
+ * exactamente eso.
  */
 export async function getPdtpPeriodClosure(
   closureId: string,
@@ -814,8 +872,9 @@ export async function getPdtpPeriodClosure(
       year: closure.year,
       month: closure.month,
       scope,
+      schemaVersion: (closure.snapshotJson as Partial<PdtpPeriodClosureSnapshot>).schemaVersion ?? 1,
     })
-    driftedSinceClose = digestOf(recomputed) !== closure.digest
+    driftedSinceClose = pdtpClosureSnapshotDigest(recomputed) !== closure.digest
   } catch {
     // Si la foto ya no se puede reconstruir (el programa cambió de forma, una
     // hoja desapareció), eso también es una desviación respecto de lo cerrado.

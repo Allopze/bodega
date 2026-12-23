@@ -25,9 +25,11 @@ import {
   type PdtpPeriod,
 } from "./period"
 import { EXCEL_DATE_FORMAT, excelPlainDate } from "@/lib/reports/excel-dates"
+import { loadAdoptedCatalogTitles } from "./catalog-activities"
 import { filterPdtpRowsBeforeSuccessor } from "./version-window"
 import { loadPdtpProgramForRequest, loadPdtpVersionWindowForRequest } from "./request-cache"
 import { effectiveApprovedExecutionsByCell, pdtpApplyScheduledInstanceCutoff, pdtpCountedExecuted } from "./compliance"
+import { loadPdtpOwnDateCells, type PdtpOwnDateCell } from "./own-date-cells"
 
 /**
  * No conformes por ejecución, para el distintivo de la planilla.
@@ -62,21 +64,44 @@ async function countNoCumpleByExecution(executionIds: string[]): Promise<Map<str
  * manual y la acreditación de la misma celda valen `max`, no la suma — la
  * misma regla que `compliance.ts`.
  */
+type SheetExecutionRow = Parameters<typeof effectiveApprovedExecutionsByCell>[0][number] & { status: string }
+
 function approvedExecutedByMonth(
-  rows: Array<Parameters<typeof effectiveApprovedExecutionsByCell>[0][number] & { status: string }>,
+  rows: SheetExecutionRow[],
+  options: { instanceCells: boolean } = { instanceCells: true },
 ): number[] {
   const months = Array.from({ length: 12 }, () => 0)
-  // PREV-I08-a: la planilla no representa ocurrencias programadas; el hecho de
-  // una ocurrencia que cuenta se lleva a la celda de esa ocurrencia, que es
-  // donde lo cuenta el indicador, y no se suma además en la suya. El corte de
-  // exigibilidad de la ocurrencia ya viene aplicado a las filas efectivas
-  // (`pdtpApplyScheduledInstanceCutoff`): la vista agregada mezcla faenas con
-  // cortes distintos.
-  for (const cell of effectiveApprovedExecutionsByCell(rows.filter((row) => row.status === "approved"), { instanceCells: true })) {
+  // PREV-I08-a: el hecho de una ocurrencia que cuenta se lleva a la celda de
+  // esa ocurrencia, que es donde lo cuenta el indicador, y no se suma además en
+  // la suya. El corte de exigibilidad de la ocurrencia ya viene aplicado a las
+  // filas efectivas (`pdtpApplyScheduledInstanceCutoff`): la vista agregada
+  // mezcla faenas con cortes distintos.
+  for (const cell of effectiveApprovedExecutionsByCell(rows.filter((row) => row.status === "approved"), options)) {
     months[cell.month - 1]! += cell.executedQuantity
   }
   return months
 }
+
+/**
+ * Lo ejecutado por mes de UNA actividad en UNA faena. Con fechas propias
+ * (`ownDateCells`), sus ocurrencias ya traen lo que cumplieron: del libro sólo
+ * se suma lo que no es el hecho de una de ellas. En una meta de cobertura las
+ * asistencias no son «ejecutado»: cuenta si la meta de cada fecha se cumplió.
+ */
+function executedByMonthOf(
+  activity: { indicatorMode: string | null },
+  rows: SheetExecutionRow[],
+  ownDateCells: PdtpOwnDateCell[] | null | undefined,
+): number[] {
+  if (!ownDateCells) return approvedExecutedByMonth(rows)
+  const months = activity.indicatorMode === "coverage"
+    ? Array.from({ length: 12 }, () => 0)
+    : approvedExecutedByMonth(rows, { instanceCells: false })
+  for (const cell of ownDateCells) months[cell.month - 1]! += cell.executedQuantity
+  return months
+}
+
+const sumOf = (values: readonly number[]) => values.reduce((total, value) => total + value, 0)
 
 function countedTotal(plannedByMonth: number[], executedByMonth: number[]): number {
   return plannedByMonth.reduce((sum, planned, index) => sum + pdtpCountedExecuted(planned, executedByMonth[index] ?? 0), 0)
@@ -86,6 +111,8 @@ export type PdtpSheetView = {
   program: typeof pdtpPrograms.$inferSelect
   sheet: typeof pdtpSheets.$inferSelect
   activities: Array<typeof pdtpActivities.$inferSelect & {
+    /** El título de catálogo que el programa adoptó: el mismo nombre que en el editor. Ausente = sólo tiene su texto. */
+    displayTitle?: string
     schedule: Array<typeof pdtpActivitySchedule.$inferSelect>
     /** Cronograma exigible desde la activación; `schedule` conserva el plan
      * histórico completo para trazabilidad y exportación. */
@@ -120,6 +147,13 @@ export type PdtpSheetView = {
      */
     pendingMonthlyExecuted?: number[]
     pendingTotalExecuted?: number
+    /**
+     * Sólo en metas de personas con fecha propia: cuántas cuentan y cuántas
+     * exige la meta. Ahí `executed` dice si la meta de la fecha se cumplió, no
+     * cuánta gente asistió; el avance se lee acá. En la vista agregada es la
+     * suma de las faenas.
+     */
+    peopleGoal?: { counted: number; needed: number }
     /**
      * Cuántos desvíos "no realizada" activos tiene la actividad en cada mes
      * (índice 0 = enero) para esta faena. Alimenta `deriveActivityStatus`
@@ -157,6 +191,7 @@ export type PdtpSheetView = {
       week: number
       executedQuantity: number
       status: string
+      rejectionReason: string | null
       evidenceText: string | null
       evidenceUrl: string | null
       evidencePhotos: string[]
@@ -259,26 +294,43 @@ export async function getPdtpAggregatedSheetViewByProgram(
   if (memberships.length === 0) return { program, sheet, activities: [], monthlyTotals: emptyMonthlyTotals(), aggregate: true, worksiteSummaries: [] }
 
   const activityIds = memberships.map((membership) => membership.activityId)
-  const [activityRows, loadedPerWorksite] = await Promise.all([
+  const [activityRows, loadedPerWorksite, titles] = await Promise.all([
     db.select().from(pdtpActivities).where(and(inArray(pdtpActivities.id, activityIds), eq(pdtpActivities.programId, programId))),
     // I12: una carga para todas las faenas, con la costura aplicada por faena
     // (antes, siete consultas por faena).
     loadProgramScheduleAndExecutionsForWorksites(activityIds, program.year, authorizedWorksiteIds)
       .then((byWorksite) => authorizedWorksiteIds.map((worksiteId) => ({ worksiteId, ...byWorksite.get(worksiteId)! }))),
+    loadAdoptedCatalogTitles(programId),
   ])
   // PREV-C06: cada faena se recorta desde su propia incorporación. Con el corte
   // único del programa, una faena incorporada en junio arrastraba las casillas
   // de marzo y la planilla la marcaba atrasada.
   // PREV-C05-B: una versión reemplazada sólo se lee dentro de su ventana; lo
   // posterior es de su sucesora.
-  const until = (await loadPdtpVersionWindowForRequest(program.id))?.until ?? null
+  const versionWindow = await loadPdtpVersionWindowForRequest(program.id)
+  const until = versionWindow?.until ?? null
+  const cutoffOf = (worksiteId: string) => effectiveActivationFor(program.activatedAt, addedAtByWorksite.get(worksiteId) ?? null)
+  // Las actividades con fecha propia no están en la grilla: su plan son sus
+  // ocurrencias, ya recortadas por día con la regla del indicador.
+  const ownDates = await loadPdtpOwnDateCells({
+    program,
+    activities: activityRows,
+    worksites: loadedPerWorksite.map(({ worksiteId, excludedActivityIds }) => ({
+      worksiteId, activationCutoff: cutoffOf(worksiteId) ?? null, excludedActivityIds,
+    })),
+    successorActivatedAt: versionWindow?.successor?.activatedAt ?? null,
+  })
+  const historicalPerWorksite = loadedPerWorksite.map((entry) => ({
+    ...entry,
+    scheduleRows: [...entry.scheduleRows, ...ownDates.all(entry.worksiteId, "full")],
+  }))
   const effectivePerWorksite = loadedPerWorksite.map((entry) => {
-    const cutoff = effectiveActivationFor(program.activatedAt, addedAtByWorksite.get(entry.worksiteId) ?? null)
+    const cutoff = cutoffOf(entry.worksiteId)
     const windowed = <T extends { year: number; month: number; week: number }>(rows: T[]) =>
       filterPdtpRowsBeforeSuccessor(filterPdtpRowsFromActivation(rows, cutoff), until)
     return {
       ...entry,
-      scheduleRows: windowed(entry.scheduleRows),
+      scheduleRows: [...windowed(entry.scheduleRows), ...ownDates.all(entry.worksiteId, "effective")],
       executionRows: pdtpApplyScheduledInstanceCutoff(windowed(entry.executionRows), cutoff ?? null),
       deviationRows: windowed(entry.deviationRows),
     }
@@ -299,20 +351,28 @@ export async function getPdtpAggregatedSheetViewByProgram(
   const executionsByActivity = new Map<string, Array<typeof pdtpExecutions.$inferSelect>>()
   const effectiveSchedulesByActivity = new Map<string, Array<typeof pdtpActivitySchedule.$inferSelect>>()
   const effectiveExecutionsByActivity = new Map<string, Array<typeof pdtpExecutions.$inferSelect>>()
-  const rawByWorksite = new Map(loadedPerWorksite.map((entry) => [entry.worksiteId, entry]))
+  const rawByWorksite = new Map(historicalPerWorksite.map((entry) => [entry.worksiteId, entry]))
+  // Misma regla que el resto de la planilla: la semana cargada a mano y
+  // acreditada desde su módulo cuenta una vez (PREV-C02).
+  const executedInWorksite = (worksiteId: string, rows: Array<SheetExecutionRow & { activityId: string }>, kind: "full" | "effective") => {
+    const ownDateActivities = activityRows.filter((activity) => ownDates.get(worksiteId, activity.id))
+    const ownDateIds = new Set(ownDateActivities.map((activity) => activity.id))
+    return ownDateActivities.reduce(
+      (total, activity) => total + sumOf(executedByMonthOf(activity, rows.filter((row) => row.activityId === activity.id), ownDates.get(worksiteId, activity.id)?.[kind])),
+      sumOf(approvedExecutedByMonth(rows.filter((row) => !ownDateIds.has(row.activityId)))),
+    )
+  }
   const worksiteSummaries: PdtpAggregateWorksiteSummary[] = effectivePerWorksite.map(({ worksiteId, scheduleRows, executionRows }) => {
     const raw = rawByWorksite.get(worksiteId)
     return {
       worksiteId,
       planned: scheduleRows.reduce((total, row) => total + row.plannedQuantity, 0),
-      // Misma regla que el resto de la planilla: la semana cargada a mano y
-      // acreditada desde su módulo cuenta una vez (PREV-C02).
-      executed: approvedExecutedByMonth(executionRows).reduce((total, value) => total + value, 0),
+      executed: executedInWorksite(worksiteId, executionRows, "effective"),
       historicalPlanned: raw?.scheduleRows.reduce((total, row) => total + row.plannedQuantity, 0) ?? 0,
-      historicalExecuted: approvedExecutedByMonth(raw?.executionRows ?? []).reduce((total, value) => total + value, 0),
+      historicalExecuted: executedInWorksite(worksiteId, raw?.executionRows ?? [], "full"),
     }
   })
-  for (const { scheduleRows, executionRows } of loadedPerWorksite) {
+  for (const { scheduleRows, executionRows } of historicalPerWorksite) {
     for (const row of scheduleRows) {
       const rows = schedulesByActivity.get(row.activityId) ?? []
       rows.push(row)
@@ -351,12 +411,16 @@ export async function getPdtpAggregatedSheetViewByProgram(
       monthlyPlanned[row.month - 1]! += row.plannedQuantity
       monthlyTotals[row.month - 1]!.planned += row.plannedQuantity
     }
-    approvedExecutedByMonth(executionsByActivity.get(activity.id) ?? []).forEach((executed, index) => {
+    const ownDateCellsOf = (kind: "full" | "effective") => {
+      const perWorksite = authorizedWorksiteIds.flatMap((worksiteId) => ownDates.get(worksiteId, activity.id) ?? [])
+      return perWorksite.length > 0 ? perWorksite.flatMap((cells) => cells[kind]) : null
+    }
+    executedByMonthOf(activity, executionsByActivity.get(activity.id) ?? [], ownDateCellsOf("full")).forEach((executed, index) => {
       monthlyExecuted[index]! += executed
       monthlyTotals[index]!.executed += executed
     })
     for (const row of effectiveSchedule) effectiveMonthlyPlanned[row.month - 1]! += row.plannedQuantity
-    approvedExecutedByMonth(effectiveExecutionsByActivity.get(activity.id) ?? []).forEach((executed, index) => {
+    executedByMonthOf(activity, effectiveExecutionsByActivity.get(activity.id) ?? [], ownDateCellsOf("effective")).forEach((executed, index) => {
       effectiveMonthlyExecuted[index]! += executed
     })
     // Lo computable topa por faena y mes: sumar primero entre faenas dejaría
@@ -365,16 +429,13 @@ export async function getPdtpAggregatedSheetViewByProgram(
     let effectiveCountedTotalExecuted = 0
     const activityWorksiteSummaries = effectivePerWorksite.map(({ worksiteId, scheduleRows, executionRows, deviationRows }) => {
       const raw = rawByWorksite.get(worksiteId)
+      const ownDateCells = ownDates.get(worksiteId, activity.id)
       const plannedByMonth = Array.from({ length: 12 }, () => 0)
-      const executedByMonth = Array.from({ length: 12 }, () => 0)
       const historicalPlannedByMonth = Array.from({ length: 12 }, () => 0)
-      const historicalExecutedByMonth = Array.from({ length: 12 }, () => 0)
       for (const row of scheduleRows) if (row.activityId === activity.id) plannedByMonth[row.month - 1]! += row.plannedQuantity
-      approvedExecutedByMonth(executionRows.filter((row) => row.activityId === activity.id))
-        .forEach((executed, index) => { executedByMonth[index]! += executed })
+      const executedByMonth = executedByMonthOf(activity, executionRows.filter((row) => row.activityId === activity.id), ownDateCells?.effective)
       for (const row of raw?.scheduleRows ?? []) if (row.activityId === activity.id) historicalPlannedByMonth[row.month - 1]! += row.plannedQuantity
-      approvedExecutedByMonth((raw?.executionRows ?? []).filter((row) => row.activityId === activity.id))
-        .forEach((executed, index) => { historicalExecutedByMonth[index]! += executed })
+      const historicalExecutedByMonth = executedByMonthOf(activity, (raw?.executionRows ?? []).filter((row) => row.activityId === activity.id), ownDateCells?.full)
       countedTotalExecuted += countedTotal(historicalPlannedByMonth, historicalExecutedByMonth)
       effectiveCountedTotalExecuted += countedTotal(plannedByMonth, executedByMonth)
       // D9: un envío pendiente de aprobación paga el mes para el estado (no
@@ -400,8 +461,13 @@ export async function getPdtpAggregatedSheetViewByProgram(
       }
     })
     const activityDeviations = deviationsByActivity.get(activity.id) ?? []
+    const peopleGoals = authorizedWorksiteIds.flatMap((worksiteId) => ownDates.get(worksiteId, activity.id)?.people ?? [])
     activities.push({
       ...activity,
+      displayTitle: titles[activity.id],
+      ...(peopleGoals.length > 0
+        ? { peopleGoal: { counted: sumOf(peopleGoals.map((goal) => goal.counted)), needed: sumOf(peopleGoals.map((goal) => goal.needed)) } }
+        : {}),
       schedule,
       effectiveSchedule,
       monthlyPlanned,
@@ -476,23 +542,32 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
   }
 
   const activityIds = memberships.map((m) => m.activityId)
-  const [activityRows, loaded] = await Promise.all([
+  const [activityRows, loaded, titles] = await Promise.all([
     db.select().from(pdtpActivities).where(and(
       inArray(pdtpActivities.id, activityIds),
       eq(pdtpActivities.programId, programId),
     )),
     loadProgramScheduleAndExecutions(activityIds, program.year, worksiteId),
+    loadAdoptedCatalogTitles(programId),
   ])
   // La vista conserva el cronograma y las ejecuciones completas. El recorte de
   // vigencia vive en campos `effective*`, usados sólo por estados y KPI.
-  const scheduleRows = loaded.scheduleRows
   const executionRows = loaded.executionRows
   // Los desvíos ya vienen filtrados por exclusión y vigencia desde la costura
   // única; acá sólo se recortan desde la activación, igual que el resto de lo
   // que la vista muestra como "efectivo".
   // PREV-C05-B: lo "efectivo" de una versión reemplazada termina donde empieza
   // su sucesora.
-  const successorUntil = (await loadPdtpVersionWindowForRequest(program.id))?.until ?? null
+  const versionWindow = await loadPdtpVersionWindowForRequest(program.id)
+  const successorUntil = versionWindow?.until ?? null
+  // Las actividades con fecha propia no están en la grilla: su plan son sus
+  // ocurrencias, ya recortadas por día con la regla del indicador.
+  const ownDates = await loadPdtpOwnDateCells({
+    program,
+    activities: activityRows,
+    worksites: [{ worksiteId: worksiteId ?? null, activationCutoff: activationCutoff ?? null, excludedActivityIds: loaded.excludedActivityIds }],
+    successorActivatedAt: versionWindow?.successor?.activatedAt ?? null,
+  })
   const windowed = <T extends { year: number; month: number; week: number }>(rows: T[]) =>
     filterPdtpRowsBeforeSuccessor(filterPdtpRowsFromActivation(rows, activationCutoff), successorUntil)
   const deviationRows = windowed(loaded.deviationRows)
@@ -516,7 +591,7 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
 
   const activityById = new Map(activityRows.map((a) => [a.id, a]))
   const scheduleByActivity = new Map<string, Array<typeof pdtpActivitySchedule.$inferSelect>>()
-  for (const s of scheduleRows) {
+  for (const s of loaded.scheduleRows) {
     const current = scheduleByActivity.get(s.activityId) ?? []
     current.push(s)
     scheduleByActivity.set(s.activityId, current)
@@ -544,8 +619,11 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
     // shared across programs, so a membership may reference an activity
     // from a different program that was filtered out above).
     if (!activity) continue
-    const schedule = (scheduleByActivity.get(activity.id) ?? []).sort((a, b) => a.month - b.month || a.week - b.week)
-    const effectiveSchedule = windowed(schedule)
+    const ownDateCells = ownDates.get(worksiteId ?? null, activity.id)
+    const gridSchedule = scheduleByActivity.get(activity.id) ?? []
+    const byPeriod = (a: { month: number; week: number }, b: { month: number; week: number }) => a.month - b.month || a.week - b.week
+    const schedule = [...gridSchedule, ...(ownDateCells?.full ?? [])].sort(byPeriod)
+    const effectiveSchedule = [...windowed(gridSchedule), ...(ownDateCells?.effective ?? [])].sort(byPeriod)
     const monthlyPlanned = Array.from({ length: 12 }, () => 0)
     const monthlyExecuted = Array.from({ length: 12 }, () => 0)
     const effectiveMonthlyPlanned = Array.from({ length: 12 }, () => 0)
@@ -572,7 +650,7 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
     }
     // PREV-C02: la carga manual y la acreditación de la misma semana cuentan
     // una vez (`max`), igual que el indicador.
-    approvedExecutedByMonth(activityExecutions).forEach((executed, index) => {
+    executedByMonthOf(activity, activityExecutions, ownDateCells?.full).forEach((executed, index) => {
       monthlyExecuted[index] = (monthlyExecuted[index] ?? 0) + executed
       monthlyTotals[index]!.executed += executed
     })
@@ -580,7 +658,7 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
       effectiveMonthlyPlanned[cell.month - 1] = (effectiveMonthlyPlanned[cell.month - 1] ?? 0) + cell.plannedQuantity
     }
     const effectiveActivityExecutions = pdtpApplyScheduledInstanceCutoff(windowed(activityExecutions), activationCutoff ?? null)
-    approvedExecutedByMonth(effectiveActivityExecutions).forEach((executed, index) => {
+    executedByMonthOf(activity, effectiveActivityExecutions, ownDateCells?.effective).forEach((executed, index) => {
       effectiveMonthlyExecuted[index] = (effectiveMonthlyExecuted[index] ?? 0) + executed
       approvedMonthlyExecuted[index] = (approvedMonthlyExecuted[index] ?? 0) + executed
     })
@@ -588,7 +666,8 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
     const activityDeviations = deviationsByActivity.get(activity.id) ?? []
 
     activities.push({
-      ...activity, schedule, effectiveSchedule, monthlyPlanned, monthlyExecuted,
+      ...activity, displayTitle: titles[activity.id], ...(ownDateCells?.people ? { peopleGoal: ownDateCells.people } : {}),
+      schedule, effectiveSchedule, monthlyPlanned, monthlyExecuted,
       effectiveMonthlyPlanned, effectiveMonthlyExecuted, approvedMonthlyExecuted,
       monthlyNotPerformed: monthlyNotPerformedFrom(activityDeviations),
       deviations: activityDeviations.map(toSheetDeviation),
@@ -601,7 +680,8 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
       pendingMonthlyExecuted,
       pendingTotalExecuted: pendingMonthlyExecuted.reduce((s, v) => s + v, 0),
       executions: activityExecutions
-        .filter((e) => e.evidenceUrl || (Array.isArray(e.evidencePhotos) && e.evidencePhotos.length > 0) || e.evidenceText)
+        // Una rechazada va siempre: hay que ver el motivo para corregirla, aunque llegara sin respaldo.
+        .filter((e) => e.status === "rejected" || e.evidenceUrl || (Array.isArray(e.evidencePhotos) && e.evidencePhotos.length > 0) || e.evidenceText)
         .map((e) => ({
           id: e.id,
           year: e.year,
@@ -609,6 +689,7 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
           week: e.week,
           executedQuantity: e.executedQuantity,
           status: e.status,
+          rejectionReason: e.rejectionReason,
           evidenceText: e.evidenceText,
           evidenceUrl: e.evidenceUrl,
           evidencePhotos: Array.isArray(e.evidencePhotos) ? e.evidencePhotos : [],

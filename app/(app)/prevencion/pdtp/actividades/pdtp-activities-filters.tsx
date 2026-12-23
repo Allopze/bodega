@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Field } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SegmentedControl } from "@/components/ui/segmented-control"
@@ -62,6 +63,10 @@ export type PdtpActivitiesFiltersProps = {
   assigneeFilterActive: boolean
   /** Hay asignaciones nominales que ofrecer; si no, el botón no se renderiza. */
   hasAssignees: boolean
+  /** El año que la pantalla abre sin `?anio`. */
+  defaultYear: number
+  /** El mes y la semana elegidos son los de hoy. */
+  isCurrentPeriod: boolean
 }
 
 export function PdtpActivitiesFilters({
@@ -80,8 +85,13 @@ export function PdtpActivitiesFilters({
   viewMode,
   assigneeFilterActive,
   hasAssignees,
+  defaultYear,
+  isCurrentPeriod,
 }: PdtpActivitiesFiltersProps) {
   const { setFilters, clearFilters } = useUrlFilters()
+  // Con una sola faena no hay selector y «Tu faena», en la barra superior, es lo único que la nombra.
+  const showWorksitePicker = worksites.length > 1
+  useWorksiteFilterPresence(showWorksitePicker)
 
   const yearOptions = React.useMemo(
     () => [...new Set([...years, year])].sort((a, b) => b - a),
@@ -110,7 +120,6 @@ export function PdtpActivitiesFilters({
   // El año sólo se anuncia cuando NO es el que la pantalla habría elegido sola:
   // un chip "Año: 2026" permanente sería decoración. Éste es el que evita que
   // bajar el Año al Sheet lo vuelva invisible.
-  const defaultYear = Math.max(...yearOptions)
   if (year !== defaultYear) {
     activeChips.push({ key: "anio", label: "Año", value: String(year), displayValue: String(year) })
   }
@@ -119,10 +128,9 @@ export function PdtpActivitiesFilters({
 
   const removeChip = (key: string) => setFilters({ [key]: null })
 
-  // `programa` y `hoja` sobreviven a "Limpiar": no son un recorte de la lista,
-  // son qué planilla se está mirando. Limpiar filtros no debe dejar al usuario
-  // en una pantalla sin hoja seleccionada.
-  const clearAll = () => clearFilters(["programa", "hoja"])
+  // Programa, hoja, faena y vista sobreviven a "Limpiar": no son un recorte de
+  // la lista, son qué se está mirando. Sin faena, la vista semanal pide elegirla.
+  const clearAll = () => clearFilters(["programa", "hoja", "faena", "vista"])
 
   return (
     <FilterToolbar
@@ -188,13 +196,13 @@ export function PdtpActivitiesFilters({
           ariaLabel="Cambiar vista"
           variant="segmented"
           items={[
-            { key: "semana", label: "Esta semana", active: viewMode === "semana", onClick: () => setFilters({ vista: "semana" }) },
+            { key: "semana", label: isCurrentPeriod ? "Esta semana" : "Semanal", active: viewMode === "semana", onClick: () => setFilters({ vista: "semana" }) },
             { key: "anual", label: "Vista anual", active: viewMode === "anual", onClick: () => setFilters({ vista: "anual" }) },
           ]}
         />
       }
     >
-      {worksites.length > 1 && (
+      {showWorksitePicker && (
         <LabelledSelect
           eyebrow="Faena"
           ariaLabel="Seleccionar faena"
@@ -205,7 +213,7 @@ export function PdtpActivitiesFilters({
           // volver al agregado en vez de quedar activo sin efecto.
           onValueChange={(value) => setFilters(value === ALL ? { faena: null, asignado: null } : { faena: value })}
           options={[
-            { value: ALL, label: "Todas las faenas autorizadas" },
+            { value: ALL, label: "Todas tus faenas" },
             ...worksites.map((worksite) => ({ value: worksite.id, label: worksite.name })),
           ]}
         />
@@ -229,7 +237,7 @@ export function PdtpActivitiesFilters({
           <Select value={String(week)} onValueChange={(value) => setFilters({ semana: value })}>
             <SelectTrigger className="w-24" aria-label="Seleccionar semana"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {[1, 2, 3, 4, 5].map((value) => (
+              {[1, 2, 3, 4].map((value) => (
                 <SelectItem key={value} value={String(value)}>Sem {value}</SelectItem>
               ))}
             </SelectContent>

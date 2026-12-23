@@ -1270,7 +1270,8 @@ describe("dos eventos en la misma celda de período", () => {
     expect({ planned, executed, percent }).toEqual({ planned: 2, executed: 1, percent: 0.5 })
     const categories = await getPdtpComplianceByCategoryForScope(PROGRAM_ID, [WS_ID])
     expect(categories).toEqual([{
-      category: "Prevención PDTP 2026",
+      category: "Sin objetivo asignado",
+      unassigned: true,
       planned: 2,
       executed: 1,
       percent: 0.5,

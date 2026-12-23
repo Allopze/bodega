@@ -12,6 +12,8 @@ import { assertPdtpWorksiteCanOperateProgram } from "./worksites"
 import { effectiveActivationFor, filterPdtpRowsFromActivation } from "./period"
 import { describePdtpVersionWindow, filterPdtpRowsBeforeSuccessor, loadPdtpVersionWindow } from "./version-window"
 import { effectiveApprovedExecutionsByCell, pdtpCountedExecuted } from "./compliance"
+import { loadPdtpOwnDateCells, NO_PDTP_OWN_DATES, pdtpOwnDateExecutedCells } from "./own-date-cells"
+import { pdtpReportActivityStatus } from "@/lib/prevention/pdtp"
 
 export type PdtpManagementReportActivityRow = {
   activityNumber: number
@@ -26,6 +28,12 @@ export type PdtpManagementReportActivityRow = {
   meetsTarget: boolean
   responsibles: string[]
   /**
+   * Sólo en una meta de personas con fecha propia dentro del período: cuántas
+   * van en el año y cuántas exige. «Ejecutado» es la meta cumplida, así que sin
+   * esto 8 de 9 personas se leería como «0 de 1».
+   */
+  peopleGoal?: { counted: number; needed: number }
+  /**
    * Desvíos activos de la actividad dentro del período filtrado. Responde la
    * pregunta que el reporte dejaba abierta: una actividad "En desviación"
    * ¿quedó así porque nadie hizo nada, o porque se declaró por qué? Los tres
@@ -39,7 +47,7 @@ export type PdtpManagementReportActivityRow = {
 export type PdtpManagementReportFilters = {
   responsibleSlug?: string
   activityNumber?: number
-  /** "meets" = cumple la meta del programa; "deviates" = por debajo. */
+  /** "meets" = cumple la meta del programa; "deviates" = por debajo. Ni una retirada ni una sin plan entran en los dos. */
   status?: "meets" | "deviates"
   monthFrom?: number
   monthTo?: number
@@ -101,14 +109,20 @@ const INDICATOR_DEFINITIONS = [
 
 /**
  * Calcula el avance calendarizado por actividad para una faena autorizada.
- * Reusa `loadProgramScheduleAndExecutions` (ya correcto por-faena); no
- * incluye trabajo a demanda/disparado (ese indicador vive aparte, §4.3/6.1).
+ * Reusa `loadProgramScheduleAndExecutions` (ya correcto por-faena) y suma las
+ * actividades con fecha o frecuencia propia (`own-date-cells.ts`); no incluye
+ * trabajo a demanda/disparado (ese indicador vive aparte, §4.3/6.1).
  */
 export async function getPdtpManagementReport(input: {
   programId: string
   worksiteId: string
   scope: WorksiteScope
   filters?: PdtpManagementReportFilters
+  /**
+   * `false` sólo para recalcular un cierre firmado cuando el reporte medía nada
+   * más que la grilla (`PdtpPeriodClosureSnapshot.schemaVersion` 1).
+   */
+  countOwnDates?: boolean
 }): Promise<PdtpManagementReport | null> {
   assertWorksiteAccess(input.worksiteId, input.scope)
 
@@ -180,7 +194,7 @@ export async function getPdtpManagementReport(input: {
   const activityIds = scheduledActivities.map((a) => a.id)
   const loaded = activityIds.length > 0
     ? await loadProgramScheduleAndExecutions(activityIds, program.year, input.worksiteId)
-    : { scheduleRows: [], executionRows: [], deviationRows: [] }
+    : { scheduleRows: [], executionRows: [], deviationRows: [], excludedActivityIds: new Set<string>() }
   // PREV-C05-B: el reporte es de una versión, dentro de su ventana.
   // PRV-09 (auditoría 2026-09-28): el mismo corte por faena que el indicador
   // (`effectiveActivationFor`): una faena incorporada en junio no debe enero
@@ -192,6 +206,13 @@ export async function getPdtpManagementReport(input: {
   const executionRows = windowed(loaded.executionRows)
   const deviationRows = windowed(loaded.deviationRows)
   const approvedExecutions = executionRows.filter((row) => row.status === "approved")
+  // Las de fecha propia no están en la grilla: su plan son sus ocurrencias.
+  const ownDates = input.countOwnDates === false ? NO_PDTP_OWN_DATES : await loadPdtpOwnDateCells({
+    program,
+    activities: scheduledActivities,
+    worksites: [{ worksiteId: input.worksiteId, activationCutoff: cutoff ?? null, excludedActivityIds: loaded.excludedActivityIds }],
+    successorActivatedAt: window?.successor?.activatedAt ?? null,
+  })
 
   const inPeriod = (month: number) => (filters.monthFrom === undefined || month >= filters.monthFrom) && (filters.monthTo === undefined || month <= filters.monthTo)
 
@@ -213,15 +234,29 @@ export async function getPdtpManagementReport(input: {
   // acreditado) y cada mes aporta como máximo su plan (`pdtpCountedExecuted`):
   // lo sobreejecutado en enero no cubre marzo.
   const plannedByActivityMonth = new Map<string, number>()
-  for (const row of scheduleRows) {
+  for (const row of [...scheduleRows, ...ownDates.all(input.worksiteId, "effective")]) {
     if (!inPeriod(row.month)) continue
     const key = `${row.activityId}:${row.month}`
     plannedByActivityMonth.set(key, (plannedByActivityMonth.get(key) ?? 0) + row.plannedQuantity)
   }
   const executedByActivityMonth = new Map<string, number>()
-  // PREV-I08-a: el hecho de una ocurrencia programada cuenta una vez, en la
-  // celda de su ocurrencia (el reporte no representa ocurrencias por su cuenta).
-  for (const cell of effectiveApprovedExecutionsByCell(approvedExecutions, { instanceCutoff: program.activatedAt, instanceCells: true })) {
+  const coverageIds = new Set(scheduledActivities.filter((activity) => activity.indicatorMode === "coverage").map((activity) => activity.id))
+  const executedCells = [
+    // PREV-I08-a: en la grilla, el hecho de una ocurrencia programada cuenta una
+    // vez, en la celda de su ocurrencia.
+    ...effectiveApprovedExecutionsByCell(
+      approvedExecutions.filter((row) => !ownDates.get(input.worksiteId, row.activityId)),
+      { instanceCutoff: program.activatedAt, instanceCells: true },
+    ),
+    ...pdtpOwnDateExecutedCells({
+      ownDates,
+      worksiteId: input.worksiteId,
+      approvedRows: approvedExecutions,
+      isCoverage: (activityId) => coverageIds.has(activityId),
+      instanceCutoff: cutoff,
+    }),
+  ]
+  for (const cell of executedCells) {
     if (!inPeriod(cell.month)) continue
     const key = `${cell.activityId}:${cell.month}`
     executedByActivityMonth.set(key, (executedByActivityMonth.get(key) ?? 0) + cell.executedQuantity)
@@ -242,6 +277,7 @@ export async function getPdtpManagementReport(input: {
       const percent = planned > 0 ? Math.round((executed / planned) * 100) / 100 : null
       const meetsTarget = percent !== null && percent >= program.complianceTarget
       const responsible = effectiveResponsibleByActivity.get(activity.id)!
+      const peopleGoal = planned > 0 ? ownDates.get(input.worksiteId, activity.id)?.people : null
       return {
         activityNumber: activity.n,
         activity: activity.activity,
@@ -252,14 +288,11 @@ export async function getPdtpManagementReport(input: {
         percent,
         meetsTarget,
         responsibles: responsible.display ? [responsible.display] : [],
+        ...(peopleGoal ? { peopleGoal } : {}),
         deviations: deviationsByActivity.get(activity.id) ?? { notPerformed: 0, notApplicable: 0, reprogrammed: 0 },
       }
     })
-    .filter((row) => {
-      if (filters.status === "meets") return row.meetsTarget
-      if (filters.status === "deviates") return !row.meetsTarget
-      return true
-    })
+    .filter((row) => !filters.status || pdtpReportActivityStatus(row) === filters.status)
 
   return {
     programId: program.id,
@@ -274,6 +307,17 @@ export async function getPdtpManagementReport(input: {
     activityOptions,
     indicatorDefinitions: INDICATOR_DEFINITIONS,
   }
+}
+
+/**
+ * Para enlazar cada fila a su actividad. Va aparte de las filas porque el
+ * reporte entero se congela en el cierre mensual: un campo más marcaría como
+ * desviados los cierres ya firmados.
+ */
+export async function getPdtpActivityIdsByNumber(programId: string): Promise<Map<number, string>> {
+  const rows = await db.select({ id: pdtpActivities.id, n: pdtpActivities.n }).from(pdtpActivities)
+    .where(eq(pdtpActivities.programId, programId))
+  return new Map(rows.map((row) => [row.n, row.id]))
 }
 
 /** Programa activo (o el más reciente) de un año, para resolver el reporte sin pedir un programId explícito. */

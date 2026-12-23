@@ -18,6 +18,7 @@ import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
+import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
@@ -76,6 +77,24 @@ function sheetDigest(view: { monthlyTotals: unknown; activities: unknown[]; work
   }
 }
 
+/**
+ * El avance agrupa por objetivo y el dorado se generó agrupando por `program`: se crea un objetivo por cada
+ * `program` del escenario, con su mismo nombre, para comparar las mismas cifras. Se hace aquí y no en el
+ * escenario compartido para no mover las huellas de las planillas.
+ */
+async function seedObjectivesFromProgram() {
+  if ((await inMemoryDb.select().from(schema.pdtpObjectives).limit(1)).length > 0) return
+  const now = new Date().toISOString()
+  const activities = await inMemoryDb.select().from(schema.pdtpActivities)
+  for (const activity of activities) {
+    const id = `${activity.programId}-obj-${activity.program}`
+    await inMemoryDb.insert(schema.pdtpObjectives)
+      .values({ id, programId: activity.programId, code: activity.program, name: activity.program, createdAt: now, updatedAt: now })
+      .onConflictDoNothing()
+    await inMemoryDb.update(schema.pdtpActivities).set({ objectiveId: id }).where(eq(schema.pdtpActivities.id, activity.id))
+  }
+}
+
 async function collectGolden() {
   const compliance = await import("@/lib/services/pdtp/compliance")
   const sheets = await import("@/lib/services/pdtp/sheets")
@@ -88,8 +107,6 @@ async function collectGolden() {
     out[`${tag}.scope.consolidated`] = await compliance.getPdtpComplianceIndicatorsForScope(programId, all, { consolidateYear: true })
     out[`${tag}.scope.single`] = await compliance.getPdtpComplianceIndicatorsForScope(programId, all)
     out[`${tag}.scope.subset`] = await compliance.getPdtpComplianceIndicatorsForScope(programId, all.slice(1, 3), { consolidateYear: true })
-    out[`${tag}.category.all`] = await compliance.getPdtpComplianceByCategoryForScope(programId, all)
-    out[`${tag}.category.one`] = await compliance.getPdtpComplianceByCategoryForScope(programId, [all[2]!])
     out[`${tag}.integralScope.consolidated`] = await compliance.getPdtpIntegralComplianceForScope(programId, all, { consolidateYear: true })
     out[`${tag}.integralScope.single`] = await compliance.getPdtpIntegralComplianceForScope(programId, all)
     out[`${tag}.indicators.noWorksite`] = await compliance.getPdtpComplianceIndicators(programId)
@@ -105,6 +122,15 @@ async function collectGolden() {
   out["year.byNumber"] = await compliance.getPdtpComplianceIndicators(year, all[0])
   out["integral.byNumber"] = await compliance.getPdtpIntegralCompliance(year, all[0])
   out["scope.byNumber"] = await compliance.getPdtpComplianceIndicatorsForScope(year, all, { consolidateYear: true })
+  // Al final: los objetivos no deben alterar las demás lecturas. El dorado viene ordenado por lo planificado.
+  await seedObjectivesFromProgram()
+  for (const programId of programs) {
+    const tag = programId === v1ProgramId ? "v1" : "v2"
+    for (const [key, ids] of [["all", all], ["one", [all[2]!]]] as const) {
+      const rows = await compliance.getPdtpComplianceByCategoryForScope(programId, [...ids])
+      out[`${tag}.category.${key}`] = rows!.sort((a, b) => b.planned - a.planned)
+    }
+  }
   return JSON.parse(JSON.stringify(out)) as Record<string, unknown>
 }
 
@@ -143,6 +169,76 @@ describe("I12 — las cifras no cambian (dorado generado antes de optimizar)", (
 })
 
 /**
+ * La planilla, el reporte de gestión, el eje y el indicador parten de reglas
+ * escritas en lugares distintos: acá se comparan actividad por actividad, faena por faena y mes a mes, sobre el
+ * conjunto que tiene de todo (dos versiones, una faena que entra en abril, una
+ * actividad retirada, desvíos y ocurrencias en cada estado).
+ */
+describe("la planilla cuenta lo mismo que el indicador", () => {
+  it("plan y ejecutado exigibles coinciden en cada actividad, faena y mes", async () => {
+    const { loadPdtpActivityCalculationSources } = await import("@/lib/services/pdtp/compliance")
+    const { getPdtpAggregatedSheetViewByProgram, getPdtpSheetViewByProgram } = await import("@/lib/services/pdtp/sheets")
+    const { worksiteIds, year } = fixture
+    let withInstances = 0
+    for (const programId of [fixture.v1ProgramId, fixture.v2ProgramId!]) {
+      const views = await Promise.all(worksiteIds.map((worksiteId) => getPdtpSheetViewByProgram(programId, "pdtp_general", worksiteId)))
+      const aggregated = (await getPdtpAggregatedSheetViewByProgram(programId, "pdtp_general", worksiteIds, { year, month: 12, week: 4 }))!
+      for (const activity of aggregated.activities) {
+        const sources = await loadPdtpActivityCalculationSources(programId, worksiteIds, activity.id)
+        const planned = Array.from({ length: 12 }, () => 0)
+        worksiteIds.forEach((worksiteId, index) => {
+          const row = views[index]!.activities.find((candidate) => candidate.id === activity.id)!
+          const source = sources.get(worksiteId)!
+          const label = `${activity.id} en ${worksiteId}`
+          expect(row.effectiveMonthlyPlanned, `plan de ${label}`).toEqual(source.plannedByMonth)
+          expect(row.effectiveMonthlyExecuted, `ejecutado de ${label}`).toEqual(source.executedByMonth)
+          source.plannedByMonth.forEach((value, month) => { planned[month]! += value })
+          if (activity.scheduleDefinition && row.effectiveTotalPlanned > 0) withInstances++
+        })
+        expect(activity.effectiveMonthlyPlanned, `plan de ${activity.id} en todas`).toEqual(planned)
+      }
+    }
+    expect(withInstances).toBeGreaterThan(10)
+  }, 300_000)
+
+  it.each(["v1ProgramId", "v2ProgramId"] as const)("el reporte de gestión y el avance por eje miden lo mismo que el indicador (%s)", async (version) => {
+    const { getPdtpComplianceByCategoryForScope, loadPdtpActivityCalculationSources, pdtpCountedExecuted } = await import("@/lib/services/pdtp/compliance")
+    const { getPdtpManagementReport } = await import("@/lib/services/pdtp/management-report")
+    const { worksiteIds } = fixture
+    const programId = fixture[version]!
+    await seedObjectivesFromProgram()
+    const activities = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.programId, programId))
+    const reports = await Promise.all(worksiteIds.map((worksiteId) => getPdtpManagementReport({ programId, worksiteId, scope: "all" })))
+    const byCategory = new Map<string, { planned: number; executed: number }>()
+    let withInstances = 0
+    for (const activity of activities) {
+      const sources = await loadPdtpActivityCalculationSources(programId, worksiteIds, activity.id)
+      worksiteIds.forEach((worksiteId, index) => {
+        const source = sources.get(worksiteId)!
+        const planned = source.plannedByMonth.reduce((total, value) => total + value, 0)
+        const executed = source.plannedByMonth.reduce((total, value, month) => total + pdtpCountedExecuted(value, source.executedByMonth[month]!), 0)
+        const row = reports[index]!.activities.find((candidate) => candidate.activityNumber === activity.n)
+        if (activity.scheduleMode === "scheduled") {
+          expect([row!.planned, row!.executed], `${activity.id} en ${worksiteId}`).toEqual([planned, executed])
+          if (activity.scheduleDefinition && planned > 0) withInstances++
+        }
+        // Las de cobertura no entran al eje.
+        if (activity.indicatorMode === "coverage") return
+        const total = byCategory.get(activity.program || "General") ?? { planned: 0, executed: 0 }
+        for (const month of source.formalByMonth) {
+          total.planned += month.planned
+          total.executed += month.executed
+        }
+        byCategory.set(activity.program || "General", total)
+      })
+    }
+    expect(withInstances).toBeGreaterThan(5)
+    const categories = (await getPdtpComplianceByCategoryForScope(programId, worksiteIds))!
+    expect(Object.fromEntries(categories.map(({ category, planned, executed }) => [category, { planned, executed }]))).toEqual(Object.fromEntries(byCategory))
+  }, 300_000)
+})
+
+/**
  * Techos sobre este conjunto (28 actividades por versión, dos versiones, seis
  * fuentes de padrón). Antes de I12 cada lectura por alcance crecía con las
  * faenas —con seis: tablero consolidado 408 consultas, eje 60, planilla
@@ -152,14 +248,21 @@ describe("I12 — las cifras no cambian (dorado generado antes de optimizar)", (
  * cada lectura base se cuenta todas las veces que se pide: en la aplicación
  * cuesta menos. Un techo que se rompe es una regresión de rendimiento, no un
  * número que se sube sin mirar.
+ *
+ * La planilla agregada subió de 14 a 16 con la vinculación PDTP: una consulta
+ * trae los títulos vigentes del catálogo y otra las ocurrencias de las
+ * actividades con fecha propia, que la planilla no contaba. Las dos son fijas,
+ * con cualquier número de faenas. El eje subió de 14 a 15 por esa misma
+ * consulta de ocurrencias, y de 15 a 16 al agrupar por objetivo (una consulta
+ * fija que trae el objetivo de cada actividad).
  */
 const BUDGET = {
   indicatorsForWorksite: 26,
   complianceWithIntegral: 30,
   yearForWorksite: 50,
   scopeConsolidated: 50,
-  category: 14,
-  aggregatedSheet: 14,
+  category: 16,
+  aggregatedSheet: 16,
   integralScope: 80,
 }
 

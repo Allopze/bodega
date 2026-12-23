@@ -104,6 +104,11 @@ export interface SlotCalendarWording {
   done: { singular: string; plural: string }
   /** Adjetivo de lo no cumplido a tiempo: «vencida». */
   overdue: { singular: string; plural: string }
+  /**
+   * Cómo nombrar el atraso en el resumen cuando «cierres vencidos sin cumplir»
+   * no se entiende: «3 meses vencidos sin cerrar». Sin esto, rige la frase general.
+   */
+  overdueSummary?: { singular: string; plural: string }
   /** Frase cuando ninguna fila tiene nada exigible. */
   noneDue: string
   /** Detalle del mes sin casillas. */
@@ -284,15 +289,19 @@ export function summarizeSlotCalendar(
   // la celda ámbar que el usuario tiene al lado.
   const late = rows.filter((row) => row.missed > 0)
   const units = (count: number) => countOf(count, wording.unit.singular, wording.unit.plural)
-  if (late.length === 0) return `Ninguna ${noun.singular} tiene ${wording.unit.plural} ${wording.overdue.plural} sin cumplir.`
+  const short = wording.overdueSummary
+  const lateLabel = short ? short.plural : `${wording.unit.plural} ${wording.overdue.plural} sin cumplir`
+  if (late.length === 0) return `Ninguna ${noun.singular} tiene ${lateLabel}.`
 
   const worst = Math.max(...late.map((row) => row.missed))
   const worstRows = late.filter((row) => row.missed === worst)
   const total = rows.length === 1 ? noun.singular : noun.plural
-  const subject = `${late.length} de ${rows.length} ${total} ${late.length === 1 ? "tiene" : "tienen"} ${wording.unit.plural} ${wording.overdue.plural} sin cumplir`
+  const subject = `${late.length} de ${rows.length} ${total} ${late.length === 1 ? "tiene" : "tienen"} ${lateLabel}`
+  const worstLabel = short ? countOf(worst, short.singular, short.plural) : units(worst)
+  const spread = short ? "" : ` en ${countOf(worstRows[0]!.overdueMonths, "mes", "meses")}`
   const tail = worstRows.length === 1
-    ? `la más atrasada es ${worstRows[0]!.label}, con ${units(worst)} en ${countOf(worstRows[0]!.overdueMonths, "mes", "meses")}`
-    : `el mayor atraso es de ${units(worst)} y lo comparten ${worstRows.length} ${noun.plural}`
+    ? `la más atrasada es ${worstRows[0]!.label}, con ${worstLabel}${spread}`
+    : `el mayor atraso es de ${worstLabel} y lo comparten ${worstRows.length} ${noun.plural}`
   return `${subject}; ${tail}.`
 }
 

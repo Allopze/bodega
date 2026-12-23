@@ -16,7 +16,9 @@ import {
   ensureDefaultPdtpApprovalSteps,
   listPdtpApprovalProgress,
 } from "./approval-flow"
-import { materializePdtpScheduledInstances } from "./scheduled-instances"
+import { materializePdtpScheduledInstances, programRange } from "./scheduled-instances"
+import { expandPdtpScheduleDefinition, hasPdtpOwnCalendar } from "./schedule-definition"
+import { pdtpActivityDisplayTitleSql } from "./activity-title-sql"
 import { isPdtpLegalFolderActivity, listPdtpActivityDocumentRequirements } from "./document-requirements"
 import { sweepPdtpLegalFolders } from "@/lib/services/pdtp-adapters/legal-folder-connector"
 import { reconcilePdtpTriggerEvents } from "./trigger-events"
@@ -26,9 +28,10 @@ import { pdtpRe36EntityId } from "@/lib/services/generated-documents/kinds"
 import { getPdtpMiperGateBlockers } from "./miper-coverage"
 import {
   minimumContentLabel,
+  normalizeMinimumContentCoverage,
   normalizeMinimumContentReasons,
   reviewMinimumContent,
-  type MinimumContentKey,
+  type MinimumContentCandidate,
   type MinimumContentRow,
 } from "@/lib/prevention/pdtp/minimum-content"
 import { parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal-representative"
@@ -45,25 +48,26 @@ import { parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal
  * quién la cumpla. Ninguna se resuelve fuera del PDTP, así que dejarlas pasar
  * sería prometer trabajo imposible.
  *
- * El resto se informa y no frena nada. `config_required` e `instrument_required`
- * apuntan a instrumentos EXTERNOS —un curso, una plantilla, una campaña, un
- * plan de emergencia, un mapa de riesgos— que se crean y se aprueban después
- * de firmar, sin invalidar el contenido firmado. Exigirlos para activar dejaba
+ * El resto se informa y no frena nada. `config_required`, `instrument_required`
+ * y `link_required` apuntan a instrumentos EXTERNOS —un curso, una plantilla,
+ * una campaña, un plan de emergencia, un mapa de riesgos— que se crean, se
+ * aprueban y se vinculan después de firmar, sin invalidar el contenido firmado
+ * (los vínculos viven fuera de la huella). Exigirlos para activar dejaba
  * el programa inutilizable hasta tener el catálogo completo, cuando lo que
  * corresponde es lo contrario: se activa y se usa, y esas actividades
  * simplemente no acreditan cumplimiento mientras su instrumento no exista o no
  * esté vigente. `decision_required` nunca frena nada.
  */
 const BLOCKING_COVERAGE_LABELS = {
-  code_gap: "sin mecanismo de acreditación clasificado",
-  destination_not_configured: "sin destino operativo configurado",
+  code_gap: "sin definir cómo se comprueba que se cumplió",
+  destination_not_configured: "sin definir dónde se registra",
   // Cubre los dos casos que la compuerta clasifica igual: el responsable no
   // mapea a ningún rol, o mapea a uno que no tiene permiso en el módulo
   // donde el trabajo se registra. Decir sólo "no mapea a un rol real" mentía
   // en el segundo caso, que es el más común.
   permission_gap: "sin un responsable que pueda registrar el cumplimiento",
-  executor_required: "sin rol ejecutor para acreditar el hecho",
-  executor_permission_gap: "con ejecutores sin permiso para acreditar el hecho",
+  executor_required: "sin definir quién puede registrarla",
+  executor_permission_gap: "cuyos responsables no tienen permiso para registrarla",
 } satisfies Partial<Record<PdtpFulfillmentCoverageIssue["status"], string>>
 
 type BlockingCoverageStatus = keyof typeof BLOCKING_COVERAGE_LABELS
@@ -166,7 +170,7 @@ export function pdtpSubmitReviewBlockers(activities: PdtpActivityRow[]): string[
   if (incompleteDemandActivities.length > 0) {
     const n = incompleteDemandActivities.length
     blockers.push(
-      `${countOf(n, "actividad", "actividades")} a demanda o por evento ${n === 1 ? "no tiene" : "no tienen"} SLA, evidencia, disparador o regla de indicador completos.`,
+      `${countOf(n, "actividad", "actividades")} a demanda o por evento ${n === 1 ? "necesita" : "necesitan"} plazo, evidencia y, si es por evento, qué lo dispara.`,
     )
   }
   return blockers
@@ -186,11 +190,27 @@ export async function getPdtpUnplannedScheduledWarnings(programId: string, clien
   const planned = await client.selectDistinct({ activityId: pdtpActivitySchedule.activityId })
     .from(pdtpActivitySchedule)
     .where(and(inArray(pdtpActivitySchedule.activityId, scheduled.map((activity) => activity.id)), gt(pdtpActivitySchedule.plannedQuantity, 0)))
-  const withPlan = new Set(planned.map((row) => row.activityId))
-  const unplanned = scheduled.filter((activity) => !withPlan.has(activity.id))
+  const withCells = new Set(planned.map((row) => row.activityId))
+  const [program] = await client.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1)
+  const range = program ? programRange(program) : null
+  // Con calendario propio mandan sus fechas: unas celdas sobrantes no cuentan.
+  const unplanned = scheduled.filter((activity) => range && hasPdtpOwnCalendar(activity.scheduleDefinition)
+    ? !hasPdtpScheduledDates(activity, range)
+    : !withCells.has(activity.id))
   if (unplanned.length === 0) return []
   const list = unplanned.slice(0, 10).map((activity) => `N°${activity.n}`).join(", ")
   return [`${countOf(unplanned.length, "actividad periódica", "actividades periódicas")} no ${unplanned.length === 1 ? "tiene" : "tienen"} ninguna semana planificada (${list}${unplanned.length > 10 ? ", …" : ""}). Planifícalas o clasifícalas como a demanda antes de enviar el programa a revisión.`]
+}
+
+/** Una definición guardada que no se puede leer cuenta como «sin fechas»: este aviso no puede tumbar la página. */
+function hasPdtpScheduledDates(activity: PdtpActivityRow, range: { startDate: string; endDate: string }): boolean {
+  try {
+    return expandPdtpScheduleDefinition(activity.scheduleDefinition!, range)
+      .some((occurrence) => occurrence.plannedQuantity > 0)
+  } catch (error) {
+    logger.warn("[pdtp] Programación ilegible al revisar actividades sin fechas", { activityId: activity.id, error })
+    return false
+  }
 }
 
 /**
@@ -236,11 +256,22 @@ export async function getPdtpSubmitReviewBlockers(
 /**
  * PRG-03: contenido mínimo de los arts. 8, 13 y 16 DS 44, una fila por
  * elemento («Incluido» o «Falta»). Es una advertencia, nunca un bloqueo.
+ *
+ * `activities` son las vigentes del programa, para que quien lo envía diga cuál
+ * cubre un elemento que el número no reconoce (F126).
  */
-export async function getPdtpMinimumContentReview(programId: string): Promise<MinimumContentRow[]> {
-  const activities = await db.select({ n: pdtpActivities.n, status: pdtpActivities.status })
+export async function getPdtpMinimumContentReview(
+  programId: string,
+): Promise<{ rows: MinimumContentRow[]; activities: MinimumContentCandidate[] }> {
+  const activities = await db
+    .select({ id: pdtpActivities.id, n: pdtpActivities.n, status: pdtpActivities.status, title: pdtpActivityDisplayTitleSql })
     .from(pdtpActivities).where(eq(pdtpActivities.programId, programId))
-  return reviewMinimumContent(activities)
+    // La recién creada lleva el N° más alto y es la que se viene a indicar.
+    .orderBy(desc(pdtpActivities.n))
+  return {
+    rows: reviewMinimumContent(activities),
+    activities: activities.filter((activity) => activity.status === "active").map(({ id, n, title }) => ({ id, n, title })),
+  }
 }
 
 export type PdtpCoverageReport = {
@@ -282,7 +313,10 @@ const COVERAGE_STATUS_SEVERITY: PdtpFulfillmentCoverageIssue["status"][] = [
   "permission_gap",
   "executor_required",
   "executor_permission_gap",
-  // No frenan, pero la actividad no acredita mientras sigan así.
+  // No frenan, pero la actividad no acredita mientras sigan así. Falta vincular
+  // va primero: es lo único que se resuelve sin salir del flujo («Vincular») y
+  // lo que más pesa en el día a día de Prevención.
+  "link_required",
   "config_required",
   "instrument_required",
   "decision_required",
@@ -345,6 +379,8 @@ export async function submitPdtpProgramForReview(
   userId: string,
   options: {
     minimumContentReasons?: Record<string, string>
+    /** F126: actividad del programa que cubre cada elemento, declarada por quien envía. */
+    minimumContentCoverage?: Record<string, string>
     /** T1-9: faenas visibles para quien envía; el mensaje de la MIPER no nombra las demás. */
     visibleWorksiteIds?: "all" | readonly string[]
   } = {},
@@ -413,20 +449,39 @@ export async function submitPdtpProgramForReview(
       "Programa enviado a revisión con contenido y flujo de aprobación congelados.",
       tx,
     )
-    // PRG-03: lo que faltaba del contenido mínimo y el motivo de «No aplica»
-    // quedan en el control de cambios del programa.
+    // PRG-03: lo que faltaba del contenido mínimo, la actividad que se declaró
+    // que lo cubre (F126) y el motivo de «No aplica» quedan en el control de
+    // cambios del programa.
     const reasons = normalizeMinimumContentReasons(options.minimumContentReasons)
+    const coverage = normalizeMinimumContentCoverage(options.minimumContentCoverage)
+    const coveringIds = Object.values(coverage)
+    const covering = new Map((coveringIds.length === 0 ? [] : await tx
+      .select({ id: pdtpActivities.id, n: pdtpActivities.n, title: pdtpActivityDisplayTitleSql })
+      .from(pdtpActivities)
+      .where(and(
+        eq(pdtpActivities.programId, programId),
+        eq(pdtpActivities.status, "active"),
+        inArray(pdtpActivities.id, coveringIds),
+      ))).map((activity) => [activity.id, activity]))
     for (const row of reviewMinimumContent(activities)) {
       if (row.status === "included") continue
-      const reason = reasons[row.key as MinimumContentKey]
+      const label = minimumContentLabel(row.key)
+      const declaredId = coverage[row.key]
+      const declared = declaredId ? covering.get(declaredId) : undefined
+      if (declaredId && !declared) {
+        throw new Error(`La actividad que indicaste para «${label}» ya no está vigente en este programa. Elige otra.`)
+      }
+      const reason = declared ? undefined : reasons[row.key]
       await addPdtpChangeLogEntry(
         programId, program.version, userId, "lifecycle:minimum_content", null,
-        { key: row.key, status: row.status, reason: reason ?? null },
-        row.status === "verify" && !reason
-          ? `Contenido mínimo (${row.basis}): «${minimumContentLabel(row.key)}» sin evidencia explícita en el programa; verificar.`
+        { key: row.key, status: declared ? "declared" : row.status, reason: reason ?? null, activityId: declared?.id ?? null },
+        declared
+          ? `Contenido mínimo (${row.basis}): «${label}» lo cubre la actividad N°${declared.n} «${declared.title}», según lo declaró quien envió el programa.`
+          : row.status === "verify" && !reason
+          ? `Contenido mínimo (${row.basis}): «${label}» sin evidencia explícita en el programa; verificar.`
           : reason
-          ? `Contenido mínimo (${row.basis}): «${minimumContentLabel(row.key)}» no aplica. Motivo: ${reason}`
-          : `Contenido mínimo (${row.basis}): falta «${minimumContentLabel(row.key)}» y se envió sin declarar motivo.`,
+          ? `Contenido mínimo (${row.basis}): «${label}» no aplica. Motivo: ${reason}`
+          : `Contenido mínimo (${row.basis}): falta «${label}» y se envió sin declarar motivo.`,
         tx,
       )
     }

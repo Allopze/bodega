@@ -44,9 +44,28 @@ vi.mock("../../actions", () => actions)
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: toastMock }))
 
+// «Programa preventivo» (componente compartido, con sus propias pruebas): aquí se afirma qué instrumento
+// recibe, el editor de catálogo que se le pasa y cuántas veces se monta (se vuelve a leer al guardar).
+const programSection = vi.hoisted(() => ({ mounts: vi.fn() }))
+vi.mock("@/components/prevention/pdtp-links/programa-preventivo-section", async () => {
+  const React = await import("react")
+  return {
+    ProgramaPreventivoSection: (props: { instrument: unknown; instrumentLabel: string; kindLabel: string; catalogEditor?: React.ReactNode }) => {
+      React.useEffect(() => { programSection.mounts() }, [])
+      return (
+        <section aria-label="Programa preventivo" data-instrument={JSON.stringify(props.instrument)} data-kind={props.kindLabel}>
+          <p>{props.instrumentLabel}</p>
+          {props.catalogEditor}
+        </section>
+      )
+    },
+  }
+})
+
 const fetchMock = vi.hoisted(() => vi.fn())
 
 beforeEach(() => {
+  programSection.mounts.mockReset()
   nav.params = new URLSearchParams()
   nav.replace.mockReset()
   urlFilters.pending = false
@@ -138,6 +157,19 @@ function openMenu(name = "Inspección de Contenedores") {
 /** Elige un ítem del menú abierto. */
 function chooseItem(name: string | RegExp) {
   fireEvent.click(screen.getByRole("menuitem", { name }))
+}
+
+/** Abre «Programa preventivo» de la fila y devuelve el panel. */
+function openProgramSheet(menuName = "Inspección de Contenedores") {
+  openMenu(menuName)
+  chooseItem("Programa preventivo")
+  return screen.getByRole("dialog", { name: "Inspección de Contenedores" })
+}
+
+/** Desde el panel, abre el diálogo de siempre («Acreditación PDTP», el editor del vínculo general). */
+function openCatalogEditor() {
+  fireEvent.click(within(openProgramSheet()).getByRole("button", { name: "Editar acreditación general" }))
+  return screen.getByRole("dialog", { name: /Acreditación PDTP/ })
 }
 
 /** El nombre de cada fila de la tabla, sin el encabezado. */
@@ -293,9 +325,7 @@ describe("plantillas: lo que acredita", () => {
 
   it("el diálogo avisa que acredita por número y que un número sin actividad dejará de acreditar", () => {
     renderTemplates([template()])
-    openMenu()
-    chooseItem("Acreditación PDTP")
-    const dialog = screen.getByRole("dialog")
+    const dialog = openCatalogEditor()
     expect(within(dialog).getByText("Hoy acredita por número de actividad (N° 29). Al guardar quedará vinculada a su actividad del catálogo.")).toBeTruthy()
     expect(within(dialog).getByText("N° 29 no tiene actividad en el catálogo corporativo: si guardas este eje sin elegir una, dejará de acreditar.")).toBeTruthy()
   })
@@ -308,9 +338,7 @@ describe("plantillas: lo que acredita", () => {
       pdtpPreloadReviewIds: ["cat-41"],
       pdtpUnmappedNumbers: { execute: [], review: [] },
     })])
-    openMenu()
-    chooseItem("Acreditación PDTP")
-    const dialog = screen.getByRole("dialog")
+    const dialog = openCatalogEditor()
     const save = within(dialog).getByRole("button", { name: "Guardar" })
     expect(save).toHaveProperty("disabled", true)
 
@@ -326,6 +354,81 @@ describe("plantillas: lo que acredita", () => {
     expect(input).not.toHaveProperty("reviewCatalogActivityIds")
     expect(input).not.toHaveProperty("pdtpActivityNumbers")
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Acreditación PDTP actualizada."))
+  })
+})
+
+describe("plantillas: «Programa preventivo»", () => {
+  const ref = (axis: string) => ({ sourceType: "inspeccion", sourceId: "t1", eventType: axis })
+  const section = () => screen.getByRole("region", { name: "Programa preventivo" })
+
+  it("el panel abre con la ejecución: el instrumento es la plantilla y su evento, ejecutar", () => {
+    renderTemplates([template({ status: "approved" })])
+    const sheet = openProgramSheet()
+    expect(JSON.parse(section().getAttribute("data-instrument")!)).toEqual(ref("execute"))
+    expect(section().getAttribute("data-kind")).toBe("Plantilla de inspección")
+    expect(within(section()).getByText("Inspección de Contenedores (v1)")).toBeTruthy()
+    expect(within(sheet).getByRole("button", { name: "Al ejecutar" }).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("«Al revisar» muestra el mismo panel para el hecho de revisión", () => {
+    renderTemplates([template({ status: "approved" })])
+    const sheet = openProgramSheet()
+    fireEvent.click(within(sheet).getByRole("button", { name: "Al revisar" }))
+    expect(JSON.parse(section().getAttribute("data-instrument")!)).toEqual(ref("review"))
+    expect(section().getAttribute("data-kind")).toBe("Plantilla de inspección (revisión)")
+    expect(within(sheet).getByRole("button", { name: "Al ejecutar" }).getAttribute("aria-pressed")).toBe("false")
+  })
+
+  it("el editor del vínculo general (el diálogo de siempre) está en el panel, para los dos hechos", () => {
+    renderTemplates([template({ status: "approved" })])
+    const sheet = openProgramSheet()
+    expect(within(section()).getByRole("button", { name: "Editar acreditación general" })).toBeTruthy()
+    fireEvent.click(within(sheet).getByRole("button", { name: "Al revisar" }))
+    expect(within(section()).getByRole("button", { name: "Editar acreditación general" })).toBeTruthy()
+  })
+
+  it("guardar el diálogo general conserva su permiso y su versión, y el panel vuelve a leer sus vínculos", async () => {
+    renderTemplates([template({
+      status: "approved",
+      pdtpAccreditation: { source: "catalog", executeSource: "catalog", reviewSource: "none", execute: ["N° 29"], review: [] },
+      pdtpPreloadExecuteIds: ["cat-29"],
+      pdtpUnmappedNumbers: { execute: [], review: [] },
+    })])
+    const dialog = openCatalogEditor()
+    expect(programSection.mounts).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(dialog).getAllByRole("button", { name: /actividad(es)? seleccionadas?/ })[0]!)
+    fireEvent.click(screen.getByRole("option", { name: /Orden y aseo/ }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }))
+    await waitFor(() => expect(actions.setInspectionTemplatePdtpActivitiesAction).toHaveBeenCalledWith({ templateId: "t1", expectedVersion: 3, catalogActivityIds: ["cat-29", "cat-41"] }))
+    await waitFor(() => expect(programSection.mounts).toHaveBeenCalledTimes(2))
+  })
+
+  it("el menú sólo lo ofrece a quien administra plantillas", () => {
+    renderTemplates([template({ status: "approved" })], { canManage: false, canApprove: true })
+    const items = within(openMenu()).getAllByRole("menuitem").map((item) => item.textContent)
+    expect(items).not.toContain("Programa preventivo")
+  })
+
+  it("en una plantilla retirada se ven los vínculos (hay que poder cerrarlos), pero no se edita el vínculo general", () => {
+    nav.params = new URLSearchParams("estado=superseded")
+    renderTemplates([template({ id: "t1", status: "superseded" })])
+    openProgramSheet("Inspección de Contenedores v1")
+    expect(section()).toBeTruthy()
+    expect(within(section()).queryByRole("button", { name: "Editar acreditación general" })).toBeNull()
+  })
+
+  it("el panel tiene descripción: Radix no avisa «Missing Description or aria-describedby»", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    renderTemplates([template({ status: "approved" })])
+    const sheet = openProgramSheet()
+    expect(document.getElementById(sheet.getAttribute("aria-describedby")!)).toBeTruthy()
+    expect(warn.mock.calls.filter(([message]) => String(message).includes("Missing `Description`"))).toEqual([])
+    warn.mockRestore()
+  })
+
+  it("«Acreditación PDTP» ya no es una entrada del menú: es parte de «Programa preventivo»", () => {
+    renderTemplates([template({ status: "approved" })])
+    expect(within(openMenu()).queryByRole("menuitem", { name: "Acreditación PDTP" })).toBeNull()
   })
 })
 
@@ -707,11 +810,11 @@ describe("plantillas: la acción de la fila es el siguiente paso, y el resto va 
     expect(table().queryByRole("columnheader", { name: "Desviaciones" })).toBeNull()
   })
 
-  it("el menú de una aprobada ofrece ver el cuestionario, la acreditación, y «Retirar…» aparte y en rojo", () => {
+  it("el menú de una aprobada ofrece ver el cuestionario, el programa preventivo, y «Retirar…» aparte y en rojo", () => {
     renderTemplates([template({ status: "approved" })])
     const menu = within(openMenu())
     const items = menu.getAllByRole("menuitem").map((item) => item.textContent)
-    expect(items).toEqual(["Ver cuestionario", "Acreditación PDTP", "Retirar…"])
+    expect(items).toEqual(["Ver cuestionario", "Programa preventivo", "Retirar…"])
     expect(menu.getByRole("separator")).toBeTruthy()
     expect(menu.getByRole("menuitem", { name: "Retirar…" }).className).toContain("danger-ink")
   })
@@ -806,13 +909,12 @@ describe("plantillas: la acción de la fila es el siguiente paso, y el resto va 
     expect(new Set(nombres).size).toBe(2)
   })
 
-  it("un diálogo se abre desde el menú (que ya no existe cuando el diálogo está abierto) y se cierra con «Cancelar»", async () => {
+  it("un diálogo se abre desde el panel de la fila (el menú ya no existe) y se cierra con «Cancelar», dejando el panel abierto", async () => {
     renderTemplates([template({ status: "approved" })])
-    openMenu()
-    chooseItem("Acreditación PDTP")
-    const dialog = screen.getByRole("dialog", { name: /Acreditación PDTP/ })
+    const dialog = openCatalogEditor()
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }))
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Acreditación PDTP/ })).toBeNull())
+    expect(screen.getByRole("dialog", { name: "Inspección de Contenedores" })).toBeTruthy()
   })
 })
 

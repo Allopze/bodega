@@ -34,7 +34,7 @@ export function explainUnaccreditedFact(reason: string, context: UnaccreditedCon
         ? "Pedir a quien administra el programa que agregue la faena"
         : editable
           ? "Agregar la faena al programa"
-          : "Agregar la faena al programa con «Crear revisión v+1»",
+          : "Agregar la faena al programa con «Crear revisión»",
       href: manage && editable ? `/prevencion/pdtp/${context.programId}/editar` : undefined,
     }
   }

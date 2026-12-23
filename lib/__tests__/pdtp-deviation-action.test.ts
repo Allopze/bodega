@@ -46,7 +46,7 @@ vi.mock("@/lib/services/operational-cache", () => ({
 }))
 
 function sessionWith(...permissions: string[]) {
-  return { user: { id: "user-1", permissions } }
+  return { user: { id: "user-1", roles: ["jefe_terreno"], permissions } }
 }
 
 function makeFormData(fields: Record<string, string>) {
@@ -144,6 +144,30 @@ describe("recordPdtpDeviationAction — permisos por mecanismo (Task 9)", () => 
     expect(mockGuardAnyPermission).toHaveBeenCalledWith(["prevention:pdtp:override:manage"])
     expect(result.ok).toBe(false)
     expect(mockRecordPdtpDeviation).not.toHaveBeenCalled()
+  })
+})
+
+/** Decisión del usuario, 2026-12-22: declarar sigue la regla de «Registrar» y retirar se limita a lo propio. */
+describe("quién declara y quién retira", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockResolveWorksiteScope.mockReturnValue({ mode: "all", ids: [] })
+    mockGetPdtpDeviationKindAndActivity.mockResolvedValue({ kind: "not_performed", activityId: "act-1" })
+  })
+
+  it.each([
+    ["terreno responde sólo por las suyas y retira sólo lo propio", ["prevention:pdtp:execute"], false, true],
+    ["la prevencionista de faena declara en todas, pero retira sólo lo propio", ["prevention:pdtp:execute", "prevention:pdtp:close_period"], true, true],
+    ["la jefa declara y retira en todas", ["prevention:pdtp:execute", "prevention:pdtp:override:manage"], true, false],
+  ])("%s", async (_name, permissions, canRegisterAnyActivity, ownOnly) => {
+    const { recordPdtpDeviationAction, withdrawPdtpDeviationAction } = await import("@/app/(app)/prevencion/pdtp/actions/deviations")
+    mockGuardAnyPermission.mockResolvedValue({ session: sessionWith(...permissions), error: null })
+
+    expect((await recordPdtpDeviationAction(makeFormData({ ...BASE_FIELDS, kind: "not_performed" }))).ok).toBe(true)
+    expect(mockRecordPdtpDeviation.mock.calls[0]![4]).toEqual({ actor: { userId: "user-1", roles: ["jefe_terreno"], canRegisterAnyActivity } })
+
+    expect((await withdrawPdtpDeviationAction(makeFormData({ deviationId: "dev-1", reason: "Al final la actividad sí se hizo." }))).ok).toBe(true)
+    expect(mockWithdrawPdtpDeviation.mock.calls[0]![4]).toEqual({ ownOnly })
   })
 })
 

@@ -18,6 +18,8 @@ interface WhoCanApproveProps {
   /** Qué se aprueba, en minúscula: «esta ejecución», «el plan de emergencia». */
   subject?: string
   className?: string
+  /** Quien mira también tiene el permiso: sin esto, la lista de los demás parecía dejarla fuera. */
+  viewerCanApprove?: boolean
 }
 
 export async function WhoCanApprove({
@@ -26,6 +28,7 @@ export async function WhoCanApprove({
   currentUserId,
   subject = "esto",
   className,
+  viewerCanApprove = false,
 }: WhoCanApproveProps) {
   const result = await listPermissionHolders({ permission, worksiteId, excludeUserId: currentUserId })
 
@@ -48,7 +51,7 @@ export async function WhoCanApprove({
     <p className={cn("flex items-start gap-2 text-xs text-[var(--color-text-muted)]", className)}>
       <UserCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <span>
-        Pueden aprobar {subject}: {names.join(", ")}
+        {viewerCanApprove ? "También pueden aprobar" : "Pueden aprobar"} {subject}: {names.join(", ")}
         {rest > 0 ? ` y ${rest} más` : ""}.
       </span>
     </p>

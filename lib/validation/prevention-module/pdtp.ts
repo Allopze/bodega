@@ -1,5 +1,11 @@
 import { z } from "zod"
 import { WORKER_CAPABILITY_CODE_PATTERN } from "@/lib/worker-positions/capability-code"
+import { pdtpAccreditationIssues, pdtpMeasurementIssues } from "@/lib/services/pdtp/activity-config-rules"
+import {
+  PDTP_ACCREDITATION_MODES,
+  PDTP_BINDING_EVENT_TYPES,
+  PDTP_COVERAGE_COUNTINGS,
+} from "@/lib/services/pdtp/instrument-links-contract"
 
 /**
  * Whitelist de rutas válidas para evidencia PDTP. Solo se aceptan paths
@@ -44,6 +50,11 @@ export const pdtpExecutionApprovalSchema = z.object({
   // PRV-02: sólo se exige (en el servicio) cuando la ejecución llegó de otro
   // módulo sin evidencia verificada.
   reason: z.string().trim().max(1000).optional(),
+})
+
+/** Aprobación de varias semanas; la regla de una sola faena y el tope viven en el servicio. */
+export const pdtpExecutionBatchApprovalSchema = z.object({
+  executionIds: z.array(z.string().min(1)).min(1, "Elige al menos una semana para aprobar."),
 })
 
 export const pdtpExecutionRejectionSchema = z.object({
@@ -243,11 +254,13 @@ const pdtpSubjectCapabilityCodesSchema = z.array(
 function validateSubjectSourceConfiguration(
   value: { subjectSource?: string | null; subjectCapabilityCodes?: string[] | null },
   ctx: z.RefinementCtx,
+  /** Dónde cuelga el objeto en el payload (p. ej. `["measurement"]`). */
+  pathPrefix: string[] = [],
 ) {
   if (value.subjectSource === "trabajadores_capacidad" && !value.subjectCapabilityCodes?.length) {
     ctx.addIssue({
       code: "custom",
-      path: ["subjectCapabilityCodes"],
+      path: [...pathPrefix, "subjectCapabilityCodes"],
       message: "Selecciona al menos una capacidad para construir el padrón",
     })
   }
@@ -256,14 +269,90 @@ function validateSubjectSourceConfiguration(
     && value.subjectCapabilityCodes?.length) {
     ctx.addIssue({
       code: "custom",
-      path: ["subjectCapabilityCodes"],
+      path: [...pathPrefix, "subjectCapabilityCodes"],
       message: "Las capacidades sólo corresponden a la fuente de trabajadores por capacidad",
     })
   }
 }
 
+/**
+ * «¿Cómo se acredita?» del creador y del editor. La intención se guarda en la
+ * configuración anual de la actividad; `initialLink` sólo existe al crear
+ * («Vincular ahora») y se resuelve en la misma transacción que la actividad.
+ */
+export const pdtpActivityAccreditationSchema = z.object({
+  mode: z.enum(PDTP_ACCREDITATION_MODES, { error: "Elige cómo se acredita la actividad" }),
+  completionEventKey: z.string().trim().max(200).nullable().optional(),
+  initialLink: z.object({
+    instrument: z.object({
+      sourceType: z.string().trim().min(1, "Elige el instrumento").max(100),
+      sourceId: z.string().trim().min(1, "Elige el instrumento").max(200),
+      eventType: z.enum(PDTP_BINDING_EVENT_TYPES, { error: "El instrumento no tiene un evento válido" }),
+    }),
+    worksiteId: z.string().trim().min(1).nullable().optional(),
+  }).nullable().optional(),
+})
+
+/**
+ * «¿Cómo se mide?». Ausente al editar = se conserva lo guardado; presente, el
+ * servidor deja de fijar a mano el modo, la meta y la unidad.
+ */
+export const pdtpActivityMeasurementSchema = z.object({
+  indicatorMode: z.enum(["planned_vs_completed", "closed_on_time", "coverage"], { error: "Elige cómo se mide la actividad" }),
+  coverageCounting: z.enum(PDTP_COVERAGE_COUNTINGS).optional(),
+  targetValue: z.coerce.number().min(1, "La meta debe estar entre 1 % y 100 %").max(100, "La meta debe estar entre 1 % y 100 %").nullable().optional(),
+  subjectSource: pdtpSubjectSourceSchema.nullable().optional(),
+  subjectCapabilityCodes: pdtpSubjectCapabilityCodesSchema.nullable().optional(),
+})
+
+type AccreditationPayload = z.infer<typeof pdtpActivityAccreditationSchema>
+type MeasurementPayload = z.infer<typeof pdtpActivityMeasurementSchema>
+
+/**
+ * Las reglas cruzadas viven en `activity-config-rules` (las comparte con los
+ * servicios); acá sólo se traducen a incidencias con el campo donde se pinta el
+ * mensaje: `fieldErrors` toma el último segmento del `path`.
+ */
+function validateAccreditationAndMeasurement(
+  value: {
+    accreditation?: AccreditationPayload | null
+    measurement?: MeasurementPayload | null
+    scheduleMode?: string
+    executionConfig?: { destinationConnectorKey: string }
+  },
+  ctx: z.RefinementCtx,
+) {
+  if (value.accreditation) {
+    for (const issue of pdtpAccreditationIssues({
+      accreditation: value.accreditation,
+      destinationConnectorKey: value.executionConfig?.destinationConnectorKey,
+    })) {
+      ctx.addIssue({ code: "custom", path: ["accreditation", issue.field], message: issue.message })
+    }
+  }
+  if (value.measurement) {
+    for (const issue of pdtpMeasurementIssues({
+      measurement: value.measurement,
+      scheduleMode: value.scheduleMode,
+    })) {
+      ctx.addIssue({ code: "custom", path: ["measurement", issue.field], message: issue.message })
+    }
+    // Las capacidades del padrón siguen la misma regla que las de los campos sueltos.
+    validateSubjectSourceConfiguration(value.measurement, ctx, ["measurement"])
+  }
+}
+
+/** Título, descripción y guía de una actividad de catálogo, corregidos desde el programa en borrador. */
+const pdtpActivityTextSchema = z.object({
+  title: z.string().trim().min(3, "El título debe tener al menos 3 caracteres").max(80, "El título admite hasta 80 caracteres"),
+  description: z.string().trim().min(3, "La descripción es obligatoria").max(4000),
+  executionGuidance: z.string().trim().min(2, "La guía de ejecución es obligatoria").max(2000),
+})
+
 export const pdtpActivityUpdateSchema = z.object({
   activityId: z.string().min(1, "Actividad requerida"),
+  /** Ausente = no se toca el texto. Exige además `admin:pdtp_catalog`. */
+  text: pdtpActivityTextSchema.optional(),
   activity: z.string().trim().max(4000).optional(),
   program: z.string().trim().max(2000).optional(),
   notes: z.string().max(5000).optional().or(z.literal("")),
@@ -275,6 +364,10 @@ export const pdtpActivityUpdateSchema = z.object({
   recurrenceRule: pdtpRecurrenceRuleSchema.nullable().optional(),
   scheduleDefinition: pdtpScheduleDefinitionSchema.nullable().optional(),
   executionConfig: pdtpActivityExecutionConfigSchema.optional(),
+  /** Ausente = se conserva cómo se acredita hoy. `initialLink` no aplica al editar. */
+  accreditation: pdtpActivityAccreditationSchema.optional(),
+  /** Ausente = se conserva cómo se mide hoy (modo, meta, población y conteo). */
+  measurement: pdtpActivityMeasurementSchema.optional(),
   reminderRules: z.array(pdtpReminderRuleSchema).max(20).optional(),
   triggerType: z.string().trim().max(100).nullable().optional(),
   triggerDescription: z.string().trim().max(2000).nullable().optional(),
@@ -299,6 +392,10 @@ export const pdtpActivityUpdateSchema = z.object({
   if (value.scheduleMode === "scheduled" && value.recurrenceRule === null) {
     ctx.addIssue({ code: "custom", path: ["recurrenceRule"], message: "Define una frecuencia para una actividad programada" })
   }
+  if (value.accreditation?.initialLink) {
+    ctx.addIssue({ code: "custom", path: ["accreditation", "initialLink"], message: "Para vincular un instrumento a una actividad existente usa «Vincular»." })
+  }
+  validateAccreditationAndMeasurement(value, ctx)
   validateSubjectSourceConfiguration(value, ctx)
   validateScheduleDefinitionMode(value, ctx)
 })
@@ -339,6 +436,11 @@ export const pdtpActivityAddSchema = z.object({
   validateScheduleDefinitionMode(value, ctx)
 })
 
+/** Un campo en blanco equivale a no enviarlo: el servidor lo completa. */
+function blankAsAbsent<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => typeof value === "string" && !value.trim() ? undefined : value, schema.optional())
+}
+
 const pdtpProgramActivitySourceSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("catalog"),
@@ -346,11 +448,11 @@ const pdtpProgramActivitySourceSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("new"),
-    code: z.string().trim().toUpperCase()
-      .regex(/^PDT-[A-Z0-9][A-Z0-9-]{2,116}[A-Z0-9]$/, "Usa el formato PDT-AREA-ACCION"),
+    code: blankAsAbsent(z.string().trim().toUpperCase()
+      .regex(/^PDT-[A-Z0-9][A-Z0-9-]{2,116}[A-Z0-9]$/, "Usa el formato PDT-AREA-ACCION")),
     title: z.string().trim().min(3, "El título debe tener al menos 3 caracteres").max(80),
-    description: z.string().trim().min(3, "La descripción es obligatoria").max(4000),
-    executionGuidance: z.string().trim().min(2, "La guía de ejecución es obligatoria").max(2000),
+    description: blankAsAbsent(z.string().trim().min(3, "La descripción es obligatoria").max(4000)),
+    executionGuidance: blankAsAbsent(z.string().trim().min(2, "La guía de ejecución es obligatoria").max(2000)),
   }),
 ])
 
@@ -367,6 +469,10 @@ export const pdtpProgramActivityCreateSchema = z.object({
   recurrenceRule: pdtpRecurrenceRuleSchema.nullable().optional(),
   scheduleDefinition: pdtpScheduleDefinitionSchema,
   executionConfig: pdtpActivityExecutionConfigSchema,
+  /** Ausente = comportamiento histórico (sin intención declarada). */
+  accreditation: pdtpActivityAccreditationSchema.optional(),
+  /** Ausente = los valores históricos del creador según cuándo se hace la actividad. */
+  measurement: pdtpActivityMeasurementSchema.optional(),
   reminderRules: z.array(pdtpReminderRuleSchema).max(20).default([]),
   triggerType: z.string().trim().max(100).nullable().optional(),
   triggerDescription: z.string().trim().max(2000).nullable().optional(),
@@ -379,6 +485,7 @@ export const pdtpProgramActivityCreateSchema = z.object({
   if (value.scheduleMode === "triggered" && !value.triggerDescription?.trim()) {
     ctx.addIssue({ code: "custom", path: ["triggerDescription"], message: "Describe el evento que genera la obligación" })
   }
+  validateAccreditationAndMeasurement(value, ctx)
   validateScheduleDefinitionMode(value, ctx)
 })
 
@@ -410,7 +517,7 @@ export const pdtpDeviationSchema = z.object({
       return
     }
     if (value.targetMonth === value.month && value.targetWeek === value.week) {
-      ctx.addIssue({ code: "custom", path: ["targetMonth"], message: "El destino no puede ser la misma celda de origen" })
+      ctx.addIssue({ code: "custom", path: ["targetMonth"], message: "El destino no puede ser la misma semana de origen" })
     }
   } else if (value.targetMonth !== undefined || value.targetWeek !== undefined) {
     ctx.addIssue({ code: "custom", path: ["targetMonth"], message: "El destino solo aplica al reprogramar" })

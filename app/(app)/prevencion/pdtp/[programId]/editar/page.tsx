@@ -3,7 +3,7 @@ import Link from "next/link"
 import { redirect, notFound } from "next/navigation"
 import { and, eq, inArray } from "drizzle-orm"
 import { requireAuth, can } from "@/lib/auth/can"
-import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { resolveWorksiteScope, serviceWorksiteScope } from "@/lib/auth/scope"
 import {
   getPdtpProgram,
   listPdtpProgramSheets,
@@ -18,19 +18,24 @@ import {
   comparePdtpRevisionToCurrentBase,
   listPdtpRevisionDiffDecisions,
   getPdtpCoverageReport,
+  getPdtpSubmitReviewBlockers,
   listPdtpActivityExecutorAssignments,
   listPdtpExecutorRoleOptions,
   listPdtpObjectives,
 } from "@/lib/services/prevention-pdtp"
 import { db } from "@/db"
-import { pdtpAccreditationBindings, pdtpActivityExecutionConfigs, pdtpActivityReminderRules, worksites } from "@/db/schema"
+import { pdtpActivityExecutionConfigs, pdtpActivityReminderRules, worksites } from "@/db/schema"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { PdtpBuilderTabs } from "./builder-tabs"
 import { resolvePdtpActivitiesReturnHref } from "../../pdtp-context"
-import { listCatalogActivities } from "@/lib/services/pdtp/catalog-activities"
-import { listPdtpExecutionConnectors } from "@/lib/services/pdtp/connectors"
+import { listCatalogActivities, loadAdoptedCatalogTitles } from "@/lib/services/pdtp/catalog-activities"
+import { listCreatorConnectors } from "@/lib/prevention/pdtp/creator-connectors"
+import { loadPdtpProgramLinkOverview } from "@/lib/services/pdtp/link-state"
+import { loadPdtpSubjectRosterBatch } from "@/lib/services/pdtp/subject-registry"
+import type { PopulationHints } from "@/lib/prevention/pdtp/accreditation-preview"
+import { listWorkerCapabilities } from "@/lib/services/worker-positions"
 import { isPdtpLegalFolderActivity, listPdtpActivityDocumentRequirements } from "@/lib/services/pdtp/document-requirements"
 import { listDocumentCategories, listDocumentTypes } from "@/lib/services/prevention-documents-library"
 
@@ -38,26 +43,27 @@ export const metadata: Metadata = { title: "Editar programa PDTP" }
 
 type Props = {
   params: Promise<{ programId: string }>
-  searchParams: Promise<{ volver?: string | string[]; seccion?: string | string[]; catalogActivityId?: string | string[] }>
+  searchParams: Promise<{ volver?: string | string[]; seccion?: string | string[]; catalogActivityId?: string | string[]; agregar?: string | string[] }>
 }
 
 export default async function PdtpEditProgramPage({ params, searchParams }: Props) {
   let session
   try { session = await requireAuth() }
-  catch { redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp/[programId]/editar")}`) }
-  if (!can(session, "prevention:pdtp:program:manage")) redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp/[programId]/editar")}`)
+  catch { redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp")}`) }
+  if (!can(session, "prevention:pdtp:program:manage")) redirect(`/forbidden?desde=${encodeURIComponent("/prevencion/pdtp")}`)
 
   const { programId } = await params
   const query = await searchParams
   const returnHref = resolvePdtpActivitiesReturnHref(Array.isArray(query.volver) ? query.volver[0] : query.volver)
   const initialSection = Array.isArray(query.seccion) ? query.seccion[0] : query.seccion
   const initialCatalogActivityId = Array.isArray(query.catalogActivityId) ? query.catalogActivityId[0] : query.catalogActivityId
+  const initialAddOpen = (Array.isArray(query.agregar) ? query.agregar[0] : query.agregar) === "1" || Boolean(initialCatalogActivityId)
   const program = await getPdtpProgram(programId)
   if (!program) notFound()
   if (program.status !== "draft") redirect(`/prevencion/pdtp/${programId}`)
 
   const worksiteScope = resolveWorksiteScope(session)
-  const [sheets, activities, responsibleCatalog, catalogActivities, visibleWorksites, programWorksites, baseComparison, coverageReport, executorAssignments, executorRoleOptions, objectives, accreditationBindings] = await Promise.all([
+  const [sheets, activities, responsibleCatalog, catalogActivities, visibleWorksites, programWorksites, baseComparison, coverageReport, executorAssignments, executorRoleOptions, objectives, workerCapabilities, adoptedTitles, submitBlockers] = await Promise.all([
     listPdtpProgramSheets(programId),
     listPdtpProgramActivities(programId),
     listPdtpResponsibleCatalog(),
@@ -80,9 +86,9 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
     listPdtpActivityExecutorAssignments(programId),
     listPdtpExecutorRoleOptions(),
     listPdtpObjectives(programId),
-    db.select({ id: pdtpAccreditationBindings.id, sourceType: pdtpAccreditationBindings.sourceType, sourceId: pdtpAccreditationBindings.sourceId, eventType: pdtpAccreditationBindings.eventType, catalogActivityId: pdtpAccreditationBindings.catalogActivityId })
-      .from(pdtpAccreditationBindings)
-      .where(eq(pdtpAccreditationBindings.isActive, true)),
+    listWorkerCapabilities(),
+    loadAdoptedCatalogTitles(programId),
+    getPdtpSubmitReviewBlockers(programId, worksiteScope.mode === "all" ? "all" : worksiteScope.mode === "some" ? worksiteScope.ids : []),
   ])
   const activityIds = activities.map((activity) => activity.id)
   const [activityWorksiteExclusions, schedule, activityWorksiteParams, activityScheduleOverrides, activityExecutionConfigs, activityReminderRules] = await Promise.all([
@@ -113,7 +119,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
       ]
   const documentCategoryName = new Map(documentCategories.map((category) => [category.slug, category.name]))
   const legalFolder = folderActivity ? {
-    activity: { id: folderActivity.id, n: folderActivity.n, activity: folderActivity.activity },
+    activity: { id: folderActivity.id, n: folderActivity.n, activity: adoptedTitles[folderActivity.id] ?? folderActivity.activity },
     requirements: folderRequirements.map((requirement) => ({
       documentTypeId: requirement.documentTypeId,
       scope: requirement.scope,
@@ -133,29 +139,32 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
     && typeof baseComparison.baseTemplateVersionId === "string"
     ? await listPdtpRevisionDiffDecisions(programId, baseComparison.baseTemplateVersionId)
     : []
-  const connectorRegistry = listPdtpExecutionConnectors()
-  const connectors = connectorRegistry.map((connector) => ({
-    key: connector.key,
-    label: connector.label,
-    moduleHref: connector.moduleHref,
-    supportedEvents: connector.supportedEvents.map((event) => ({ key: event.key, label: event.label })),
-    supportedBindingSourceTypes: connector.supportedBindingSourceTypes,
-    supportedCompletionPolicies: connector.supportedCompletionPolicies,
-    supportedEvidenceKinds: connector.supportedEvidenceKinds,
+  // El servidor exige el permiso de configuración del submódulo destino al guardar o vincular: se precomprueba para no ofrecer lo que rechazaría.
+  const connectors = listCreatorConnectors((permission) => can(session, permission))
+  // Faenas donde se puede vincular: las del programa (o todas las visibles si es corporativo), dentro del alcance de quien edita.
+  const memberWorksiteIds = new Set(programWorksites.map((worksite) => worksite.worksiteId))
+  const linkWorksites = (program.appliesToAllWorksites
+    ? visibleWorksites
+    : visibleWorksites.filter((worksite) => memberWorksiteIds.has(worksite.id)))
+    .map((worksite) => ({ id: worksite.id, name: worksite.name }))
+  const capabilities = workerCapabilities
+    .filter((capability) => capability.isActive)
+    .map((capability) => ({ code: capability.code, name: capability.name }))
+  const [linkOverviews, populationHints] = await Promise.all([
+    // El informe de cobertura ya cargado: el estado de una actividad histórica dice lo mismo que el Centro.
+    loadPdtpProgramLinkOverview(programId, serviceWorksiteScope(session), {
+      permissions: session.user.permissions,
+      coverageIssues: coverageReport.groups.flatMap((group) => group.issues),
+    }),
+    loadPopulationHints(program.year, linkWorksites.map((worksite) => worksite.id), capabilities.map((capability) => capability.code)),
+  ])
+  // Sólo lo que la tabla pinta: el estado de cada actividad, sin los vínculos completos.
+  const linkStates = linkOverviews.map((overview) => ({
+    activityId: overview.activityId,
+    state: overview.state,
+    reason: overview.reason,
+    nextAction: overview.byWorksite.find((entry) => entry.nextAction)?.nextAction?.kind ?? null,
   }))
-  const bindingInputs = accreditationBindings.map((binding) => ({
-    id: binding.id,
-    sourceType: binding.sourceType,
-    sourceId: binding.sourceId,
-    eventType: binding.eventType,
-    catalogActivityId: binding.catalogActivityId,
-  }))
-  const instruments = (await Promise.all(
-    connectorRegistry.map((connector) => connector.listInstruments(bindingInputs)),
-  )).flat()
-    .filter((instrument): instrument is typeof instrument & { sourceType: string; catalogActivityId: string } => (
-      typeof instrument.sourceType === "string" && typeof instrument.catalogActivityId === "string"
-    ))
 
   return (
     <PageContainer>
@@ -199,6 +208,8 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
         activityReminderRules={activityReminderRules}
         userId={session.user.id}
         canDelete={can(session, "prevention:pdtp:program:manage")}
+        canCreateCatalogActivity={can(session, "admin:pdtp_catalog")}
+        adoptedTitles={adoptedTitles}
         baseComparison={baseComparison}
         coverageIssues={coverageReport.groups.flatMap((group) => group.issues)}
         executorAssignments={executorAssignments}
@@ -207,14 +218,49 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
         revisionDiffDecisions={revisionDiffDecisions}
         initialStep={initialSection}
         initialCatalogActivityId={initialCatalogActivityId}
+        initialAddOpen={initialAddOpen}
         connectors={connectors}
-        instruments={instruments.map((instrument) => ({
-          id: instrument.id,
-          sourceType: instrument.sourceType,
-          catalogActivityId: instrument.catalogActivityId,
-          label: instrument.label,
-        }))}
+        programWorksites={linkWorksites}
+        canLinkAllWorksites={worksiteScope.mode === "all"}
+        capabilities={capabilities}
+        populationHints={populationHints}
+        linkStates={linkStates}
+        submitBlockers={submitBlockers}
+        canViewProgram={can(session, "prevention:pdtp:view")}
       />
     </PageContainer>
   )
+}
+
+/**
+ * Cuántas personas tiene cada faena en los padrones que una cobertura puede
+ * usar, para que la vista previa del creador diga «18 de 20» y no sólo «el
+ * 90 %». Es una ayuda: si la consulta falla, el formulario funciona igual,
+ * sin cifras.
+ *
+ * Por capacidades sólo se cuenta una capacidad a la vez (la unión de varias
+ * depende de las personas que las comparten y no se precalcula).
+ */
+async function loadPopulationHints(year: number, worksiteIds: string[], capabilityCodes: string[]): Promise<PopulationHints> {
+  if (worksiteIds.length === 0) return {}
+  try {
+    const batch = await loadPdtpSubjectRosterBatch(
+      [{ source: "dotacion" }, ...capabilityCodes.map((code) => ({ source: "trabajadores_capacidad", capabilityCodes: [code] }))],
+      worksiteIds,
+      year,
+    )
+    const period = { year, month: 1 }
+    const hints: Required<PopulationHints> = { dotacion: {}, capability: {} }
+    for (const worksiteId of worksiteIds) {
+      const dotacion = batch.get("dotacion", worksiteId, period)
+      if (dotacion) hints.dotacion[worksiteId] = dotacion.count
+      for (const code of capabilityCodes) {
+        const roster = batch.get("trabajadores_capacidad", worksiteId, period, { capabilityCodes: [code] })
+        if (roster) (hints.capability[code] ??= {})[worksiteId] = roster.count
+      }
+    }
+    return hints
+  } catch {
+    return {}
+  }
 }

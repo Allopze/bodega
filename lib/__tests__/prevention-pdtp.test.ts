@@ -936,6 +936,34 @@ describe("prevention PDTP service", () => {
     expect(history[0]!.reason).toMatch(/PROGRAMA_ACTIVIDADES_DEFINITIVO\.xlsx/)
   })
 
+  it("dos revisiones con la misma descripción y guía siguen siendo una sola identidad al importar", async () => {
+    const { readFile } = await import("node:fs/promises")
+    const { createLegacyPdtpProgramForTests, stagePdtpXlsxImport } = await import("@/lib/services/prevention-pdtp")
+    const { createCatalogActivity, createCatalogActivityRevision, publishCatalogActivity } = await import("@/lib/services/pdtp/catalog-activities")
+    const first = PDTP_2026_WORKBOOK_CATALOG.activities[0]!
+    // Texto propio del caso: otras pruebas dejan en el catálogo las actividades del libro.
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(await readFile(path.resolve(process.cwd(), PDTP_2026_SOURCE.repoPath)) as never)
+    const row = workbook.getWorksheet("PDTP GENERAL")!.getRow(first.sourceSheetRow)
+    row.getCell(Number.isFinite(Number(row.getCell(1).value)) ? 2 : 3).value = "Actividad preventiva con dos revisiones"
+    const content = { description: "Actividad preventiva con dos revisiones", executionGuidance: first.program }
+    const identity = await createCatalogActivity({ code: "PDT-TEST-DOS-REVISIONES", title: "Título con error", ...content })
+    await publishCatalogActivity(identity.id)
+    await createCatalogActivityRevision({ catalogActivityId: identity.id, title: "Título corregido", ...content, changeNote: "Corrección del título" })
+
+    const program = await createLegacyPdtpProgramForTests({ year: 2027, title: "Importación con revisiones", userId: "user-1" })
+    const staged = await stagePdtpXlsxImport({
+      programId: program.id,
+      bytes: new Uint8Array(await workbook.xlsx.writeBuffer()),
+      fileName: "programa-con-revisiones.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      userId: "user-1",
+    })
+
+    expect(staged.preview.blockingErrors.filter((error) => /más de una identidad/.test(error))).toEqual([])
+    expect(staged.preview.catalogCandidates.map((candidate) => candidate.activityNumber)).not.toContain(first.n)
+  })
+
   it("creates an unknown imported activity as draft and blocks apply until explicit linking", async () => {
     const { readFile } = await import("node:fs/promises")
     const { applyPdtpImportBatch, createLegacyPdtpProgramForTests, linkPdtpImportCandidate, rollbackPdtpImportBatch, stagePdtpXlsxImport } = await import("@/lib/services/prevention-pdtp")
@@ -1401,7 +1429,7 @@ describe("prevention PDTP service", () => {
     expect(report!.activities[0]!.planned).toBe(6)
 
     await expect(getPdtpComplianceByCategoryForScope(program.id, ["ws-1"]))
-      .resolves.toEqual([{ category: "Gestión preventiva", planned: 6, executed: 0, percent: 0 }])
+      .resolves.toEqual([{ category: "Sin objetivo asignado", unassigned: true, planned: 6, executed: 0, percent: 0 }])
     await expect(getPdtpIntegralCompliance(program.id, "ws-1"))
       .resolves.toMatchObject({ ejecucion: 0, verificacion: null, cierre: null })
     await expect(getPdtpIntegralComplianceForScope(program.id, ["ws-1"]))
@@ -1932,7 +1960,7 @@ describe("prevention PDTP service", () => {
     const blockers = await getPdtpSubmitReviewBlockers(program.id)
     expect(blockers).toHaveLength(2)
     expect(blockers[0]).toMatch(/requiere confirmar cuándo/i)
-    expect(blockers[1]).toMatch(/no tiene SLA, evidencia, disparador/i)
+    expect(blockers[1]).toMatch(/necesita plazo, evidencia/i)
 
     await updatePdtpActivity({
       activityId: activity.id,
@@ -2426,7 +2454,8 @@ describe("prevention PDTP service", () => {
   it("listPendingPdtpExecutions: only submitted rows, scope filtering, joined names", async () => {
     const { markPdtpExecution, approvePdtpExecution, listPendingPdtpExecutions } =
       await import("@/lib/services/prevention-pdtp")
-    await loadActiveCatalog()
+    const { countPendingPdtpExecutions } = await import("@/lib/services/pdtp/executions")
+    const program = await loadActiveCatalog()
     await inMemoryDb.insert(schema.worksites).values({ id: "ws-2", name: "Faena B", code: "FB", isActive: true })
 
     const [act1] = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.n, 1))
@@ -2466,6 +2495,26 @@ describe("prevention PDTP service", () => {
 
     const scopedToNone = await listPendingPdtpExecutions([], { year: 2026 })
     expect(scopedToNone).toHaveLength(0)
+
+    // Quien aprueba ve quién la registró.
+    expect(row1?.executedByName).toBeTruthy()
+
+    // Sin respaldo, la bandeja lo dice en vez de ofrecer un «Aprobar» que el servidor siempre niega.
+    expect(row1?.lacksEvidence).toBe(false)
+    await inMemoryDb.update(schema.pdtpExecutions).set({ evidenceUrl: null, evidencePhotos: [] }).where(eq(schema.pdtpExecutions.id, row1!.id))
+    const [bare] = await listPendingPdtpExecutions(["ws-1"], { year: 2026 })
+    expect(bare?.lacksEvidence).toBe(true)
+    await expect(approvePdtpExecution(row1!.id, "user-approver", ["ws-1"])).rejects.toThrow(/sin evidencia verificable/)
+
+    // PRG-12: el aviso de la ficha cuenta lo mismo que lista la bandeja que enlaza.
+    const filter = { programId: program.id }
+    for (const scope of ["all", ["ws-1", "ws-2"], ["ws-1"], []] as Array<"all" | string[]>) {
+      expect(await countPendingPdtpExecutions(scope, filter)).toBe((await listPendingPdtpExecutions(scope, filter)).length)
+    }
+    expect(await countPendingPdtpExecutions("all", filter)).toBe(2)
+    expect(await countPendingPdtpExecutions("all", { ...filter, worksiteId: "ws-2" })).toBe(1)
+    // Pedir una faena ajena no amplía el alcance.
+    expect(await countPendingPdtpExecutions(["ws-1"], { ...filter, worksiteId: "ws-2" })).toBe(0)
   })
 
   it("updatePdtpActivity: edits fields and writes change log", async () => {
@@ -2900,7 +2949,7 @@ describe("prevention PDTP service", () => {
     }, "user-1", ["ws-1"])
     await rejectPdtpExecution(exec.id, "user-approver", "El acta no trae las firmas", ["ws-1"])
 
-    await expect(approvePdtpExecution(exec.id, "user-approver", ["ws-1"])).rejects.toThrow(/submitted/)
+    await expect(approvePdtpExecution(exec.id, "user-approver", ["ws-1"])).rejects.toThrow(/Ya fue rechazada/)
     const [stored] = await inMemoryDb.select().from(schema.pdtpExecutions).where(eq(schema.pdtpExecutions.id, exec.id))
     expect(stored!.status).toBe("rejected")
     expect(stored!.rejectionReason).toBe("El acta no trae las firmas")
@@ -2924,6 +2973,21 @@ describe("prevention PDTP service", () => {
     const view = await getPdtpSheetView(2026, "pdtp_general")
     expect(view?.program.id).toBe(v1.id)
     expect(view?.program.status).toBe("active")
+  })
+
+  it("setPdtpActivityOverride: no guarda una meta en una semana en que la actividad ya está retirada (F125)", async () => {
+    const { setPdtpActivityOverride } = await import("@/lib/services/prevention-pdtp")
+    await loadActiveCatalog()
+    const [activity] = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.n, 5))
+    await inMemoryDb.update(schema.pdtpActivities).set({
+      status: "retired", retiredEffectiveFrom: "2026-03-08", retiredReason: "Se reemplaza por otra actividad", retiredAt: "2026-03-01T12:00:00.000Z",
+    }).where(eq(schema.pdtpActivities.id, activity!.id))
+    const goal = (week: number) => setPdtpActivityOverride({
+      activityId: activity!.id, worksiteId: "ws-1", year: 2026, month: 3, week, plannedQuantity: 4,
+      reason: "Ajuste por dotación efectiva de la faena",
+    }, "user-1", "all")
+    await expect(goal(2)).rejects.toThrow(/está retirada para el período/)
+    await expect(goal(1)).resolves.toMatchObject({ status: "applied" })
   })
 
   it("setPdtpActivityOverride: respeta el scope de faenas del usuario", async () => {
@@ -3954,7 +4018,7 @@ describe("prevention PDTP service", () => {
       name: "Referencia preventiva 2026",
       userId: "user-1",
       skipIfUnchanged: true,
-    })).rejects.toThrow(/modalidad confirmada/i)
+    })).rejects.toThrow(/sin confirmar cuándo se realizan/i)
     await inMemoryDb.update(schema.pdtpActivities).set({ scheduleClassificationStatus: "confirmed" })
       .where(eq(schema.pdtpActivities.programId, program.id))
     const firstTemplate = await publishPdtpBase2026Revision({
@@ -4266,7 +4330,7 @@ describe("prevention PDTP service", () => {
     // `on_demand` y no tienen celdas de cronograma. La unidad es el caso.
     const byCategory = await getPdtpComplianceByCategoryForScope(program.id, ["ws-1"])
     expect(byCategory).toEqual([
-      { category: "Abrir, investigar y cerrar cada caso", planned: 2, executed: 1, percent: 0.5 },
+      { category: "Sin objetivo asignado", unassigned: true, planned: 2, executed: 1, percent: 0.5 },
     ])
   })
 

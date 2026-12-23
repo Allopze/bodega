@@ -4,6 +4,17 @@
 **Alcance:** los 24 submódulos de Prevención del inventario de la auditoría anterior. Esa auditoría se usa sólo para nombrar el universo; sus estados, conteos y observaciones no se trasladan sin revalidar.  
 **Resultado:** se revisaron los conectores actuales, los servicios que los llaman y las rutas/acciones cuando el código permite seguir el recorrido. Las afirmaciones se marcan como **Confirmado**, **Indirecto** (relación operativa que no cierra por sí sola una actividad PDTP), **Brecha** (el código no demuestra un vínculo directo) o **Inferencia** (interpretación limitada de la relación). [Inventario de submódulos](AUDITORIA_SE_HIZO_NO_SE_HIZO_NO_APLICA_2026-09-22.md#L76-L108)
 
+## Actualización 2026-12-21: vinculación operativa en los dos sentidos
+
+Desde la migración `0436`, una actividad del programa se vincula a su instrumento desde el PDTP o desde el submódulo, y los dos lados escriben la misma relación.
+
+- **Compatibilidad de catálogo** (`pdtp_accreditation_bindings`, con `application_scope`). `catalog` es lo histórico y aplica en todo programa con esa actividad de catálogo; `linked` sólo aplica a través de un vínculo.
+- **Vínculo operativo** (`pdtp_activity_instrument_links`). Lo aplica a un programa, una actividad anual, una faena o todas, y una vigencia. No entra en la huella firmada: vincular después de firmar no cambia el compromiso.
+- **Intención firmada** (`accreditation_mode`, esquema 21 de la huella). Dice si la actividad se acredita con instrumento, con un evento del sistema o con constancia. `coverage_counting = distinct_subjects` cuenta personas distintas, a partir de las asistencias de los cursos vinculados.
+- **Instrumentos seleccionables hoy**: curso de Capacitación, plantilla de inspección, plan de emergencia y tipo documental (`instrumentKinds` en `lib/services/pdtp/connectors.ts`). El resto de los submódulos acredita con sus hechos propios o con constancia.
+
+La matriz revisada contra el código está en `qa/reports/2026-12-21-pdtp-vinculacion-bidireccional/matriz-submodulos.md`. Allí se ven el emisor real, cómo acredita, la reversión, el permiso y las pruebas de cada submódulo, y prevalece sobre este documento donde difieran. Los conectores fijos que se describen abajo siguen vigentes.
+
 ## Cómo leer el mapa
 
 Una conexión con el PDTP puede ser una de tres cosas diferentes:

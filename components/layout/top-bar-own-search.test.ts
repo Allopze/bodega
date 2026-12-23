@@ -69,4 +69,17 @@ describe("buscador de la shell", () => {
     // La lista de faenas conserva el input de la shell.
     expect(hidesShellSearch("/admin/faenas")).toBe(false)
   })
+  // F127, F135 y F136: en el PDTP sólo dos páginas tienen una tabla que lea este buscador. En las demás no hacía
+  // nada y le quitaba el ancho al título. Si otra página estrena un `DataTable`, súmala a la excepción del patrón.
+  it("PDTP: sólo lo ofrecen Acciones y el Centro de vinculaciones", () => {
+    const programa = "/prevencion/pdtp/pdtp-2027-v1"
+    for (const path of ["/prevencion/pdtp/acciones", `${programa}/habilitacion`]) {
+      expect(hidesShellSearch(path), path).toBe(false)
+    }
+    for (const path of [
+      "/prevencion/pdtp", programa,
+      ...["actividades", "aplicabilidad", "aprobaciones", "cierres", "cobertura", "obligaciones", "plantillas", "programas"].map((lista) => `/prevencion/pdtp/${lista}`),
+      ...["cierres", "cierres/cierre-1", "ejecucion/ejec-1", "evaluacion-anual", "reporte"].map((sub) => `${programa}/${sub}`),
+    ]) expect(hidesShellSearch(path), path).toBe(true)
+  })
 })

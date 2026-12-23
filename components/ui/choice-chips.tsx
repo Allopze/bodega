@@ -32,6 +32,8 @@ export interface ChoiceChipsProps {
   "aria-describedby"?: string
   disabled?: boolean
   invalid?: boolean
+  /** Letra de ancho fijo, para códigos cortos («A4»). `false` cuando las opciones son palabras. */
+  mono?: boolean
   className?: string
 }
 
@@ -56,6 +58,7 @@ export function ChoiceChips({
   disabled,
   invalid,
   className,
+  mono = true,
   ...aria
 }: ChoiceChipsProps) {
   const baseId = React.useId()
@@ -92,7 +95,7 @@ export function ChoiceChips({
         )}
       >
         <span className="flex w-full items-center justify-between gap-2">
-          <span className="font-mono text-sm font-semibold tabular-nums">{option.label}</span>
+          <span className={cn("text-sm font-semibold", mono && "font-mono tabular-nums")}>{option.label}</span>
           <span
             aria-hidden
             className={cn(

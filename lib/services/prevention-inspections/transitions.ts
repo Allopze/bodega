@@ -17,6 +17,7 @@ import {
 } from "@/lib/prevention/inspections"
 import { onInspectionCompleted, onInspectionReverted } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { resolvePdtpAccreditationTarget } from "@/lib/services/pdtp/accreditation-bindings"
+import { hasPdtpAccreditationTarget } from "@/lib/services/pdtp/instrument-links-contract"
 import { enqueueGeneratedDocumentTx } from "@/lib/services/generated-documents/enqueue"
 
 /* ── Motor de transiciones ────────────────────────────────────────────────
@@ -163,7 +164,7 @@ export async function transitionInspectionRun(input: unknown, access: Inspection
         .where(eq(preventionInspectionTemplates.id, run.templateId)).limit(1)
       const activityNumbers = Array.isArray(template?.numbers) ? template.numbers : []
       const target = await resolvePdtpAccreditationTarget({ sourceType: "inspeccion", sourceId: run.templateId, eventType: "review", legacyActivityNumbers: activityNumbers }, tx)
-      if (target.catalogActivityIds?.length || target.activityNumbers?.length) {
+      if (hasPdtpAccreditationTarget(target)) {
         await onInspectionCompleted({
           runId: run.id,
           worksiteId: run.worksiteId,

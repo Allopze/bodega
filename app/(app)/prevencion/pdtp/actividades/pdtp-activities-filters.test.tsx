@@ -21,6 +21,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { ShellHeaderProvider, useHasWorksiteFilter } from "@/components/layout/header-context"
 import { PdtpActivitiesFilters, type PdtpActivitiesFiltersProps } from "./pdtp-activities-filters"
 
 const replace = vi.fn()
@@ -61,6 +62,8 @@ const BASE: PdtpActivitiesFiltersProps = {
   viewMode: "anual",
   assigneeFilterActive: false,
   hasAssignees: true,
+  defaultYear: 2026,
+  isCurrentPeriod: true,
 }
 
 /** La query de la última llamada a `router.replace`. */
@@ -106,7 +109,7 @@ describe("PdtpActivitiesFilters — el contexto sobrevive a cambiar de filtro", 
     render(<PdtpActivitiesFilters {...BASE} assigneeFilterActive />)
 
     fireEvent.click(screen.getByRole("combobox", { name: "Seleccionar faena" }))
-    fireEvent.click(screen.getByRole("option", { name: "Todas las faenas autorizadas" }))
+    fireEvent.click(screen.getByRole("option", { name: "Todas tus faenas" }))
 
     const query = lastQuery()
     expect(query.get("faena")).toBeNull()
@@ -170,5 +173,54 @@ describe("PdtpActivitiesFilters — chips de filtros del Sheet", () => {
   it("anuncia el año cuando difiere del default, que es lo que evita que bajarlo al Sheet lo vuelva invisible", () => {
     render(<PdtpActivitiesFilters {...BASE} year={2025} years={[2025, 2026]} />)
     expect(screen.getByText("2025")).toBeTruthy()
+  })
+})
+
+describe("año por defecto, limpiar y semanas", () => {
+  // El máximo de los años era 2027 (borrador) y la pantalla abre en el operativo:
+  // el chip «Año: 2026» aparecía sin que nadie filtrara.
+  it("compara con el año operativo, no con el mayor", () => {
+    render(<PdtpActivitiesFilters {...BASE} years={[2026, 2027]} />)
+    expect(screen.queryByText("Año")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Limpiar filtros" })).toBeNull()
+  })
+
+  it("limpiar conserva programa, hoja, faena y vista", () => {
+    currentSearch = "programa=prog-1&hoja=pdtp_gruas&faena=faena-1&vista=semana&objetivo=obj-1&actividad=a1"
+    render(<PdtpActivitiesFilters {...BASE} objectiveId="obj-1" />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
+
+    expect(Object.fromEntries(lastQuery())).toEqual({ programa: "prog-1", hoja: "pdtp_gruas", faena: "faena-1", vista: "semana" })
+  })
+
+  it("ofrece sólo las semanas 1 a 4", () => {
+    render(<PdtpActivitiesFilters {...BASE} viewMode="semana" />)
+    fireEvent.click(screen.getByRole("combobox", { name: "Seleccionar semana" }))
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Sem 1", "Sem 2", "Sem 3", "Sem 4"])
+  })
+
+  it("no llama «Esta semana» a otra semana", () => {
+    render(<PdtpActivitiesFilters {...BASE} viewMode="semana" isCurrentPeriod={false} />)
+    expect(screen.queryByText("Esta semana")).toBeNull()
+    expect(screen.getByText("Semanal")).toBeTruthy()
+  })
+})
+
+describe("aviso «Tu faena» de la barra superior", () => {
+  const Aviso = () => <p>{useHasWorksiteFilter() ? "oculto" : "a la vista"}</p>
+  const mount = (worksites: PdtpActivitiesFiltersProps["worksites"]) => render(
+    <ShellHeaderProvider><Aviso /><PdtpActivitiesFilters {...BASE} worksites={worksites} /></ShellHeaderProvider>,
+  )
+
+  // Repetía el selector y le quitaba el ancho al título de la página (F134).
+  it("se oculta cuando la barra de filtros ya dice la faena", () => {
+    mount(BASE.worksites)
+    expect(screen.getByText("oculto")).toBeInTheDocument()
+  })
+
+  it("sigue a la vista con una sola faena: sin selector, es lo único que la nombra", () => {
+    mount(BASE.worksites.slice(0, 1))
+    expect(screen.getByText("a la vista")).toBeInTheDocument()
   })
 })

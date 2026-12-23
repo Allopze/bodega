@@ -39,7 +39,7 @@ describe("PdtpStatusBadge", () => {
 
   it("no la presenta como atrasada: es una deuda declarada, no silenciosa", () => {
     render(<PdtpStatusBadge status="not_performed" overdueMonths={3} />)
-    expect(screen.queryByText(/Atrasado/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Atrasad/)).not.toBeInTheDocument()
     expect(screen.getByText("No realizada (con motivo)")).toBeInTheDocument()
   })
 
@@ -55,10 +55,10 @@ describe("PdtpStatusBadge", () => {
 
   it("los estados previos no cambian", () => {
     const { unmount } = render(<PdtpStatusBadge status="overdue" overdueMonths={2} />)
-    expect(screen.getByText("Atrasado · 2 meses")).toBeInTheDocument()
+    expect(screen.getByText("Atrasada · 2 meses sin cumplir")).toBeInTheDocument()
     unmount()
     render(<PdtpStatusBadge status="executed" />)
-    expect(screen.getByText("Ejecutado")).toBeInTheDocument()
+    expect(screen.getByText("Ejecutada")).toBeInTheDocument()
   })
 })
 

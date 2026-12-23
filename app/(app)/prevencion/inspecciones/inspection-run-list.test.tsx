@@ -30,12 +30,18 @@ vi.mock("@/lib/hooks/use-url-filters", async (importOriginal) => {
 const actions = vi.hoisted(() => ({ createInspectionRunAction: vi.fn() }))
 vi.mock("./actions", () => actions)
 
+// A qué compromiso del programa preventivo cuenta la inspección: lo responde el motor (A1); aquí se fija la respuesta.
+const imputacion = vi.hoisted(() => vi.fn())
+vi.mock("@/app/(app)/prevencion/pdtp/actions/instrument-links", () => ({ getPdtpFactImputationAction: (...args: unknown[]) => imputacion(...args) }))
+
 beforeEach(() => {
   nav.params = new URLSearchParams()
   nav.replace.mockReset()
   nav.push.mockReset()
   urlFilters.pending = false
   actions.createInspectionRunAction.mockReset()
+  imputacion.mockReset()
+  imputacion.mockResolvedValue({ ok: true, data: { activities: [] } })
 })
 
 afterEach(cleanup)
@@ -652,6 +658,50 @@ describe("bandeja de inspecciones — alta de una inspección (P2-8, L15)", () =
     for (let i = 1; i < nodos.length; i += 1) {
       expect(nodos[i - 1]!.compareDocumentPosition(nodos[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, `«${etiquetas[i - 1]}» antes que «${etiquetas[i]}»`).toBeTruthy()
     }
+  })
+
+  describe("a qué compromiso del programa preventivo cuenta (la ve quien ejecuta, sin tocar el PDTP)", () => {
+    const actividad = (over: Record<string, unknown> = {}) => ({ activityId: "a-64", programId: "p-1", programYear: 2026, n: 64, title: "Inspeccionar extintores", href: null, ...over })
+
+    it("con la plantilla y la faena elegidas dice «Se imputará a: N°x título (PDTP año)»", async () => {
+      imputacion.mockResolvedValue({ ok: true, data: { activities: [actividad()] } })
+      renderDialog()
+      expect(await within(dialogo()).findByText(/Se imputará a:/)).toHaveTextContent("Se imputará a: N°64 Inspeccionar extintores (PDTP 2026).")
+      expect(imputacion).toHaveBeenCalledWith({ instrument: { sourceType: "inspeccion", sourceId: "t1", eventType: "execute" }, worksiteId: "w1" })
+    })
+
+    it("la actividad es un enlace sólo si la respuesta trae `href`", async () => {
+      imputacion.mockResolvedValue({ ok: true, data: { activities: [actividad({ href: "/prevencion/pdtp/p-1/habilitacion?actividad=a-64" })] } })
+      renderDialog()
+      const enlace = await within(dialogo()).findByRole("link", { name: "N°64 Inspeccionar extintores (PDTP 2026)" })
+      expect(enlace.getAttribute("href")).toBe("/prevencion/pdtp/p-1/habilitacion?actividad=a-64")
+    })
+
+    it("sin actividades dice que la plantilla no está vinculada en esta faena, y no pide configurar nada", async () => {
+      renderDialog()
+      const aviso = await within(dialogo()).findByText("Esta plantilla no está vinculada al programa preventivo en esta faena.")
+      expect(aviso).toBeTruthy()
+      expect(within(dialogo()).queryByRole("link", { name: /vincular|configurar/i })).toBeNull()
+      expect(within(dialogo()).queryByRole("button", { name: /vincular|configurar/i })).toBeNull()
+      // Crear sigue siendo posible: el compromiso no es un requisito.
+      expect(crear()).not.toBeDisabled()
+    })
+
+    it("con error o sin permiso no muestra nada", async () => {
+      imputacion.mockResolvedValue({ ok: false, message: "No tienes permisos para realizar esta acción" })
+      renderDialog()
+      await waitFor(() => expect(imputacion).toHaveBeenCalled())
+      expect(within(dialogo()).queryByText(/Se imputará|no está vinculada/)).toBeNull()
+    })
+
+    it("sin faena no consulta, y al cambiar de plantilla vuelve a consultar con la nueva", async () => {
+      const sinFaena = renderDialog({ initialWorksiteId: undefined })
+      expect(imputacion).not.toHaveBeenCalled()
+      sinFaena.unmount()
+
+      renderDialog({ initialTemplateId: "t2" })
+      await waitFor(() => expect(imputacion).toHaveBeenCalledWith({ instrument: { sourceType: "inspeccion", sourceId: "t2", eventType: "execute" }, worksiteId: "w1" }))
+    })
   })
 
   it("«Origen» va plegado en «Más opciones» y su rótulo dice el valor vigente", () => {

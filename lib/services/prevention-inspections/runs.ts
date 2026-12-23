@@ -63,6 +63,7 @@ import { createWorkOrderWithClient, notifyWorkOrderCreated } from "@/lib/service
 import type { ChecklistDefinition } from "@/lib/sst/types"
 import { onInspectionCompleted } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { resolvePdtpAccreditationTarget } from "@/lib/services/pdtp/accreditation-bindings"
+import { hasPdtpAccreditationTarget } from "@/lib/services/pdtp/instrument-links-contract"
 import { codeYear, todayInChile } from "@/lib/utils"
 import { enqueueGeneratedDocumentTx } from "@/lib/services/generated-documents/enqueue"
 import { resolveSubject, assertContainerSubject } from "./programs"
@@ -529,7 +530,7 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
         .where(eq(preventionInspectionTemplates.id, existing.templateId)).limit(1)
       const activityNumbers = Array.isArray(template?.numbers) ? template.numbers : []
       const target = await resolvePdtpAccreditationTarget({ sourceType: "inspeccion", sourceId: existing.templateId, eventType: "execute", legacyActivityNumbers: activityNumbers }, tx)
-      if ((target.catalogActivityIds?.length || target.activityNumbers?.length) && existing.executedAt) {
+      if (hasPdtpAccreditationTarget(target) && existing.executedAt) {
         await onInspectionCompleted({
           runId: existing.id,
           worksiteId: existing.worksiteId,
@@ -882,7 +883,7 @@ export async function completeInspectionRun(input: unknown, access: InspectionAc
       ? (template as { pdtpActivityNumbers?: number[] }).pdtpActivityNumbers!
       : []
     const target = await resolvePdtpAccreditationTarget({ sourceType: "inspeccion", sourceId: run.templateId, eventType: "execute", legacyActivityNumbers: pdtpActivityNumbers }, tx)
-    if (target.catalogActivityIds?.length || target.activityNumbers?.length) {
+    if (hasPdtpAccreditationTarget(target)) {
       await onInspectionCompleted({
         runId: run.id,
         worksiteId: run.worksiteId,

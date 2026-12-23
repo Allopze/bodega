@@ -53,6 +53,7 @@ const {
   withdrawPdtpScheduledInstanceOutcomeRequest,
   listPendingPdtpScheduledInstanceOutcomes,
 } = await import("@/lib/services/pdtp/scheduled-outcome-review")
+const { getPdtpScheduledInstanceWorksiteId, listPdtpOccurrenceOutcomes, listPdtpScheduledOutcomeDates } = await import("@/lib/services/pdtp/scheduled-outcome-options")
 const { getPdtpComplianceIndicators } = await import("@/lib/services/pdtp/compliance")
 const { recordPdtpFulfillmentEvent } = await import("@/lib/services/pdtp/fulfillment")
 const { closePdtpPeriod } = await import("@/lib/services/pdtp/period-closures")
@@ -346,5 +347,74 @@ describe("bandeja de revisión", () => {
     })
     expect(await listPendingPdtpScheduledInstanceOutcomes([WS_OTHER])).toEqual([])
     expect(await listPendingPdtpScheduledInstanceOutcomes("all", { programId: "otro" })).toEqual([])
+  })
+})
+
+describe("lo que ofrece la planilla para pedirlo (F131)", () => {
+  const datesOf = async (worksiteId = WS) => (await listPdtpScheduledOutcomeDates({ activityId: ACT, worksiteId }, "all")).map((row) => row.scheduledFor)
+
+  it("ofrece las fechas sin resultado, en orden, y separa las que aún no llegan", async () => {
+    await seedInstance("inst-sor-hecha", `${Y}-02-02`, { status: "completed", completedAt: `${Y}-02-02T15:00:00.000Z` })
+    await seedInstance("inst-sor-futura", `${Y + 2}-01-15`)
+    expect(await listPdtpScheduledOutcomeDates({ activityId: ACT, worksiteId: WS }, "all")).toEqual([
+      { instanceId: INST_A, scheduledFor: `${Y}-03-02`, isFuture: false },
+      { instanceId: INST_B, scheduledFor: `${Y}-03-20`, isFuture: false },
+      { instanceId: "inst-sor-futura", scheduledFor: `${Y + 2}-01-15`, isFuture: true },
+    ])
+    expect(await datesOf(WS_OTHER)).toEqual([])
+  })
+
+  it("no ofrece una fecha con solicitud en revisión; retirada, vuelve a la lista", async () => {
+    await declareNa()
+    expect(await datesOf()).toEqual([`${Y}-03-20`])
+    await withdrawPdtpScheduledInstanceOutcomeRequest({ requestId: await pendingRequestId() }, DECLARER, "all")
+    expect(await datesOf()).toEqual([`${Y}-03-02`, `${Y}-03-20`])
+  })
+
+  it("no ofrece lo que el servicio rechazaría: mes cerrado o año cerrado formalmente", async () => {
+    await seedInstance("inst-sor-abril", `${Y}-04-06`)
+    await closeMonth(3)
+    expect(await datesOf()).toEqual([`${Y}-04-06`])
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "closed", yearClosedAt: nowIso() }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    expect(await datesOf()).toEqual([])
+  })
+
+  it("de una versión reemplazada sólo ofrece sus propias semanas", async () => {
+    await seedInstance("inst-sor-junio", `${Y}-06-15`)
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "closed" }).where(eq(schema.pdtpPrograms.id, PROGRAM))
+    const now = nowIso()
+    await inMemoryDb.insert(schema.pdtpPrograms).values({
+      id: `${PROGRAM}-v2`, version: 2, year: Y, title: `PDTP ${Y} v2`, status: "active", appliesToAllWorksites: true,
+      elaboratedByName: "X", elaboratedByTitle: "Y", activatedAt: `${Y}-05-04T15:00:00.000Z`,
+      creationMode: "blank", complianceTarget: 0.9, pesoEjecucion: 0.5, pesoVerificacion: 0.3, pesoCierre: 0.2,
+      createdAt: now, updatedAt: now,
+    })
+    expect(await datesOf()).toEqual([`${Y}-03-02`, `${Y}-03-20`])
+  })
+
+  it("exige alcance sobre la faena", async () => {
+    await expect(listPdtpScheduledOutcomeDates({ activityId: ACT, worksiteId: WS }, [WS_OTHER])).rejects.toThrow()
+  })
+
+  it("encuentra la faena de una ocurrencia aunque la actividad no tenga formulario de destino", async () => {
+    expect(await inMemoryDb.select().from(schema.pdtpActivityExecutionConfigs)).toEqual([])
+    expect(await getPdtpScheduledInstanceWorksiteId(INST_A)).toBe(WS)
+    expect(await getPdtpScheduledInstanceWorksiteId("no-existe")).toBeNull()
+  })
+
+  it("lista lo pedido en la faena: en revisión y aprobado, y si es de quien mira", async () => {
+    const outcomes = (userId: string, worksiteId = WS) => listPdtpOccurrenceOutcomes({ programId: PROGRAM, worksiteId, userId })
+    await declareNa(INST_A)
+    await declareNa(INST_B, THIRD)
+    await reviewPdtpScheduledInstanceOutcome({ requestId: await pendingRequestId(INST_B), decision: "approve" }, REVIEWER, "all")
+    const mine = await outcomes(DECLARER)
+    expect(Object.keys(mine)).toEqual([ACT])
+    expect(mine[ACT]).toMatchObject([
+      { scheduledFor: `${Y}-03-02`, outcome: "not_applicable", status: "pending_review", reason: REASON, isOwn: true },
+      { scheduledFor: `${Y}-03-20`, outcome: "not_applicable", status: "approved", isOwn: false },
+    ])
+    expect(await outcomes(DECLARER, WS_OTHER)).toEqual({})
+    await reviewPdtpScheduledInstanceOutcome({ requestId: await pendingRequestId(INST_A), decision: "reject", reason: "La faena sí operó esa semana" }, REVIEWER, "all")
+    expect((await outcomes(DECLARER))[ACT]).toHaveLength(1)
   })
 })

@@ -25,6 +25,9 @@
  *   más. El enlace de capacitación va pelado desde
  *   que el catálogo de cursos dejó de existir (2026-09-19): antes apuntaba a
  *   `/prevencion/capacitacion/catalogo?tab=versions&q=<código>`.
+ * - `/prevencion/pdtp/[programId]/habilitacion` (el Centro de vinculaciones) lee `pestana`
+ *   (`actividades` | `instrumentos` | `problemas`) y, en la pestaña de actividades, `actividad`
+ *   (abre su panel), `atencion`, `faena`, `estado`, `submodulo` y `responsable`.
  * - `/prevencion/pdtp/aplicabilidad` **no lee ningún parámetro**. Se enlaza
  *   pelado: inventarle un `?actividad=` habría sido exactamente el bug que
  *   este archivo existe para impedir.
@@ -84,11 +87,64 @@ export function emergencyPlanLink(planId: string | null): PdtpReadinessLink {
     : { href: "/prevencion/emergencias?tab=plans&vista=draft", label: "Crear el plan" }
 }
 
+/**
+ * El Centro de vinculaciones del programa, abierto sobre una actividad.
+ *
+ * Es el destino de «vincular»: desde el panel de la actividad se elige (o se cambia) el
+ * instrumento sin tocar el catálogo firmado, así que no hace falta una revisión v+1 aunque
+ * el programa esté activo. `pestana` y `actividad` son los dos parámetros que la página
+ * `habilitacion` lee (`activity-links-center.tsx`); también es la ruta de retorno que usan los
+ * submódulos (curso, plantilla, plan) para volver a la actividad de la que partió la persona.
+ */
+export function linkCenterLink(programId: string, activityId: string | null = null, label = "Vincular un instrumento"): PdtpReadinessLink {
+  const params = new URLSearchParams({ pestana: "actividades" })
+  if (activityId) params.set("actividad", activityId)
+  return {
+    href: `/prevencion/pdtp/${encode(programId)}/habilitacion?${params.toString()}`,
+    label,
+  }
+}
+
+/**
+ * Dónde se crea un instrumento nuevo de cada submódulo, para el «Crear …» del selector cuando no
+ * hay ninguno que elegir. `returnTo` es la ruta a la que el submódulo devuelve a la persona al
+ * terminar (hoy sólo lo lee el alta de cursos: `volver`), y `year` el año del programa, que es el
+ * del curso nuevo.
+ */
+export function instrumentCreateLink(connectorKey: string, returnTo?: string | null, year?: number): PdtpReadinessLink | null {
+  switch (connectorKey) {
+    case "training": {
+      const back = returnTo ? `&volver=${encode(returnTo)}` : ""
+      return { href: `/prevencion/capacitacion?vista=cursos${year ? `&anio=${year}` : ""}&nuevo=1${back}`, label: "Crear curso" }
+    }
+    case "inspections":
+      return { href: "/prevencion/inspecciones/plantillas", label: "Crear plantilla de inspección" }
+    case "emergencies":
+      return { href: "/prevencion/emergencias?tab=plans&vista=draft", label: "Crear plan de emergencia" }
+    case "documentation":
+      return { href: "/admin/taxonomia-sst", label: "Crear tipo de documento" }
+    default:
+      return null
+  }
+}
+
 /** El editor del programa, en la sección de revisión, anclado a la actividad. */
 export function programEditorLink(programId: string, n: number, seccion: "actividades" | "faenas" | "revision" = "revision"): PdtpReadinessLink {
   return {
     href: `/prevencion/pdtp/${encode(programId)}/editar?seccion=${seccion}#actividad-${n}`,
     label: "Abrir en el editor",
+  }
+}
+
+/**
+ * «Corregir» el contenido de una actividad en un borrador: `corregir` abre su formulario completo
+ * en la pestaña «Actividades» del editor (lo lee `actividades-tab.tsx`), que es donde se fijan el
+ * responsable y cómo se comprueba. «Editar» de las actividades anteriores no tiene esos campos.
+ */
+export function programFixLink(programId: string, n: number, activityId: string): PdtpReadinessLink {
+  return {
+    href: `/prevencion/pdtp/${encode(programId)}/editar?seccion=actividades&corregir=${encode(activityId)}#actividad-${n}`,
+    label: "Corregir",
   }
 }
 

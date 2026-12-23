@@ -38,9 +38,6 @@ test.describe("PDTP — Cobertura MIPER y legal", () => {
     await page.getByRole("option", { name: "Faena E2E", exact: true }).click()
     await dialog.getByLabel("Tipo").click()
     await page.getByRole("option", { name: "Auditoría" }).click()
-    // Con la auditoría sembrada, el diálogo ofrece el selector "Fuente"; el
-    // campo libre "Identificador de fuente" sólo aparece cuando el tipo no
-    // tiene ninguna fuente elegible en la faena.
     await dialog.getByLabel("Fuente").click()
     await page.getByRole("option", { name: /AUD-E2E-2026-0001/ }).click()
     await dialog.getByLabel("Justificación").fill("Cubre la charla de seguridad mediante la auditoría preventiva E2E.")
@@ -92,7 +89,7 @@ test.describe("PDTP — Cobertura MIPER y legal", () => {
     await expect(resolveButton).toBeVisible()
     await resolveButton.click()
 
-    const resolveDialog = page.getByRole("dialog", { name: "Cerrar reloj de actualización" })
+    const resolveDialog = page.getByRole("dialog", { name: "Marcar la actualización como incorporada" })
     await resolveDialog.getByLabel("Resultado").fill("El requisito RE-99-E2E queda cubierto por la actividad de inducción.")
     await resolveDialog.getByRole("button", { name: "Confirmar incorporación" }).click()
     await expect(resolveDialog).not.toBeVisible()

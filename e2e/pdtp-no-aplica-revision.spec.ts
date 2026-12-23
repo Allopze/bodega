@@ -10,12 +10,16 @@ import { login } from "./helpers"
  * persona con `prevention:pdtp:approve` desde Aprobaciones.
  *
  * Fixture propio en la hoja `s-na-e2e`:
- *  - N°78, planificada en la semana en curso: el admin declara ahí el "No
+ *  - N°84, planificada en la semana en curso: el admin declara ahí el "No
  *    aplica" desde la vista semanal de la ficha del programa (la única que
  *    ofrece "No aplica": pide administrar el programa).
- *  - N°79, planificada en marzo y abril (semana 3) con dos "No aplica"
+ *  - N°85, planificada en marzo y abril (semana 3) con dos "No aplica"
  *    pendientes sembrados a nombre del jefe de terreno, porque quien declara
  *    no puede revisar lo propio.
+ *
+ * Los números son exclusivos de este archivo: `pdtp_activities` no admite dos
+ * iguales en un programa, y la N°78 y la N°79 son de `pdtp-asignacion-nominal`
+ * y `pdtp-cierre-mes`, que pueden correr a la vez.
  */
 
 const PROGRAM_ID = "pdtp-prog-e2e"
@@ -23,10 +27,10 @@ const WORKSITE_ID = "ws-e2e"
 const SHEET_ID = "pdtp-sheet-na-e2e"
 const SHEET_CODE = "s-na-e2e"
 const ACTIVITY_ID = "pdtp-act-na-e2e"
-const ACTIVITY_N = 78
+const ACTIVITY_N = 84
 const ACTIVITY_NAME = "Revisión de extintores E2E (no aplica)"
 const REVIEW_ACTIVITY_ID = "pdtp-act-na-revision-e2e"
-const REVIEW_ACTIVITY_N = 79
+const REVIEW_ACTIVITY_N = 85
 const now = new Date()
 const CURRENT_MONTH = Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", month: "numeric" }).format(now))
 const CURRENT_WEEK = Math.min(4, Math.ceil(Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", day: "numeric" }).format(now)) / 7))

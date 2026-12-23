@@ -3,6 +3,7 @@ export {
   markPdtpExecutionFormAction,
   markPdtpActivityDeclarativeAction,
   approvePdtpExecutionAction,
+  approvePdtpExecutionsAction,
   rejectPdtpExecutionAction,
 } from "./actions/executions"
 
@@ -81,6 +82,7 @@ export {
 
 export {
   startPdtpScheduledInstanceAction,
+  listPdtpScheduledOutcomeDatesAction,
   recordPdtpScheduledInstanceOutcomeAction,
   reviewPdtpScheduledInstanceOutcomeAction,
   withdrawPdtpScheduledInstanceOutcomeAction,

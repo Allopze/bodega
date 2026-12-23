@@ -13,6 +13,8 @@ import type { PdtpPeriod } from "@/lib/services/pdtp/period"
 
 vi.mock("./actions", () => ({
   markPdtpExecutionFormAction: vi.fn(),
+  recordPdtpDeviationAction: vi.fn(),
+  withdrawPdtpDeviationAction: vi.fn(),
   approvePdtpExecutionAction: vi.fn(),
 }))
 
@@ -54,6 +56,28 @@ function view(): PdtpSheetView {
 }
 
 describe("PdtpSheetTable — 'Registrar' sólo en lo que la persona puede registrar", () => {
+  it("«Declarar desvío» sigue la misma regla: en las ajenas no hay botón", () => {
+    render(<PdtpSheetTable view={view()} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute worksiteId="ws-1" registrableActivityIds={["act-mia"]} />)
+    const buttons = within(screen.getByRole("table")).getAllByRole("button", { name: /^Declarar desvío/ })
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.closest("tr")).toHaveTextContent("Actividad de mi cargo")
+  })
+
+  it("retirar un desvío se ofrece sólo en los propios; sin la lista, en todos", () => {
+    const withDeviations = view()
+    withDeviations.activities.forEach((item, i) => {
+      item.deviations = [{ id: `dev-${i}`, month: 7, week: 2, kind: "not_performed", reason: `Motivo ${i}`, targetMonth: null, targetWeek: null }] as never
+    })
+    const props = { view: withDeviations, viewMode: "semana", currentPeriod: CURRENT_PERIOD, sheetCode: "pdtp_general", canExecute: true, worksiteId: "ws-1" } as const
+    const { unmount } = render(<PdtpSheetTable {...props} ownDeviationIds={["dev-1"]} />)
+    const own = within(screen.getByRole("table")).getAllByRole("button", { name: "Retirar" })
+    expect(own).toHaveLength(1)
+    expect(own[0]!.closest("li")).toHaveTextContent("Motivo 1")
+    unmount()
+    render(<PdtpSheetTable {...props} />)
+    expect(within(screen.getByRole("table")).getAllByRole("button", { name: "Retirar" })).toHaveLength(2)
+  })
+
   for (const viewMode of ["semana", "anual"] as const) {
     it(`vista ${viewMode}: esconde el botón en las actividades ajenas`, () => {
       render(<PdtpSheetTable view={view()} viewMode={viewMode} currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute worksiteId="ws-1" registrableActivityIds={["act-mia"]} />)
@@ -66,6 +90,6 @@ describe("PdtpSheetTable — 'Registrar' sólo en lo que la persona puede regist
 
   it("sin la lista (Prevención, o llamadas antiguas) ofrece registrar todo", () => {
     render(<PdtpSheetTable view={view()} viewMode="semana" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" canExecute worksiteId="ws-1" />)
-    expect(screen.getAllByRole("button", { name: /^Registrar/ })).toHaveLength(2)
+    expect(within(screen.getByRole("table")).getAllByRole("button", { name: /^Registrar/ })).toHaveLength(2)
   })
 })

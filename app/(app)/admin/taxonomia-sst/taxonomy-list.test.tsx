@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import type { ReactNode } from "react"
 import { describe, it, expect, afterEach, vi } from "vitest"
-import { render, screen, cleanup, within } from "@testing-library/react"
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react"
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
@@ -17,6 +18,16 @@ vi.mock("@/app/(app)/admin/taxonomia-sst/actions", () => ({
   createDocumentTypeAction: vi.fn(),
   updateDocumentTypeAction: vi.fn(),
   seedDefaultDocumentCategoriesAction: vi.fn(),
+}))
+
+// «Programa preventivo» (componente compartido, con sus propias pruebas): aquí se afirma qué instrumento recibe.
+vi.mock("@/components/prevention/pdtp-links/programa-preventivo-section", () => ({
+  ProgramaPreventivoSection: (props: { instrument: unknown; instrumentLabel: string; kindLabel: string; catalogEditor?: ReactNode }) => (
+    <section aria-label="Programa preventivo" data-instrument={JSON.stringify(props.instrument)} data-kind={props.kindLabel}>
+      <p>{props.instrumentLabel}</p>
+      {props.catalogEditor}
+    </section>
+  ),
 }))
 
 import { TaxonomyView } from "./taxonomy-list"
@@ -149,5 +160,83 @@ describe("TaxonomyView", () => {
     renderView()
     expect(warn.mock.calls.filter(([msg]) => String(msg).includes("[DataTable]"))).toEqual([])
     warn.mockRestore()
+  })
+
+  it("las acreditaciones por actividad dejaron de estar ocultas: una sola columna «Acreditación general», a la vista", () => {
+    renderView()
+    const typesPanel = screen.getByRole("region", { name: /Tipos/ })
+    expect(within(typesPanel).getAllByRole("columnheader").some((header) => header.textContent?.includes("Acreditación general"))).toBe(true)
+    // Ya no hay dos columnas separadas ni escondidas.
+    expect(within(typesPanel).queryAllByRole("columnheader", { name: /PDTP al publicar|PDTP por acuse/ })).toHaveLength(0)
+  })
+
+  it("publicar y acuse se leen juntos en una celda, una línea por hecho, y un tipo sin nada no muestra líneas", () => {
+    renderView()
+    const typesPanel = screen.getByRole("region", { name: /Tipos/ })
+    const table = within(within(typesPanel).getByRole("table"))
+    const row = table.getByText("Comunicado").closest("tr")!
+    expect(within(row).getByText(/Al publicar:/)).toBeTruthy()
+    expect(within(row).getByText(/Por acuse:/)).toBeTruthy()
+    const empty = table.getByText("Política").closest("tr")!
+    expect(within(empty).queryByText(/Al publicar:/)).toBeNull()
+    expect(within(empty).queryByText(/Por acuse:/)).toBeNull()
+  })
+
+  describe("«Programa preventivo» de un tipo", () => {
+    const openMenu = (name: string) => fireEvent.pointerDown(screen.getAllByRole("button", { name: `Acciones de tipo de documento ${name}` })[0]!, { button: 0, ctrlKey: false })
+
+    it("el menú de cada fila lo ofrece, entre «Editar» y «Desactivar»", async () => {
+      renderView()
+      openMenu("Comunicado")
+      const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent)
+      expect(items).toEqual(["Editar", "Programa preventivo", "Desactivar"])
+    })
+
+    it("abre el panel del tipo: el instrumento es el tipo y su hecho, publicar", async () => {
+      renderView()
+      openMenu("Comunicado")
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Programa preventivo" }))
+      const sheet = await screen.findByRole("dialog", { name: "Comunicado" })
+      const section = within(sheet).getByRole("region", { name: "Programa preventivo" })
+      expect(JSON.parse(section.getAttribute("data-instrument")!)).toEqual({ sourceType: "documento", sourceId: "t3", eventType: "publish" })
+      expect(section.getAttribute("data-kind")).toBe("Tipo de documento")
+      expect(within(section).getByText("DIF · Comunicado")).toBeTruthy()
+    })
+
+    it("el panel tiene descripción: Radix no avisa «Missing Description or aria-describedby»", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      renderView()
+      openMenu("Comunicado")
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Programa preventivo" }))
+      const sheet = await screen.findByRole("dialog", { name: "Comunicado" })
+      expect(document.getElementById(sheet.getAttribute("aria-describedby")!)).toBeTruthy()
+      expect(warn.mock.calls.filter(([message]) => String(message).includes("Missing `Description`"))).toEqual([])
+      warn.mockRestore()
+    })
+
+    it("«Por acuse de recibo» cambia al hecho del acuse sin cerrar el panel", async () => {
+      renderView()
+      openMenu("Comunicado")
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Programa preventivo" }))
+      const sheet = await screen.findByRole("dialog", { name: "Comunicado" })
+      fireEvent.click(within(sheet).getByRole("button", { name: "Por acuse de recibo" }))
+      const section = within(sheet).getByRole("region", { name: "Programa preventivo" })
+      expect(JSON.parse(section.getAttribute("data-instrument")!)).toEqual({ sourceType: "documento", sourceId: "t3", eventType: "acknowledge" })
+      expect(section.getAttribute("data-kind")).toBe("Tipo de documento (acuse)")
+    })
+
+    it("«Editar acreditación general» pasa del panel al formulario del tipo, que conserva sus selectores", async () => {
+      renderView()
+      openMenu("Comunicado")
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Programa preventivo" }))
+      const sheet = await screen.findByRole("dialog", { name: "Comunicado" })
+      fireEvent.click(within(sheet).getByRole("button", { name: "Editar acreditación general" }))
+      const form = await screen.findByRole("dialog", { name: "Editar tipo de documento" })
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Comunicado" })).toBeNull())
+      // Los selectores de siempre (el vínculo general de catálogo) siguen en el formulario.
+      expect(within(form).getByText("Actividades del programa preventivo al publicar")).toBeTruthy()
+      expect(within(form).getByText("Actividades del programa preventivo por acuse de recibo")).toBeTruthy()
+      expect(within(form).getByText(/usa «Programa preventivo» en el menú del tipo/)).toBeTruthy()
+    })
   })
 })

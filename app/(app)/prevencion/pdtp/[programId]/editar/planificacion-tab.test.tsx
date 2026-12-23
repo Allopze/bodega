@@ -290,6 +290,19 @@ describe("ScheduleOverview", () => {
     expect(screen.getByText(/Genera 6 obligaciones/)).toBeInTheDocument()
   })
 
+  it("dice en llano cuántas semanas hay marcadas cuando no hay frecuencia", () => {
+    const noRule = [{ ...activityWithRule[0]!, recurrenceRule: null }]
+    const horizon = deriveScheduleHorizon({ year: 2027 })
+    const { rerender } = render(<ScheduleOverview activities={noRule} schedule={cells([])} horizon={horizon} />)
+    expect(screen.getByRole("heading", { name: "Cuándo se hace cada actividad" })).toBeInTheDocument()
+    expect(screen.getByText("Sin semanas marcadas. Márcalas en la tabla o usa «Editar».")).toBeInTheDocument()
+
+    rerender(<ScheduleOverview activities={noRule} schedule={cells([[1, 1, 1]])} horizon={horizon} />)
+    expect(screen.getByText("1 semana marcada a mano.")).toBeInTheDocument()
+    rerender(<ScheduleOverview activities={noRule} schedule={cells([[1, 1, 1], [2, 1, 1]])} horizon={horizon} />)
+    expect(screen.getByText("2 semanas marcadas a mano.")).toBeInTheDocument()
+  })
+
   it("marca la actividad cuya matriz se ajustó a mano y ya no coincide con su recurrencia", () => {
     render(<ScheduleOverview
       activities={activityWithRule}

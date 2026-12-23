@@ -11,11 +11,11 @@ import { useSafeShellHeader } from "@/components/layout/header-context"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { cn } from "@/lib/utils"
 import { ResolveAction, type ReadinessResolution } from "./resolve-action"
-import { readinessGroupCopy } from "./readiness-copy"
+import { readinessGroupCopy, readinessGroupRank } from "./readiness-copy"
 import type { PdtpFulfillmentCoverageIssue } from "@/lib/services/prevention-pdtp"
 
 /**
- * Lo que le falta a cada actividad, como cola de trabajo.
+ * Lo que le falta a cada actividad, como cola de trabajo («Problemas» del Centro de vinculaciones).
  *
  * Es el reemplazo de `CoverageReportPanel`, que mostraba lo mismo como informe:
  * veinte actividades apiladas a ancho completo, la misma frase repetida en las
@@ -33,10 +33,24 @@ import type { PdtpFulfillmentCoverageIssue } from "@/lib/services/prevention-pdt
  *    Caben en `renderRow`, pero la toolbar de `DataTable` (densidad, columnas,
  *    paginador) aparece igual y compite con los chips y el `FilterToolbar`.
  *
+ * Una cuarta, del Centro de vinculaciones: **una fila con varios instrumentos posibles los
+ * muestra todos**, cada uno con su acción. Antes sólo se veía el primero (`instruments[0]`) y
+ * quien tenía resuelto el segundo seguía viendo la actividad pendiente sin saber por qué.
+ *
  * El filtro de texto viene del buscador del TopBar (`useSafeShellHeader`): la
  * ruta no está en `ROUTES_WITH_OWN_SEARCH`, así que el buscador global está
  * vivo acá y no hace falta un `<input>` propio.
  */
+
+/** Uno de los caminos que resuelven la fila: basta resolver cualquiera. */
+export type ReadinessInstrumentOption = {
+  /** «Plantilla», «Actividad del catálogo», «Plan de emergencia». */
+  kind: string
+  code: string | null
+  /** «En borrador», «Dada de baja». */
+  state: string | null
+  resolution: ReadinessResolution
+}
 
 export type ReadinessRow = {
   activityId: string
@@ -46,11 +60,11 @@ export type ReadinessRow = {
   blocks: boolean
   /** El motivo de **esta** fila, no el de su grupo. */
   reason: string
-  instrumentKind: string | null
-  instrumentCode: string | null
-  instrumentState: string | null
+  /** Todas las alternativas que resuelven la fila. Vacío si no hay instrumentos de por medio. */
+  instruments: ReadinessInstrumentOption[]
   /** `null` cuando la actividad no se resuelve por faena. */
   worksiteNames: string[] | null
+  /** La acción de la fila cuando no hay instrumentos (vincular, editar, declarar el padrón…). */
   resolution: ReadinessResolution
 }
 
@@ -77,6 +91,10 @@ const SORTS = {
 } as const
 type SortKey = keyof typeof SORTS
 
+function hasKind(row: ReadinessRow, kind: string): boolean {
+  return row.instruments.some((option) => option.kind === kind)
+}
+
 export function ActivityReadinessWorkbench({
   rows,
   total,
@@ -99,8 +117,9 @@ export function ActivityReadinessWorkbench({
     [rows],
   )
   useWorksiteFilterPresence(worksiteOptions.length > 0)
+  // Todas las alternativas de todas las filas: filtrar por «Curso» encuentra la fila aunque su primera alternativa sea una plantilla.
   const kindOptions = React.useMemo(
-    () => [...new Set(rows.map((row) => row.instrumentKind).filter((value): value is string => Boolean(value)))].sort(),
+    () => [...new Set(rows.flatMap((row) => row.instruments.map((option) => option.kind)))].sort(),
     [rows],
   )
 
@@ -109,9 +128,10 @@ export function ActivityReadinessWorkbench({
     const filtered = rows.filter((row) => {
       if (view !== "all" && viewOf(row) !== view) return false
       if (worksite && !(row.worksiteNames ?? []).includes(worksite)) return false
-      if (kind && row.instrumentKind !== kind) return false
+      if (kind && !hasKind(row, kind)) return false
       if (needle) {
-        const haystack = `N°${row.n} ${row.activity} ${row.reason} ${row.instrumentCode ?? ""}`.toLocaleLowerCase("es-CL")
+        const codes = row.instruments.map((option) => option.code ?? "").join(" ")
+        const haystack = `N°${row.n} ${row.activity} ${row.reason} ${codes}`.toLocaleLowerCase("es-CL")
         if (!haystack.includes(needle)) return false
       }
       return true
@@ -120,7 +140,7 @@ export function ActivityReadinessWorkbench({
       if (sort === "numero") return a.n - b.n
       if (sort === "actividad") return a.activity.localeCompare(b.activity, "es-CL") || a.n - b.n
       if (sort === "faenas") return (b.worksiteNames?.length ?? 0) - (a.worksiteNames?.length ?? 0) || a.n - b.n
-      return Number(b.blocks) - Number(a.blocks) || a.n - b.n
+      return Number(b.blocks) - Number(a.blocks) || readinessGroupRank(a.status) - readinessGroupRank(b.status) || a.n - b.n
     })
   }, [rows, view, worksite, kind, sort, searchQuery])
 
@@ -130,7 +150,7 @@ export function ActivityReadinessWorkbench({
   const counts = React.useMemo(() => {
     const base = rows.filter((row) => {
       if (worksite && !(row.worksiteNames ?? []).includes(worksite)) return false
-      if (kind && row.instrumentKind !== kind) return false
+      if (kind && !hasKind(row, kind)) return false
       return true
     })
     return {
@@ -256,7 +276,7 @@ export function ActivityReadinessWorkbench({
         />
       ) : (
         <>
-          <div className="hidden overflow-x-auto md:block">
+          <div className="hidden relative overflow-x-auto md:block">
             <table className="w-full min-w-[900px] border-collapse text-sm">
               <caption className="sr-only">
                 Actividades del programa con algo pendiente, ordenadas por {SORTS[sort].toLocaleLowerCase("es-CL")}.
@@ -266,7 +286,6 @@ export function ActivityReadinessWorkbench({
                   <th scope="col" className="th-type w-16 px-3 py-2 text-right">N°</th>
                   <th scope="col" className="th-type px-3 py-2">Actividad</th>
                   <th scope="col" className="th-type px-3 py-2">Qué falta</th>
-                  <th scope="col" className="th-type px-3 py-2">Estado</th>
                   <th scope="col" className="th-type px-3 py-2">Faenas</th>
                   <th scope="col" className="th-type px-3 py-2 text-right"><span className="sr-only">Acciones</span></th>
                 </tr>
@@ -279,7 +298,7 @@ export function ActivityReadinessWorkbench({
                       <tr className="bg-[var(--color-surface-2)]">
                         {/* `th scope="colgroup"` y no un `td` estilizado: el
                             encabezado de grupo tiene que ser navegable como tal. */}
-                        <th scope="colgroup" colSpan={6} className="px-3 py-2 text-left font-normal">
+                        <th scope="colgroup" colSpan={5} className="px-3 py-2 text-left font-normal">
                           <span className="flex flex-wrap items-center gap-2">
                             <MetaBadge
                               meta={{ label: String(groupRows.length), variant: groupRows[0]!.blocks ? "danger" : status === "segregated_valid" ? "outline" : "warning" }}
@@ -324,6 +343,49 @@ function WorksiteCell({ names }: { names: string[] | null }) {
   )
 }
 
+/** Los caminos que resuelven la fila, uno por línea; basta con uno. */
+function InstrumentOptions({ instruments }: { instruments: ReadinessInstrumentOption[] }) {
+  if (instruments.length === 0) return <span className="text-[var(--color-text-subtle)]">—</span>
+  return (
+    <div>
+      {instruments.length > 1 && (
+        <span className="mb-1 block text-2xs text-[var(--color-text-subtle)]">Basta resolver una:</span>
+      )}
+      <ul className="space-y-1">
+        {instruments.map((option, index) => (
+          <li key={`${option.kind}-${option.code ?? index}`} className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <MetaBadge meta={{ label: option.kind, variant: "neutral" }} size="sm" />
+            {option.code && <span className="font-mono text-2xs text-[var(--color-text-subtle)]">{option.code}</span>}
+            {option.state && <span className="text-2xs text-[var(--color-text-muted)]">· {option.state}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** La acción de la fila: una por alternativa si hay varias, la general si no. */
+function RowResolutions({ row }: { row: ReadinessRow }) {
+  const activityLabel = `N°${row.n} ${row.activity}`
+  if (row.instruments.length === 0) {
+    return <ResolveAction resolution={row.resolution} activityLabel={activityLabel} />
+  }
+  const several = row.instruments.length > 1
+  return (
+    <div className="space-y-1">
+      {row.instruments.map((option, index) => (
+        <ResolveAction
+          key={`${option.kind}-${option.code ?? index}`}
+          resolution={option.resolution}
+          activityLabel={activityLabel}
+          detail={several ? [option.kind, option.code].filter(Boolean).join(" ") : undefined}
+          showLabel={several}
+        />
+      ))}
+    </div>
+  )
+}
+
 function ReadinessTableRow({ row }: { row: ReadinessRow }) {
   return (
     <tr className="group border-b border-[var(--color-border)] last:border-0 hover:bg-[var(--color-surface-2)]">
@@ -337,25 +399,13 @@ function ReadinessTableRow({ row }: { row: ReadinessRow }) {
         </span>
       </td>
       <td className="px-3 py-2.5 align-top">
-        {row.instrumentKind
-          ? (
-            <>
-              <MetaBadge meta={{ label: row.instrumentKind, variant: "neutral" }} size="sm" />
-              {row.instrumentCode && (
-                <span className="mt-0.5 block font-mono text-2xs text-[var(--color-text-subtle)]">{row.instrumentCode}</span>
-              )}
-            </>
-          )
-          : <span className="text-[var(--color-text-subtle)]">—</span>}
-      </td>
-      <td className="px-3 py-2.5 align-top text-xs text-[var(--color-text-muted)]">
-        {row.instrumentState ?? "—"}
+        <InstrumentOptions instruments={row.instruments} />
       </td>
       <td className="px-3 py-2.5 align-top text-xs text-[var(--color-text-muted)]">
         <WorksiteCell names={row.worksiteNames} />
       </td>
       <td className="px-3 py-2.5 align-top">
-        <ResolveAction resolution={row.resolution} activityLabel={`N°${row.n} ${row.activity}`} />
+        <RowResolutions row={row} />
       </td>
     </tr>
   )
@@ -364,17 +414,19 @@ function ReadinessTableRow({ row }: { row: ReadinessRow }) {
 function ReadinessCard({ row }: { row: ReadinessRow }) {
   return (
     <li className="group rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
-      <div className="flex items-start justify-between gap-2">
-        <span className="font-mono text-xs tabular-nums text-[var(--color-text-subtle)]">N°{row.n}</span>
-        {row.instrumentKind && <MetaBadge meta={{ label: row.instrumentKind, variant: "neutral" }} size="sm" />}
-      </div>
+      <span className="font-mono text-xs tabular-nums text-[var(--color-text-subtle)]">N°{row.n}</span>
       <p className="mt-1 text-sm text-[var(--color-text)]">{row.activity}</p>
       <p className="mt-1 text-xs text-[var(--color-text-muted)]">{row.reason}</p>
+      {row.instruments.length > 0 && (
+        <div className="mt-2">
+          <InstrumentOptions instruments={row.instruments} />
+        </div>
+      )}
       {row.worksiteNames && row.worksiteNames.length > 0 && (
         <p className="mt-1 text-xs text-[var(--color-text-subtle)]">{row.worksiteNames.join(", ")}</p>
       )}
       <div className="mt-3">
-        <ResolveAction resolution={row.resolution} activityLabel={`N°${row.n} ${row.activity}`} />
+        <RowResolutions row={row} />
       </div>
     </li>
   )

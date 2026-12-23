@@ -88,16 +88,34 @@ export function PdtpClosureReopenButton({ closureId, monthLabel }: { closureId: 
   const [open, setOpen] = React.useState(false)
   const [reason, setReason] = React.useState("")
   const [pending, startTransition] = React.useTransition()
+  // Al reabrir, este botón deja de existir: el foco vuelve a la fila del mes.
+  const openedFrom = React.useRef<{ trigger: HTMLElement; row: HTMLElement | null } | null>(null)
+  const reopening = React.useRef(false)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="ghost">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={(event) => {
+            reopening.current = false
+            openedFrom.current = { trigger: event.currentTarget, row: event.currentTarget.closest("tr") }
+          }}
+        >
           <LockKeyOpen size={14} className="mr-1" />
           Reabrir
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          const from = openedFrom.current
+          if (!from?.row || (!reopening.current && from.trigger.isConnected)) return
+          event.preventDefault()
+          from.row.focus()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Reabrir {monthLabel}</DialogTitle>
           <DialogDescription>
@@ -124,6 +142,7 @@ export function PdtpClosureReopenButton({ closureId, monthLabel }: { closureId: 
               const { toast } = await import("@/lib/toast")
               const result = await reopenPdtpPeriodAction({ closureId, reason })
               if (result.ok) {
+                reopening.current = true
                 toast.success("Mes reabierto.")
                 setOpen(false)
                 setReason("")

@@ -7,11 +7,12 @@ import { runStatusBadgeVariant } from "@/lib/prevention/inspections"
 import { inspectionTaskStatusLabel } from "@/lib/prevention/inspection-list-query"
 import { BulkConformButtons, type BulkConformModel } from "./bulk-conform"
 import { buildRunFacts, FactLabel, type RunFactId, type RunFactsModel } from "./run-facts"
+import { RunImputation, type RunImputationModel } from "./run-imputation"
 import { RunProgress, type RunProgressModel } from "./run-progress"
 import type { RunViewModel } from "./run-view-types"
 import { Card } from "@/components/ui/card"
 
-export type RunWorkHeaderModel = RunFactsModel & RunProgressModel & BulkConformModel & Pick<RunViewModel, "geo">
+export type RunWorkHeaderModel = RunFactsModel & RunProgressModel & BulkConformModel & RunImputationModel & Pick<RunViewModel, "geo">
 
 /** Lo que ya está en la cabecera (o tiene su propio control) y no se repite entre los demás datos. */
 const SHOWN_ELSEWHERE: ReadonlySet<RunFactId> = new Set(["status", "worksite", "subject", "assignee", "location"])
@@ -37,6 +38,7 @@ export function RunWorkHeader({ model, onDeclare }: { model: RunWorkHeaderModel;
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold leading-snug md:text-base">{worksiteName}{run.subjectLabel ? ` · ${run.subjectLabel}` : ""}</p>
           <p className="text-xs text-[var(--color-text-muted)]">Responsable: {assigneeName ?? "Sin asignar"}</p>
+          <RunImputation model={model} className="mt-0.5 space-y-0.5" />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <MetaBadge meta={{ label: inspectionTaskStatusLabel(run.status), variant: runStatusBadgeVariant(run.status) }} />

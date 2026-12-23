@@ -22,6 +22,9 @@
  *   entran al borrador (no están firmadas y sólo se asignan en programas
  *   activos): se traspasan al activar.
  *
+ * Los vínculos con instrumentos (`pdtp_activity_instrument_links`) viajan en los
+ * dos modos por `copyPdtpInstrumentLinksTx`; el informe dice cuántos y cuáles no.
+ *
  * Devuelve un informe de lo que se re-ancló u omitió, para el changelog y para
  * decírselo a quien creó el programa.
  */
@@ -54,6 +57,7 @@ import { nanoid } from "@/lib/id"
 import { copyPdtpApprovalSteps } from "./approval-flow"
 import { pdtpActivityChecklistId } from "./checklist-domain"
 import { pdtpActivityId, pdtpScheduleId, pdtpSheetActivityId } from "./helpers"
+import { copyPdtpInstrumentLinksTx } from "./instrument-links"
 import { remapPdtpScheduleDefinitionToYear, type PdtpScheduleDefinition, type PdtpScheduleRemapNote } from "./schedule-definition"
 
 export type PdtpProgramCopyMode = "revision" | "next_year"
@@ -71,6 +75,13 @@ export type PdtpProgramCopyReport = {
   droppedSubjectCounts: number
   /** Faenas del origen que ya no están activas y no entran al programa nuevo. */
   skippedInactiveWorksiteIds: string[]
+  /**
+   * Vínculos con instrumentos (curso, plantilla, plan, tipo documental) que
+   * viajaron con la copia, y los que no se pudieron revalidar. La revisión los
+   * arrastra tal cual; la copia anual los revalida contra el año nuevo (ver
+   * `copyPdtpInstrumentLinksTx`). Nunca viajan ejecuciones ni evidencias.
+   */
+  instrumentLinks: { copied: number; skipped: Array<{ activityN: number; reason: string }> }
 }
 
 type SourceProgram = typeof pdtpPrograms.$inferSelect
@@ -93,6 +104,7 @@ export async function copyPdtpProgramContent(tx: Tx, input: {
     droppedScheduleOverrides: 0,
     droppedSubjectCounts: 0,
     skippedInactiveWorksiteIds: [],
+    instrumentLinks: { copied: 0, skipped: [] },
   }
 
   // La trazabilidad documental también pertenece a la revisión. Se clonan
@@ -312,6 +324,8 @@ export async function copyPdtpProgramContent(tx: Tx, input: {
       scheduleDefinition,
       subjectSource: activity.subjectSource, subjectCapabilityCodes: activity.subjectCapabilityCodes,
       targetValue: activity.targetValue, targetUnit: activity.targetUnit,
+      // 21: cómo cuenta una cobertura es contenido firmado, igual que su meta.
+      coverageCounting: activity.coverageCounting,
       minAnnualExecutions: activity.minAnnualExecutions,
       sourceSheetRow: activity.sourceSheetRow, notes: activity.notes, createdAt: now, updatedAt: now,
     })
@@ -474,11 +488,32 @@ export async function copyPdtpProgramContent(tx: Tx, input: {
         completionPolicy: config.completionPolicy,
         evidenceRequired: config.evidenceRequired,
         acceptedEvidenceKinds: config.acceptedEvidenceKinds,
+        // 21: cómo se acredita (instrumento, evento del sistema o constancia).
+        accreditationMode: config.accreditationMode,
+        completionEventKey: config.completionEventKey,
         createdAt: now,
         updatedAt: now,
       }
     })).onConflictDoNothing()
   }
+
+  // Los vínculos con instrumentos no son contenido firmado, pero sin ellos la
+  // versión nueva (o el año nuevo) arranca con todas sus actividades «Pendientes
+  // de vinculación» aunque nadie haya cambiado nada. La revisión los arrastra
+  // con su vigencia; la copia anual los revalida y los reinicia al comienzo del
+  // programa nuevo. Es el único lugar que decide eso: el servicio de vínculos
+  // sabe qué se puede revalidar, esta copia sólo le entrega el mapa de
+  // actividades.
+  const [targetProgram] = await tx.select({ periodStart: pdtpPrograms.periodStart }).from(pdtpPrograms)
+    .where(eq(pdtpPrograms.id, programId)).limit(1)
+  report.instrumentLinks = await copyPdtpInstrumentLinksTx(tx, {
+    fromProgramId: sourceProgram.id,
+    toProgramId: programId,
+    mode: nextYear ? "annual_copy" : "revision",
+    activityIdMap,
+    programStart: targetProgram?.periodStart ?? `${year}-01-01`,
+    actorUserId: input.userId,
+  })
 
   if (reminderRuleRows.length > 0) {
     await tx.insert(pdtpActivityReminderRules).values(reminderRuleRows.map((rule) => ({

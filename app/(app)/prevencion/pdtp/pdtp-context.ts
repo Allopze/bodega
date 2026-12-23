@@ -6,6 +6,8 @@ export interface PdtpListQuery {
   faena?: string
   vista?: string
   anio?: string
+  /** Mes (1-12) con que la ficha abre «Cerrar mes»: lo usa «Volver a cerrar» tras una reapertura. */
+  cerrarMes?: number
 }
 
 export interface PdtpActivitiesQuery extends PdtpListQuery {
@@ -17,6 +19,8 @@ export interface PdtpActivitiesQuery extends PdtpListQuery {
   objetivo?: string
   /** `"yo"`: sólo las actividades asignadas nominalmente a quien mira. */
   asignado?: string
+  /** Id de `pdtp_activities`: la tabla muestra sólo esa actividad. */
+  actividad?: string
 }
 
 export function resolvePdtpYear(value: string | undefined, currentYear = codeYear()): number {
@@ -24,11 +28,18 @@ export function resolvePdtpYear(value: string | undefined, currentYear = codeYea
   return Number.isInteger(year) && year >= 2024 && year <= 2100 ? year : currentYear
 }
 
+/** El mes que pide `?cerrarMes=`, o `null` si no viene o no es un mes. */
+export function parsePdtpCloseMonth(value: string | string[] | undefined): number | null {
+  const month = Number(Array.isArray(value) ? value[0] : value)
+  return Number.isInteger(month) && month >= 1 && month <= 12 ? month : null
+}
+
 export function buildPdtpProgramHref(programId: string, query: PdtpListQuery): string {
   const params = new URLSearchParams()
   if (query.hoja) params.set("hoja", query.hoja)
   if (query.faena) params.set("faena", query.faena)
   if (query.vista) params.set("vista", query.vista)
+  if (query.cerrarMes) params.set("cerrarMes", String(query.cerrarMes))
   const search = params.toString()
   return `/prevencion/pdtp/${programId}${search ? `?${search}` : ""}`
 }
@@ -45,6 +56,7 @@ export function buildPdtpActivitiesHref(query: PdtpActivitiesQuery): string {
   if (query.semana) params.set("semana", String(query.semana))
   if (query.objetivo) params.set("objetivo", query.objetivo)
   if (query.asignado) params.set("asignado", query.asignado)
+  if (query.actividad) params.set("actividad", query.actividad)
   return `/prevencion/pdtp/actividades?${params}`
 }
 
@@ -65,6 +77,24 @@ export function resolveSelectedWorksiteId(
     return requestedWorksiteId
   }
   return worksites.length === 1 ? worksites.at(0)?.id : undefined
+}
+
+/**
+ * Aviso cuando `?faena=` pide una faena que no se puede mostrar: sin él se veía
+ * otra sin saberlo. Nunca nombra la pedida.
+ */
+export function pdtpWorksiteNotice(
+  requested: string | undefined,
+  selected: string | undefined,
+  worksites: Array<{ id: string; name: string }>,
+  scope: string[] | "all",
+): string | null {
+  if (!requested || worksites.some((worksite) => worksite.id === requested)) return null
+  const reason = scope === "all" || scope.includes(requested)
+    ? "La faena pedida no está en este programa"
+    : "No tienes acceso a la faena pedida"
+  const name = worksites.find((worksite) => worksite.id === selected)?.name
+  return name ? `${reason}: ves ${name}.` : `${reason}.`
 }
 
 /**

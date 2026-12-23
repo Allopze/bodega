@@ -147,9 +147,15 @@ export async function updatePdtpProgramAction(
     // valida el CHECK de la tabla y compara `compliance.ts`. `Math.round`
     // evita que un 90.5 termine redondeado en silencio por numeric(5,2).
     const percent = formData.get("complianceTargetPercent")
+    // Un campo enviado vacío no es «no lo cambies»: se rechaza, o la pantalla diría «Guardado».
+    const title = formData.get("title")
+    const blank: Record<string, string[]> = {}
+    if (title !== null && !String(title).trim()) blank.title = ["Escribe el título del programa."]
+    if (percent !== null && !String(percent).trim()) blank.complianceTargetPercent = ["Escribe la meta de cumplimiento."]
+    if (Object.keys(blank).length > 0) return { ok: false, fieldErrors: blank }
     const parsed = pdtpProgramUpdateSchema.parse({
       programId: formData.get("programId"),
-      title: formData.get("title") || undefined,
+      title: title ?? undefined,
       complianceTarget: percent
         ? Math.round(Number(percent)) / 100
         : formData.get("complianceTarget") || undefined,

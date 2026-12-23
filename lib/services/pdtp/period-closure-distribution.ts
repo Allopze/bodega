@@ -154,6 +154,8 @@ export async function distributePdtpPeriodClosure(
     .where(eq(pdtpPeriodClosures.id, input.closureId)).limit(1)
   if (!closure) throw new Error("Cierre PDTP no encontrado.")
   assertWorksiteAccess(closure.worksiteId, scope)
+  // Reabierto: esa copia se está corrigiendo y no se vuelve a repartir.
+  if (closure.status === "reopened") throw new Error("Este mes está reabierto: ciérralo de nuevo antes de enviar el aviso.")
 
   const [worksite] = await db.select({ name: worksites.name })
     .from(worksites).where(eq(worksites.id, closure.worksiteId)).limit(1)

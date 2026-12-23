@@ -209,6 +209,8 @@ describe("difusión previa y remisión al CPHS (PRG-04)", () => {
 
   it("registra la difusión con medio y fecha, y la más reciente es la que vale", async () => {
     await recordPdtpProgramDiffusion({ programId: PROGRAM_ID, diffusedOn: "2026-01-20", medium: "aviso_visible", note: "Diario mural de la portería", userId: "u-prf-a" })
+    // Con el mismo milisegundo desempata el id, que es al azar: la prueba fallaba de vez en cuando.
+    await new Promise((resolve) => setTimeout(resolve, 5))
     await recordPdtpProgramDiffusion({ programId: PROGRAM_ID, diffusedOn: "2026-02-03", medium: "correo", userId: "u-prf-a" })
     const records = (await getPdtpProgramDiffusionRecords(PROGRAM_ID))!
     expect(records.diffusion).toMatchObject({ diffusedOn: "2026-02-03", medium: "correo", note: null, recordedByName: "u-prf-a" })

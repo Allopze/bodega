@@ -4,6 +4,7 @@ import * as React from "react"
 import { useRouter } from "next/navigation"
 import { Plus, Trash } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -52,6 +53,7 @@ export function PdtpAnnualEvaluationForm({
   initialConclusions,
   initialImprovements,
   initialBackupPath,
+  signBlockedReason = null,
 }: {
   programId: string
   year: number
@@ -59,6 +61,8 @@ export function PdtpAnnualEvaluationForm({
   initialConclusions: string
   initialImprovements: EvaluationImprovementRow[]
   initialBackupPath: string | null
+  /** Por qué no se ofrece firmar (programa sin actividades); `null` si se puede. */
+  signBlockedReason?: string | null
 }) {
   const router = useRouter()
   // Firmar cierra la evaluación (la página cambia): su aviso es un toast. «Guardar borrador» deja a la persona
@@ -70,6 +74,7 @@ export function PdtpAnnualEvaluationForm({
   const [conclusions, setConclusions] = React.useState(initialConclusions)
   const [improvements, setImprovements] = React.useState(initialImprovements)
   const [backupPath, setBackupPath] = React.useState(initialBackupPath ?? "")
+  const [confirmingSign, setConfirmingSign] = React.useState(false)
 
   const conclusionsReady = conclusions.trim().length >= PDTP_EVALUATION_CONCLUSIONS_MIN
   const improvementsReady = improvements.every((row) => row.description.trim().length >= 3)
@@ -217,25 +222,39 @@ export function PdtpAnnualEvaluationForm({
         >
           Guardar borrador
         </Button>
-        <Button
-          type="button"
-          className="min-h-11 sm:min-h-0"
-          loading={operation.pending}
-          disabled={!conclusionsReady || !improvementsReady || draft.pending}
-          onClick={() => operation.run(() => signPdtpAnnualEvaluationAction(payload()))}
-        >
-          Firmar evaluación {year}
-        </Button>
+        {!signBlockedReason && (
+          <Button
+            type="button"
+            className="min-h-11 sm:min-h-0"
+            loading={operation.pending}
+            disabled={!conclusionsReady || !improvementsReady || draft.pending}
+            onClick={() => setConfirmingSign(true)}
+          >
+            Firmar evaluación {year}
+          </Button>
+        )}
         <p className="w-full text-xs text-[var(--color-text-muted)]" role="status">
           {!conclusionsReady
             ? `Escribe las conclusiones (mínimo ${PDTP_EVALUATION_CONCLUSIONS_MIN} caracteres) para guardar o firmar. `
             : !improvementsReady
               ? "Describe cada medida de mejora o quítala para guardar o firmar. "
               : ""}
-          Al firmar, los indicadores del año quedan congelados y la evaluación no se puede modificar.
+          {signBlockedReason ?? "Al firmar, las cifras del año quedan fijas y la evaluación no se puede modificar."}
           {operation.message ? ` ${operation.message}` : ""}
         </p>
       </div>
+      <ConfirmDialog
+        open={confirmingSign}
+        onOpenChange={setConfirmingSign}
+        title={`¿Firmar la evaluación ${year}?`}
+        description={`Es la evaluación anual del programa ${year}. Una vez firmada no se puede modificar ni deshacer.`}
+        confirmLabel={`Firmar ${year}`}
+        variant="warning"
+        onConfirm={() => {
+          setConfirmingSign(false)
+          operation.run(() => signPdtpAnnualEvaluationAction(payload()))
+        }}
+      />
     </div>
   )
 }

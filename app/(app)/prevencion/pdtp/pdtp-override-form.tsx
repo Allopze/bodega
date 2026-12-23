@@ -41,7 +41,7 @@ type Props = {
  * Modal para fijar la cantidad planeada por (actividad, faena, mes, semana).
  * Envía un form al action `setPdtpActivityOverrideFormAction`. Si la
  * cantidad es 0 y ya hay un override, se interpreta como "borrar override"
- * y se vuelve al plan global.
+ * y se vuelve a la meta general.
  */
 export function PdtpOverrideForm(props: Props) {
   const { programId, activityId, activityN, activityName, worksiteId, year, defaultMonth, defaultWeek, currentOverride, globalQuantity, hoja } = props
@@ -50,18 +50,19 @@ export function PdtpOverrideForm(props: Props) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Tooltip side="top" content="Fijar meta por faena">
+      {/* El disparador va dentro: `Tooltip` no reenvía props ni ref y se tragaba el clic. */}
+      <Tooltip side="top" content="Fijar meta por faena">
+        <DialogTrigger asChild>
           <Button
             type="button"
             size="icon-mobile"
             variant="ghost"
-            aria-label="Fijar meta por faena"
+            aria-label={`Fijar meta por faena de la actividad N°${activityN}`}
           >
             <Sliders size={14} />
           </Button>
-        </Tooltip>
-      </DialogTrigger>
+        </DialogTrigger>
+      </Tooltip>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Meta por faena · N°{activityN}</DialogTitle>
@@ -69,7 +70,7 @@ export function PdtpOverrideForm(props: Props) {
             {activityName}
             {globalQuantity !== undefined && (
               <>
-                {" · "}Plan global del catálogo: <span className="font-mono">{globalQuantity}</span>
+                {" · "}Meta general del programa: <span className="font-mono">{globalQuantity}</span>
               </>
             )}
           </DialogDescription>
@@ -133,7 +134,7 @@ export function PdtpOverrideForm(props: Props) {
             </Field>
           </div>
           <p className="text-2xs text-[var(--color-text-subtle)]">
-            Define 0 para borrar el override y volver al plan global del catálogo.
+            Con 0 la faena vuelve a la meta general.
           </p>
           <Field label="Motivo de la excepción" htmlFor="ovr-reason">
             <Textarea
@@ -151,7 +152,7 @@ export function PdtpOverrideForm(props: Props) {
           <DialogFooter>
             {currentOverride !== undefined && currentOverride > 0 && (
               <Button type="submit" size="sm" variant="ghost" name="mode" value="delete">
-                Quitar override
+                Quitar la meta propia
               </Button>
             )}
             <Button type="submit" size="sm" name="mode" value="set">

@@ -10,8 +10,8 @@
  *
  * - el cumplimiento **por objetivo**: meta, logro y «¿se cumplió?» (sí, parcial
  *   o no) con un comentario;
- * - los indicadores del año, **congelados al guardar** (`indicatorsSnapshot`).
- *   Se calculan con `getPdtpManagementReport`, la misma función del reporte de
+ * - los indicadores del año (`indicatorsSnapshot`), recalculados en cada
+ *   guardado y **fijos desde la firma** (firmar guarda primero). Se calculan con `getPdtpManagementReport`, la misma función del reporte de
  *   gestión y de los cierres mensuales: no hay otro cálculo;
  * - las conclusiones (≥ 20 caracteres) y las **medidas de mejora** (qué,
  *   quién, para cuándo) con las que parte el programa del año siguiente;
@@ -37,6 +37,7 @@ import { and, asc, eq, inArray, isNotNull } from "drizzle-orm"
 import { z } from "zod"
 import { db, type DB, type Tx } from "@/db"
 import {
+  pdtpActivities,
   pdtpAnnualEvaluations,
   pdtpObjectives,
   pdtpPrograms,
@@ -53,6 +54,7 @@ import {
   type PdtpEvaluationMet,
 } from "@/lib/prevention/pdtp-evaluation"
 import { nanoid } from "@/lib/id"
+import { pdtpReportActivityStatus } from "@/lib/prevention/pdtp"
 import { claimPreventionEvidenceUpload } from "@/lib/services/prevention-evidence-upload"
 import { getActiveExpert } from "@/lib/services/prevention-experts"
 import { addPdtpChangeLogEntry, type WorksiteScope } from "./helpers"
@@ -65,6 +67,12 @@ export { PDTP_EVALUATION_MET_VALUES, PDTP_EVALUATION_MET_LABEL, PDTP_EVALUATION_
 
 /** Permiso que firma la evaluación: el mismo que gobierna `closePdtpProgramYear`. */
 export const PDTP_EVALUATION_SIGN_PERMISSION = "prevention:pdtp:lifecycle:manage"
+
+/**
+ * La firma no se puede deshacer: no se ofrece ni se acepta sin nada que evaluar.
+ * Las retiradas cuentan: se trabajaron parte del año, y sin firma no se cierra.
+ */
+export const PDTP_EVALUATION_NO_ACTIVITIES_MESSAGE = "No se puede firmar: el programa no tiene actividades que evaluar."
 
 export const pdtpAnnualEvaluationInputSchema = z.object({
   programId: z.string().min(1, "Programa requerido"),
@@ -178,14 +186,17 @@ export async function buildPdtpAnnualEvaluationSuggestion(
       entry.executed += row.executed
       perObjective.set(row.objectiveId, entry)
     }
+    // Sin nada planificado en la faena (excluida, o todo antes de su ingreso) no
+    // hay meta que cumplir: contarla la daba por incumplida (F132).
+    const measured = current.filter((row) => pdtpReportActivityStatus(row) !== "no_plan")
     perWorksite.push({
       worksiteId,
       worksiteName: nameById.get(worksiteId) ?? worksiteId,
       planned,
       executed,
       percent: ratio(executed, planned),
-      activities: current.length,
-      meetingTarget: current.filter((row) => row.meetsTarget).length,
+      activities: measured.length,
+      meetingTarget: measured.filter((row) => row.meetsTarget).length,
     })
   }
 
@@ -379,7 +390,8 @@ export async function savePdtpAnnualEvaluation(
 
 /**
  * Firma la evaluación: queda inmutable y habilita el cierre del año. Exige
- * haber guardado antes (con indicadores congelados y conclusiones).
+ * haber guardado antes (con indicadores y conclusiones) y que el programa tenga
+ * o haya tenido alguna actividad.
  */
 export async function signPdtpAnnualEvaluation(
   input: { programId: string },
@@ -394,6 +406,9 @@ export async function signPdtpAnnualEvaluation(
       .where(eq(pdtpAnnualEvaluations.programId, program.id)).limit(1).for("update")
     if (!evaluation) throw new Error("Guarda la evaluación antes de firmarla.")
     if (evaluation.signedAt) return evaluation
+    const [activity] = await tx.select({ id: pdtpActivities.id }).from(pdtpActivities)
+      .where(eq(pdtpActivities.programId, program.id)).limit(1)
+    if (!activity) throw new Error(PDTP_EVALUATION_NO_ACTIVITIES_MESSAGE)
 
     const expert = await getActiveExpert(tx)
     const now = new Date().toISOString()

@@ -42,6 +42,7 @@ import { DRILL_PDTP_ACTIVITY_NUMBER } from "@/lib/prevention/program-slots-2026"
 import { createCapaActionWithClient } from "@/lib/services/prevention-capa"
 import { onEmergencyDrillCompleted, onEmergencyPlanApproved } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { replacePdtpAccreditationBindings, resolvePdtpAccreditationTarget } from "@/lib/services/pdtp/accreditation-bindings"
+import { hasPdtpAccreditationTarget } from "@/lib/services/pdtp/instrument-links-contract"
 import { propagateSlotStatusToPdtp, slotPdtpDeclaration } from "@/lib/services/pdtp-adapters/slot-deviation-connector"
 import { recordPdtpFulfillmentRevocation } from "@/lib/services/pdtp/fulfillment"
 import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
@@ -1138,7 +1139,7 @@ export async function completeEmergencyDrill(input: unknown, access: EmergencyAc
       .from(preventionEmergencyPlans).where(eq(preventionEmergencyPlans.id, drill.planId)).limit(1)
     const activityNumbers = Array.isArray(plan?.pdtpActivityNumbers) ? plan.pdtpActivityNumbers : []
     const target = await resolvePdtpAccreditationTarget({ sourceType: "emergencia", sourceId: drill.planId, eventType: "complete_drill", legacyActivityNumbers: activityNumbers }, tx)
-    if (target.catalogActivityIds?.length || target.activityNumbers?.length) {
+    if (hasPdtpAccreditationTarget(target)) {
       accreditation = {
         drillId: drill.id,
         worksiteId: drill.worksiteId,

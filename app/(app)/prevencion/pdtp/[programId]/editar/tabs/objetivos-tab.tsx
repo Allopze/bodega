@@ -167,7 +167,7 @@ export function ObjetivosTab({ programId, objectives, activities }: {
           description="Agrega el primer objetivo para poder asignarlo a las actividades y filtrarlas por objetivo."
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+        <div className="relative overflow-x-auto rounded-lg border border-[var(--color-border)]">
           <TableRoot framed={false}>
             <Table className="text-sm">
               <caption className="sr-only">Objetivos del programa PDTP</caption>

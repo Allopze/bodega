@@ -222,7 +222,7 @@ describe("mínimo anual de actividades cuando corresponda", () => {
   it("el desglose por eje cuenta el piso de la N°15 por faena", async () => {
     const byCategory = await getPdtpComplianceByCategoryForScope(PROGRAM_ID, [WS_ID])
     // La N°16 mide por cobertura y queda fuera del eje, igual que sin mínimo.
-    expect(byCategory).toEqual([{ category: "Inducción IRL", planned: 1, executed: 0, percent: 0 }])
+    expect(byCategory).toEqual([{ category: "Sin objetivo asignado", unassigned: true, planned: 1, executed: 0, percent: 0 }])
   })
 
   it("la base rechaza un mínimo sobre una actividad calendarizada o un mínimo menor a 1", async () => {

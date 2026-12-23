@@ -12,7 +12,7 @@ import { codeYear } from "@/lib/utils"
 import { WhoCanApprove } from "@/components/prevention/who-can-approve"
 import { listPermissionHolders } from "@/lib/services/permission-holders"
 
-export const metadata: Metadata = { title: "Indicadores de seguridad y salud en el trabajo" }
+export const metadata: Metadata = { title: "Indicadores de SST" }
 
 type IndicadoresPageProps = {
   searchParams: Promise<{ year?: string }>
@@ -39,13 +39,13 @@ export default async function IndicadoresPage({ searchParams }: IndicadoresPageP
   return (
     <PageContainer>
       <PageHeader
-        title="Indicadores de seguridad y salud en el trabajo"
+        title="Indicadores de SST"
         description="Registro mensual de indicadores de seguridad y salud ocupacional: tasa de accidentabilidad, frecuencia y gravedad por faena."
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
             { label: "Prevención", href: "/prevencion" },
-            { label: "Indicadores de seguridad y salud en el trabajo" },
+            { label: "Indicadores de SST" },
           ]} />
         }
         actions={<ExportIndicadoresButton year={year} />}

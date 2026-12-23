@@ -35,23 +35,17 @@ test.describe("PDTP — Ciclo de vida y aprobaciones", () => {
     ).toBeVisible()
   })
 
-  test("la página de aprobaciones muestra la tabla o el estado sin pendientes", async ({ page }) => {
+  test("la página de aprobaciones muestra lo que espera aprobación o el estado sin pendientes", async ({ page }) => {
     await page.goto("/prevencion/pdtp/aprobaciones")
     // Que la página cargó se afirma aparte: sin esto, un /forbidden o un 500 se
     // leían igual que "no hay ni tabla ni vacío".
     await expectPageTitle(page, "Aprobaciones PDTP")
 
-    /* `isVisible().catch(() => false)` sobre `getByRole("table")` se tragaba el
-     * modo estricto: en la suite completa otros specs dejan aprobaciones
-     * pendientes, la tabla se pinta con su cabecera fija —dos `<table>`— y la
-     * violación de strict mode volvía como `false`, de modo que el caso fallaba
-     * con "Received: false" sin decir que la tabla SÍ estaba.
-     *
-     * `.or()` afirma lo que el caso quiere —uno de los dos estados— y falla
-     * mostrando cuál faltó. */
-    const tabla = page.getByRole("table").first()
+    // Otros specs dejan ejecuciones por aprobar en la base compartida: vale
+    // cualquiera de los dos estados, y `.or()` falla mostrando cuál faltó.
+    const porAprobar = page.getByRole("list", { name: "Ejecuciones por aprobar" })
     const sinPendientes = page.getByText("Sin pendientes")
-    await expect(tabla.or(sinPendientes).first()).toBeVisible({ timeout: 15_000 })
+    await expect(porAprobar.or(sinPendientes).first()).toBeVisible({ timeout: 15_000 })
   })
 
   test("el detalle del programa muestra la tarjeta de estado del ciclo de vida", async ({ page }) => {
@@ -109,7 +103,7 @@ test.describe("PDTP — Ciclo de vida y aprobaciones", () => {
 
     await page.getByRole("button", { name: "Rechazar ejecución Jul semana 3" }).click()
     await expect(page.getByRole("dialog", { name: "Rechazar ejecución" })).toBeVisible()
-    await page.getByPlaceholder(/^Motivo del rechazo/).fill("Evidencia insuficiente E2E")
+    await page.getByLabel("Motivo del rechazo").fill("Evidencia insuficiente E2E")
     await page.getByRole("button", { name: "Rechazar y devolver" }).click()
     await expect(page.locator("[data-sonner-toast]").getByText(/rechazada/)).toBeVisible()
 

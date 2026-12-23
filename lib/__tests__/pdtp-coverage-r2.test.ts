@@ -355,7 +355,7 @@ describe("Cumplimiento integral agregado sobre varias faenas", () => {
   })
 })
 
-describe("Avance por eje SG-SST", () => {
+describe("Avance por objetivo", () => {
   const WS_B = "ws-cat-2"
   const now = new Date().toISOString()
 
@@ -399,17 +399,40 @@ describe("Avance por eje SG-SST", () => {
     }
   }
 
-  it("agrupa por eje contando solo ejecuciones aprobadas", async () => {
+  /** Los objetivos van al revés del nombre del programa de cada actividad: así el grupo no puede salir de `program`. */
+  async function seedObjectives(activityIds: Array<{ id: string; name: string; order: number }>) {
+    for (const { id, name, order } of activityIds) {
+      const objectiveId = `obj-${id}`
+      await inMemoryDb.insert(schema.pdtpObjectives).values({
+        id: objectiveId, programId: PROGRAM_ID, code: `OB-${order}`, name, displayOrder: order, createdAt: now, updatedAt: now,
+      })
+      await inMemoryDb.update(schema.pdtpActivities).set({ objectiveId }).where(eq(schema.pdtpActivities.id, id))
+    }
+  }
+
+  it("agrupa por objetivo, en su orden, y deja al final lo que no tiene objetivo", async () => {
+    const { getPdtpComplianceByCategoryForScope } = await import("@/lib/services/pdtp/compliance")
+    await seedTwoCategories()
+    await seedObjectives([{ id: "act-cat-salud", name: "Cuidar la salud", order: 2 }])
+
+    const withUnassigned = await getPdtpComplianceByCategoryForScope(PROGRAM_ID, [WS_ID, WS_B])
+    expect(withUnassigned).toEqual([
+      { category: "Cuidar la salud", planned: 4, executed: 1, percent: 0.25 },
+      { category: "Sin objetivo asignado", unassigned: true, planned: 4, executed: 2, percent: 0.5 },
+    ])
+
+    await seedObjectives([{ id: "act-cat-seg", name: "Trabajar seguro", order: 1 }])
+    const rows = await getPdtpComplianceByCategoryForScope(PROGRAM_ID, [WS_ID, WS_B])
+    expect(rows!.map((row) => row.category)).toEqual(["Trabajar seguro", "Cuidar la salud"])
+  })
+
+  it("cuenta solo ejecuciones aprobadas", async () => {
     const { getPdtpComplianceByCategoryForScope } = await import("@/lib/services/pdtp/compliance")
     await seedTwoCategories()
 
     const rows = await getPdtpComplianceByCategoryForScope(PROGRAM_ID, [WS_ID, WS_B])
-    const byCategory = new Map(rows!.map((row) => [row.category, row]))
-
-    // Planificado: 2 por faena × 2 faenas = 4 en cada eje.
-    expect(byCategory.get("Seguridad")).toMatchObject({ planned: 4, executed: 2 })
-    // La ejecución `submitted` de la faena B no aporta: solo cuenta 1.
-    expect(byCategory.get("Salud Ocupacional")).toMatchObject({ planned: 4, executed: 1 })
+    // Planificado: 2 por faena × 2 faenas × 2 actividades. La ejecución `submitted` de la faena B no aporta.
+    expect(rows).toEqual([{ category: "Sin objetivo asignado", unassigned: true, planned: 8, executed: 3, percent: 0.38 }])
   })
 
   it("excluye las actividades de cobertura del desglose", async () => {
@@ -422,7 +445,8 @@ describe("Avance por eje SG-SST", () => {
     })
 
     const rows = await getPdtpComplianceByCategoryForScope(PROGRAM_ID, [WS_ID, WS_B])
-    expect(rows!.map((row) => row.category)).not.toContain("Prevención")
+    // Las 9 planificadas de la de cobertura no se suman a las 8 del resto.
+    expect(rows!.map((row) => row.planned)).toEqual([8])
   })
 
   it("falla cerrado sin faenas en el alcance", async () => {

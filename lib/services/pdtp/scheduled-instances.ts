@@ -48,7 +48,8 @@ function firstResponsibleSlug(value: unknown): string | null {
   return first?.trim() ?? null
 }
 
-function programRange(program: ProgramPeriod): { startDate: string; endDate: string } {
+/** Período que las fechas de una programación pueden cubrir. */
+export function programRange(program: ProgramPeriod): { startDate: string; endDate: string } {
   const year = program.year ?? Number(program.periodStart?.slice(0, 4) ?? codeYear())
   return {
     startDate: program.periodStart ?? `${year}-01-01`,

@@ -55,6 +55,21 @@ export async function listCatalogActivities(client: Client = db) {
     .orderBy(asc(pdtpCatalogActivityRevisions.title), asc(pdtpCatalogActivities.code))
 }
 
+/**
+ * Título de la revisión ADOPTADA por cada actividad de catálogo del programa,
+ * por id de actividad anual (la regla de `pdtpActivityDisplayTitleSql`).
+ */
+export async function loadAdoptedCatalogTitles(programId: string, client: Client = db): Promise<Record<string, string>> {
+  const rows = await client.select({ id: pdtpActivities.id, title: pdtpCatalogActivityRevisions.title })
+    .from(pdtpActivities)
+    .innerJoin(pdtpCatalogActivityRevisions, and(
+      eq(pdtpCatalogActivityRevisions.catalogActivityId, pdtpActivities.catalogActivityId),
+      eq(pdtpCatalogActivityRevisions.revision, pdtpActivities.catalogRevision),
+    ))
+    .where(eq(pdtpActivities.programId, programId))
+  return Object.fromEntries(rows.map((row) => [row.id, row.title]))
+}
+
 export async function listCatalogActivityRevisions(catalogActivityId: string, client: Client = db) {
   return client.select().from(pdtpCatalogActivityRevisions)
     .where(eq(pdtpCatalogActivityRevisions.catalogActivityId, catalogActivityId))

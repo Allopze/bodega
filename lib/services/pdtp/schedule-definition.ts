@@ -32,6 +32,16 @@ export type PdtpScheduleDefinition =
   | { version: 1; kind: "on_demand"; dueValue: number; dueUnit: "hour" | "day" }
   | { version: 1; kind: "legacy_grid" }
 
+/**
+ * El plan de la actividad son fechas (una o repetidas), no semanas de la
+ * grilla. Las de evento y a demanda también tienen calendario propio, pero no
+ * traen fechas.
+ */
+export function pdtpHasOwnDates(definition: unknown): boolean {
+  const kind = definition && typeof definition === "object" ? (definition as { kind?: unknown }).kind : null
+  return kind === "one_time" || kind === "recurring"
+}
+
 export type PdtpIsoWeek = { isoWeekYear: number; isoWeek: number }
 
 export type PdtpScheduledOccurrence = PdtpIsoWeek & {
@@ -320,4 +330,14 @@ export function remapPdtpScheduleDefinitionToYear(
     notes.push({ kind: "phase_may_shift", message: `Cada ${Math.trunc(definition.every)} ${definition.unit === "day" ? "días" : "semanas"}: el ritmo parte de nuevo desde el inicio del rango en ${input.targetYear}.` })
   }
   return { definition: next, notes }
+}
+
+/**
+ * Una definición de calendario moderna (fecha, frecuencia, evento o a demanda)
+ * es la única fuente de lo planificado. El indicador SUMA las celdas de la
+ * grilla y las ocurrencias, así que escribir ambas cuenta doble.
+ */
+export function hasPdtpOwnCalendar(definition: unknown): boolean {
+  return Boolean(definition) && typeof definition === "object"
+    && (definition as { kind?: unknown }).kind !== "legacy_grid"
 }

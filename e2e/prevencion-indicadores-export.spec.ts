@@ -18,7 +18,7 @@ test.describe("Prevención — Indicadores SST y Exportación", () => {
   test("el panel de indicadores anuales carga y ofrece descarga Excel", async ({ page }) => {
     await page.goto("/prevencion/indicadores")
     await expect(page).toHaveURL(/\/prevencion\/indicadores/)
-    await expectPageTitle(page, "Indicadores de seguridad y salud en el trabajo")
+    await expectPageTitle(page, "Indicadores de SST")
 
     // Botón de exportación
     const exportBtn = page.getByRole("button", { name: /Exportar Excel/i }).or(page.getByRole("link", { name: /Exportar Excel/i }))

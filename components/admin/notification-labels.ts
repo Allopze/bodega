@@ -63,6 +63,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   ti_ticket_comment: "Comentario en ticket de TI",
   // PDTP
   pdtp_period_closed: "Mes del PDTP cerrado",
+  pdtp_execution_rejected: "Registro del PDTP rechazado",
   // MIPER
   miper_row_intolerable: "MIPER: fila intolerable",
   miper_review_pending: "MIPER por revisar",

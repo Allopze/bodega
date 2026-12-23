@@ -81,13 +81,24 @@ describe("buildClosureCalendar", () => {
   it("la frase habla de cierres y no de actividades", () => {
     const calendar = buildClosureCalendar({ year: 2026, today: TODAY, worksites, closedMonths: closed({ a: [1, 2, 3, 4, 5], b: [] }) })
     const text = summarizeSlotCalendar(calendar.rows, { noun: { singular: "faena", plural: "faenas" }, wording: CLOSURE_CALENDAR_WORDING })
-    expect(text).toBe("1 de 2 faenas tiene cierres vencidos sin cumplir; la más atrasada es Faena Beta, con 3 cierres en 3 meses.")
+    expect(text).toBe("1 de 2 faenas tiene meses vencidos sin cerrar; la más atrasada es Faena Beta, con 3 meses vencidos sin cerrar.")
+  })
+
+  it("un solo mes se dice en singular, también cuando dos faenas empatan", () => {
+    const noun = { singular: "faena", plural: "faenas" }
+    const summary = (closedMonths: ReadonlyMap<string, ReadonlySet<number>>) => summarizeSlotCalendar(
+      buildClosureCalendar({ year: 2026, today: TODAY, worksites, closedMonths }).rows,
+      { noun, wording: CLOSURE_CALENDAR_WORDING })
+    expect(summary(closed({ a: [1, 2, 3, 4], b: [3, 4, 5] })))
+      .toBe("1 de 2 faenas tiene meses vencidos sin cerrar; la más atrasada es Faena Alfa, con 1 mes vencido sin cerrar.")
+    expect(summary(closed({ a: [1, 2, 3, 4], b: [3, 4] })))
+      .toBe("2 de 2 faenas tienen meses vencidos sin cerrar; el mayor atraso es de 1 mes vencido sin cerrar y lo comparten 2 faenas.")
   })
 
   it("con el único mes exigible todavía en curso no hay deuda que reportar", () => {
     const calendar = buildClosureCalendar({ year: 2026, today: { year: 2026, month: 1, week: 1 }, worksites: [worksites[0]!], closedMonths: closed({}) })
     // Enero está en curso: nada vencido, pero hay meses exigibles, así que no es «sin exigibles».
     expect(summarizeSlotCalendar(calendar.rows, { noun: { singular: "faena", plural: "faenas" }, wording: CLOSURE_CALENDAR_WORDING }))
-      .toBe("Ninguna faena tiene cierres vencidos sin cumplir.")
+      .toBe("Ninguna faena tiene meses vencidos sin cerrar.")
   })
 })

@@ -48,14 +48,7 @@ export function ExecutorAssignmentsPanel({
 
   React.useEffect(() => setSelected(initial), [initial])
 
-  if (issues.length === 0) {
-    return (
-      <section className="rounded-xl border border-[var(--color-success-line)] bg-[var(--color-success-tint)] p-4">
-        <h3 className="text-sm font-semibold text-[var(--color-success-ink)]">Sin brechas de ejecutor acreditador</h3>
-        <p className="mt-1 text-sm text-[var(--color-text-muted)]">No hay brechas de ejecutor pendientes en esta versión. Si una versión nueva necesita acreditar un destino, asígnale al menos un rol con el permiso requerido. Los responsables de planificación no se modificaron.</p>
-      </section>
-    )
-  }
+  if (issues.length === 0) return null
 
   function toggle(activityId: string, roleId: string, checked: boolean) {
     setSelected((current) => {
@@ -79,9 +72,9 @@ export function ExecutorAssignmentsPanel({
   return (
     <Card as="section" className="border-[var(--color-warning-line)] p-4">
       <div>
-        <h3 className="text-base font-semibold text-[var(--color-text)]">Ejecutores acreditadores</h3>
+        <h3 className="text-base font-semibold text-[var(--color-text)]">Falta decidir quién registra estas actividades</h3>
         <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-          Elige los roles que registran el hecho en el módulo de destino. Esto no cambia responsables de planificación ni concede permisos.
+          Elige el rol que deja el registro en cada módulo. No cambia los responsables ni da permisos.
         </p>
       </div>
       {operation.message && <p className="mt-3 text-sm text-[var(--color-text-muted)]" role="status">{operation.message}</p>}
@@ -96,11 +89,15 @@ export function ExecutorAssignmentsPanel({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-medium text-[var(--color-text)]">N°{activity.n} · {activity.activity}</p>
-                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">{issue.reason}</p>
-                  {issue.destinationModule && <p className="mt-1 text-xs text-[var(--color-text-subtle)]">Destino: {pdtpDestinationModuleLabel(issue.destinationModule)}{issue.requiredPermission ? ` · se necesita permiso para ${pdtpPermissionLabel(issue.requiredPermission)}` : ""}</p>}
+                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                    {issue.status === "executor_required"
+                      ? "Falta elegir el rol que la registra."
+                      : "El rol elegido no tiene permiso para registrarla."}
+                  </p>
+                  {issue.destinationModule && <p className="mt-1 text-xs text-[var(--color-text-subtle)]">Se registra en: {pdtpDestinationModuleLabel(issue.destinationModule)}{issue.requiredPermission ? ` · se necesita permiso para ${pdtpPermissionLabel(issue.requiredPermission)}` : ""}</p>}
                 </div>
                 <Button size="sm" variant="secondary" loading={operation.pending} onClick={() => save(activity.id)}>
-                  Guardar ejecutores
+                  Guardar roles
                 </Button>
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">

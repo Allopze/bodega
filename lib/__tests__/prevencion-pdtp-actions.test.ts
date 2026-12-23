@@ -30,6 +30,7 @@ const mockGetPdtpApprovalStep = vi.hoisted(() => vi.fn(async () => ({
 const mockGetPdtpProgram = vi.hoisted(() => vi.fn(async () => null as unknown))
 const mockAssertAllRequiredApproved = vi.hoisted(() => vi.fn(async () => undefined))
 const mockApprovePdtpExecution = vi.hoisted(() => vi.fn(async () => undefined))
+const mockApprovePdtpExecutions = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ approvedIds: [] as string[], failures: [] as Array<{ executionId: string; error: unknown }> })))
 const mockRejectPdtpExecution = vi.hoisted(() => vi.fn(async () => undefined))
 const mockUpdatePdtpActivity = vi.hoisted(() => vi.fn(async () => ({ programId: "prog-1" })))
 // La action distingue el conflicto de planificación de un fallo inesperado con
@@ -79,6 +80,7 @@ vi.mock("@/lib/services/prevention-pdtp", () => ({
   getPdtpProgram: mockGetPdtpProgram,
   assertAllRequiredPdtpApprovalStepsApproved: mockAssertAllRequiredApproved,
   approvePdtpExecution: mockApprovePdtpExecution,
+  approvePdtpExecutions: mockApprovePdtpExecutions,
   rejectPdtpExecution: mockRejectPdtpExecution,
   updatePdtpActivity: mockUpdatePdtpActivity,
   addPdtpActivity: mockAddPdtpActivity,
@@ -111,6 +113,7 @@ import {
   reopenRejectedPdtpProgramAction,
   archivePdtpProgramAction,
   approvePdtpExecutionAction,
+  approvePdtpExecutionsAction,
   rejectPdtpExecutionAction,
   updatePdtpActivityAction,
   addPdtpActivityAction,
@@ -178,7 +181,7 @@ describe("Program lifecycle actions", () => {
     const res = await submitPdtpProgramForReviewAction("prog-1")
     expect(res.ok).toBe(true)
     expect(mockGuardPermission).toHaveBeenCalledWith("prevention:pdtp:submit_review")
-    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: undefined, visibleWorksiteIds: "all" })
+    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: undefined, minimumContentCoverage: undefined, visibleWorksiteIds: "all" })
   })
 
   it("decide un paso configurable usando el permiso registrado en ese paso", async () => {
@@ -194,11 +197,12 @@ describe("Program lifecycle actions", () => {
     })
   })
 
-  it("PRG-03: el envío lleva los motivos de «No aplica» del contenido mínimo", async () => {
+  it("PRG-03 / F126: el envío lleva los «No aplica» y las actividades indicadas del contenido mínimo", async () => {
     const reasons = { epp_art13: "La faena no entrega EPP propios: lo hace el mandante." }
-    const res = await submitPdtpProgramForReviewAction("prog-1", reasons)
+    const coverage = { conduccion: "act-conductores" }
+    const res = await submitPdtpProgramForReviewAction("prog-1", reasons, coverage)
     expect(res.ok).toBe(true)
-    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: reasons, visibleWorksiteIds: "all" })
+    expect(mockSubmitPdtpProgramForReview).toHaveBeenCalledWith("prog-1", "user-1", { minimumContentReasons: reasons, minimumContentCoverage: coverage, visibleWorksiteIds: "all" })
   })
 
   it("PRG-02: la decisión del paso legal lleva la declaración del representante legal", async () => {
@@ -326,6 +330,32 @@ describe("Execution approval actions", () => {
     const res = await approvePdtpExecutionAction("exec-1")
     expect(res.ok).toBe(true)
     expect(mockApprovePdtpExecution).toHaveBeenCalledWith("exec-1", "user-1", "all", { reason: undefined })
+  })
+
+  it("approvePdtpExecutionsAction exige el mismo permiso y no llega al servicio sin él ni con la lista vacía", async () => {
+    mockGuardPermission.mockResolvedValueOnce({ session: null, error: { ok: false, message: "No tienes permisos" } })
+    expect(await approvePdtpExecutionsAction(["e-1"])).toMatchObject({ ok: false, message: "No tienes permisos" })
+    expect(mockGuardPermission).toHaveBeenCalledWith("prevention:pdtp:approve")
+    expect((await approvePdtpExecutionsAction([])).ok).toBe(false)
+    expect(mockApprovePdtpExecutions).not.toHaveBeenCalled()
+  })
+
+  it("approvePdtpExecutionsAction dice cuántas aprobó y por qué no las demás, sin filtrar errores internos", async () => {
+    mockApprovePdtpExecutions.mockResolvedValueOnce({
+      approvedIds: ["e-1", "e-2"],
+      failures: [{ executionId: "e-3", error: new Error("La ejecución ya fue aprobada.") }, { executionId: "e-4", error: Object.assign(new Error("Failed query: select secreto"), { code: "57014" }) }],
+    })
+    const res = await approvePdtpExecutionsAction(["e-1", "e-2", "e-3", "e-4"])
+    expect(mockApprovePdtpExecutions).toHaveBeenCalledWith(["e-1", "e-2", "e-3", "e-4"], "user-1", "all")
+    expect(res).toMatchObject({ ok: false, message: "Se aprobaron 2 semanas. 2 no se pudieron aprobar: revisa el motivo en la lista.", approvedIds: ["e-1", "e-2"] })
+    expect(res.failures[0]).toEqual({ executionId: "e-3", message: "La ejecución ya fue aprobada." })
+    expect(res.failures[1]!.message).not.toMatch(/secreto/)
+
+    mockApprovePdtpExecutions.mockResolvedValueOnce({ approvedIds: [], failures: [{ executionId: "e-3", error: new Error("La ejecución ya fue aprobada.") }] })
+    expect(await approvePdtpExecutionsAction(["e-3"])).toMatchObject({ ok: false, message: "No se aprobó ninguna semana. Revisa el motivo en la lista." })
+
+    mockApprovePdtpExecutions.mockResolvedValueOnce({ approvedIds: ["e-1"], failures: [] })
+    expect(await approvePdtpExecutionsAction(["e-1"])).toMatchObject({ ok: true, message: "Se aprobó 1 semana." })
   })
 
   it("rejectPdtpExecutionAction requiere motivo de al menos 10 caracteres", async () => {
@@ -684,6 +714,16 @@ describe("Program CRUD actions", () => {
     const fd = makeFormData({ programId: "prog-1", complianceTargetPercent: "150" })
     const res = await updatePdtpProgramAction(null, fd)
     expect(res.ok).toBe(false)
+  })
+
+  it.each([
+    ["title", "   ", "Escribe el título del programa."],
+    ["title", "", "Escribe el título del programa."],
+    ["complianceTargetPercent", "", "Escribe la meta de cumplimiento."],
+  ])("updatePdtpProgramAction rechaza %s vacío en vez de darlo por guardado", async (field, value, message) => {
+    const res = await updatePdtpProgramAction(null, makeFormData({ programId: "prog-1", [field]: value }))
+    expect(res).toMatchObject({ ok: false, fieldErrors: { [field]: [message] } })
+    expect(mockUpdatePdtpProgram).not.toHaveBeenCalled()
   })
 
   it("muestra el motivo de negocio por el que no se puede actualizar el programa", async () => {

@@ -42,6 +42,8 @@ const EXENTOS: Record<string, string> = {
     "Las pestañas son de la página; los diálogos (asignar, borrar) son de una sola vista.",
   "app/(app)/admin/pdtp-catalogos/catalog-tabs.tsx":
     "Las pestañas son de la página; el diálogo de alta es de una sola vista.",
+  "app/(app)/prevencion/pdtp/cobertura/pdtp-coverage-workbench.tsx":
+    "El `SegmentedControl` filtra la lista de la página; los diálogos (vincular, incorporar) son de una sola vista.",
   "app/(app)/combustibles/vehiculos/vehicle-table.tsx":
     "Las pestañas Activos/Inactivos son de la página; los diálogos de estado son de una sola vista.",
   "app/(app)/prevencion/requisitos-legales/legal-requirements-workbench.tsx":

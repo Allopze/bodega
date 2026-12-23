@@ -18,14 +18,16 @@ type ConstanciaView = Awaited<ReturnType<typeof listPdtpConstanciaActivities>>
 type Worksite = { id: string; name: string; code: string }
 
 export function ConstanciasWorkbench({
-  worksites, view, initialWorksiteId, canExecute, registrableKeys,
+  worksites, view, initialWorksiteId, initialActivityId, canExecute, registrableKeys,
 }: {
   worksites: Worksite[]
   view: ConstanciaView
   initialWorksiteId: string
+  /** `?actividad=`: la tarjeta a la que se llega desde Inicio o Mis pendientes. */
+  initialActivityId?: string
   canExecute: boolean
   /**
-   * PREV-I03: `faena|actividad` que esta persona puede registrar. Sin la lista
+   * PREV-I03: `faena|actividad` que esta persona puede marcar o declarar no hecha. Sin la lista
    * (Prevención) se ofrece en todas. El servidor rechaza igual.
    */
   registrableKeys?: readonly string[]
@@ -39,18 +41,33 @@ export function ConstanciasWorkbench({
   const query = searchQuery.trim().toLocaleLowerCase("es-CL")
   const debts = React.useMemo(() => view?.debts ?? [], [view])
 
+  const worksiteDebts = React.useMemo(
+    () => worksiteId === "all" ? debts : debts.filter((row) => row.worksiteId === worksiteId),
+    [debts, worksiteId],
+  )
   const counts = React.useMemo(() => ({
-    pending: debts.filter((row) => row.status === "pending").length,
-    overdue: debts.filter((row) => row.status === "overdue").length,
-  }), [debts])
+    pending: worksiteDebts.filter((row) => row.status === "pending").length,
+    overdue: worksiteDebts.filter((row) => row.status === "overdue").length,
+  }), [worksiteDebts])
 
-  const rows = debts.filter((row) => {
+  const canRegister = (row: { worksiteId: string; activityId: string }) =>
+    registrable === null || registrable.has(`${row.worksiteId}|${row.activityId}`)
+  const rows = worksiteDebts.filter((row) => {
     if (status !== "open" && row.status !== status) return false
-    if (worksiteId !== "all" && row.worksiteId !== worksiteId) return false
     if (!query) return true
     return [row.activityName, row.worksiteName, row.responsibleDisplay]
       .filter(Boolean).some((value) => String(value).toLocaleLowerCase("es-CL").includes(query))
-  })
+  }).sort((a, b) => Number(canRegister(b)) - Number(canRegister(a)))
+
+  const focusedRef = React.useRef<HTMLElement>(null)
+  React.useEffect(() => {
+    const card = focusedRef.current
+    if (!card) return
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    card.scrollIntoView?.({ block: "center", behavior: reducedMotion ? "auto" : "smooth" })
+    card.focus({ preventScroll: true })
+  }, [initialActivityId])
+  const firstFocused = rows.find((row) => row.activityId === initialActivityId)
 
   return (
     <PageContainer width="wide">
@@ -99,7 +116,13 @@ export function ConstanciasWorkbench({
           ) : (
             <Card className="mt-4 divide-y divide-[var(--color-border)] overflow-hidden">
               {rows.map((row) => (
-                <article key={`${row.programYear}:${row.activityId}:${row.worksiteId}`} className="grid gap-3 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_14rem_auto] lg:items-center">
+                <article
+                  key={`${row.programYear}:${row.activityId}:${row.worksiteId}`}
+                  ref={row === firstFocused ? focusedRef : undefined}
+                  tabIndex={row === firstFocused ? -1 : undefined}
+                  aria-current={row.activityId === initialActivityId ? "true" : undefined}
+                  className="grid gap-3 px-4 py-4 aria-[current=true]:bg-[var(--color-primary-tint)] lg:grid-cols-[minmax(0,1fr)_14rem_auto] lg:items-center"
+                >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <MetaBadge meta={{ label: `${row.status === "overdue" ? "Vencida" : "Pendiente"}`, variant: row.status === "overdue" ? "danger" : "warning" }} dot />
@@ -120,19 +143,32 @@ export function ConstanciasWorkbench({
                   <div>
                     <p className="text-eyebrow">Mes que corresponde marcar</p>
                     <p className={row.status === "overdue" ? "mt-1 text-sm font-semibold text-[var(--color-danger)]" : "mt-1 text-sm text-[var(--color-text)]"}>
-                      {MONTH_LABELS[row.dueMonth - 1]} {row.programYear}
-                      {row.overdueMonths > 1 ? ` · atrasada ${row.overdueMonths} meses` : ""}
+                      {row.overdueMonths > 1
+                        ? `${row.overdueMonths} meses sin cumplir, desde ${MONTH_LABELS[row.dueMonth - 1]} ${row.programYear}`
+                        : `${MONTH_LABELS[row.dueMonth - 1]} ${row.programYear}`}
                     </p>
+                    {row.inReviewMonths.length > 0 && (
+                      <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                        {row.inReviewMonths.map((month) => MONTH_LABELS[month - 1]).join(", ")}: {row.inReviewMonths.length === 1 ? "enviada, espera aprobación" : "enviadas, esperan aprobación"}
+                      </p>
+                    )}
+                    {row.rejected.map((item) => (
+                      <p key={item.month} className="mt-1 text-xs text-[var(--color-danger)]">
+                        {MONTH_LABELS[item.month - 1]}: rechazada.{item.reason ? ` Motivo: ${item.reason}` : ""}
+                      </p>
+                    ))}
                   </div>
-                  {canExecute && (
+                  {/* Marcarla o declarar que no se hizo es de quien responde por ella. */}
+                  {canExecute && canRegister(row) && (
                     <div className="flex flex-wrap justify-end gap-2">
-                      {(registrable === null || registrable.has(`${row.worksiteId}|${row.activityId}`)) && <PdtpExecutionForm
+                      <PdtpExecutionForm
                         activityId={row.activityId}
                         activityN={row.n}
                         activityName={row.activityName}
                         worksiteId={row.worksiteId}
                         year={row.programYear}
                         defaultMonth={row.dueMonth}
+                        defaultWeek={row.dueWeek}
                         effectiveFrom={row.effectiveFrom}
                         evidenceRequirement={row.evidenceRequirement}
                         manualEvidencePolicy={row.manualEvidencePolicy}
@@ -141,7 +177,7 @@ export function ConstanciasWorkbench({
                         // en lib/services/pdtp/constancias.ts) — no viene en
                         // `PdtpConstanciaDebt` porque acá siempre es ese valor.
                         mechanism="constancia"
-                      />}
+                      />
                       <PdtpDeviationForm
                         activityId={row.activityId}
                         activityN={row.n}

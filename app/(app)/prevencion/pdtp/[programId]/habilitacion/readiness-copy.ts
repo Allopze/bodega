@@ -27,7 +27,14 @@ export type ReadinessGroupCopy = {
   blurb: string
 }
 
-const GROUP_COPY: Record<CoverageStatus, ReadinessGroupCopy> = {
+/**
+ * Un `Record` completo por tipo: un status nuevo en el servicio no puede llegar a la pantalla sin
+ * nombre. `link_required` se declara aparte con su literal para que este archivo compile igual
+ * mientras el servicio y la pantalla se integran por separado.
+ */
+type GroupStatus = CoverageStatus | "link_required"
+
+const GROUP_COPY: Record<GroupStatus, ReadinessGroupCopy> = {
   ready: {
     title: "Listas",
     blurb: "Tienen dónde ejecutarse y quién las respalda.",
@@ -52,9 +59,13 @@ const GROUP_COPY: Record<CoverageStatus, ReadinessGroupCopy> = {
     title: "Con un ejecutor que no puede registrarla",
     blurb: "Los cargos asignados no tienen el permiso que la pantalla de destino exige.",
   },
+  link_required: {
+    title: "Pendientes de vinculación",
+    blurb: "Se acreditan con un instrumento del submódulo (un curso, una plantilla, un plan) que todavía no está vinculado. No frenan la firma, pero mientras falte sus registros no cuentan.",
+  },
   config_required: {
     title: "Sin declarar en la faena",
-    blurb: "Su número no está declarado en ninguna plantilla, curso, campaña, plan o tipo de documento de estas faenas.",
+    blurb: "Su número no está declarado en ninguna plantilla, curso, campaña, plan o tipo de documento de estas faenas. Se arregla vinculando el instrumento desde el Centro.",
   },
   instrument_required: {
     title: "Con el instrumento sin aprobar",
@@ -70,9 +81,33 @@ const GROUP_COPY: Record<CoverageStatus, ReadinessGroupCopy> = {
   },
 }
 
-export function readinessGroupCopy(status: CoverageStatus): ReadinessGroupCopy {
+export function readinessGroupCopy(status: GroupStatus): ReadinessGroupCopy {
   // El Record esta completo por tipo; el fallback es por `noUncheckedIndexedAccess`.
   return GROUP_COPY[status] ?? GROUP_COPY.ready
+}
+
+/**
+ * Orden de los grupos dentro de la bandeja, de más a menos urgente. Es el mismo que usa el
+ * servicio (`COVERAGE_STATUS_SEVERITY` en `lifecycle.ts`); se repite aquí porque la pantalla
+ * ordena filas, no grupos, y sin esto el orden de los grupos dependía de qué fila salía primero.
+ */
+const GROUP_ORDER: readonly GroupStatus[] = [
+  "code_gap",
+  "destination_not_configured",
+  "permission_gap",
+  "executor_required",
+  "executor_permission_gap",
+  "link_required",
+  "config_required",
+  "instrument_required",
+  "decision_required",
+  "segregated_valid",
+  "ready",
+]
+
+export function readinessGroupRank(status: GroupStatus): number {
+  const rank = GROUP_ORDER.indexOf(status)
+  return rank === -1 ? GROUP_ORDER.length : rank
 }
 
 /** Etiqueta del tipo de instrumento, para la columna "Qué falta". */
@@ -168,4 +203,6 @@ export const READINESS_FORBIDDEN_JARGON = [
   "mecanismo de acreditación",
   "enganche",
   "compuerta",
+  "binding",
+  "compatibilidad",
 ]

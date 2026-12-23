@@ -6,13 +6,14 @@ import {
   affectedWorksiteNames,
   instrumentStateLabel,
   readinessGroupCopy,
+  readinessGroupRank,
   readinessRowReason,
 } from "./readiness-copy"
 
 const ALL_STATUSES: PdtpFulfillmentCoverageIssue["status"][] = [
   "ready", "segregated_valid", "config_required", "code_gap", "destination_not_configured",
   "permission_gap", "executor_required", "executor_permission_gap", "decision_required",
-  "instrument_required",
+  "instrument_required", "link_required",
 ]
 
 function issue(over: Partial<PdtpFulfillmentCoverageIssue> = {}): PdtpFulfillmentCoverageIssue {
@@ -85,6 +86,19 @@ describe("readiness-copy — lenguaje del oficio, no de la arquitectura", () => 
   it("sin instrumentos cae en el motivo del servicio, no en una fila vacía", () => {
     expect(readinessRowReason(issue({ status: "code_gap", instruments: undefined })))
       .toBe("motivo de respaldo")
+  })
+
+  it("«Pendientes de vinculación» tiene su propio título y dice que no frena la firma", () => {
+    const copy = readinessGroupCopy("link_required")
+    expect(copy.title).toBe("Pendientes de vinculación")
+    expect(copy.blurb).toMatch(/No frenan la firma/)
+    expect(copy.blurb).toMatch(/instrumento del submódulo/)
+  })
+
+  it("los grupos se ordenan por urgencia, con «Pendientes de vinculación» antes que el resto de lo que no frena", () => {
+    const ordered = [...ALL_STATUSES].sort((a, b) => readinessGroupRank(a) - readinessGroupRank(b))
+    expect(ordered.slice(0, 5)).toEqual(["code_gap", "destination_not_configured", "permission_gap", "executor_required", "executor_permission_gap"])
+    expect(ordered.slice(5)).toEqual(["link_required", "config_required", "instrument_required", "decision_required", "segregated_valid", "ready"])
   })
 
   it("las faenas del plan se nombran, y muchas se resumen sin perder el conteo", () => {

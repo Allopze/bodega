@@ -34,7 +34,7 @@ import { SheetForm, type SheetRow } from "./sheet-form"
 const RESP_COLUMNS = [
   { key: "displayName", label: "Nombre", sortable: true },
   { key: "roleLabel", label: "Rol", sortable: true, width: "w-44" },
-  { key: "kind", label: "Tipo", sortable: true, width: "w-28" },
+  { key: "kindLabel", label: "Tipo", sortable: true, width: "w-28" },
   { key: "notes", label: "Notas", sortable: true },
   { key: "isActive", label: "Estado", sortable: true, width: "w-28" },
   { key: "", label: "", sortable: false, width: "w-14" },
@@ -65,7 +65,12 @@ export interface ProgramSummary {
   status: string
   title: string
   href: string
+  /** Falso cuando el programa ya no admite cambios en su contenido. */
+  editable?: boolean
 }
+
+/** Lo que el listado agrega a la hoja para saber si se puede tocar. */
+type CatalogSheet = SheetRow & { locked?: boolean }
 
 interface CatalogTabsProps {
   /** Pestaña abierta: la maneja la vista para que el botón de alta de la página siga a la pestaña. */
@@ -76,7 +81,7 @@ interface CatalogTabsProps {
   /** Etiqueta de cada rol por su identificador; el rol que no esté ahí se muestra con su identificador. */
   roleLabels?: RoleLabels
   responsibles: ResponsibleRow[]
-  sheets: SheetRow[]
+  sheets: CatalogSheet[]
   programs: ProgramSummary[]
   draftPrograms: ProgramSummary[]
   canManagePrograms: boolean
@@ -103,9 +108,11 @@ function dispatchForm(dispatch: (formData: FormData) => void, fields: Record<str
   React.startTransition(() => dispatch(formData))
 }
 
-/** «Programa de Trabajo Preventivo SG-SST 2026 · v2»: el programa por su título, nunca por su identificador interno. */
-function programLabel(program: Pick<ProgramSummary, "title" | "version">): string {
-  return `${program.title} · v${program.version}`
+/** «Programa de Trabajo Preventivo SG-SST 2026 · v2»: el programa por su título, nunca por su identificador interno.
+ *  El año se agrega sólo si el título no lo dice. */
+function programLabel(program: Pick<ProgramSummary, "title" | "year" | "version">): string {
+  const year = program.title.includes(String(program.year)) ? "" : ` · ${program.year}`
+  return `${program.title}${year} · v${program.version}`
 }
 
 export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLabels, responsibles, sheets, programs, draftPrograms, canManagePrograms }: CatalogTabsProps) {
@@ -138,7 +145,11 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLab
   const closeRetire = React.useCallback(() => setRetireActivity(null), [])
   // El rol se muestra, se busca y se ordena por su etiqueta, no por el identificador interno.
   const respRows = React.useMemo(
-    () => responsibles.map((responsible) => ({ ...responsible, roleLabel: responsible.roleName ? roleLabel(roleLabels, responsible.roleName) : "" })) as (ResponsibleRow & { roleLabel: string } & Record<string, unknown>)[],
+    () => responsibles.map((responsible) => ({
+      ...responsible,
+      roleLabel: responsible.roleName ? roleLabel(roleLabels, responsible.roleName) : "",
+      kindLabel: pdtpResponsibleKindLabel(responsible.kind),
+    })) as (ResponsibleRow & { roleLabel: string } & Record<string, unknown>)[],
     [responsibles, roleLabels],
   )
   const programById = React.useMemo(() => new Map(programs.map((program) => [program.id, program])), [programs])
@@ -147,8 +158,10 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLab
       const program = sheet.programId ? programById.get(sheet.programId) : undefined
       // Una hoja sin programa es una plantilla global; si el programa ya no existe se dice, no se muestra su identificador.
       const programText = !sheet.programId ? "Plantilla global" : program ? programLabel(program) : "Programa no disponible"
-      return { ...sheet, programLabel: programText }
-    }) as (SheetRow & { programLabel: string } & Record<string, unknown>)[],
+      // Varias hojas se llaman igual, una por programa: el botón dice de cuál es.
+      const actionsLabel = `hoja ${sheet.label}, ${!sheet.programId ? "plantilla global" : program ? `programa ${program.year} v${program.version}` : "programa no disponible"}`
+      return { ...sheet, programLabel: programText, actionsLabel }
+    }) as (CatalogSheet & { programLabel: string; actionsLabel: string } & Record<string, unknown>)[],
     [sheets, programById],
   )
   const activityRows = activities as (CatalogActivityRow & Record<string, unknown>)[]
@@ -164,7 +177,8 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLab
     ]
   }
 
-  function sheetActions(s: SheetRow): RowAction[] {
+  function sheetActions(s: CatalogSheet): RowAction[] {
+    if (s.locked) return []
     return [
       { label: "Editar", icon: <PencilSimple size={15} />, onSelect: () => { setEditSheet(s); setSheetSheetOpen(true) } },
       {
@@ -199,6 +213,7 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLab
             rows={activityRows}
             searchKeys={["code", "title", "description", "executionGuidance", "status"]}
             pageSize={20}
+            explainEmptySearch
             emptyTitle="Sin actividades"
             emptyDescription="Crea una actividad y publícala para incorporarla a programas preventivos."
             renderMobileCard={(row) => {
@@ -252,8 +267,9 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLab
             caption="Responsables del programa preventivo"
             columns={RESP_COLUMNS}
             rows={respRows}
-            searchKeys={["displayName", "roleLabel", "kind", "notes"]}
+            searchKeys={["displayName", "roleLabel", "kindLabel", "notes"]}
             pageSize={20}
+            explainEmptySearch
             emptyTitle="Sin responsables"
             emptyDescription="Crea el primer responsable del programa preventivo."
             renderMobileCard={(row) => {
@@ -308,22 +324,28 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLab
       <TabsContent value="sheets">
         <section aria-labelledby="pdtp-sheets-heading">
           <h2 id="pdtp-sheets-heading" className="sr-only">Hojas del programa</h2>
+          {sheets.some((sheet) => sheet.locked) && (
+            <p className="mb-3 text-xs text-[var(--color-text-muted)]">
+              Sólo se cambian las plantillas y las hojas de programas en borrador: las demás ya están en un programa enviado a revisión o firmado.
+            </p>
+          )}
           <DataTable
             caption="Hojas del programa preventivo"
             columns={SHEET_COLUMNS}
             rows={sheetRows}
             searchKeys={["code", "label", "area", "programLabel"]}
             pageSize={20}
+            explainEmptySearch
             emptyTitle="Sin hojas"
             emptyDescription="Crea la primera hoja del programa preventivo."
             renderMobileCard={(row) => {
-              const s = row as SheetRow & { programLabel: string }
+              const s = row as CatalogSheet & { programLabel: string; actionsLabel: string }
               return (
                 <ResponsiveDataListCard
                   title={s.label}
                   description={<span className="font-mono">{s.code}</span>}
                   status={s.isActive ? <MetaBadge meta={{ label: "Activa", variant: "success" }} /> : <MetaBadge meta={{ label: "Inactiva", variant: "default" }} />}
-                  actions={<RowActions label={`hoja ${s.label}`} actions={sheetActions(s)} />}
+                  actions={<RowActions label={s.actionsLabel} actions={sheetActions(s)} />}
                 >
                   <ResponsiveDataListField label="Área">{s.area}</ResponsiveDataListField>
                   <ResponsiveDataListField label="Programa">{s.programLabel}</ResponsiveDataListField>
@@ -334,7 +356,7 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLab
               )
             }}
             renderRow={(row) => {
-              const s = row as SheetRow & { programLabel: string }
+              const s = row as CatalogSheet & { programLabel: string; actionsLabel: string }
               return (
                 <React.Fragment key={s.id}>
                   <TableRow>
@@ -361,7 +383,7 @@ export function CatalogTabs({ tab, onTabChange, activities, roleOptions, roleLab
                         : <MetaBadge meta={{ label: "Inactiva", variant: "default" }} />}
                     </TableCell>
                     <TableCell>
-                      <RowActions label={`hoja ${s.label}`} actions={sheetActions(s)} />
+                      <RowActions label={s.actionsLabel} actions={sheetActions(s)} />
                     </TableCell>
                   </TableRow>
                 </React.Fragment>
@@ -405,7 +427,7 @@ function CatalogStatus({ status }: { status: CatalogActivityRow["status"] }) {
 function ActivityHistory({ activity }: { activity: CatalogActivityRow }) {
   return (
     <details className="mt-2 text-xs text-[var(--color-text-muted)]">
-      <summary className="cursor-pointer font-medium text-[var(--color-primary)]">Ver guía e historial</summary>
+      <summary data-activity-summary={activity.id} className="cursor-pointer py-1 pointer-coarse:py-3.5 font-medium text-[var(--color-primary)]">Ver guía e historial</summary>
       <div className="mt-2 space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
         <div><span className="font-semibold text-[var(--color-text)]">Guía vigente:</span> {activity.executionGuidance}</div>
         {activity.retiredReason && <div><span className="font-semibold text-[var(--color-text)]">Motivo de retiro:</span> {activity.retiredReason}</div>}
@@ -474,14 +496,29 @@ function RetireActivityDialog({ activity, onClose }: { activity: CatalogActivity
     initialState: INITIAL_STATE,
     keep: ["reason"],
   })
+  const retiredRef = React.useRef(false)
   useEffect(() => {
     if (!state.message) return
     ;(state.ok ? toast.success : toast.error)(state.message)
-    if (state.ok) onClose()
+    if (state.ok) {
+      retiredRef.current = true
+      onClose()
+    }
   }, [state, onClose])
+  // El menú de la actividad retirada desaparece y el foco caería en la página: va a «Ver guía e
+  // historial» de la misma fila. La tabla y la tarjeta móvil existen a la vez; sólo la visible lo toma.
+  function focusRetiredRow(event: Event) {
+    if (!retiredRef.current) return
+    event.preventDefault()
+    for (const summary of document.querySelectorAll<HTMLElement>("[data-activity-summary]")) {
+      if (summary.dataset.activitySummary !== activity.id) continue
+      summary.focus()
+      if (document.activeElement === summary) return
+    }
+  }
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={focusRetiredRow}>
         <form action={action} noValidate className="space-y-4">
           <DialogHeader>
             <DialogTitle>Retirar {activity.title}</DialogTitle>
@@ -533,6 +570,7 @@ function ProgramTable({ programs }: { programs: ProgramSummary[] }) {
       rows={rows as (ProgramSummary & { statusLabel: string } & Record<string, unknown>)[]}
       searchKeys={["title", "statusLabel"]}
       pageSize={20}
+      explainEmptySearch
       emptyTitle="Sin programas"
       emptyDescription="Los programas PDTP aparecerán aquí una vez creados."
       renderMobileCard={(row) => {

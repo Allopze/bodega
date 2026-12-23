@@ -3,6 +3,8 @@
 import { Card, cardSurface } from "@/components/ui/card"
 import * as React from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { Plus } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -15,7 +17,7 @@ import type {
 import type { PdtpBaseComparison, PdtpRevisionDiff } from "@/lib/services/prevention-pdtp"
 import { countOf } from "@/lib/utils"
 import { deriveScheduleHorizon } from "@/lib/services/pdtp/recurrence"
-import { GuidedActivityForm } from "./guided-activity-form"
+import { AddActivityDialog } from "./add-activity-dialog"
 import type { PdtpActivityPickerOption } from "@/components/prevention/pdtp-activity-picker"
 import { ImportExcelSection } from "./import-excel-section"
 import { WorksiteAdjustmentsPanel } from "./worksite-adjustments-panel"
@@ -28,8 +30,10 @@ import { SheetsTab } from "./tabs/sheets-tab"
 import { ExecutorAssignmentsPanel } from "./executor-assignments-panel"
 import { DocumentRequirementsPanel } from "./document-requirements-panel"
 import type { PdtpObjective } from "@/lib/services/prevention-pdtp"
-import type { PdtpCompletionPolicy, PdtpEvidenceKind } from "@/lib/services/pdtp/connectors"
+import type { CreatorCapabilityOption, CreatorConnectorOption, CreatorWorksiteOption, PopulationHints } from "@/components/prevention/pdtp-activity-creator"
 import type { pdtpActivityExecutionConfigs, pdtpActivityReminderRules } from "@/db/schema"
+import type { SavedActivity } from "@/components/prevention/pdtp-activity-creator/types"
+import type { PdtpActivityLinkStateRow } from "./tabs/actividades-tab"
 
 export { ActividadesTab } from "./tabs/actividades-tab"
 export { MetadataTab, WorksiteScopePanel } from "./tabs/metadata-tab"
@@ -62,6 +66,10 @@ type PdtpBuilderTabsProps = {
   objectives: PdtpObjective[]
   userId: string
   canDelete: boolean
+  /** `admin:pdtp_catalog`: puede escribir una actividad nueva del catálogo al planificar. */
+  canCreateCatalogActivity?: boolean
+  /** Por actividad, el título de la revisión de catálogo que este programa adoptó. */
+  adoptedTitles?: Record<string, string>
   responsibleCatalog: Array<{ slug: string; displayName: string }>
   catalogActivities: Array<PdtpActivityPickerOption & { executionGuidance: string; currentRevision: number }>
   visibleWorksites: Array<{ id: string; name: string; code: string }>
@@ -88,16 +96,20 @@ type PdtpBuilderTabsProps = {
   revisionDiffDecisions: Array<{ activityIdentity: string; decision: "applied" | "kept"; decidedAt: string }>
   initialStep?: string
   initialCatalogActivityId?: string
-  connectors: Array<{
-    key: string
-    label: string
-    moduleHref: string
-    supportedEvents: Array<{ key: string; label: string }>
-    supportedBindingSourceTypes: readonly string[]
-    supportedCompletionPolicies: readonly PdtpCompletionPolicy[]
-    supportedEvidenceKinds: readonly PdtpEvidenceKind[]
-  }>
-  instruments: Array<{ id: string; label: string; sourceType: string; catalogActivityId: string }>
+  /** Llegó con `?agregar=1` o con una actividad del catálogo: abre «Agregar actividad». */
+  initialAddOpen?: boolean
+  connectors: CreatorConnectorOption[]
+  /** Faenas del programa donde se puede vincular un instrumento. */
+  programWorksites?: CreatorWorksiteOption[]
+  canLinkAllWorksites?: boolean
+  capabilities?: CreatorCapabilityOption[]
+  populationHints?: PopulationHints
+  /** Estado de vinculación por actividad, para la tabla. */
+  linkStates?: PdtpActivityLinkStateRow[]
+  /** Lo que hoy impide enviar a revisión, según el servidor. */
+  submitBlockers?: string[]
+  /** `prevention:pdtp:view`: sin él no se ofrecen enlaces a la ficha ni al Centro. */
+  canViewProgram?: boolean
 }
 
 const STEPS = [
@@ -119,6 +131,8 @@ export function PdtpBuilderTabs({
   objectives,
   userId,
   canDelete,
+  canCreateCatalogActivity = false,
+  adoptedTitles,
   responsibleCatalog,
   catalogActivities,
   visibleWorksites,
@@ -137,11 +151,25 @@ export function PdtpBuilderTabs({
   revisionDiffDecisions,
   initialStep,
   initialCatalogActivityId,
+  initialAddOpen = false,
   connectors,
-  instruments,
+  programWorksites,
+  canLinkAllWorksites,
+  capabilities,
+  populationHints,
+  linkStates,
+  submitBlockers,
+  canViewProgram = false,
 }: PdtpBuilderTabsProps) {
   const storageKey = `pdtp-builder-step:${program.id}`
-  const requestedStep: Step | null = initialStep && isStep(initialStep) ? initialStep : null
+  // Se fija al montar: al cerrar el diálogo se limpia la URL y eso no debe
+  // devolver a la persona a otra pestaña.
+  const [requestedStep] = React.useState<Step | null>(() =>
+    initialStep && isStep(initialStep) ? initialStep : initialAddOpen ? "actividades" : null)
+  const router = useRouter()
+  const [addOpen, setAddOpen] = React.useState(initialAddOpen)
+  const [catalogToAdd, setCatalogToAdd] = React.useState(initialCatalogActivityId)
+  const [savedActivity, setSavedActivity] = React.useState<SavedActivity | null>(null)
   const [activeStep, setActiveStep] = React.useState<Step>(() => requestedStep ?? "actividades")
 
   // La pestaña guardada sólo puede leerse en el cliente. Cuando no hay una
@@ -174,7 +202,40 @@ export function PdtpBuilderTabs({
     }
   }
 
-  const activeActivities = activities.filter((activity) => activity.status === "active")
+  function openAdd() {
+    changeStep("actividades")
+    setAddOpen(true)
+  }
+
+  /** Quita de la URL lo que abre el diálogo, para que recargar o volver no lo reabra. */
+  function closeAdd() {
+    setAddOpen(false)
+    setCatalogToAdd(undefined)
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has("agregar") && !params.has("catalogActivityId")) return
+    params.delete("agregar")
+    params.delete("catalogActivityId")
+    const query = params.toString()
+    router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, { scroll: false })
+  }
+
+  // Las demás secciones nombran la actividad igual que la tabla de Actividades: por su título, no por su descripción.
+  const titledActivities = activities.map((activity) => ({
+    ...activity,
+    activity: adoptedTitles?.[activity.id]
+      ?? catalogActivities.find((entry) => entry.id === activity.catalogActivityId)?.title
+      ?? activity.activity,
+  }))
+  const activeActivities = titledActivities.filter((activity) => activity.status === "active")
+  // La grilla de semanas es de las actividades anteriores; las demás llevan su propia fecha o frecuencia.
+  const gridActivities = activeActivities.filter((activity) => {
+    const definition = activity.scheduleDefinition as { kind?: string } | null
+    return !definition || definition.kind === "legacy_grid"
+  })
+  // Una actividad del catálogo entra una sola vez por programa, también si se retiró.
+  const inProgram = new Set(activities.map((activity) => activity.catalogActivityId).filter(Boolean))
+  const activitiesToAdd = catalogActivities.map((activity) => ({ ...activity, inProgram: inProgram.has(activity.id) }))
+  const ownCalendarCount = activeActivities.length - gridActivities.length
   const scheduleHorizon = deriveScheduleHorizon({ year: program.year, periodStart: program.periodStart, periodEnd: program.periodEnd })
   const generalViewCode = sheets.find((sheet) => sheet.programId === program.id && sheet.code === "pdtp_general")?.code
     ?? sheets.find((sheet) => sheet.programId === program.id)?.code
@@ -190,7 +251,10 @@ export function PdtpBuilderTabs({
               {countOf(activeActivities.length, "actividad activa", "actividades activas")} · {countOf(activities.length - activeActivities.length, "retirada", "retiradas")}
             </p>
           </div>
-          <Button asChild size="sm"><Link href={`/prevencion/pdtp/${program.id}`}>Ver programa</Link></Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="secondary"><Link href={`/prevencion/pdtp/${program.id}`}>Ver programa</Link></Button>
+            <Button type="button" size="sm" onClick={openAdd}><Plus size={14} aria-hidden />Agregar actividad</Button>
+          </div>
         </div>
       </Card>
 
@@ -205,18 +269,6 @@ export function PdtpBuilderTabs({
       ) : (
       <>
       <TabsContent value="actividades" className="space-y-5">
-        <GuidedActivityForm
-          programId={program.id}
-          responsibleCatalog={responsibleCatalog}
-          catalogActivities={catalogActivities}
-          generalViewCode={generalViewCode}
-          programYear={program.year}
-          programPeriodStart={program.periodStart}
-          programPeriodEnd={program.periodEnd}
-          connectors={connectors}
-          instruments={instruments}
-          initialCatalogActivityId={initialCatalogActivityId}
-        />
         <section>
           <h3 className="mb-2 text-h3 text-[var(--color-text)]">Actividades guardadas ({activities.length})</h3>
           <ActividadesTab
@@ -230,7 +282,15 @@ export function PdtpBuilderTabs({
             catalogActivities={catalogActivities}
             objectives={objectives}
             connectors={connectors}
-            instruments={instruments}
+            programWorksites={programWorksites}
+            adoptedTitles={adoptedTitles}
+            canCreateCatalogActivity={canCreateCatalogActivity}
+            canLinkAllWorksites={canLinkAllWorksites}
+            capabilities={capabilities}
+            populationHints={populationHints}
+            linkStates={linkStates}
+            onAdd={openAdd}
+            savedActivity={savedActivity}
             activityExecutionConfigs={activityExecutionConfigs}
             activityReminderRules={activityReminderRules}
           />
@@ -241,7 +301,7 @@ export function PdtpBuilderTabs({
             Objetivos del programa{objectives.length > 0 ? ` (${objectives.length})` : ""}
           </summary>
           <div className="border-t border-[var(--color-border)] p-4">
-            <ObjetivosTab programId={program.id} objectives={objectives} activities={activities} />
+            <ObjetivosTab programId={program.id} objectives={objectives} activities={titledActivities} />
           </div>
         </details>
 
@@ -250,13 +310,18 @@ export function PdtpBuilderTabs({
             Programación global avanzada
           </summary>
           <div className="space-y-4 border-t border-[var(--color-border)] p-4">
-            <ScheduleOverview activities={activeActivities} schedule={schedule} horizon={scheduleHorizon} />
+            {ownCalendarCount > 0 && (
+              <p className="text-sm text-[var(--color-text-muted)]">
+                {countOf(ownCalendarCount, "actividad se planifica", "actividades se planifican")} con su propia fecha o frecuencia y no {ownCalendarCount === 1 ? "aparece" : "aparecen"} en esta grilla: cámbiala en «Editar».
+              </p>
+            )}
+            <ScheduleOverview activities={gridActivities} schedule={schedule} horizon={scheduleHorizon} />
             <PlanificacionTab
               programId={program.id}
               year={program.year}
               periodStart={program.periodStart}
               periodEnd={program.periodEnd}
-              activities={activeActivities}
+              activities={gridActivities}
               schedule={schedule}
               responsibleCatalog={responsibleCatalog}
             />
@@ -289,7 +354,7 @@ export function PdtpBuilderTabs({
             )}
             <WorksiteAdjustmentsPanel
               programId={program.id}
-              activities={activities}
+              activities={titledActivities}
               schedule={schedule}
               visibleWorksites={visibleWorksites}
               memberWorksiteIds={memberWorksiteIds}
@@ -309,14 +374,17 @@ export function PdtpBuilderTabs({
         )}
         <ExecutorAssignmentsPanel
           programId={program.id}
-          activities={activities}
+          activities={titledActivities}
           roleOptions={executorRoleOptions}
           assignments={executorAssignments}
           coverageIssues={coverageIssues}
         />
         <ReviewTab
+          onOpenActivities={() => changeStep("actividades")}
           program={program}
-          activities={activities}
+          activities={titledActivities}
+          submitBlockers={submitBlockers}
+          canViewProgram={canViewProgram}
           responsibleCatalog={responsibleCatalog}
           visibleWorksites={visibleWorksites}
           memberWorksiteIds={memberWorksiteIds}
@@ -343,6 +411,25 @@ export function PdtpBuilderTabs({
       </TabsContent>
       </>
       )}
+      <AddActivityDialog
+        open={addOpen}
+        onClose={closeAdd}
+        onSaved={(saved) => { setSavedActivity(saved); closeAdd() }}
+        programId={program.id}
+        responsibleCatalog={responsibleCatalog}
+        catalogActivities={activitiesToAdd}
+        generalViewCode={generalViewCode}
+        programYear={program.year}
+        programPeriodStart={program.periodStart}
+        programPeriodEnd={program.periodEnd}
+        connectors={connectors}
+        programWorksites={programWorksites}
+        canLinkAllWorksites={canLinkAllWorksites}
+        capabilities={capabilities}
+        populationHints={populationHints}
+        initialCatalogActivityId={catalogToAdd}
+        canCreateCatalogActivity={canCreateCatalogActivity}
+      />
     </Tabs>
   )
 }

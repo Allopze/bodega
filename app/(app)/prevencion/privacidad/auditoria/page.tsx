@@ -27,7 +27,7 @@ import {
 } from "@/lib/prevention/privacy-inventory"
 import { formatDateTime } from "@/lib/utils"
 
-export const metadata: Metadata = { title: "Auditoría sensible de prevención" }
+export const metadata: Metadata = { title: "Auditoría de accesos" }
 
 export default async function PreventionPrivacyAuditPage() {
   let session
@@ -58,8 +58,8 @@ export default async function PreventionPrivacyAuditPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Auditoría de accesos sensibles"
-        description="Revisión de accesos, denegaciones y descargas sin exponer contenido clínico o testimonios."
+        title="Auditoría de accesos"
+        description="Accesos, denegaciones y descargas de datos sensibles, sin exponer contenido clínico ni testimonios."
         breadcrumb={<Breadcrumbs items={[
           { label: "Prevención", href: "/prevencion" },
           { label: "Datos personales", href: "/prevencion/privacidad" },

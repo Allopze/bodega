@@ -247,23 +247,25 @@ export function anioEnChile(): number {
 }
 
 /**
- * Set the "Responsable principal" field of the PDTP guided activity form
- * (`guided-activity-form.tsx`). It renders a plain text Input while
- * `pdtpResponsibleCatalog` is empty, but becomes a Select once any row
- * exists there — which other PDTP e2e specs populate as a side effect
- * (e.g. applying an Excel import writes to that shared catalog table), so
- * which one renders depends on suite-wide execution order, not on this
- * test alone. When it's a Select, the specific option doesn't matter to
- * these tests, so just pick the first one.
+ * Contesta «¿Quién responde?» del creador de actividades del PDTP
+ * (`pdtp-activity-creator.tsx`). Es un campo de texto mientras
+ * `pdtpResponsibleCatalog` está vacío y un Select en cuanto tiene una fila, que
+ * otros specs del PDTP escriben como efecto secundario: cuál aparece depende del
+ * orden de la suite. En el Select se elige por nombre, y quien llama siembra el
+ * suyo: la primera opción puede ser el responsable temporal de otro spec, que lo
+ * borra al terminar y hace que el servidor rechace el guardado.
+ *
+ * Se ubica por id: por rótulo, «¿Quién responde?» nombra también al grupo de la
+ * pregunta.
  */
-export async function setPdtpResponsable(page: Page, name = "Prevencionista E2E") {
-  const field = page.getByLabel("Responsable principal")
+export async function setPdtpResponsable(page: Page, name: string) {
+  const field = page.locator("#guided-responsible")
   const tagName = await field.evaluate((el) => el.tagName)
   if (tagName === "INPUT") {
     await field.fill(name)
   } else {
     await field.click()
-    await page.getByRole("option").first().click()
+    await page.getByRole("option", { name, exact: true }).click()
   }
 }
 
@@ -595,11 +597,20 @@ export async function crearInspeccion(page: Page, opciones: {
   // 30 s por algo que ya no se renderiza, porque la navegación ya había ocurrido. Se
   // tolera cualquiera de los dos flujos en vez de fijar el actual: la bandeja sigue siendo
   // el camino cuando la creación no redirige.
+  //
+  // El diálogo se cierra antes de que termine el `router.push`: mirar la URL una sola vez
+  // en ese instante mandaba a buscar una fila que la navegación ya en curso iba a quitar
+  // (bajo carga, 30 s de espera en vano). Se espera a lo primero que ocurra.
   const detalle = /\/prevencion\/inspecciones\/[^/?]+$/
-  if (!detalle.test(new URL(page.url()).pathname)) {
-    const fila = page.getByRole("row").filter({ hasText: identificacion }).first()
-    await expect(fila).toBeVisible({ timeout: 30_000 })
-    await fila.getByRole("link").first().click()
+  const fila = page.getByRole("row").filter({ hasText: identificacion }).first()
+  const enDetalle = () => detalle.test(new URL(page.url()).pathname)
+  await expect.poll(async () => enDetalle() || await fila.isVisible(), { timeout: 30_000 }).toBe(true)
+  if (!enDetalle()) {
+    // La fila puede asomar mientras la navegación sigue en curso: abrirla lleva al mismo
+    // detalle, y si la navegación gana y la fila desaparece, ya se está donde se quería.
+    await fila.getByRole("link").first().click({ timeout: 10_000 }).catch((error: unknown) => {
+      if (!enDetalle()) throw error
+    })
   }
   await expect(page).toHaveURL(detalle, { timeout: 30_000 })
 

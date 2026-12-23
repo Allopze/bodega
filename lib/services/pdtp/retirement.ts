@@ -1,3 +1,5 @@
+import { isPdtpCellInFuture, type PdtpPeriod } from "./period"
+
 type PdtpRetirementState = {
   status: string
   retiredEffectiveFrom: string | null
@@ -22,6 +24,29 @@ export function isPdtpActivityEffectiveForPeriod(
   if (activity.status !== "retired") return true
   if (!activity.retiredEffectiveFrom) return false
   return pdtpPeriodStartDate(year, month, week) < activity.retiredEffectiveFrom
+}
+
+/**
+ * Las semanas de `year` en que la actividad se exige: desde la activación del
+ * programa (`effectiveFrom`), antes de su retiro y, con `until`, hasta esa
+ * semana inclusive. Una actividad retirada sigue debiendo lo anterior a su
+ * retiro: esas semanas se pueden registrar, y el servidor rechaza el resto.
+ */
+export function listPdtpEffectiveWeeks(
+  activity: PdtpRetirementState,
+  year: number,
+  { effectiveFrom, until }: { effectiveFrom?: PdtpPeriod | null; until?: PdtpPeriod } = {},
+): Array<{ month: number; week: number }> {
+  const weeks: Array<{ month: number; week: number }> = []
+  for (let month = 1; month <= 12; month++) {
+    for (let week = 1; week <= 4; week++) {
+      const cell = { year, month, week }
+      if (effectiveFrom && effectiveFrom.year === year && isPdtpCellInFuture(effectiveFrom, cell)) continue
+      if (until && isPdtpCellInFuture(cell, until)) continue
+      if (isPdtpActivityEffectiveForPeriod(activity, year, month, week)) weeks.push({ month, week })
+    }
+  }
+  return weeks
 }
 
 export function isPdtpActivityEffectiveAt(

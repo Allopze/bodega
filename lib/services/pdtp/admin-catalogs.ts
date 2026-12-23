@@ -5,19 +5,24 @@
  * stricter contracts Admin actions in `app/(app)/admin/pdtp-catalogos` need.
  */
 
-import { asc, desc, eq, inArray } from "drizzle-orm"
-import { db } from "@/db"
+import { asc, desc, eq, inArray, sql } from "drizzle-orm"
+import { db, type Tx } from "@/db"
 import { pdtpCatalogActivityRevisions, pdtpPrograms, pdtpResponsibleCatalog, pdtpSheets } from "@/db/schema"
 import { SYSTEM_ROLES } from "@/lib/auth/system-rbac"
 import { nanoid } from "@/lib/id"
 import { PDTP_RESPONSIBLE_KIND_LABELS } from "@/lib/prevention/pdtp"
 import { listCatalogActivities } from "./catalog-activities"
+import { assertPdtpProgramEditableState } from "./helpers"
+
+/** La misma regla que `assertPdtpProgramEditableState`, como dato para la pantalla. */
+function isProgramEditable(program: Parameters<typeof assertPdtpProgramEditableState>[0]): boolean {
+  try { assertPdtpProgramEditableState(program); return true } catch { return false }
+}
 
 export async function listPdtpAdminCatalogs() {
-  const [responsibles, programs, sheets, activityRows] = await Promise.all([
+  const [responsibles, programRows, sheets, activityRows] = await Promise.all([
     db.select().from(pdtpResponsibleCatalog).orderBy(asc(pdtpResponsibleCatalog.displayName)),
-    db.select({ id: pdtpPrograms.id, year: pdtpPrograms.year, version: pdtpPrograms.version, status: pdtpPrograms.status, title: pdtpPrograms.title })
-      .from(pdtpPrograms).orderBy(desc(pdtpPrograms.year), desc(pdtpPrograms.version)),
+    db.select().from(pdtpPrograms).orderBy(desc(pdtpPrograms.year), desc(pdtpPrograms.version)),
     db.select().from(pdtpSheets).orderBy(asc(pdtpSheets.code)),
     listCatalogActivities(),
   ])
@@ -33,6 +38,10 @@ export async function listPdtpAdminCatalogs() {
   const activities = activityRows.map((activity) => ({
     ...activity,
     revisions: revisionsByActivity.get(activity.id) ?? [],
+  }))
+  const programs = programRows.map((program) => ({
+    id: program.id, year: program.year, version: program.version, status: program.status, title: program.title,
+    editable: isProgramEditable(program),
   }))
   return { responsibles, programs, sheets, activities }
 }
@@ -109,27 +118,56 @@ export async function upsertPdtpSheet(input: PdtpSheetInput) {
   if (!input.area?.trim()) throw new Error("Área de hoja requerida")
 
   const id = input.id ?? `sht-${normalizeSlug(input.code)}-${nanoid()}`
+  const programId = input.programId ?? null
 
-  await db.insert(pdtpSheets).values({
-    id,
-    code: input.code,
-    programId: input.programId ?? null,
-    label: input.label,
-    area: input.area,
-    defaultScopeRoles: input.defaultScopeRoles,
-  }).onConflictDoUpdate({
-    target: pdtpSheets.id,
-    set: {
+  return db.transaction(async (tx) => {
+    const [current] = await tx.select({ programId: pdtpSheets.programId }).from(pdtpSheets).where(eq(pdtpSheets.id, id))
+    // El programa donde está la hoja hoy y el que llega: ninguno puede estar congelado.
+    await lockEditablePrograms(tx, [current?.programId, programId])
+    if (current) await lockUnmovedSheet(tx, id, current.programId)
+
+    await tx.insert(pdtpSheets).values({
+      id,
       code: input.code,
-      programId: input.programId ?? null,
+      programId,
       label: input.label,
       area: input.area,
       defaultScopeRoles: input.defaultScopeRoles,
-    },
-  })
+    }).onConflictDoUpdate({
+      target: pdtpSheets.id,
+      set: {
+        code: input.code,
+        programId,
+        label: input.label,
+        area: input.area,
+        defaultScopeRoles: input.defaultScopeRoles,
+      },
+    })
 
-  const rows = await db.select().from(pdtpSheets).where(eq(pdtpSheets.id, id))
-  return rows[0]
+    const rows = await tx.select().from(pdtpSheets).where(eq(pdtpSheets.id, id))
+    return rows[0]
+  })
+}
+
+/**
+ * Las hojas entran en la huella firmada del programa (`content-digest.ts`): sólo se tocan las
+ * plantillas (sin programa) y las de programas en borrador. El bloqueo de fila evita que un envío
+ * a revisión confirme entre la comprobación y la escritura; el orden fijo evita cruces.
+ */
+async function lockEditablePrograms(tx: Tx, programIds: Array<string | null | undefined>) {
+  for (const programId of [...new Set(programIds)].filter((id): id is string => !!id).sort()) {
+    await tx.execute(sql`SELECT id FROM ${pdtpPrograms} WHERE id = ${programId} FOR UPDATE`)
+    const [program] = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1)
+    if (!program) throw new Error("Programa PDTP no encontrado.")
+    assertPdtpProgramEditableState(program)
+  }
+}
+
+/** Bloquea la hoja y comprueba que siga en el programa que se acaba de validar. */
+async function lockUnmovedSheet(tx: Tx, id: string, programId: string | null) {
+  const [sheet] = await tx.select({ programId: pdtpSheets.programId }).from(pdtpSheets)
+    .where(eq(pdtpSheets.id, id)).for("update")
+  if (!sheet || sheet.programId !== programId) throw new Error("La hoja cambió mientras la editabas. Vuelve a intentarlo.")
 }
 
 /** Look up distinct role slugs present in the registry so the defaultScopeRoles picker is data-driven. */
@@ -193,15 +231,19 @@ export async function setPdtpResponsibleActive(slug: string, isActive: boolean) 
 }
 
 export async function setPdtpSheetActive(id: string, isActive: boolean) {
-  const [current] = await db
-    .select({ isActive: pdtpSheets.isActive })
-    .from(pdtpSheets)
-    .where(eq(pdtpSheets.id, id))
-  if (!current) throw new Error("Hoja PDTP no encontrada")
-  const [row] = await db
-    .update(pdtpSheets)
-    .set({ isActive })
-    .where(eq(pdtpSheets.id, id))
-    .returning()
-  return { row: row!, previousIsActive: current.isActive }
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ isActive: pdtpSheets.isActive, programId: pdtpSheets.programId })
+      .from(pdtpSheets)
+      .where(eq(pdtpSheets.id, id))
+    if (!current) throw new Error("Hoja PDTP no encontrada")
+    await lockEditablePrograms(tx, [current.programId])
+    await lockUnmovedSheet(tx, id, current.programId)
+    const [row] = await tx
+      .update(pdtpSheets)
+      .set({ isActive })
+      .where(eq(pdtpSheets.id, id))
+      .returning()
+    return { row: row!, previousIsActive: current.isActive }
+  })
 }

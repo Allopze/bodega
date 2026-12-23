@@ -33,6 +33,7 @@ import { createInspectionRunAction } from "./actions"
 import { InspectionTemplateSelect } from "./template-select"
 import { SubjectSelectField } from "./_components/subject-select-field"
 import { Field } from "@/components/ui/field"
+import { PdtpFactImputation } from "@/components/prevention/pdtp-fact-imputation"
 import { useOperation } from "@/lib/hooks/use-operation"
 import {
   AssigneeSelectOptions,
@@ -751,6 +752,14 @@ function NewRunForm({ templates, worksites, assignees, subjectsByWorksite, initi
             <SelectContent>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
           </Select>
         </Field>
+        {/* A qué compromiso del programa preventivo cuenta esta inspección: la responde el motor con la plantilla
+            y la faena elegidas, y la ve quien la ejecuta sin tener acceso al PDTP. No pide configurar nada. */}
+        <PdtpFactImputation
+          instrument={templateId ? { sourceType: "inspeccion", sourceId: templateId, eventType: "execute" } : null}
+          worksiteId={worksiteId}
+          emptyText="Esta plantilla no está vinculada al programa preventivo en esta faena."
+          className="-mt-2"
+        />
         {/* I-25: antes este campo aparecía/desaparecía al elegir faena,
             desplazando el resto del formulario. Ahora ocupa su lugar siempre,
             con un estado explícito mientras no hay faena elegida o su

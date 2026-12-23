@@ -10,7 +10,7 @@ vi.mock("./actions", () => ({ signPdtpPeriodClosureAsExpertAction: actions.sign 
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const { toast } = await import("@/lib/toast")
-const { PdtpClosureResendButton } = await import("./closure-row-actions")
+const { PdtpClosureResendButton, PdtpClosureReopenButton } = await import("./closure-row-actions")
 
 beforeEach(() => { vi.clearAllMocks() })
 afterEach(() => {
@@ -39,5 +39,25 @@ describe("PdtpClosureResendButton", () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("El cierre no está firmado."))
     expect(currentAnnouncement()).toBe("")
+  })
+})
+
+describe("PdtpClosureReopenButton", () => {
+  it("al reabrir, el botón desaparece y el foco queda en la fila, no perdido en el body", async () => {
+    actions.reopen.mockResolvedValue({ ok: true })
+    const table = (reopened: boolean) => (
+      <table><tbody><tr tabIndex={-1} data-testid="fila">
+        <td>{!reopened && <PdtpClosureReopenButton closureId="c-1" monthLabel="May 2026" />}</td>
+      </tr></tbody></table>
+    )
+    const view = render(table(false))
+
+    fireEvent.click(screen.getByRole("button", { name: "Reabrir" }))
+    fireEvent.change(screen.getByLabelText("Motivo de la reapertura"), { target: { value: "Faltaba cargar la evidencia." } })
+    fireEvent.click(screen.getByRole("button", { name: "Reabrir mes" }))
+    await waitFor(() => expect(actions.reopen).toHaveBeenCalled())
+    view.rerender(table(true))
+
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("fila")))
   })
 })

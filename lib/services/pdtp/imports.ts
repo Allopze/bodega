@@ -336,9 +336,12 @@ export async function stagePdtpXlsxImport(input: {
       catalogActivityIdByNumber[String(activity.n)] = existingIdentity
       continue
     }
-    const matches = catalogRevisions.filter((candidate) => candidate.description === activity.activity && candidate.executionGuidance === activity.program)
+    // Varias revisiones de una actividad (p. ej. sólo cambió el título) son una identidad.
+    const matches = [...new Set(catalogRevisions
+      .filter((candidate) => candidate.description === activity.activity && candidate.executionGuidance === activity.program)
+      .map((candidate) => candidate.id))]
     if (matches.length === 1) {
-      catalogActivityIdByNumber[String(activity.n)] = matches[0]!.id
+      catalogActivityIdByNumber[String(activity.n)] = matches[0]!
     } else if (matches.length > 1) {
       blockingErrors.push(`La actividad N°${activity.n} coincide con más de una identidad del catálogo; vincúlala explícitamente.`)
     } else {
@@ -736,6 +739,11 @@ export async function applyPdtpImportBatch(input: {
         scheduleClassificationStatus: activity.schedule.length > 0 ? "confirmed" : "needs_review",
         recurrenceRule: null,
         indicatorMode: activity.schedule.length > 0 ? "planned_vs_completed" : "closed_on_time",
+        // La planilla no sabe de instrumentos ni de cómo se cuenta una cobertura:
+        // no exige ni crea ninguno (la actividad importada queda «histórica», sin
+        // modo de acreditación) y, como el modo de arriba nunca es `coverage`,
+        // su conteo es el de siempre (la restricción de la tabla lo exige).
+        coverageCounting: "quantity",
         sourceSheetRow: activity.sourceSheetRow,
         updatedAt: now,
       } as const

@@ -13,6 +13,7 @@ import { tmpdir } from "node:os"
 import path, { join } from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
+import { eq } from "drizzle-orm"
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { seedPdtpEvidenceUpload } from "@/lib/testing/pdtp-evidence-upload-fixture"
@@ -211,6 +212,23 @@ describe("listPdtpConstanciaActivities", () => {
     await markExecuted(WS_A, CURRENT_MONTH, "draft")
     const view = await listPdtpConstanciaActivities([WS_A])
     expect(view?.debts).toHaveLength(1) // draft no cuenta como marcado
+  })
+
+  it("conserva qué meses esperan aprobación y cuáles fueron rechazados", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date(`${PROGRAM_YEAR}-04-15T12:00:00Z`))
+    await seedProgram()
+    await seedActivity()
+    await seedSchedule(WS_A, 2)
+    await seedSchedule(WS_A, 3)
+    await markExecuted(WS_A, 2, "submitted")
+    await markExecuted(WS_A, 3, "draft")
+    await inMemoryDb.update(schema.pdtpExecutions).set({ status: "rejected", rejectionReason: "Foto ilegible" })
+      .where(eq(schema.pdtpExecutions.month, 3))
+
+    const view = await listPdtpConstanciaActivities([WS_A])
+
+    expect(view!.debts).toMatchObject([{ dueMonth: 3, inReviewMonths: [2], rejected: [{ month: 3, reason: "Foto ilegible" }] }])
   })
 
   it("respeta el alcance de faenas del usuario: sin acceso a WS_B, su deuda no aparece", async () => {

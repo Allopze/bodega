@@ -32,6 +32,7 @@ import { addPdtpChangeLogEntry, pdtpActivityId, pdtpScheduleId, pdtpSheetActivit
 import { PDTP_2026_INVARIANTS, PDTP_2026_REMOVED_ACTIVITIES, PDTP_2026_PROGRAM_SOURCE } from "@/lib/services/pdtp-adapters/contract-2026"
 import { remapPdtpScheduleDefinitionToYear, type PdtpScheduleDefinition, type PdtpScheduleRemapNote } from "./schedule-definition"
 import { replacePdtpActivityDocumentRequirementsFromSnapshot } from "./document-requirements"
+import { PDTP_ACCREDITATION_MODES } from "./instrument-links-contract"
 
 type QueryClient = Tx | typeof db
 type SnapshotRecord = Record<string, unknown>
@@ -81,7 +82,7 @@ export async function createPdtpTemplateVersion(input: {
         eq(pdtpActivities.scheduleClassificationStatus, "needs_review"),
       )).limit(1)
     if (unclassified && !input.allowUnclassifiedBaseActivities) {
-      throw new Error("No se puede publicar la plantilla mientras existan actividades sin modalidad confirmada.")
+      throw new Error("No se puede publicar la plantilla mientras haya actividades sin confirmar cuándo se realizan.")
     }
     const { digest, snapshot } = await computePdtpProgramContentDigest(program.id, tx)
     const now = new Date().toISOString()
@@ -484,6 +485,9 @@ export async function instantiatePdtpTemplateVersion(input: {
         subjectCapabilityCodes: Array.isArray(activity.subjectCapabilityCodes) ? strings(activity.subjectCapabilityCodes) : null,
         targetValue: typeof activity.targetValue === "number" ? activity.targetValue : null,
         targetUnit: typeof activity.targetUnit === "string" ? activity.targetUnit : null,
+        // Una foto anterior a la huella v21 no trae cómo cuenta la cobertura:
+        // queda el conteo histórico (cantidades), nunca personas distintas.
+        coverageCounting: activity.coverageCounting === "distinct_subjects" ? "distinct_subjects" : "quantity",
         minAnnualExecutions: typeof activity.minAnnualExecutions === "number" ? activity.minAnnualExecutions : null,
         sourceSheetRow: 0,
         notes: typeof activity.notes === "string" ? activity.notes : null,
@@ -604,6 +608,15 @@ export async function instantiatePdtpTemplateVersion(input: {
       report.skippedExecutionConfigs.push({ activityNumber, reason: "La configuración de la foto no declara destino." })
       return []
     }
+    // La plantilla lleva CÓMO se acredita (instrumento, evento del sistema o
+    // constancia), nunca CON QUÉ instrumento: los vínculos operativos
+    // (`pdtp_activity_instrument_links`) son del programa y de su faena, y una
+    // plantilla que los trajera apuntaría a cursos o planes de otro contexto.
+    // Una foto anterior a la huella v21 no trae el modo: actividad histórica.
+    const accreditationMode = typeof config.accreditationMode === "string"
+      && (PDTP_ACCREDITATION_MODES as readonly string[]).includes(config.accreditationMode)
+      ? config.accreditationMode
+      : null
     return [{
       id: `pdtp-exec-config-${activityId}`,
       activityId,
@@ -612,6 +625,8 @@ export async function instantiatePdtpTemplateVersion(input: {
       completionPolicy: stringValue(config.completionPolicy, "manual_confirmed"),
       evidenceRequired: config.evidenceRequired === true,
       acceptedEvidenceKinds: strings(config.acceptedEvidenceKinds),
+      accreditationMode,
+      completionEventKey: accreditationMode === "native_event" && typeof config.completionEventKey === "string" ? config.completionEventKey : null,
       createdAt: now,
       updatedAt: now,
     }]

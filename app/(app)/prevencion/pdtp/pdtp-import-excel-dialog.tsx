@@ -7,8 +7,9 @@
  * Antes este flujo solo existía escondido tras 3 clics: Editar → pestaña
  * "Revisión" → desplegar "Vistas avanzadas y migración desde Excel". El
  * usuario real no lo encontraba. Ahora vive en el `PageHeader.actions` de la
- * página principal del programa (visible solo si el programa es un borrador
- * editable y el usuario tiene `prevention:pdtp:program:manage`).
+ * página principal del programa, para quien tiene `prevention:pdtp:program:manage`:
+ * con su botón en un borrador y dentro de «Más acciones» en un programa activo,
+ * donde se usa rara vez (`ProgramMoreMenu` lo abre con `open`).
  *
  * La lógica stage→preview→apply/cancel es la misma del editor: delega en
  * `<ImportExcelSection>` para no duplicar las ~230 líneas que hablan con
@@ -35,6 +36,11 @@ export type PdtpImportExcelDialogProps = {
   catalogActivities: PdtpActivityPickerOption[]
   /** Tamaño del botón disparador; por defecto "sm" para encajar en el header. */
   size?: "sm" | "default" | "lg" | "icon"
+  /** `secondary` cuando la página ya tiene otra acción principal. */
+  variant?: "primary" | "secondary"
+  /** Abierto desde fuera (un ítem de menú): no se pinta el botón propio. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }
 
 export function PdtpImportExcelDialog({
@@ -42,17 +48,23 @@ export function PdtpImportExcelDialog({
   visibleWorksites,
   catalogActivities,
   size = "sm",
+  variant = "primary",
+  open: controlledOpen,
+  onOpenChange,
 }: PdtpImportExcelDialogProps) {
-  const [open, setOpen] = React.useState(false)
+  const [ownOpen, setOwnOpen] = React.useState(false)
+  const controlled = controlledOpen !== undefined
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button size={size} className="gap-1.5">
-          <UploadSimple size={16} weight="bold" />
-          Importar Excel
-        </Button>
-      </DialogTrigger>
+    <Dialog open={controlled ? controlledOpen : ownOpen} onOpenChange={controlled ? onOpenChange : setOwnOpen}>
+      {!controlled && (
+        <DialogTrigger asChild>
+          <Button size={size} variant={variant} className="gap-1.5">
+            <UploadSimple size={16} weight="bold" />
+            Importar Excel
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Importar programa desde Excel</DialogTitle>

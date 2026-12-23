@@ -5,6 +5,7 @@ import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { can, guardAnyPermission, guardPermission } from "@/lib/auth/can"
 import {
   approvePdtpExecution,
+  approvePdtpExecutions,
   assertPdtpActivityMechanism,
   rejectPdtpExecution,
   markPdtpExecution,
@@ -18,10 +19,18 @@ import type { ActionState } from "@/lib/validation/prevention"
 import {
   pdtpExecutionSchema,
   pdtpExecutionApprovalSchema,
+  pdtpExecutionBatchApprovalSchema,
   pdtpExecutionRejectionSchema,
 } from "@/lib/validation/prevention"
 
 const REVALIDATE = "/prevencion/pdtp"
+
+type PdtpBatchApprovalState = {
+  ok: boolean
+  message?: string
+  approvedIds: string[]
+  failures: Array<{ executionId: string; message: string }>
+}
 
 function scopeToIds(scope: ReturnType<typeof resolveWorksiteScope>): string[] | "all" {
   if (scope.mode === "all") return "all"
@@ -126,6 +135,39 @@ export async function approvePdtpExecutionAction(executionId: string, reason?: s
     return { ok: true }
   } catch (e) {
     return fail(e)
+  }
+}
+
+/**
+ * Aprueba varias semanas de una misma faena. Cada una se decide por separado:
+ * `failures` trae las que no se pudieron, con el motivo de cada una.
+ */
+export async function approvePdtpExecutionsAction(executionIds: string[]): Promise<PdtpBatchApprovalState> {
+  const guard = await guardPermission("prevention:pdtp:approve")
+  if (guard.error) return { ok: false, message: guard.error.message, approvedIds: [], failures: [] }
+  const session = guard.session
+  try {
+    const parsed = pdtpExecutionBatchApprovalSchema.parse({ executionIds })
+    const result = await approvePdtpExecutions(parsed.executionIds, session.user.id, scopeToIds(resolveWorksiteScope(session)))
+    // También si ninguna se aprobó: la causa habitual es que la lista ya estaba vieja.
+    revalidateOperationalViews([REVALIDATE, "/prevencion/pdtp/aprobaciones"])
+    const failures = result.failures.map(({ executionId, error }) => ({ executionId, message: fail(error).message ?? "No se pudo aprobar." }))
+    const approved = result.approvedIds.length
+    const summary = approved === 0
+      ? "No se aprobó ninguna semana."
+      : approved === 1 ? "Se aprobó 1 semana." : `Se aprobaron ${approved} semanas.`
+    const missing = approved === 0
+      ? " Revisa el motivo en la lista."
+      : ` ${failures.length === 1 ? "1 no se pudo aprobar" : `${failures.length} no se pudieron aprobar`}: revisa el motivo en la lista.`
+    return {
+      // Un lote a medias no se anuncia como éxito: lo que faltó pasaría inadvertido.
+      ok: failures.length === 0,
+      message: failures.length === 0 ? summary : summary + missing,
+      approvedIds: result.approvedIds,
+      failures,
+    }
+  } catch (e) {
+    return { ok: false, message: fail(e).message, approvedIds: [], failures: [] }
   }
 }
 

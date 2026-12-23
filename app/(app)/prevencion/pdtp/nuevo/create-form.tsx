@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SelectableCard, SelectableCardDescription, SelectableCardTitle } from "@/components/ui/selectable-card"
 import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
-import { cn, formatDate } from "@/lib/utils"
+import { cn, countOf, formatDate } from "@/lib/utils"
 import { createPdtpProgramAction } from "../actions"
 import type { EvaluationImprovementsOffer } from "./evaluation-improvements"
 
@@ -54,6 +54,8 @@ const CREATION_MODE_LABEL: Record<string, string> = {
 
 export function PdtpCreateProgramForm(props: {
   suggestedYear: number
+  /** Por qué se propone ese año y no el pedido. */
+  yearNotice?: string | null
   existingPrograms: PdtpExistingProgram[]
   copyCandidates: PdtpCopyCandidate[]
   baseRevision: BaseRevision
@@ -72,6 +74,7 @@ export function PdtpCreateProgramForm(props: {
 
 function PdtpCreateProgramFields({
   suggestedYear,
+  yearNotice = null,
   existingPrograms,
   copyCandidates,
   baseRevision,
@@ -81,6 +84,7 @@ function PdtpCreateProgramFields({
   createFromEvaluationAction,
 }: {
   suggestedYear: number
+  yearNotice?: string | null
   existingPrograms: PdtpExistingProgram[]
   copyCandidates: PdtpCopyCandidate[]
   baseRevision: BaseRevision
@@ -90,7 +94,9 @@ function PdtpCreateProgramFields({
   createFromEvaluationAction?: typeof createPdtpProgramAction
 }) {
   const [state, formAction] = useActionState(improvementsOffer && createFromEvaluationAction ? createFromEvaluationAction : createPdtpProgramAction, null)
-  const [year, setYear] = React.useState(() => suggestedYear)
+  // Se guarda el texto: un campo recién borrado es «sin año», no el año 0.
+  const [yearText, setYearText] = React.useState(() => String(suggestedYear))
+  const year = yearText === "" ? null : Number(yearText)
   // `null` = sin elección explícita: vale la recomendada (D20, copiar el año anterior).
   const [chosenOrigin, setChosenOrigin] = React.useState<Origin | null>(null)
   const existing = existingPrograms
@@ -98,7 +104,7 @@ function PdtpCreateProgramFields({
     .sort((left, right) => right.version - left.version)[0]
   // D20: la versión vigente del año elegible más reciente, ANTERIOR al destino.
   const candidate = copyCandidates
-    .filter((item) => item.year < year)
+    .filter((item) => year !== null && item.year < year)
     .sort((left, right) => right.year - left.year)[0]
   const origin: Origin = chosenOrigin === "base" && baseRevision
     ? "base"
@@ -107,18 +113,19 @@ function PdtpCreateProgramFields({
       : candidate ? "previous_program" : "base"
   // PRG-16: el siguiente año sin programa, para salir de un año ya ocupado.
   const nextFreeYear = (() => {
-    let candidateYear = Math.max(year, suggestedYear) + 1
+    let candidateYear = Math.max(year ?? 0, suggestedYear) + 1
     while (existingPrograms.some((program) => program.year === candidateYear)) candidateYear++
     return candidateYear
   })()
-  const canCreate = !existing && (origin === "previous_program" ? Boolean(candidate) : Boolean(baseRevision))
+  const canCreate = year !== null && !existing && (origin === "previous_program" ? Boolean(candidate) : Boolean(baseRevision))
   return (
     <form action={formAction} className={cn(cardSurface("floating"), "space-y-6 p-5 sm:p-6")}>
       <Field
         className="w-40"
         label="Año del programa"
         htmlFor="pdtp-year"
-        helper="Se sugiere el siguiente año sin programa."
+        helper={yearNotice ?? "Se sugiere el siguiente año sin programa."}
+        error={year === null ? "Escribe el año del programa." : undefined}
       >
         <Input
           id="pdtp-year"
@@ -126,8 +133,9 @@ function PdtpCreateProgramFields({
           type="number"
           min={2024}
           max={2100}
-          value={year}
-          onChange={(event) => setYear(Number(event.target.value))}
+          value={yearText}
+          onChange={(event) => setYearText(event.target.value)}
+          error={year === null}
           required
         />
       </Field>
@@ -216,13 +224,13 @@ function PdtpCreateProgramFields({
             <button
               type="button"
               className="inline-flex min-h-11 items-center font-medium text-[var(--color-primary-ink)] hover:underline sm:min-h-0"
-              onClick={() => setYear(nextFreeYear)}
+              onClick={() => setYearText(String(nextFreeYear))}
             >
               Crear el programa {nextFreeYear}
             </button>
           </div>
         </Callout>
-      ) : (
+      ) : year === null ? null : (
         <section aria-labelledby="origin-heading" className="border-t border-[var(--color-border)] pt-4">
           <h2 id="origin-heading" className="text-sm font-semibold text-[var(--color-text)]">¿Desde dónde se crea el programa {year}?</h2>
           <input type="hidden" name="origin" value={origin} />
@@ -238,9 +246,10 @@ function PdtpCreateProgramFields({
                   <SelectableCardTitle>Copiar el programa {candidate.year} (v{candidate.version})</SelectableCardTitle>
                   <SelectableCardDescription>
                     Recomendado. Versión vigente de {candidate.year} ({pdtpProgramStatusLabel(candidate.status).toLowerCase()}) ·{" "}
-                    {candidate.activityCount} actividades. Copia mecanismo, destino, programación (re-anclada a {year}),
-                    evidencia exigida, recordatorios, ejecutores y exclusiones. No copia actividades retiradas, ajustes
-                    puntuales por faena ni el padrón; las asignaciones nominales se traspasan al activar.
+                    {countOf(candidate.activityCount, "actividad", "actividades")}. Copia sus fechas (llevadas a {year}), cómo se
+                    comprueba cada actividad, la evidencia que pide, los recordatorios, quién la registra y las faenas excluidas.
+                    No copia las retiradas, los ajustes por faena ni las cantidades esperadas en cada una. Las personas asignadas por nombre
+                    pasan al activar.
                   </SelectableCardDescription>
                 </SelectableCard>
               )}
@@ -252,7 +261,7 @@ function PdtpCreateProgramFields({
                 >
                   <SelectableCardTitle>Base preventiva 2026</SelectableCardTitle>
                   <SelectableCardDescription>
-                    Revisión {baseRevision.version} · {baseRevision.activityCount} actividades ·{" "}
+                    Revisión {baseRevision.version} · {countOf(baseRevision.activityCount, "actividad", "actividades")} ·{" "}
                     <span title={baseRevision.contentDigest}>contenido firmado</span>. Parte del documento oficial 2026:
                     lo configurado después en el programa vigente habrá que volver a hacerlo.
                   </SelectableCardDescription>
