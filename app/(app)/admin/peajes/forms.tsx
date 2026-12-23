@@ -1,18 +1,19 @@
 "use client"
 
 import * as React from "react"
-import { SettingsKeyringCallout } from "@/components/admin/secret-setting-field"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
+import { FileInput } from "@/components/ui/file-input"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Switch } from "@/components/ui/switch"
+import { categories } from "@/lib/fleet/tolls/options"
 import type { TollSchedule, TollSettingsStatus } from "@/lib/fleet/tolls/settings"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { keptValues } from "@/lib/validation/action-values"
-import { configureTolls, scheduleTolls } from "../actions"
+import { publishCatalog, saveMailbox, scheduleTolls } from "./actions"
 
 const range = (from: number, to: number, label: (n: number) => string) =>
   Array.from({ length: to - from + 1 }, (_, i) => ({ value: String(from + i), label: label(from + i) }))
@@ -61,13 +62,11 @@ export function ScheduleForm({ schedule }: { schedule: TollSchedule }) {
 
 /** El correo donde llegan los códigos de ingreso de los portales que los piden. */
 export function MailboxForm({ status }: { status: TollSettingsStatus }) {
-  const [state, action, pending, , done] = useFormAction(configureTolls, { keep: ["host", "port", "user"] })
+  const [state, action, pending, , done] = useFormAction(saveMailbox, { keep: ["host", "port", "user"] })
   const kept = keptValues(state)
   const { mailbox, canStoreSecrets } = status
   return (
     <form action={action} className="space-y-4">
-      <input type="hidden" name="kind" value="mailbox" />
-      {!canStoreSecrets && <SettingsKeyringCallout />}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Servidor IMAP" htmlFor="mailHost">
           <Input id="mailHost" name="host" required defaultValue={kept("host") ?? mailbox.host} autoComplete="off" />
@@ -84,6 +83,32 @@ export function MailboxForm({ status }: { status: TollSettingsStatus }) {
       </div>
       {!state.ok && state.message && <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{state.message}</p>}
       <SubmitButton label="Guardar buzón" variant="secondary" pending={pending} done={done} />
+    </form>
+  )
+}
+
+/** Dónde están los puntos de cobro y cuánto cuestan: con esto se estima por GPS. */
+export function CatalogUpload({ catalog, version }: { catalog: string; version: string }) {
+  const [state, action, pending, , done] = useFormAction(publishCatalog)
+  return (
+    <form action={action} className="space-y-4">
+      <input type="hidden" name="version" value={version} />
+      <details>
+        <summary className="min-h-11 cursor-pointer py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-0 sm:py-0">
+          Ver el catálogo vigente
+        </summary>
+        <p className="mt-2 text-sm text-[var(--color-text-muted)]">Orden de los importes por categoría: {categories.join(", ")}.</p>
+        <pre className="mt-2 max-h-80 overflow-auto rounded-[var(--radius-md)] bg-[var(--color-surface-2)] p-3 text-xs" tabIndex={0}>{catalog}</pre>
+      </details>
+      <Field
+        label="Catálogo nuevo"
+        htmlFor="catalog"
+        helper="Reemplaza el catálogo completo y recalcula los cruces disponibles. Verifica ubicaciones y vigencias antes de publicar."
+        error={!state.ok ? state.message : undefined}
+      >
+        <FileInput id="catalog" name="file" accept=".json" required />
+      </Field>
+      <SubmitButton label="Publicar catálogo" variant="secondary" pending={pending} done={done} doneLabel="Publicado" />
     </form>
   )
 }

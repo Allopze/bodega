@@ -78,13 +78,13 @@ describe("getAdminAreas", () => {
     expect(fleet?.href).toBe("/admin/flota-catalogos")
   })
 
-  it("reúne los 42 destinos en seis áreas y 29 entradas sin perder rutas", () => {
+  it("reúne los 43 destinos en seis áreas y 29 entradas sin perder rutas", () => {
     const areas = getAdminAreas(sessionWithPermissions(ALL_ADMIN_PERMISSIONS))
     expect(areas.map((area) => area.label)).toEqual([
       "Personas y accesos", "Reglas de negocio", "Catálogos y activos", "Comunicaciones",
       "Integraciones", "Sistema y seguridad",
     ])
-    expect(areas.flatMap((area) => area.items)).toHaveLength(42)
+    expect(areas.flatMap((area) => area.items)).toHaveLength(43)
     const compact = compactAdminAreas(areas)
     expect(compact.flatMap((area) => area.items)).toHaveLength(29)
     for (const item of areas.flatMap((area) => area.items)) {

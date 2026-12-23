@@ -63,6 +63,8 @@ export const adminModule = {
     "admin:workers_hr",
     // Talana: token y modo de la sincronización (credencial de la integración)
     "admin:talana_settings",
+    // Portales de peajes: claves de las concesionarias, buzón de códigos, consulta mensual y tarifas
+    "admin:toll_settings",
   ] as const,
 
   permissionMeta: {
@@ -103,6 +105,7 @@ export const adminModule = {
     "admin:storage":            { id: "p-adm-stor",  description: "Configurar almacenamiento de documentos SST" },
     "admin:workers_hr":         { id: "p-adm-wrkhr", description: "Ver la información laboral de Talana (contrato, ausencias) y el estado de su sincronización" },
     "admin:talana_settings":    { id: "p-adm-tlnset", description: "Configurar la integración con Talana (token y modo)" },
+    "admin:toll_settings":      { id: "p-adm-tollset", description: "Configurar los portales de peajes (claves, buzón de códigos, consulta mensual y tarifas)" },
   },
 
   // No aparece en el sidebar principal; el TopBar lo descubre dinámicamente
@@ -238,5 +241,6 @@ export const adminModule = {
      * trabajadores. Es infraestructura, como `admin:smtp` o `admin:storage`:
      * sólo administrador. Ver los resultados (`admin:workers_hr`) no basta. */
     { roleSlug: "administrador", permission: "admin:talana_settings" },
+    { roleSlug: "administrador", permission: "admin:toll_settings" },
   ],
 } as const satisfies ModuleManifest
