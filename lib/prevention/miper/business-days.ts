@@ -23,13 +23,18 @@
  *   invierno, que en Chile cae el 20 o el 21 de junio según el año. Ver
  *   `INDIGENOUS_PEOPLES_DAY`.
  * - Móviles por Pascua: Viernes Santo y Sábado Santo.
- * - Trasladables a lunes (Ley 19.973): 06-29, 10-12 y 10-31 — al lunes de esa
- *   semana si caen martes, miércoles o jueves; al lunes siguiente si caen
- *   viernes. Si caen sábado o domingo no se mueven: ya son fin de semana.
+ * - Trasladables a lunes (Ley 19.668): 06-29 y 10-12 — al lunes de esa semana si
+ *   caen martes, miércoles o jueves; al lunes siguiente si caen viernes. Si caen
+ *   sábado o domingo no se mueven: ya son fin de semana.
+ * - Iglesias Evangélicas (Ley 20.299): 10-31 — al viernes anterior si cae martes
+ *   y al viernes de esa semana si cae miércoles. Los demás días no se mueve.
+ * - Puentes de Fiestas Patrias: el lunes 17 si el 18 cae martes, el viernes 20 si
+ *   cae miércoles (Ley 20.215) y el viernes 17 si cae sábado (Ley 20.983).
+ * - Lunes 2 de enero, si el 1 cae domingo (Ley 20.983).
  *
- * Cuando se publique el calendario oficial de un año, revisar esta lista: un
- * día de más o de menos sólo adelanta o atrasa un recordatorio, nunca mueve un
- * dato.
+ * Quedan fuera los feriados que una ley dicte para un año en particular y los de
+ * una sola región o comuna. Además de los plazos de la MIPER, con esta lista se
+ * eligen las tarifas de peaje de día festivo (`lib/fleet/tolls/engine.ts`).
  */
 import { addDaysToPlainDate } from "@/lib/utils"
 import { isCivilDate } from "@/lib/validation/dates"
@@ -80,8 +85,8 @@ export const INDIGENOUS_PEOPLES_DAY: Readonly<Record<number, string>> = {
   2028: "06-20", 2029: "06-20", 2030: "06-21", 2031: "06-21", 2032: "06-20",
 }
 
-/** Feriados que la ley traslada al lunes más cercano (Ley 19.973). */
-const MOVABLE_TO_MONDAY: readonly string[] = ["06-29", "10-12", "10-31"]
+/** Feriados que la ley traslada al lunes más cercano (Ley 19.668). */
+const MOVABLE_TO_MONDAY: readonly string[] = ["06-29", "10-12"]
 
 function pad(value: number): string {
   return String(value).padStart(2, "0")
@@ -144,6 +149,13 @@ export function chileHolidays(year: number): readonly string[] {
     else if (weekday === 5) holidays.add(addDaysToPlainDate(mondayOfWeek(date), 7))
     else holidays.add(date)
   }
+
+  const reformation = `${year}-10-31`
+  holidays.add(addDaysToPlainDate(reformation, { 2: -4, 3: 2 }[weekdayOf(reformation)] ?? 0))
+
+  const bridge = { 2: "09-17", 3: "09-20", 6: "09-17" }[weekdayOf(`${year}-09-18`)]
+  if (bridge) holidays.add(`${year}-${bridge}`)
+  if (weekdayOf(`${year}-01-01`) === 0) holidays.add(`${year}-01-02`)
 
   const list = [...holidays].sort()
   holidayCache.set(year, list)
