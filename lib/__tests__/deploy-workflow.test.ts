@@ -683,6 +683,19 @@ exit $?
     expect(cronService).not.toMatch(/PDTP_EVIDENCE_GC_DELETE=\S*\s+node/)
   })
 
+  // 2026-12-22: el job de peajes llegó con cuatro campos («4-59/15 * * *») y el
+  // comando ocupaba el lugar del día de la semana. busybox descarta la línea al
+  // cargar el crontab, así que el job no corre nunca y el arranque no falla.
+  it("cada línea del crontab lleva los cinco campos de horario antes del comando", () => {
+    const compose = readFileSync(path.join(repoRoot, "docker-compose.yml"), "utf8")
+    const crontab = /\/etc\/crontabs\/root <<EOF\n([\s\S]*?)\n\s*EOF\n/.exec(cronServiceFromCompose(compose))?.[1] ?? ""
+    const lines = crontab.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"))
+    expect(lines.length).toBeGreaterThan(20)
+    const field = String.raw`(?:\*|\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)(?:\/\d+)?`
+    const valid = new RegExp(`^(?:${field} ){5}CRON_SECRET=`)
+    expect(lines.filter((line) => !valid.test(line))).toEqual([])
+  })
+
   // 2026-10-29: el cron de Copec respondía 401 en producción
   // desde que existía. Su ruta exige un origen de `CRON_ALLOWED_SOURCES`, y el
   // scheduler interno llama a `http://app:3000` sin cabeceras de proxy, así que

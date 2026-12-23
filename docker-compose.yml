@@ -508,8 +508,9 @@ services:
         # Wialon — mismo intervalo, desfasado 2 minutos de OnWay para no competir
         # por la ventana de I/O ni por el lock del proveedor.
         2-59/5 * * * * CRON_SECRET="$$CRON_SECRET" FLEET_GPS_CRON_INTERNAL_SECRET="$$FLEET_GPS_CRON_INTERNAL_SECRET" node /app/scripts/cron-runner.mjs fleet-wialon-sync >/proc/1/fd/1 2>&1
+        # Peajes — cada 15 minutos, desfasado de los dos proveedores GPS que lee.
+        4-59/15 * * * * CRON_SECRET="$$CRON_SECRET" FLEET_GPS_CRON_INTERNAL_SECRET="$$FLEET_GPS_CRON_INTERNAL_SECRET" node /app/scripts/cron-runner.mjs fleet-tolls >/proc/1/fd/1 2>&1
         # GPS OnWay — retención diaria de puntos y coordenadas detalladas.
-        4-59/15 * * * CRON_SECRET="$$CRON_SECRET" FLEET_GPS_CRON_INTERNAL_SECRET="$$FLEET_GPS_CRON_INTERNAL_SECRET" node /app/scripts/cron-runner.mjs fleet-tolls >/proc/1/fd/1 2>&1
         20 4 * * * CRON_SECRET="$$CRON_SECRET" FLEET_GPS_CRON_INTERNAL_SECRET="$$FLEET_GPS_CRON_INTERNAL_SECRET" node /app/scripts/cron-runner.mjs fleet-onway-retention >/proc/1/fd/1 2>&1
         # Flota — informe diario a las 07:00 America/Santiago, después del sync
         # VisionLink de las 06:00 y de los crons GPS, con el día ya consolidado.
