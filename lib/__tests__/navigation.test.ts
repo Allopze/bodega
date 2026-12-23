@@ -334,7 +334,7 @@ describe("sidebar navigation", () => {
       ["Peajes", "Panel de peajes"],
       ["Peajes", "Conciliación"],
       ["Peajes", "Portales"],
-      ["Peajes", "Configuración"],
+      ["Peajes", "Perfiles"],
     ])
   })
 

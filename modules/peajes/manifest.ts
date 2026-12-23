@@ -18,7 +18,7 @@ export const peajesModule = {
 
   permissionMeta: {
     "peajes:view":   { id: "p-flot-view-tolls", description: "Ver lo que cobran los peajes por faena, vehículo y concesionaria" },
-    "peajes:manage": { id: "p-flot-manage-tolls", description: "Consultar los portales de las concesionarias y administrar accesos, tarifas y perfiles de peajes" },
+    "peajes:manage": { id: "p-flot-manage-tolls", description: "Consultar los portales de las concesionarias, cargar cobros y registrar los perfiles de los vehículos" },
     "peajes:export": { id: "p-peaj-export", description: "Exportar a Excel los peajes" },
   },
 
@@ -49,9 +49,10 @@ export const peajesModule = {
           group: "Peajes",
         },
         {
-          label: "Configuración",
-          href: "/peajes/configuracion",
-          iconName: "GearSix",
+          // Claves, buzón, consulta mensual y tarifas se configuran en Administración (`admin:toll_settings`).
+          label: "Perfiles",
+          href: "/peajes/perfiles",
+          iconName: "Car",
           permissions: ["peajes:manage"],
           group: "Peajes",
         },

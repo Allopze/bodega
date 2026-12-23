@@ -70,8 +70,8 @@ const OWN_SEARCH_PATTERNS = [
   // Equipos y Pautas de Mantención buscan en la página con `?q=` (crítica de UI 2026-12-01). Sólo las listas:
   // `/mantencion/equipos/incorporar` conserva el buscador de la cabecera.
   /^\/mantencion\/(equipos|pautas)$/,
-  // Peajes: Portales y Configuración son estados y formularios. El Panel y la Conciliación sí tienen su tabla.
-  /^\/peajes\/(portales|configuracion)$/,
+  // Peajes: Portales son estados y botones. Las otras tres pantallas sí tienen su tabla.
+  /^\/peajes\/portales$/,
   // La ayuda de Mantención son guías, no una lista: no hay nada que filtrar.
   /^\/mantencion\/ayuda$/,
   /^\/prevencion\/miper\/(?!factores(?:\/|$)|controles(?:\/|$))[^/]+$/,
@@ -105,7 +105,7 @@ const OWN_SEARCH_PATTERNS = [
   /^\/admin\/faenas\/[^/]+$/,
   // Administración: las pantallas de ajustes son formularios; sus tablas chicas
   // (tramos de Compras, vigencias de Impuestos) se leen enteras (revisión de admin 2026-12-19).
-  /^\/admin\/(parametros|parametros-operativos|configuracion|lector-letra)(\/|$)/,
+  /^\/admin\/(parametros|parametros-operativos|configuracion|lector-letra|peajes)(\/|$)/,
   // Flota: la lista de vehículos busca en el servidor con su propio buscador
   // rotulado y la ficha no tiene lista. Conductores, Monitoreo GPS y Traslados
   // filtran en cliente con el input de la shell: estaban bajo el prefijo

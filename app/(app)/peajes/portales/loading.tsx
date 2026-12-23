@@ -5,7 +5,7 @@ export default function Loading() {
   return (
     <>
       <PageHeader
-        title="Portales de peajes"
+        title="Consultas a los portales"
         breadcrumb={<Breadcrumbs items={[{ label: "Control operacional", href: "/control-operacional" }, { label: "Peajes", href: "/peajes" }, { label: "Portales" }]} />}
       />
       <SkeletonPage rows={8} />

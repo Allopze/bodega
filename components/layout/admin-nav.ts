@@ -98,6 +98,7 @@ export const ADMIN_AREAS: AreaNode[] = [
     items: [
       { label: "Sincronización DTE", href: "/admin/dte", iconName: "Receipt", permissions: ["admin:dte_sync"], group: "Integraciones externas" },
       { label: "Sincronización Talana", href: "/admin/talana", iconName: "ArrowsClockwise", permissions: ["admin:workers_hr"], group: "Integraciones externas" },
+      { label: "Portales de peajes", href: "/admin/peajes", iconName: "RoadHorizon", permissions: ["admin:toll_settings"], group: "Integraciones externas" },
       { label: "Lector de letra", href: "/admin/lector-letra", iconName: "ClipboardText", permissions: ["admin:config"], group: "Integraciones externas" },
       { label: "Almacenamiento de documentos", href: "/admin/almacenamiento", iconName: "HardDrives", permissions: ["admin:storage"], group: "Almacenamiento y respaldos" },
       { label: "Respaldos", href: "/admin/backups", iconName: "HardDrives", permissions: ["admin:backups"], group: "Almacenamiento y respaldos" },

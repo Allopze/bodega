@@ -74,10 +74,10 @@ describe("TopBar", () => {
 
   // Revisión de admin 2026-12-19: las pantallas de ajustes no tienen lista que filtrar.
   it("oculta el filtro en los ajustes de administración y lo deja en sus listas", () => {
-    for (const ruta of ["/admin/parametros", "/admin/parametros/compras", "/admin/parametros-operativos", "/admin/configuracion", "/admin/lector-letra"]) {
+    for (const ruta of ["/admin/parametros", "/admin/parametros/compras", "/admin/parametros-operativos", "/admin/configuracion", "/admin/lector-letra", "/admin/peajes"]) {
       expect(hidesShellSearch(ruta), ruta).toBe(true)
     }
-    for (const ruta of ["/admin/usuarios", "/admin/modulos", "/admin/parametrosx"]) {
+    for (const ruta of ["/admin/usuarios", "/admin/modulos", "/admin/parametrosx", "/peajes/perfiles"]) {
       expect(hidesShellSearch(ruta), ruta).toBe(false)
     }
   })

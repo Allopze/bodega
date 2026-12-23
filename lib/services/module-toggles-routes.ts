@@ -287,7 +287,7 @@ export const PERMISSION_TARGET_OVERRIDES: Array<{ test: (permission: string) => 
   // catálogo cerraría también el pedido y la aprobación de repuestos, que viven en Solicitudes.
   // Sólo `repuestos:catalog` pertenece al submódulo; el resto sigue gobernado por el módulo.
   { test: (permission) => permission.startsWith("repuestos:") && permission !== "repuestos:catalog", href: "/solicitudes" },
-  // Peajes: `peajes:manage` sólo aparece en el menú en «Configuración», pero también consulta los portales desde
+  // Peajes: `peajes:manage` sólo aparece en el menú en «Perfiles», pero también consulta los portales desde
   // «Portales». Apunta a la API del módulo, que no tiene submódulo: apagar una pantalla no corta la otra.
   { test: (permission) => permission === "peajes:manage", href: "/api/peajes" },
   // Crear, asignar, ejecutar, recibir y dar conformidad no están en el menú;

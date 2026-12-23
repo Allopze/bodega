@@ -6,10 +6,12 @@ Peajes es un grupo propio de Control operacional, con cuatro pantallas:
 |---|---|---|
 | Panel | `/peajes` | Lo que costó el mes por faena, vehículo, plaza y día. Sale sólo de los cobros recibidos. |
 | Conciliación | `/peajes/conciliacion` | La estimación por GPS frente a los cobros. La diferencia es cobro menos estimación y sólo suma pares con ambos montos. |
-| Portales | `/peajes/portales` | Accesos, cola, meses recibidos e historial. Desde aquí se piden y se detienen las consultas. |
-| Configuración | `/peajes/configuracion` | Consulta mensual, buzón de códigos, perfiles, catálogo de puntos y cobros anteriores. |
+| Portales | `/peajes/portales` | Estado de cada concesionaria, cola, meses recibidos e historial. Desde aquí se piden y se detienen las consultas, y se cargan cobros anteriores. |
+| Perfiles | `/peajes/perfiles` | Categoría y forma de pago con que se estima cada vehículo. |
 
-Una celda vacía indica falta de datos. El período corresponde al día del tránsito en Chile. Los enlaces antiguos a `/flota/peajes` redirigen.
+La configuración está en **Administración › Portales de peajes** (`/admin/peajes`): claves de las concesionarias, buzón de códigos, consulta mensual, y puntos de cobro y tarifas.
+
+Una celda vacía indica falta de datos. El período corresponde al día del tránsito en Chile. Los enlaces antiguos a `/flota/peajes` y `/peajes/configuracion` redirigen.
 
 ## Permisos
 
@@ -17,16 +19,17 @@ Una celda vacía indica falta de datos. El período corresponde al día del trá
 |---|---|
 | `peajes:view` | Ver Panel, Conciliación y los meses recibidos, dentro de las faenas de la persona |
 | `peajes:export` | Descargar el Excel del Panel y de la Conciliación |
-| `peajes:manage` | Accesos, consultas, detalle con captura y Configuración. Exige además acceso a todas las faenas |
+| `peajes:manage` | Pedir y detener consultas, poner una concesionaria en pausa, ver el detalle con captura, cargar cobros y registrar perfiles. Exige además acceso a todas las faenas |
+| `admin:toll_settings` | Administración › Portales de peajes. Quien sólo tiene `peajes:manage` puede probar el ingreso, pero no cambiar una clave |
 
-Al inicio los tiene sólo el rol administrador. Los dos primeros se pueden delegar desde Roles.
+Al inicio los tiene sólo el rol administrador. Los tres primeros se pueden delegar desde Roles; el último sólo lo concede un administrador.
 
 ## Activación
 
 1. Aplicar las migraciones hasta `0439_fleet_toll_portals` y `db:sync-rbac`. Los permisos `flota:view_tolls` y `flota:manage_tolls` cambian de nombre a `peajes:view` y `peajes:manage` sin perder a quién se asignaron. Si Peajes estaba apagado dentro de Flota, el módulo nuevo parte apagado.
-2. En **Portales**, guardar el usuario y la clave de cada concesionaria. Quedan cifrados con el llavero de la aplicación (`DTE_SETTINGS_KEYRING`) y no se vuelven a mostrar. **Probar el ingreso** entra al portal sin leer ningún mes.
-3. En **Configuración**, guardar el buzón IMAP que recibe los códigos de Puente Industrial y encender la consulta mensual con su día y hora.
-4. En **Configuración**, registrar la categoría, modalidad y fecha inicial de cada vehículo. Una modificación con la misma fecha sustituye la clasificación anterior desde ese día y conserva el registro previo. Un equipo sin perfil genera pasadas sin costo estimado. Evitar inferir los ejes a partir de la marca. **Según los cobros recibidos** propone los equipos sin perfil que las concesionarias cobraron al menos cinco veces y en la misma categoría en 9 de cada 10 cobros de los últimos 12 meses. Se registran juntos, con TAG y desde el primer cobro. Los demás se listan para definirlos a mano.
+2. En **Administración › Portales de peajes**, guardar el usuario y la clave de cada concesionaria. Quedan cifrados con el llavero de la aplicación (`DTE_SETTINGS_KEYRING`) y no se vuelven a mostrar. **Probar el ingreso** entra al portal sin leer ningún mes.
+3. Ahí mismo, guardar el buzón IMAP que recibe los códigos de Puente Industrial y encender la consulta mensual con su día y hora.
+4. En **Peajes › Perfiles**, registrar la categoría, modalidad y fecha inicial de cada vehículo. Una modificación con la misma fecha sustituye la clasificación anterior desde ese día y conserva el registro previo. Un equipo sin perfil genera pasadas sin costo estimado. Evitar inferir los ejes a partir de la marca. **Según los cobros recibidos** propone los equipos sin perfil que las concesionarias cobraron al menos cinco veces y en la misma categoría en 9 de cada 10 cobros de los últimos 12 meses. Se registran juntos, con TAG y desde el primer cobro. Los demás se listan para definirlos a mano.
 5. Comprobar la tarea `fleet-tolls` del cron y su última ejecución. Procesa el historial disponible de hasta 30 días la primera vez y al publicar un catálogo. Después revisa dos horas cada 15 minutos y amplía a 72 horas durante la madrugada. La próxima corrida recupera interrupciones desde su última marca, dentro del período disponible. El historial detallado sigue la purga de GPS y el resumen de cruces se purga a los 24 meses durante la sincronización.
 6. Para desactivar el flujo, apagar el módulo Peajes. El interruptor corta también la sincronización, por lo que hay que mantener la purga de resúmenes si se deshabilita por períodos largos.
 
@@ -68,7 +71,7 @@ Para los CAPTCHA hacen falta `ffmpeg` y un Python con `services/peajes/requireme
 
 ### Meses leídos antes
 
-**Cobros anteriores**, en Configuración, recibe uno o varios JSON v2 preliminares que sumen hasta 20 MB. Repetir la carga no duplica cobros. Lo que entregue un portal siempre pesa más que estos archivos.
+**Cargar cobros anteriores**, en Portales, recibe uno o varios JSON v2 preliminares que sumen hasta 20 MB. Repetir la carga no duplica cobros. Lo que entregue un portal siempre pesa más que estos archivos.
 
 ## Qué cobros se usan
 
@@ -80,11 +83,11 @@ Survías (Talca–Chillán) se recibe y se imputa a faena, pero no se estima por
 
 ## Revisión de puntos y tarifas
 
-El catálogo de Configuración es JSON completo. Copiar la versión vigente, editarla y publicar manteniendo los identificadores y cuentas anteriores. Conservar los intervalos históricos. El informe vuelve a resolver precios y estadías al consultar, incluso después de correcciones. Las revisiones de catálogo y perfiles son registros separados con autor y fecha. Las correspondencias se derivan al consultar.
+El catálogo de Administración › Portales de peajes es JSON completo. Copiar la versión vigente, editarla y publicar manteniendo los identificadores y cuentas anteriores. Conservar los intervalos históricos. El informe vuelve a resolver precios y estadías al consultar, incluso después de correcciones. Las revisiones de catálogo y perfiles son registros separados con autor y fecha. Las correspondencias se derivan al consultar.
 
 - Los puntos geográficos provienen de [Infraestructura DGC](https://rest-sit.mop.gob.cl/arcgis/rest/services/CCOP/INFRA_DGC/MapServer/3) y de la [capa histórica de 2017](https://rest-sit.mop.gob.cl/arcgis/rest/services/CCOP/PuntosPeajes/MapServer/0). Se descartaron los precios de la capa antigua. Las ubicaciones de [Coihue](https://mapcarta.com/es/N12159040363) y [Renaico](https://mapcarta.com/es/N12152931945) se contrastaron con recorridos y tránsitos. Datos de [OpenStreetMap y colaboradores](https://www.openstreetmap.org/copyright) vía Mapcarta.
 - Las coordenadas usan grados decimales. `heading` es el rumbo de avance en grados desde el norte y `width` el ancho total transversal en metros. `direction` admite ambos sentidos con `*`, solo avance con `+` o solo regreso con `-`. `forward` y `reverse` deben coincidir con los nombres de sentido del portal. `aliases` contiene otros nombres de la plaza. La tolerancia normal es 300 segundos. Puentes Negros usa 420 segundos por el desfase observado.
 - `reviewed` nulo excluye el punto. Para habilitarlo, verificar carretera, coordenadas, calzada, sentido, posibles duplicados entre plaza y pórtico, condiciones de cobro, tarifa y fecha de revisión. Mantener pendientes los tramos de cobro combinado mientras no se implementen sus reglas específicas.
-- [Tarifarios del MOP](https://concesiones.mop.gob.cl/peajes-y-porticos/). Cada regla tiene origen, vigencia inclusiva, modalidad, sentido, días y franja en minutos desde medianoche con término exclusivo. Domingo es 0, sábado 6 y festivo 7. Dividir las franjas que pasan por medianoche. El orden de `amounts` figura en Configuración. Usar valores decimales en pesos, `null` para categorías sin respaldo y 0 solo para una exención explícita. Revisar los feriados y agregar el año a `calendarYears` antes de activar tarifas horarias de un nuevo año.
+- [Tarifarios del MOP](https://concesiones.mop.gob.cl/peajes-y-porticos/). Cada regla tiene origen, vigencia inclusiva, modalidad, sentido, días y franja en minutos desde medianoche con término exclusivo. Domingo es 0, sábado 6 y festivo 7. Dividir las franjas que pasan por medianoche. El orden de `amounts` figura junto al catálogo vigente. Usar valores decimales en pesos, `null` para categorías sin respaldo y 0 solo para una exención explícita. Revisar los feriados y agregar el año a `calendarYears` antes de activar tarifas horarias de un nuevo año.
 - El control semanal compara los diez documentos base de 2026 con el índice y sus huellas. Revisar manualmente cualquier alerta y renovar las referencias de seguimiento al cambiar de año. Una alerta no activa nuevos precios. Las fechas del catálogo inicial vencen el 31 de diciembre de 2026.
 - Repetir la validación con una muestra independiente de al menos 100 tránsitos comparables del piloto. Medir detección, precisión y error monetario por proveedor. Objetivos del plan de 95 %, 98 % y máximo 3 % respectivamente. No usar la muestra de ajuste como certificación.

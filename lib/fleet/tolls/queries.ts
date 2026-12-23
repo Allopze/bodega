@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { systemSettings, tollQueries, tollQueryShots } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { addDaysToPlainDate, chileHour, todayInChile } from "@/lib/utils"
+import type { ActionState } from "@/lib/validation/masters"
 import { reception } from "./lots"
 import { operators } from "./options"
 import { credentialDates, readTollAccess } from "./settings"
@@ -32,6 +33,13 @@ export async function enqueueQueries(items: { account: string; month: string | n
     .onConflictDoNothing()
     .returning({ id: tollQueries.id })
   return added.length
+}
+
+/** Pide entrar al portal y salir, sin leer cobros: dice si la clave guardada sirve. */
+export async function enqueueLogin(account: string, author: string): Promise<ActionState> {
+  if (!(await readTollAccess()).credentials.has(account)) return { ok: false, message: "Guarda primero el usuario y la clave." }
+  const added = await enqueueQueries([{ account, month: null }], author)
+  return added ? { ok: true, message: "Prueba de ingreso en cola." } : { ok: true, unchanged: true, message: "La prueba ya estaba en la cola." }
 }
 
 /** Cierra lo que quedó a medias y toma la consulta más antigua, si no hay otra en curso. */
@@ -211,7 +219,7 @@ export async function rangeMonths(
 }
 
 /**
- * Consulta automática del mes anterior: desde el día y la hora elegidos en Configuración, un intento
+ * Consulta automática del mes anterior: desde el día y la hora elegidos en Administración, un intento
  * diario por cuenta hasta cerrarla. Se detiene tras tres fallas seguidas hasta que alguien la pida a mano con
  * éxito o cambie la clave: insistir con un acceso rechazado puede bloquear la cuenta.
  */

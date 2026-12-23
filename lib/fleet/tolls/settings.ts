@@ -1,7 +1,7 @@
 /**
  * Accesos a los portales de las concesionarias, el buzón que recibe sus códigos y el interruptor de
- * la consulta automática. Se administran en Peajes › Portales y Peajes › Configuración, y se guardan cifrados con el
- * llavero de la aplicación; no hay respaldo en el `.env`.
+ * la consulta automática. Se administran en Administración › Portales de peajes (la pausa, en Peajes › Portales) y se
+ * guardan cifrados con el llavero de la aplicación; no hay respaldo en el `.env`.
  */
 import { inArray } from "drizzle-orm"
 import { z } from "zod"

@@ -16,11 +16,12 @@ import { addDaysToPlainDate, formatDateTime, todayInChile } from "@/lib/utils"
 import { AccountsTable } from "./accounts"
 import { ClearQueueButton, LiveRefresh, StopButton } from "./controls"
 import { HistoryTable, QuerySheet } from "./history"
+import { ImportButton } from "./import-dialog"
 import { isActive, operatorName, queryTarget } from "./query-label"
 import { ReceptionTable, YearLinks } from "./reception"
 import { RunButton, type RunOptions } from "./run-dialog"
 
-export const metadata = { title: "Portales de peajes" }
+export const metadata = { title: "Consultas a los portales" }
 
 const HISTORY = 40
 /** Meses que se ofrecen al pedir una consulta: los portales no guardan mucho más. */
@@ -34,11 +35,12 @@ export default async function TollPortalsPage({ searchParams }: { searchParams: 
   const thisYear = today.slice(0, 4)
   const year = typeof anio === "string" && /^20\d\d$/.test(anio) && anio <= thisYear ? anio : thisYear
   const manage = can(session, "peajes:manage") && isGlobalRole(session)
+  const canConfigure = can(session, "admin:toll_settings")
   const [cells, latest] = await Promise.all([reception(year, serviceWorksiteScope(session) === "all"), latestReception()])
   const received = latest.at ? `Últimos cobros recibidos el ${formatDateTime(latest.at)}.` : "Todavía no se reciben cobros."
   const header = (actions?: ReactNode) => (
     <PageHeader
-      title="Portales de peajes"
+      title="Consultas a los portales"
       breadcrumb={
         <Breadcrumbs
           items={[
@@ -115,13 +117,13 @@ export default async function TollPortalsPage({ searchParams }: { searchParams: 
               action={waiting > 0 && <ClearQueueButton />} />
             <Fact label="Consulta mensual" value={settings.auto ? `Desde el día ${settings.day}, a las ${settings.hour}:00` : "Apagada"}
               detail={settings.auto ? "Pide el mes anterior y reintenta a diario hasta completarlo." : "Los meses se piden a mano."}
-              action={<Link href="/peajes/configuracion" className="text-sm font-medium text-[var(--color-primary)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">{settings.auto ? "Cambiar" : "Programar"}</Link>} />
+              action={canConfigure && <Link href="/admin/peajes#consulta-mensual" className="text-sm font-medium text-[var(--color-primary)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">{settings.auto ? "Cambiar" : "Programar"}</Link>} />
           </dl>
         </div>
         <Section title="Concesionarias">
-          <AccountsTable rows={accounts} run={run} canStoreSecrets={settings.canStoreSecrets} />
+          <AccountsTable rows={accounts} run={run} canConfigure={canConfigure} />
         </Section>
-        <Section title="Meses recibidos" detail={received} aside={<YearLinks year={year} current={thisYear} />}>
+        <Section title="Meses recibidos" detail={received} aside={<div className="flex flex-wrap items-center gap-x-4 gap-y-2"><ImportButton /><YearLinks year={year} current={thisYear} /></div>}>
           <ReceptionTable year={year} today={today} cells={cells} queries={queries} access={settings.accounts} />
         </Section>
         <Section title="Historial de consultas" detail={history.length === HISTORY ? `Las ${HISTORY} más recientes.` : undefined}>

@@ -209,13 +209,13 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
     ],
   },
   {
-    // Salió de Flota el 2026-12-23. Las cuatro son pantallas de primer nivel: su «Configuración» no agrupa nada.
+    // Salió de Flota el 2026-12-23. Sus claves y tarifas se configuran en Administración › Portales de peajes.
     grupo: "Peajes",
     destinos: [
       { href: "/peajes", nombre: "Panel de peajes" },
       { href: "/peajes/conciliacion", nombre: "Conciliación" },
       { href: "/peajes/portales", nombre: "Portales" },
-      { href: "/peajes/configuracion", nombre: "Configuración" },
+      { href: "/peajes/perfiles", nombre: "Perfiles" },
     ],
   },
 ]

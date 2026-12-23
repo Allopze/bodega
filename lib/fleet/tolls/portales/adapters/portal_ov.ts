@@ -404,7 +404,7 @@ export class AdapterPortalOv implements AdapterConcesionaria {
             codigo
               ? `${this.nombre} no aceptó el código que envió por correo.`
               : `${this.nombre} envió un código por correo y no se pudo leer. ` +
-                `Revisa el buzón de códigos en Peajes › Configuración.`,
+                `Revisa el buzón de códigos en Administración › Portales de peajes.`,
           )
         }
       }
