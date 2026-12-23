@@ -103,7 +103,7 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
       status: "recepcionada", allowedTransitions: ["conform"],
       closureBlockers: [
         { text: "Falta el diagnóstico de la falla.", owner: "el mecánico Javier Roa" },
-        { text: "Tiene 1 línea de nota de pedido sin recibir: NP-2026-0003 «Filtro», sin resolver.", owner: "la jefatura de mantención" },
+        { text: "Tiene 1 línea de nota de pedido sin recibir: NP-2026-0003 «Filtro», sin resolver.", owner: "el administrador de contrato" },
       ],
     })} />)
     fireEvent.click(screen.getByRole("button", { name: "Dar conformidad" }))
@@ -111,7 +111,7 @@ describe("OtActions: diálogos y envío con expectedVersion", () => {
     const alert = dialog.getByRole("alert")
     expect(alert.textContent).toContain("Todavía no se puede cerrar esta orden")
     expect(alert.textContent).toContain("Falta el diagnóstico de la falla. Lo resuelve el mecánico Javier Roa.")
-    expect(alert.textContent).toContain("NP-2026-0003 «Filtro», sin resolver. Lo resuelve la jefatura de mantención.")
+    expect(alert.textContent).toContain("NP-2026-0003 «Filtro», sin resolver. Lo resuelve el administrador de contrato.")
     const submit = dialog.getByRole("button", { name: "Dar conformidad" }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
     fireEvent.click(submit)

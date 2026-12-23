@@ -1041,13 +1041,13 @@ describe("avisos del ciclo del registro (MEC-AV-1, AR-10)", () => {
     const supervisor = await viewerOf(IDS.supBio)
     const outcome = await requestVoidRecord({ recordId: REQ, reason: "Es un duplicado del registro MC-BIO-0102", viewer: supervisor })
     expect(outcome).toMatchObject({ ok: true, message: "Pedido de anulación enviado (MC-BIO-0103).", notify: [{ event: "void_requested", actorUserId: IDS.supBio }] })
-    await vi.waitFor(async () => expect(await recipientsOf("mant_record_void_requested")).toContain(IDS.jefe))
+    await vi.waitFor(async () => expect(await recipientsOf("mant_record_void_requested")).toEqual([IDS.adminBio]))
     const recipients = await recipientsOf("mant_record_void_requested")
-    // Le llega a quien anula (jefatura), no a quien pide ni a los mecánicos.
+    // Le llega a quien anula en la faena (su administrador de contrato), no a quien pide ni a los mecánicos.
     expect(recipients).not.toContain(IDS.supBio)
     expect(recipients).not.toContain(IDS.mecBio)
     expect(recipients).not.toContain(IDS.mecBio2)
-    const [notice] = (await noticesOf("mant_record_void_requested")).filter((item) => item.userId === IDS.jefe)
+    const [notice] = (await noticesOf("mant_record_void_requested")).filter((item) => item.userId === IDS.adminBio)
     expect(notice).toMatchObject({ title: "Piden anular el registro MC-BIO-0103", entityHref: `/mantencion/registros/${REQ}`, dedupeKey: `mant-record:void-requested:${REQ}:${IDS.supBio}` })
     expect(notice!.body).toContain("Francisco Amestica pide anularlo")
     expect(notice!.body).toContain("Motivo: Es un duplicado del registro MC-BIO-0102")

@@ -143,7 +143,7 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
               )}
               {showWithoutReadings && (
                 <li>
-                  {plural(withoutReadings, "equipo sin lecturas", "equipos sin lecturas")}. {canManage ? "Falta su lectura inicial: cárgala en su ficha o espera la primera firma." : "Falta la lectura inicial. La carga la jefatura de mantención."}{" "}
+                  {plural(withoutReadings, "equipo sin lecturas", "equipos sin lecturas")}. {canManage ? "Falta su lectura inicial: cárgala en su ficha o espera la primera firma." : "Falta la lectura inicial. La carga el administrador de contrato."}{" "}
                   <Link href="/mantencion/equipos?estado=sin_lecturas" className={CALLOUT_LINK}>Ver equipos sin lecturas</Link>
                 </li>
               )}
@@ -173,7 +173,7 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
 
 /**
  * Lo que necesita la acción de OT de la fila: el formulario de nueva OT (mismas reglas que la lista de órdenes y la
- * ficha: la jefatura asigna a cualquier mecánico; el administrador de contrato, a los de la faena del equipo) y la OT
+ * ficha: quien gestiona asigna a cualquier mecánico y, si no es global, parte con el de la faena del equipo) y la OT
  * abierta de cada equipo, para mostrar «Ver OT-XXX» en vez de duplicarla. `createWorkOrder` vuelve a validar permiso
  * y alcance; ocultar el botón no autoriza nada. Sin filas vencidas o próximas no se consulta nada.
  */
@@ -188,7 +188,7 @@ async function loadOrderActions(
     // Los equipos a los que se les puede pedir una OT (activos, del alcance): una fila fuera de esta lista no la ofrece.
     listWorkOrderEquipmentOptions(viewer),
     canManageOrders ? listAssignableMechanics() : Promise.resolve(null),
-    canManageOrders ? Promise.resolve(null) : listWorksiteMechanics(viewer),
+    canManageOrders && viewer.isGlobal ? Promise.resolve(null) : listWorksiteMechanics(viewer),
     listExecutionWorksiteOptions(),
     getOperationalSettings(),
     loadOpenWorkOrdersByVehicle(viewer, actionable),

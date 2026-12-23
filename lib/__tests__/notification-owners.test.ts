@@ -33,10 +33,11 @@ describe("resolveWorksiteOwners", () => {
     expect(await resolveWorksiteOwners("capa_close", "A", { mode: "nominal", nominalUserIds: ["x", null] })).toEqual(["x"])
     expect(await resolveWorksiteOwners("capa_close", "A", { mode: "nominal", nominalUserIds: [null] })).toEqual(["loc"])
   })
-  it("las notas de pedido van global primero", async () => {
+  it("las notas de pedido van a quien administra la faena; sin nadie ahí, al global", async () => {
     holders.splice(0, holders.length, h("loc", { worksiteIds: ["A"] }), h("glob", { isGlobal: true }))
-    expect(NOTICE_OWNER_RULES.np_manage.direction).toBe("global_first")
-    expect(await resolveWorksiteOwners("np_manage", "A")).toEqual(["glob"])
+    expect(NOTICE_OWNER_RULES.np_manage.direction).toBe("local_first")
+    expect(await resolveWorksiteOwners("np_manage", "A")).toEqual(["loc"])
+    expect(await resolveWorksiteOwners("np_manage", "B")).toEqual(["glob"])
   })
 
   // F90: declaraciones, entrevista y DIAT se abren tras el velo de datos reservados: el aviso es de quien tiene el permiso de

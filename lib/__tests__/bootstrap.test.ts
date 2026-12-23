@@ -286,6 +286,54 @@ describe("auth bootstrap service", () => {
     expect(grants.some((grant) => grant.roleId === "rol-mecanico" && grant.permissionId === "p-mant-records-review")).toBe(false)
   })
 
+  // PEND-002 en producción (decisión del 2026-12-22): el manifiesto lo daba desde septiembre, pero sin alta puntual no llegó.
+  it("los seis roles que ejecutan el PDTP abren «Mis pendientes» en una BD ya poblada, y quitarlo después se respeta", async () => {
+    const roleIds = ["rol-admin-contrato", "rol-jt", "rol-sup-terreno", "rol-cphs", "rol-gerente-legal", "rol-subgerente-ops"]
+    const keyOf = (roleId: string) => `2026-12-22-${roleId}-p-ops-view-work`
+    const holders = async () => (await inMemoryDb.select().from(schema.rolePermissions).where(eq(schema.rolePermissions.permissionId, "p-ops-view-work"))).map((row) => row.roleId)
+    const revoke = (ids: string[]) => inMemoryDb.delete(schema.rolePermissions)
+      .where(and(eq(schema.rolePermissions.permissionId, "p-ops-view-work"), inArray(schema.rolePermissions.roleId, ids)))
+    for (const roleId of roleIds) {
+      expect(GRANT_ADDITIONS).toContainEqual({ key: keyOf(roleId), roleId, permissionId: "p-ops-view-work" })
+      expect(SYSTEM_ROLE_PERMISSIONS).toContainEqual(expect.objectContaining({ roleId, permissionId: "p-ops-view-work" }))
+    }
+
+    // Producción antes del deploy: el permiso y los roles existen, sin el grant ni la marca.
+    await ensureSystemRbac()
+    await revoke(roleIds)
+    await inMemoryDb.delete(schema.systemSettings).where(inArray(schema.systemSettings.key, roleIds.map((roleId) => `rbac:grant-addition:${keyOf(roleId)}`)))
+    await ensureSystemRbac()
+    expect(await holders()).toEqual(expect.arrayContaining(roleIds))
+
+    // Corre una sola vez: lo que un administrador quite en /admin/roles no vuelve con el siguiente deploy.
+    await revoke(["rol-cphs"])
+    await ensureSystemRbac()
+    expect(await holders()).not.toContain("rol-cphs")
+  })
+
+  // Decisión del 2026-12-22: sin jefe de mantención, cada administrador de contrato hace ese trabajo en sus faenas.
+  it("el administrador de contrato recibe la jefatura de mantención en una BD ya poblada, sin nada que abra todas las faenas", async () => {
+    const roleId = "rol-admin-contrato"
+    const granted = [
+      "p-mant-app-use", "p-mant-records-own", "p-mant-records-observe", "p-mant-records-review", "p-mant-records-void",
+      "p-mant-equipment-manage", "p-mant-devices-manage", "p-mant-ot-manage", "p-mant-ot-execute", "p-mant-np-create", "p-mant-np-reopen",
+    ]
+    const held = async () => (await inMemoryDb.select().from(schema.rolePermissions).where(eq(schema.rolePermissions.roleId, roleId))).map((row) => row.permissionId)
+    for (const permissionId of granted) {
+      expect(GRANT_ADDITIONS).toContainEqual({ key: `2026-12-22-${roleId}-${permissionId}`, roleId, permissionId })
+      expect(SYSTEM_ROLE_PERMISSIONS).toContainEqual(expect.objectContaining({ roleId, permissionId }))
+    }
+
+    await ensureSystemRbac()
+    await inMemoryDb.delete(schema.rolePermissions).where(and(eq(schema.rolePermissions.roleId, roleId), inArray(schema.rolePermissions.permissionId, granted)))
+    await inMemoryDb.delete(schema.systemSettings).where(inArray(schema.systemSettings.key, granted.map((id) => `rbac:grant-addition:2026-12-22-${roleId}-${id}`)))
+    await ensureSystemRbac()
+    const after = await held()
+    expect(after).toEqual(expect.arrayContaining(granted))
+    // Los `view_all` abren todas las faenas, las pautas son comunes a todas y aprobar notas es de otro rol (ADR 0001 D38).
+    for (const forbidden of ["p-mant-records-all", "p-mant-ot-view-all", "p-mant-schedules-manage", "p-mant-np-approve"]) expect(after).not.toContain(forbidden)
+  })
+
   // Oleada 1 de fricciones (2026-12-13): los tres roles ya existen en producción, así que el manifiesto no basta.
   it("jefe de terreno, supervisor de terreno, aprobador de NP, jefa de Prevención y Legal reciben sus grants de las Oleadas 1 y 2 en una BD ya poblada", async () => {
     const additions = [

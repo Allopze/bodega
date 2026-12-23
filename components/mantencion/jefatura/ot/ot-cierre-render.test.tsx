@@ -68,7 +68,7 @@ describe("ficha de la OT: pauta, desviación y cierre", () => {
       pendingNotes: [{ code: "NP-2026-0003", description: "Filtro hidráulico", resolution: "pendiente" }, { code: "NP-2026-0004", description: "Sello", resolution: "en_compra" }],
     })} />)
     expect(screen.getByText("Para cerrar").nextElementSibling?.textContent).toBe(
-      "Tiene 2 líneas de notas de pedido sin recibir: NP-2026-0003 «Filtro hidráulico», sin resolver; NP-2026-0004 «Sello», en compra. Lo resuelve la jefatura de mantención.",
+      "Tiene 2 líneas de notas de pedido sin recibir: NP-2026-0003 «Filtro hidráulico», sin resolver; NP-2026-0004 «Sello», en compra. Lo resuelve el administrador de contrato.",
     )
   })
 
@@ -77,7 +77,7 @@ describe("ficha de la OT: pauta, desviación y cierre", () => {
       actionType: "correctiva", effectiveActionType: "correctiva", status: "recepcionada", closureBlockers: [],
       pendingNotes: [], pendingNotesCount: 2,
     })} />)
-    expect(screen.getByText("Para cerrar").nextElementSibling?.textContent).toBe("Tiene 2 líneas de notas de pedido sin recibir. Lo resuelve la jefatura de mantención.")
+    expect(screen.getByText("Para cerrar").nextElementSibling?.textContent).toBe("Tiene 2 líneas de notas de pedido sin recibir. Lo resuelve el administrador de contrato.")
   })
 
   it("sin nada que falte, la ficha no muestra la fila «Para cerrar»", () => {

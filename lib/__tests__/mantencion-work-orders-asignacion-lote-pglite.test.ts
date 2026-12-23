@@ -131,7 +131,7 @@ describe("asignar en lote", () => {
 
   it("permiso: sin `mant:ot:manage` el servicio no asigna ninguna, aunque la acción se saltara", async () => {
     const id = await pending(IDS.truckBio)
-    const result = ok(await transitions.assignWorkOrders(await actorOf(IDS.adminBio), {
+    const result = ok(await transitions.assignWorkOrders(await actorOf(IDS.supBio), {
       assignedToUserId: IDS.mecBio,
       workOrders: [{ workOrderId: id, expectedVersion: 1 }],
     }))

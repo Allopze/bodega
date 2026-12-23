@@ -102,7 +102,44 @@ describe("«Nueva orden»", () => {
     expect(screen.getByRole("option", { name: "Sin Dato" })).toBeTruthy()
   })
 
-  it("el administrador de contrato ve a quién queda asignada: el mecánico de la faena del equipo, a elegir si hay varios", async () => {
+  it("quien gestiona sólo sus faenas parte con el mecánico de la faena del equipo ya elegido, y puede cambiarlo", async () => {
+    createWorkOrderAction.mockResolvedValue({ ok: false, message: "x" })
+    const mechanics = [
+      { id: "m-1", name: "Javier Roa", worksiteNames: ["Biodiversa"] }, { id: "m-2", name: "Deivis González", worksiteNames: ["Biodiversa"] },
+      { id: "m-3", name: "Pedro Fuentes", worksiteNames: ["Santa Fe"] },
+    ]
+    const worksiteMechanics = [
+      { id: "m-1", name: "Javier Roa", worksiteId: "ws-1" }, { id: "m-2", name: "Deivis González", worksiteId: "ws-1" },
+      { id: "m-3", name: "Pedro Fuentes", worksiteId: "ws-2" },
+    ]
+    render(<NewWorkOrderCta {...BASE} mechanics={mechanics} worksiteMechanics={worksiteMechanics} />)
+    const sheet = await openSheet()
+    const pick = async (name: RegExp) => {
+      fireEvent.focus(sheet.getByRole("combobox", { name: /Equipo/ }))
+      fireEvent.mouseDown(await screen.findByRole("option", { name }))
+    }
+    const selector = () => sheet.getByRole("combobox", { name: /Mecánico/ })
+    // Santa Fe tiene uno solo: queda propuesto. No se repite el aviso de quien no gestiona.
+    await pick(/EX-04/)
+    expect(selector().textContent).toContain("Pedro Fuentes")
+    expect(sheet.queryByTestId("ot-mecanico-faena")).toBeNull()
+    // Biodiversa tiene dos: no se adivina, y el de la faena anterior no se arrastra.
+    await pick(/KA-135 · RBYD-98/)
+    expect(selector().textContent).toContain("Dejar por asignar")
+    // De vuelta en Santa Fe, lo propuesto es lo que se envía.
+    await pick(/EX-04/)
+    fireEvent.change(sheet.getByRole("textbox", { name: /Reparación/ }), { target: { value: "Pierde aceite" } })
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    await waitFor(() => expect(createWorkOrderAction).toHaveBeenCalled())
+    expect(JSON.parse(String((createWorkOrderAction.mock.calls[0]![1] as FormData).get("payload"))).assignedToUserId).toBe("m-3")
+  })
+
+  it("desde la ficha, con el equipo ya dado, el mecánico de su faena también viene propuesto", async () => {
+    render(<NewWorkOrderCta {...BASE} defaultVehicleId="veh-2" mechanics={[{ id: "m-3", name: "Pedro Fuentes", worksiteNames: ["Santa Fe"] }]} worksiteMechanics={[{ id: "m-3", name: "Pedro Fuentes", worksiteId: "ws-2" }]} />)
+    expect((await openSheet()).getByRole("combobox", { name: /Mecánico/ }).textContent).toContain("Pedro Fuentes")
+  })
+
+  it("quien sólo crea (sin gestionar) ve a quién queda asignada: el mecánico de la faena del equipo, a elegir si hay varios", async () => {
     const worksiteMechanics = [
       { id: "m-1", name: "Javier Roa", worksiteId: "ws-1" },
       { id: "m-2", name: "Deivis González", worksiteId: "ws-1" },

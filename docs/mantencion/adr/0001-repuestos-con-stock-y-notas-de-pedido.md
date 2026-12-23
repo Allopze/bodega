@@ -19,7 +19,7 @@ Hasta ahora un repuesto de catálogo pasaba directo de la recepción al estado `
    - desde el stock de la faena;
    - comprando, con una solicitud de repuestos que apunta a la línea por `purchase_request_items.parts_note_item_id`;
    - o rechazando, con motivo.
-3. **D3.** Revisan las NP `jefe_mantencion`, `supervisor_mantencion`, `admin_contrato` y `administrador`, en sus faenas (`mant:np:manage`).
+3. **D3.** Revisan las NP `jefe_mantencion`, `supervisor_mantencion`, `admin_contrato` y `administrador`, en sus faenas (`mant:np:manage`). Desde el 2026-12-22 las resuelve primero quien administra o supervisa la faena (D40).
 4. **D4.** Una línea de solicitud con OT o con NP debe estar catalogada antes de emitir la OC.
 5. **D5.** Lo que llega a la faena para una OT queda **reservado** para ella (`mant_parts_allocations`). Al cerrar o anular la OT, lo no usado pasa a stock libre.
 6. **D6.** El registro del mecánico **nunca se rechaza por falta de stock**. La línea queda `pendiente_conciliar` y se concilia después.
@@ -118,6 +118,7 @@ Esta revisión **revierte** D22 en lo que permitía notas sin OT (alta desde la 
     - El permiso es `mant:np:approve`, con el rol de sistema `aprobador_np` (global; `defaultGrants`: aprobar y ver la faena). **No se asigna a ningún usuario en el código.** `administrador` lo recibe por su rol. Jefatura, supervisión y administración de contrato conservan resolver, pero **ya no aprueban**: después del despliegue, hasta que se asigne `aprobador_np` a quien aprueba (hoy, Alexis), nadie puede aceptar ni enviar a compra salvo `administrador`.
     - Cada paso guarda actor y fecha: el aceptar deja un evento `transicion` con `actor_user_id` y `created_at`; el envío a compra deja la solicitud con su aprobación (`approval_decisions`, `role_context = 'mantencion_np'`) a nombre de quien aprobó.
 39. **D39** (2026-12-02). **Cadena de la nota con OT.** Aprobar (D38) → comprar: una solicitud por nota con sus líneas (D30) → llegada a la faena de la OC (D22, «Llegó») → reserva para la OT (`stock_existente`/`recepcion`, D5) → consumo en el registro de la OT contra la reserva (`egreso_mantencion`, `consumePartTx`) → cierre (D36) que libera lo no usado. Cada paso lo cubre una prueba PGlite en `lib/__tests__/np-desde-ot-aprobacion-pglite.test.ts`.
+40. **D40** (2026-12-22). **La jefatura de mantención pasa a cada administrador de contrato, en sus faenas.** El puesto de jefe de mantención ya no existe. `admin_contrato` pide (`mant:np:create`), resuelve (`mant:np:manage`) y reabre (`mant:np:reopen`) notas de sus faenas; «Mis pendientes» y los avisos de las notas van primero a la faena (`QUEUE_OWNER_RULES.notes`, `local_first`) y a un rol global sólo si la faena no tiene a nadie. No cambia D38: aprobar sigue siendo de quien tiene `mant:np:approve`, y el administrador de contrato no lo recibe.
 
 **Despliegue.** Migración 0408 (`ALTER` + backfill + CHECK) → `npm run db:sync-rbac` (permiso `mant:np:approve` y rol `aprobador_np`) → asignar `aprobador_np` a Alexis a mano, en `/admin/roles` → servidor y luego PWA (D29). Las notas que ya estaban en `enviada` no cambian de estado.
 

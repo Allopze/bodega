@@ -343,8 +343,8 @@ describe("los avisos", () => {
     expect(mechanic.body).toContain(ot.folio)
     expect(mechanic.body).toContain("Sigue guardado en tu teléfono")
 
-    // En Biodiversa nadie local asigna OT: le toca a la jefatura global.
-    const boss = sent.find((notice) => notice.userId === IDS.jefe)!
+    // Asigna quien administra Biodiversa.
+    const boss = sent.find((notice) => notice.userId === IDS.adminBio)!
     expect(boss).toMatchObject({ entityHref: `/mantencion/ot/${ot.id}`, dedupeKey })
     expect(boss.title).toBe("El teléfono de Javier Roa no pudo enviar: Cambio en una orden de trabajo · Tomar la OT")
   })
@@ -356,7 +356,7 @@ describe("los avisos", () => {
     await vi.waitFor(async () => expect((await notices()).length).toBe(2))
     await settle()
     expect(await rejections()).toHaveLength(4)
-    expect((await notices()).map((notice) => notice.userId).sort()).toEqual([IDS.jefe, IDS.mecBio].sort())
+    expect((await notices()).map((notice) => notice.userId).sort()).toEqual([IDS.adminBio, IDS.mecBio].sort())
 
     // Otro destino (otra OT) sí es otro aviso.
     const other = await assignedOt()
@@ -398,13 +398,14 @@ describe("los avisos", () => {
   it("sin OT, a la jefatura se le lleva a la lista de órdenes, donde están los envíos sin revisar", async () => {
     await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecBio), foreignRequest()))
     await vi.waitFor(async () => expect((await notices()).length).toBe(2))
-    const boss = (await notices()).find((notice) => notice.userId === IDS.jefe)!
+    const boss = (await notices()).find((notice) => notice.userId === IDS.adminBio)!
     expect(boss.entityHref).toBe("/mantencion/ot?estado=abiertas")
   })
 
   it("si quien envió es el único que asigna OT en la faena, el aviso sube a la jefatura global en vez de perderse", async () => {
     const [perm] = await testDb.select({ id: schema.permissions.id }).from(schema.permissions).where(eq(schema.permissions.name, "mant:ot:manage"))
     await testDb.insert(schema.userPermissions).values({ userId: IDS.mecBio2, permissionId: perm!.id }).onConflictDoNothing()
+    await testDb.update(schema.users).set({ isActive: false }).where(eq(schema.users.id, IDS.adminBio))
     try {
       await solicitudesRoute.POST(jsonRequest(REQUESTS_PATH, await tokenOf(IDS.mecBio2), { ...foreignRequest(), vehicleId: IDS.truckBio, text: "x" }))
       await vi.waitFor(async () => expect((await rejections()).length).toBe(1))
@@ -413,6 +414,7 @@ describe("los avisos", () => {
       expect(recipients).toContain(IDS.jefe)
       expect(recipients.filter((id) => id === IDS.mecBio2)).toHaveLength(1)
     } finally {
+      await testDb.update(schema.users).set({ isActive: true }).where(eq(schema.users.id, IDS.adminBio))
       await testDb.delete(schema.userPermissions).where(eq(schema.userPermissions.userId, IDS.mecBio2))
     }
   })
@@ -429,7 +431,7 @@ describe("quién ve y quién revisa", () => {
     return otBio
   }
 
-  it("la jefatura global ve todo; el mecánico sólo lo suyo; quien no asigna OT, sólo lo propio", async () => {
+  it("la jefatura global ve todo; el administrador de contrato, su faena; el mecánico sólo lo suyo; quien no asigna OT, sólo lo propio", async () => {
     await seedRejections()
     const boss = await listSyncRejections(await viewerOf(IDS.jefe))
     expect(boss.rows).toHaveLength(3)
@@ -439,8 +441,12 @@ describe("quién ve y quién revisa", () => {
     const own = await listSyncRejections(await viewerOf(IDS.mecBio))
     expect(own.rows.map((row) => row.userId)).toEqual([IDS.mecBio, IDS.mecBio])
     expect((await listSyncRejections(await viewerOf(IDS.mecBio2))).rows).toEqual([])
-    // Administración de contrato (sin `mant:ot:manage`) no ve los de la faena.
-    expect((await listSyncRejections(await viewerOf(IDS.adminBio))).rows).toEqual([])
+    // El administrador de contrato gestiona las OT de Biodiversa: ve los de su faena y los puede revisar.
+    const admin = await listSyncRejections(await viewerOf(IDS.adminBio))
+    expect(admin.rows.map((row) => row.worksiteName)).toEqual(["Biodiversa", "Biodiversa"])
+    expect(admin.rows.every((row) => row.canReview)).toBe(true)
+    // La supervisión (sin `mant:ot:manage`) no ve los de la faena.
+    expect((await listSyncRejections(await viewerOf(IDS.supBio))).rows).toEqual([])
   })
 
   it("la ficha de la OT trae los de esa orden, con equipo y folio; sin OT no aparecen ahí", async () => {

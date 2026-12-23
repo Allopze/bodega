@@ -86,7 +86,7 @@ export default async function EquipmentDetailPage({
           title="Este vehículo no está en el plan de mantención"
           description={canIncorporate
             ? "Sin pauta ni hoja de vida, y no aparece en la app del mecánico. Al incorporarlo se elige su pauta y su lectura inicial."
-            : "Sin pauta ni hoja de vida, y no aparece en la app del mecánico. Los equipos los agrega la jefatura de mantención: pídele que incorpore este vehículo."}
+            : "Sin pauta ni hoja de vida, y no aparece en la app del mecánico. Los equipos los agrega el administrador de contrato de la faena: pídele que incorpore este vehículo."}
           action={canIncorporate
             // Lleva el vehículo elegido: la pantalla de incorporación arranca con él marcado (UI-FIC-3).
             ? <Button asChild variant="primary" size="sm"><Link href={`/mantencion/equipos/incorporar?vehiculo=${encodeURIComponent(ctx.vehicle.id)}`}>Incorporar a Mantención</Link></Button>
@@ -147,8 +147,8 @@ export default async function EquipmentDetailPage({
     : []
 
   // «Crear orden de trabajo» con este equipo elegido: sólo con permiso de crear y mientras el equipo siga activo.
-  // Las mismas reglas que el alta de la lista de órdenes (la jefatura asigna a cualquier mecánico; el administrador
-  // de contrato, a los de la faena del equipo); `createWorkOrder` las vuelve a validar.
+  // Las mismas reglas que el alta de la lista de órdenes (quien gestiona asigna a cualquier mecánico y, si no
+  // es global, parte con el de la faena del equipo); `createWorkOrder` las vuelve a validar.
   const canCreateOrder = can(session, "mant:ot:create") && !row.retired
   const canManageOrders = can(session, "mant:ot:manage")
   // Un equipo dado de baja no admite órdenes: quien podría crearlas lo ve dicho junto a la cabecera (UI-FIC-12).
@@ -159,7 +159,7 @@ export default async function EquipmentDetailPage({
       // Sólo el equipo de esta ficha, con el filtro en SQL: no se cargan todos los asignables para elegir uno (UI-FIC-12).
       listWorkOrderEquipmentOptions(viewer, { vehicleId: id }),
       canManageOrders ? listAssignableMechanics() : Promise.resolve(null),
-      canManageOrders ? Promise.resolve(null) : listWorksiteMechanics(viewer),
+      canManageOrders && viewer.isGlobal ? Promise.resolve(null) : listWorksiteMechanics(viewer),
       listExecutionWorksiteOptions(),
       getOperationalSettings(),
     ])

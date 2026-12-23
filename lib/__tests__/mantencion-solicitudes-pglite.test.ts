@@ -149,14 +149,14 @@ describe("pedir una OT desde la app", () => {
     expect(events.map((event) => event.type)).toEqual(["created"])
   })
 
-  it("avisa a quien asigna OT en la faena (la jefatura), con la línea y el enlace a la OT; no a quien pide, y sólo una vez por pedido", async () => {
+  it("avisa a quien asigna OT en la faena (su administrador de contrato), con la línea y el enlace a la OT; no a quien pide, y sólo una vez por pedido", async () => {
     const payload = parsed()
     const first = await send(IDS.mecBio, payload)
     if (!first.body.ok) throw new Error("se esperaba éxito")
     await vi.waitFor(async () => expect((await notices("mant_ot_created")).length).toBeGreaterThan(0))
     const created = await notices("mant_ot_created")
-    // En Biodiversa nadie local asigna OT: le toca a la jefatura global (la misma regla de «Asignar mecánico»).
-    expect(created.map((notice) => notice.userId)).toEqual([IDS.jefe])
+    // Asigna quien administra Biodiversa; la jefatura global es el respaldo (la misma regla de «Asignar mecánico»).
+    expect(created.map((notice) => notice.userId)).toEqual([IDS.adminBio])
     expect(created[0]).toMatchObject({
       title: "Piden una orden de trabajo para KA-135", entityType: "mant_work_order", entityId: first.body.workOrderId,
       entityHref: `/mantencion/ot/${first.body.workOrderId}`, dedupeKey: `mant-request:${payload.id}`,
@@ -178,12 +178,14 @@ describe("pedir una OT desde la app", () => {
     const permissionId = perm?.id ?? "perm-ot-manage-test"
     if (!perm) await testDb.insert(schema.permissions).values({ id: permissionId, name: "mant:ot:manage", module: "mant", description: "mant:ot:manage" })
     await testDb.insert(schema.userPermissions).values({ userId: IDS.mecBio2, permissionId }).onConflictDoNothing()
+    await testDb.update(schema.users).set({ isActive: false }).where(eq(schema.users.id, IDS.adminBio))
     try {
       const first = await send(IDS.mecBio2, parsed())
       if (!first.body.ok) throw new Error("se esperaba éxito")
       await vi.waitFor(async () => expect((await notices("mant_ot_created")).length).toBeGreaterThan(0))
       expect((await notices("mant_ot_created")).map((notice) => notice.userId)).toEqual([IDS.jefe])
     } finally {
+      await testDb.update(schema.users).set({ isActive: true }).where(eq(schema.users.id, IDS.adminBio))
       await testDb.delete(schema.userPermissions).where(and(eq(schema.userPermissions.userId, IDS.mecBio2), eq(schema.userPermissions.permissionId, permissionId)))
     }
   })
@@ -227,8 +229,8 @@ describe("pedir una OT desde la app", () => {
   })
 
   it("el servidor decide el permiso y el estado del equipo; un rechazo no deja ni OT ni pedido ni aviso", async () => {
-    // Sin `mant:ot:execute` (administración de contrato): no pide OT desde la app.
-    expect(await send(IDS.adminBio, parsed())).toMatchObject({ status: 403, body: { ok: false, message: expect.stringContaining("Habla con tu jefatura") } })
+    // Sin `mant:ot:execute`: no pide OT desde la app.
+    expect(await send(IDS.plain, parsed())).toMatchObject({ status: 403, body: { ok: false, message: expect.stringContaining("Habla con tu jefatura") } })
     // Un equipo dado de baja y uno que no existe.
     expect(await send(IDS.mecBio, parsed({ vehicleId: IDS.retired }))).toMatchObject({ status: 422, body: { ok: false, field: "vehicleId", message: expect.stringContaining("dado de baja") } })
     expect(await send(IDS.mecBio, parsed({ vehicleId: "v-no-existe" }))).toMatchObject({ status: 422, body: { ok: false, field: "vehicleId", message: expect.stringContaining("no existe") } })
@@ -250,7 +252,7 @@ describe("pedir una OT desde la app", () => {
     expect(await requests()).toEqual([expect.objectContaining({ requestedByUserId: IDS.mecBio, worksiteId: IDS.wsCho, vehicleId: IDS.truckCho })])
     // El aviso va a quien asigna OT en Cholguán (la faena del equipo), nunca a quien pide.
     await vi.waitFor(async () => expect((await notices("mant_ot_created")).length).toBeGreaterThan(0))
-    expect((await notices("mant_ot_created")).map((notice) => notice.userId)).toEqual([IDS.jefe])
+    expect((await notices("mant_ot_created")).map((notice) => notice.userId)).toEqual([IDS.adminCho])
     // Al asignar viene elegido quien la pidió, aunque sea de otra faena (los asignables son de todas).
     const suggested = await suggestedMechanicsForOrders([outcome.body.workOrderId!])
     expect(Object.fromEntries(suggested)).toEqual({ [outcome.body.workOrderId!]: IDS.mecBio })
@@ -495,8 +497,8 @@ describe("la jefatura y el catálogo ven el pedido", () => {
     await send(IDS.mecBio2, parsed())
     const mine = await contextOf(IDS.mecBio)
     expect((await buildCatalog({ viewer: mine.sync.viewer, userName: mine.rbac.name })).ownRequests).toEqual([])
-    const admin = await contextOf(IDS.adminBio)
-    expect((await buildCatalog({ viewer: admin.sync.viewer, userName: admin.rbac.name })).ownRequests).toBeUndefined()
+    const other = await contextOf(IDS.plain)
+    expect((await buildCatalog({ viewer: other.sync.viewer, userName: other.rbac.name })).ownRequests).toBeUndefined()
   })
 })
 
@@ -563,7 +565,7 @@ const correctionRows = async (userId: string) => (await getOperationalWorkQueue(
 describe("pedir corrección de un registro firmado", () => {
   const R = "rec-00000001"
 
-  it("deja el pedido y la auditoría, y avisa a quien anula en la faena (jefatura), con el motivo y el enlace al registro; no a quien pide", async () => {
+  it("deja el pedido y la auditoría, y avisa a quien anula en la faena (su administrador de contrato), con el motivo y el enlace al registro; no a quien pide", async () => {
     await insertRecord(R)
     const payload = correction({ type: "record", id: R })
     const outcome = await send(IDS.mecBio, payload)
@@ -579,8 +581,8 @@ describe("pedir corrección de un registro firmado", () => {
 
     await vi.waitFor(async () => expect((await notices("mant_correction_requested")).length).toBeGreaterThan(0))
     const created = await notices("mant_correction_requested")
-    // Quien anula en Biodiversa: la jefatura (global); nadie local tiene `mant:records:void`.
-    expect(created.map((notice) => notice.userId)).toEqual([IDS.jefe])
+    // Quien anula en Biodiversa: su administrador de contrato. El supervisor no tiene `mant:records:void`.
+    expect(created.map((notice) => notice.userId)).toEqual([IDS.adminBio])
     expect(created[0]).toMatchObject({
       title: "Piden corregir el registro MC-BIO-0001", entityType: "mant_record", entityId: R, entityHref: `/mantencion/registros/${R}`, dedupeKey: `mant-correction:${payload.id}`,
     })
@@ -646,7 +648,7 @@ describe("pedir corrección de un registro firmado", () => {
   it("aparece en «Mis pendientes» de quien anula, con el motivo, y sale de la cola cuando el registro se revisa o se anula", async () => {
     await insertRecord(R)
     await send(IDS.mecBio, correction({ type: "record", id: R }))
-    const [row] = await correctionRows(IDS.jefe)
+    const [row] = await correctionRows(IDS.adminBio)
     expect(row).toMatchObject({
       module: "mantencion", sourceType: "mant_correction", actionKey: "correct", sourceId: (await requests())[0]!.id, code: "MC-BIO-0001",
       title: "Corregir el registro MC-BIO-0001", statusLabel: "Corrección pedida", href: `/mantencion/registros/${R}`, ctaLabel: "Abrir registro",
@@ -658,13 +660,13 @@ describe("pedir corrección de un registro firmado", () => {
     expect(await correctionRows(IDS.mecBio)).toEqual([])
     // Revisado: la jefatura ya decidió y la ventana se cierra.
     await markRecordReviewed({ recordId: R, viewer: (await contextOf(IDS.jefe)).sync.viewer })
-    expect(await correctionRows(IDS.jefe)).toEqual([])
+    expect(await correctionRows(IDS.adminBio)).toEqual([])
 
     await insertRecord("rec-00000002")
     await send(IDS.mecBio, correction({ type: "record", id: "rec-00000002" }))
-    expect(await correctionRows(IDS.jefe)).toHaveLength(1)
+    expect(await correctionRows(IDS.adminBio)).toHaveLength(1)
     await voidRecord({ recordId: "rec-00000002", reason: "Se registró en el equipo equivocado", viewer: (await contextOf(IDS.jefe)).sync.viewer })
-    expect(await correctionRows(IDS.jefe)).toEqual([])
+    expect(await correctionRows(IDS.adminBio)).toEqual([])
   })
 })
 
@@ -677,14 +679,14 @@ describe("pedir corrección del ingreso a taller", () => {
     const [request] = await requests()
     expect(request).toMatchObject({ targetType: "entry", targetId: orderId, workOrderId: orderId, vehicleId: IDS.truckBio, worksiteId: IDS.wsBio })
 
-    await vi.waitFor(async () => expect((await noticesFor("mant_correction_requested", IDS.jefe)).length).toBe(1))
-    const [notice] = await noticesFor("mant_correction_requested", IDS.jefe)
+    await vi.waitFor(async () => expect((await noticesFor("mant_correction_requested", IDS.adminBio)).length).toBe(1))
+    const [notice] = await noticesFor("mant_correction_requested", IDS.adminBio)
     expect(notice).toMatchObject({
       title: `Piden corregir el ingreso a taller de la ${order!.folio}`, entityType: "mant_work_order", entityId: orderId, entityHref: `/mantencion/ot/${orderId}`,
     })
     expect(notice!.body).toContain("«Puse 12.000 km y el camión marcaba 120.000»")
 
-    const [row] = await correctionRows(IDS.jefe)
+    const [row] = await correctionRows(IDS.adminBio)
     expect(row).toMatchObject({ title: "Corregir el ingreso de KA-135", code: order!.folio, href: `/mantencion/ot/${orderId}`, ctaLabel: "Abrir orden" })
 
     // Pedirlo otra vez (otro id) mientras sigue abierto se rechaza y no repite nada.
@@ -694,10 +696,10 @@ describe("pedir corrección del ingreso a taller", () => {
     // La jefatura corrige el ingreso: el pedido se cierra solo y la cola queda limpia.
     const fix = await transitions.updateWorkOrderEntry(await actorOf(IDS.jefe), { workOrderId: orderId, entry: entryPayload({ odometer: 12_050 }) })
     expect(fix.ok).toBe(true)
-    expect(await correctionRows(IDS.jefe)).toEqual([])
+    expect(await correctionRows(IDS.adminBio)).toEqual([])
     // Y un error nuevo se puede pedir de nuevo: es otro pedido abierto.
     expect(await send(IDS.mecBio, correction({ type: "entry", id: orderId }))).toMatchObject({ status: 200, body: { ok: true, duplicate: false } })
-    expect(await correctionRows(IDS.jefe)).toHaveLength(1)
+    expect(await correctionRows(IDS.adminBio)).toHaveLength(1)
   })
 
   it("sólo el asignado, y sólo con el ingreso registrado y la OT en taller", async () => {
@@ -717,7 +719,7 @@ describe("pedir corrección del ingreso a taller", () => {
 })
 
 describe("pedir corrección de una nota de pedido", () => {
-  it("la pide quien la hizo; avisa a quien resuelve notas (jefatura global) y aparece en su cola hasta que la nota se resuelve o cierra", async () => {
+  it("la pide quien la hizo; avisa a quienes resuelven notas en la faena y aparece en su cola hasta que la nota se resuelve o cierra", async () => {
     const note = await noteOf()
     const payload = correction({ type: "note", id: note.id }, { text: "Pedí 20 rodamientos y eran 2" })
     expect(await send(IDS.mecBio, payload)).toMatchObject({ status: 200, body: { ok: true, kind: "correction", duplicate: false } })
@@ -726,20 +728,22 @@ describe("pedir corrección de una nota de pedido", () => {
 
     await vi.waitFor(async () => expect((await notices("mant_correction_requested")).length).toBeGreaterThan(0))
     const created = await notices("mant_correction_requested")
-    // `mant:np:manage` es de reparto «global primero»: la jefatura global y nadie más.
-    expect(created.map((notice) => notice.userId)).toEqual([IDS.jefe])
+    // `mant:np:manage` es de reparto «local primero» (2026-12-22): la supervisión y la administración de la faena.
+    expect(created.map((notice) => notice.userId).sort()).toEqual([IDS.adminBio, IDS.supBio].sort())
     expect(created[0]).toMatchObject({
       title: `Piden corregir la nota de pedido ${note.code}`, entityType: "mant_parts_note", entityId: note.id, entityHref: `/mantencion/notas-pedido/${note.id}`,
     })
-    const [row] = await correctionRows(IDS.jefe)
+    const [row] = await correctionRows(IDS.adminBio)
     expect(row).toMatchObject({ title: `Corregir la nota ${note.code}`, code: note.code, href: `/mantencion/notas-pedido/${note.id}`, ctaLabel: "Abrir nota" })
-    // Quien resuelve notas en la faena pero no es el nivel más cercano (hay una jefatura global) no la recibe.
-    expect(await correctionRows(IDS.supBio)).toEqual([])
+    expect(await correctionRows(IDS.supBio)).toHaveLength(1)
+    // La jefatura global no es el nivel más cercano, y otra faena tampoco: no la reciben.
+    expect(await correctionRows(IDS.jefe)).toEqual([])
+    expect(await correctionRows(IDS.adminCho)).toEqual([])
 
     // La jefatura decide (rechaza la nota para que la rehaga): la ventana se cierra.
     const rejected = await rejectPartsNote((await contextOf(IDS.jefe)).sync.viewer, { noteId: note.id, reason: "La cantidad no corresponde: vuelve a pedir" })
     expect(rejected.ok).toBe(true)
-    expect(await correctionRows(IDS.jefe)).toEqual([])
+    expect(await correctionRows(IDS.adminBio)).toEqual([])
     expect(await send(IDS.mecBio, correction({ type: "note", id: note.id }))).toMatchObject({
       status: 422, body: { ok: false, message: `La nota ${note.code} ya está rechazada: pide con una nota nueva.` },
     })

@@ -364,7 +364,7 @@ export function RecordActions({ recordId, folio, status, review, canExport, canO
         open={requestVoidOpen}
         onOpenChange={setRequestVoidOpen}
         title={`Pedir la anulación de ${label}`}
-        description="El registro no cambia: avisamos al jefe de mantención con tu motivo y él decide si lo anula. Queda con tu nombre."
+        description="El registro no cambia: avisamos al administrador de contrato con tu motivo y decide si lo anula. Queda con tu nombre."
         confirmLabel="Enviar pedido"
         reasonLabel="¿Por qué debe anularse?"
         reasonPlaceholder="Por ejemplo: es un duplicado del registro anterior."

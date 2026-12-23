@@ -173,7 +173,7 @@ export function EquipmentTable({ rows, canManage, canViewGps = true, filtered, p
           ? "Prueba con otra faena, tipo, pauta o estado, o quita los filtros."
           : pendingFleet > 0
             ? `${plural(pendingFleet, "vehículo ya está", "vehículos ya están")} en la flota. ${INCORPORATE_FROM_FLEET_HINT}`
-            : canManage ? "Agrega equipos uno a uno o impórtalos desde Excel." : "Pídele a la jefatura de mantención que agregue los equipos de tu faena."}
+            : canManage ? "Agrega equipos uno a uno o impórtalos desde Excel." : "Pídele al administrador de contrato que agregue los equipos de tu faena."}
         action={filtered
           ? <Button asChild variant="secondary" size="sm"><Link href="/mantencion/equipos">Quitar los filtros</Link></Button>
           : !canManage ? undefined

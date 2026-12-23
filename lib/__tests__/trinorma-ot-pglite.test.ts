@@ -397,10 +397,10 @@ describe("corregir la clasificación (reclassifyWorkOrder)", () => {
     expect(labels).not.toContain("Creada")
   })
 
-  it("sólo con mant:ot:manage: el mecánico y el administrador de contrato no pueden", async () => {
+  it("sólo con mant:ot:manage: ni el mecánico, ni la supervisión, ni el administrador de contrato de otra faena", async () => {
     const id = await readyToFinish({ actionType: "correctiva" })
     const version = (await row(id)).version
-    for (const userId of [IDS.mecBio, IDS.adminBio, IDS.supBio]) {
+    for (const userId of [IDS.mecBio, IDS.adminCho, IDS.supBio]) {
       expect(refused(await reclassify(userId, id, version, { actionType: "preventiva" })).code).toBe("forbidden")
     }
     expect((await row(id)).actionType).toBe("correctiva")

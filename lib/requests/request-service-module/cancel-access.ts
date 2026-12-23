@@ -42,7 +42,7 @@ export type RequestCancelAccess =
 /** Quiénes cancelan la solicitud de una nota, dicho para quien no puede (sin nombres de rol: los roles se editan). */
 export function whoCancelsPartsNoteRequestText(noteCodes: readonly string[]): string {
   const notes = noteCodes.length === 1 ? `la nota de pedido ${noteCodes[0]}` : `las notas de pedido ${noteCodes.join(", ")}`
-  return `Esta solicitud la generó ${notes}: la cancelan quien la pidió o quienes resuelven, compran o aprueban notas de pedido (jefatura de mantención, compras o el aprobador de notas), con un motivo.`
+  return `Esta solicitud la generó ${notes}: la cancelan quien la pidió o quienes resuelven, compran o aprueban notas de pedido (administrador de contrato, compras o el aprobador de notas), con un motivo.`
 }
 
 export function decideRequestCancelAccess(session: Session, subject: RequestCancelSubject): RequestCancelAccess {

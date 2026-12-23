@@ -40,7 +40,8 @@ export const QUEUE_OWNER_RULES = {
   review: { permission: "mant:records:review", direction: "local_first" },
   // Anular un registro (y, con ello, resolver «Pedir corrección» de un registro firmado, MEC-COR-1).
   void: { permission: "mant:records:void", direction: "local_first" },
-  notes: { permission: "mant:np:manage", direction: "global_first" },
+  // Hasta el 2026-12-22 iban primero al jefe de mantención (global). Sin ese puesto, las resuelve quien administra la faena.
+  notes: { permission: "mant:np:manage", direction: "local_first" },
   approval: { permission: "mant:np:approve", direction: "global_first" },
 } as const satisfies Record<string, { permission: string; direction: QueueDirection }>
 

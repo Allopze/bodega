@@ -135,8 +135,8 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
     listWorkOrders(viewer, filters),
     listWorkOrderEquipmentOptions(viewer),
     (canCreate && canManage) || assigning ? listAssignableMechanics() : Promise.resolve(null),
-    // Sin jefatura, la OT queda asignada al mecánico de la faena del equipo.
-    canCreate && !canManage ? listWorksiteMechanics(viewer) : Promise.resolve(null),
+    // Quien no es global parte con el mecánico de la faena del equipo (y, si además gestiona, puede cambiarlo).
+    canCreate && !(canManage && viewer.isGlobal) ? listWorksiteMechanics(viewer) : Promise.resolve(null),
     canCreate ? listExecutionWorksiteOptions() : Promise.resolve([]),
     getOperationalSettings(),
     // Envíos del teléfono que la plataforma no aceptó y nadie revisó (MEC-REJ-1): sólo quien asigna OT los revisa.

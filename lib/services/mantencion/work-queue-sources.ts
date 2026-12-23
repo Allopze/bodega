@@ -56,8 +56,8 @@ interface OwnerSource {
   direction: QueueDirection
   /**
    * Por qué le llegó a quien mira cuando es el respaldo del nivel más cercano. Es lo que lee
-   * el jefe para entender que ve registros de Cholguán. `null`: no hay un nivel más cercano
-   * que explicar (el jefe es el dueño natural de asignar).
+   * el jefe para entender que ve registros de Cholguán. `null`: la fila no lo explica
+   * (asignar y dar la conformidad).
    */
   fallbackNotice: string | null
 }
@@ -70,7 +70,7 @@ const OWNER_SOURCES: Record<OwnerKey, OwnerSource> = {
   receive: { ...QUEUE_OWNER_RULES.receive, source: "mant_ot_receive", fallbackNotice: "Sin administrador de contrato en la faena" },
   conform: { ...QUEUE_OWNER_RULES.conform, source: "mant_ot_conform", fallbackNotice: null },
   review: { ...QUEUE_OWNER_RULES.review, source: "mant_review", fallbackNotice: "Sin supervisor en la faena" },
-  notes: { ...QUEUE_OWNER_RULES.notes, source: "mant_np", fallbackNotice: "Sin jefatura de mantención activa" },
+  notes: { ...QUEUE_OWNER_RULES.notes, source: "mant_np", fallbackNotice: "Sin administrador de contrato en la faena" },
   approval: { ...QUEUE_OWNER_RULES.approval, source: "mant_np_approve", fallbackNotice: "Sin aprobador de notas global" },
   // «Corrección pedida» de un registro (`operational-work-queue-correcciones.ts`): le toca a quien anula en la faena.
   void: { ...QUEUE_OWNER_RULES.void, source: "mant_correction_record", fallbackNotice: "Sin quien anule registros en la faena" },

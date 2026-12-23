@@ -487,7 +487,7 @@ test.describe("Notas de pedido de repuestos", () => {
     const intento = await abrirConformidad(page)
     // Texto de `closureBlockerItems` (MEC-CIE-1, cd4b55dc1): la cuenta y, tras dos puntos, cuál es.
     await expect(intento.getByRole("alert")).toContainText(`Tiene 1 línea de nota de pedido sin recibir: ${nota.code} «${REPUESTO_LIBRE}», sin resolver.`)
-    await expect(intento.getByRole("alert")).toContainText("Lo resuelve la jefatura de mantención.")
+    await expect(intento.getByRole("alert")).toContainText("Lo resuelve el administrador de contrato.")
     await expect(intento.getByRole("button", { name: "Dar conformidad", exact: true })).toBeDisabled()
     await page.keyboard.press("Escape")
     expect((await estadoOt(folio))?.status).toBe("recepcionada")

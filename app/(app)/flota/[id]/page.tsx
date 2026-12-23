@@ -194,7 +194,7 @@ function MaintenanceItem({ vehicleId, periodParams, summary, canManage }: {
         action={canManage ? "Incorporar a Mantención" : "Consultar requisitos"}
       >
         <EmptyState compact align="start" as="p" className="p-0" title="Fuera del plan de mantención"
-          description={canManage ? "Elige una pauta y registra la lectura inicial." : "La jefatura de mantención puede incorporar el equipo."} />
+          description={canManage ? "Elige una pauta y registra la lectura inicial." : "El administrador de contrato de la faena puede incorporar el equipo."} />
         {orders && summary.openOrders?.count ? <Muted>{capitalize(orders)}</Muted> : null}
       </SummaryItem>
     )

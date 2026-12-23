@@ -50,6 +50,21 @@ const RETIRED_PERMISSION_NAMES = [
  * reinstala. Sólo para cambios de default decididos; la clave no se reutiliza.
  */
 export const GRANT_ADDITIONS = [
+  // La jefatura de mantención pasa a cada administrador de contrato, en sus faenas (decisión del usuario del 2026-12-22:
+  // el puesto de jefe de mantención ya no existe). Réplica de `modules/mantencion-equipos/manifest.ts`, que explica por
+  // qué quedan fuera los `view_all`, las pautas y la aprobación de notas.
+  ...([
+    "p-mant-app-use", "p-mant-records-own", "p-mant-records-observe", "p-mant-records-review", "p-mant-records-void",
+    "p-mant-equipment-manage", "p-mant-devices-manage", "p-mant-ot-manage", "p-mant-ot-execute", "p-mant-np-create", "p-mant-np-reopen",
+  ] as const).map((permissionId) => ({ key: `2026-12-22-rol-admin-contrato-${permissionId}`, roleId: "rol-admin-contrato" as const, permissionId })),
+  // «Mis pendientes» para los seis roles que ejecutan trabajo del PDTP y no podían abrir la bandeja (decisión del
+  // 2026-12-22). El manifiesto de Operaciones se lo da desde el 2026-09-14 (PEND-002), pero sin alta puntual nunca
+  // llegó a producción, donde el permiso y los roles ya existían.
+  ...(["rol-admin-contrato", "rol-jt", "rol-sup-terreno", "rol-cphs", "rol-gerente-legal", "rol-subgerente-ops"] as const).map((roleId) => ({
+    key: `2026-12-22-${roleId}-p-ops-view-work`,
+    roleId,
+    permissionId: "p-ops-view-work" as const,
+  })),
   // Decisión del 2026-12-14. La subgerencia de operaciones descarga el Excel de Flota. Una BD nueva ya se lo daba por el
   // espejo `flota:view` → `flota:export` de `PERMISSION_MIRRORS`; producción no, porque la marca del espejo corre desde
   // 2026-11-15 y el rol recibió `flota:view` después. Réplica de `modules/flota/manifest.ts`.

@@ -12,12 +12,13 @@ import { chileDay, withSql } from "./mantencion-3-helpers"
  *
  * Cada rol ve lo suyo, con el mismo cálculo en la lista y en el aviso del menú:
  *
- *   - jefe (`jefe.mant@`, global): OT por asignar y notas de pedido; al asignar, la fila sale y el aviso baja;
- *   - administrador de contrato de Biodiversa: «Dar conformidad por …»; al cerrarla, desaparece;
- *   - supervisor de Biodiversa: UNA fila de registros con enlace a la lista filtrada, que abre en «Por revisar»;
+ *   - administrador de contrato de Biodiversa (hace la jefatura en su faena, 2026-12-22): OT por asignar y notas de pedido; al asignar,
+ *     la fila sale y el aviso baja; «Dar conformidad por …», y al cerrarla, desaparece;
+ *   - jefe (`jefe.mant@`, global): nada de Biodiversa, que tiene quien la administre;
+ *   - supervisor de Biodiversa: UNA fila de registros con enlace a la lista filtrada, que abre en «Por revisar», y las notas;
  *   - mecánico (`mecanico1@`): sus OT asignadas y no las de otro;
- *   - «Corrección pedida» (MEC-COR-1): el mecánico pidió corregir un registro y una nota; le llega al jefe (quien anula registros y,
- *     con un jefe global, quien resuelve notas) y a nadie más;
+ *   - «Corrección pedida» (MEC-COR-1): el mecánico pidió corregir un registro y una nota; le llega al administrador de
+ *     contrato; al supervisor, sólo la de la nota (resuelve notas, no anula registros), y al mecánico ninguna;
  *   - una persona sin permisos de Mantención: ni filas ni avisos.
  *
  * Con estado y en orden. Autocontenida: siembra sus propias filas por SQL (prefijo `QA_PEND`) y las borra al terminar, así que
@@ -277,16 +278,16 @@ async function limpiar(sql: postgres.Sql) {
 }
 
 test.describe("Mantención en «Mis pendientes»", () => {
-  test("a · el jefe ve sus OT por asignar y las notas, con los avisos del menú iguales a la lista", async ({ page }) => {
+  test("a · el administrador de contrato ve sus OT por asignar y las notas, con los avisos del menú iguales a la lista", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, JEFE)
+    await entrar(page, ADMIN_CONTRATO)
     await page.goto(COLA_DE_LA_PRUEBA)
     await expect(page.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
 
-    // Sus filas: por asignar y la nota. NO la conformidad (es del administrador de contrato) ni la OT ya asignada al mecánico.
+    // Sus filas: por asignar, la nota y la conformidad. NO la OT ya asignada al mecánico.
     await expect(page.getByRole("link", { name: `Asignar mecánico a ${datos.equipoA}` }).first()).toBeVisible()
     await expect(page.getByRole("link", { name: `Resolver repuestos de ${datos.equipoA}` }).first()).toBeVisible()
-    await expect(page.getByRole("link", { name: /^Dar conformidad por / })).toHaveCount(0)
+    await expect(page.getByRole("link", { name: `Dar conformidad por ${datos.equipoA}` }).first()).toBeVisible()
     await expect(page.getByRole("link", { name: /^Ingresar .+ a taller$/ })).toHaveCount(0)
 
     // La fila dice faena, folio y estado; el módulo es «Mantención».
@@ -304,9 +305,9 @@ test.describe("Mantención en «Mis pendientes»", () => {
     expect(errores).toEqual([])
   })
 
-  test("a2 · el jefe abre la fila, asigna la OT y el aviso de Órdenes de trabajo baja", async ({ page }) => {
+  test("a2 · el administrador de contrato abre la fila, asigna la OT y el aviso de Órdenes de trabajo baja", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, JEFE)
+    await entrar(page, ADMIN_CONTRATO)
     const antes = await cifrasDeLaLista(page)
     await esperarAvisos(page, antes)
 
@@ -320,7 +321,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(page.getByTestId("ot-estado")).toHaveText("Asignada", { timeout: 30_000 })
 
-    // La OT ya no está «por asignar»: sale de la cola del jefe y el aviso baja en uno (la acción invalida la caché del menú).
+    // La OT ya no está «por asignar»: sale de su cola y el aviso baja en uno (la acción invalida la caché del menú).
     await page.goto(COLA_DE_LA_PRUEBA)
     await expect(page.getByRole("link", { name: `Asignar mecánico a ${datos.equipoA}` })).toHaveCount(0)
     const despues = await cifrasDeLaLista(page)
@@ -331,7 +332,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
 
   test("b · en móvil la cola se lee en tarjetas y no tiene violaciones de accesibilidad", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await entrar(page, JEFE)
+    await entrar(page, ADMIN_CONTRATO)
     await page.goto(COLA_DE_LA_PRUEBA)
 
     const tarjetas = page.getByRole("list", { name: "Pendientes operacionales" })
@@ -354,9 +355,8 @@ test.describe("Mantención en «Mis pendientes»", () => {
 
     const conformidad = page.getByRole("link", { name: `Dar conformidad por ${datos.equipoA}` })
     await expect(conformidad.first()).toBeVisible()
-    // Sólo lo suyo: ni por asignar ni las notas (esas las resuelve la jefatura primero).
+    // La que se asignó en el paso anterior ya no le espera nada.
     await expect(page.getByRole("link", { name: /^Asignar mecánico a / })).toHaveCount(0)
-    await expect(page.getByRole("link", { name: ES_NOTA })).toHaveCount(0)
 
     await conformidad.first().click()
     await expect(page).toHaveURL(/\/mantencion\/ot\/[^/]+$/)
@@ -384,8 +384,10 @@ test.describe("Mantención en «Mis pendientes»", () => {
     await expect(enlace).toHaveAttribute("href", `/mantencion/registros?revision=pendiente&estado=vigente&faena=${datos.faenaId}`)
     const sinFirmadosPorEl = Number(/\d+/.exec(await enlace.innerText())![0])
     expect(sinFirmadosPorEl).toBeGreaterThanOrEqual(1)
-    // Lo suyo es revisar: nada de asignar, recibir ni dar la conformidad.
-    expect((await titulosDeLaCola(page)).filter((titulo) => ES_OT.test(titulo) || ES_NOTA.test(titulo))).toEqual([])
+    // Lo suyo es revisar y resolver notas: nada de asignar, recibir ni dar la conformidad.
+    const titulos = await titulosDeLaCola(page)
+    expect(titulos.filter((titulo) => ES_OT.test(titulo))).toEqual([])
+    expect(titulos).toContain(`Resolver repuestos de ${datos.equipoA}`)
 
     await enlace.click()
     await expect(page).toHaveURL(/\/mantencion\/registros\?.*revision=pendiente/)
@@ -407,9 +409,9 @@ test.describe("Mantención en «Mis pendientes»", () => {
     expect(errores).toEqual([])
   })
 
-  test("e2 · «Corrección pedida»: el jefe ve la fila del registro y la de la nota, con el motivo; el supervisor y el mecánico no", async ({ page }) => {
+  test("e2 · «Corrección pedida»: el administrador de contrato ve la fila del registro y la de la nota, con el motivo; el jefe global y el mecánico no", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, JEFE)
+    await entrar(page, ADMIN_CONTRATO)
     await page.goto(COLA_DE_LA_PRUEBA)
     await expect(page.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
     const tabla = page.getByRole("table", { name: "Pendientes operacionales" })
@@ -426,8 +428,8 @@ test.describe("Mantención en «Mis pendientes»", () => {
     await expect(page).toHaveURL(/\/mantencion\/registros\/[^/]+$/)
     expect(errores).toEqual([])
 
-    // El supervisor (no anula registros; hay jefe global que resuelve notas) y el mecánico que lo pidió no la reciben.
-    for (const quien of [SUPERVISOR, MECANICO]) {
+    // El jefe global (Biodiversa tiene quien la administre) y el mecánico que lo pidió no la reciben.
+    for (const quien of [JEFE, MECANICO]) {
       const otra = await page.context().browser()!.newPage()
       await entrar(otra, quien)
       await otra.goto(COLA_DE_LA_PRUEBA)

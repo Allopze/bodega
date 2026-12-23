@@ -222,18 +222,22 @@ describe("registrar la correctiva o preventiva de la OT desde el PC", () => {
       expect((await detailFor(IDS.jefe, id)).canRegisterRecord).toBe(true)
       await signIn(IDS.mecBio2)
       const result = await registerWorkOrderRecordAction(await webForm(corrective(id), [await photo("correctiva")]))
-      expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/mecánico asignado o la jefatura/) })
+      expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/mecánico asignado o el administrador de contrato/) })
       expect(await photoRows()).toHaveLength(0)
       expect(await records()).toHaveLength(0)
     })
 
-    it("el administrador de contrato (sin la app del mecánico)", async () => {
+    it("el administrador de contrato de otra faena, y quien no tiene la app del mecánico; el de la faena sí puede", async () => {
       const id = await otFor()
-      expect((await detailFor(IDS.adminBio, id)).canRegisterRecord).toBe(false)
-      await signIn(IDS.adminBio)
+      expect((await detailFor(IDS.adminBio, id)).canRegisterRecord).toBe(true)
+      await signIn(IDS.adminCho)
+      const foreign = await registerWorkOrderRecordAction(await webForm(corrective(id), [await photo("correctiva")]))
+      expect(foreign).toMatchObject({ ok: false })
+      await signIn(IDS.plain)
       const result = await registerWorkOrderRecordAction(await webForm(corrective(id), [await photo("correctiva")]))
       expect(result).toMatchObject({ ok: false, message: "No tienes permisos para realizar esta acción" })
       expect(await photoRows()).toHaveLength(0)
+      expect(await records()).toHaveLength(0)
     })
 
     it("una OT que todavía no entra a taller («Asignada»)", async () => {

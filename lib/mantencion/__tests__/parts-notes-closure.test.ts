@@ -44,7 +44,7 @@ describe("closureBlockerItems: lo que falta y a quién le toca", () => {
       { text: "Tiene 2 líneas de notas de pedido sin recibir: NP-2026-0003 «Repuesto 3», sin resolver; NP-2026-0004 «Repuesto 4», en compra.", owner: PENDING_NOTES_OWNER },
     ])
     expect(closureBlockerLine(items[0]!)).toBe("Falta el diagnóstico de la falla. Lo resuelve el mecánico Javier Roa.")
-    expect(closureBlockerLine(items[2]!)).toContain("Lo resuelve la jefatura de mantención.")
+    expect(closureBlockerLine(items[2]!)).toContain("Lo resuelve el administrador de contrato.")
   })
 
   it("a quien no ve las notas de pedido se le dice cuántas líneas faltan, sin códigos ni descripciones (S4)", () => {

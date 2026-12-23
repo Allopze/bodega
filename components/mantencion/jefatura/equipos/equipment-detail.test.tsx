@@ -260,7 +260,7 @@ describe("ficha del equipo: lectura inicial, lectura de ingreso y cambios (UI-EQ
   it("sin permiso para editar el plan, el mismo aviso no manda a «Editar plan de mantención» (no es una instrucción que no puede cumplir)", () => {
     const base = data()
     render(<EquipmentStatusCard data={{ ...base, status: { ...base.status, state: "sin_lecturas" } }} />)
-    expect(screen.getByText("Falta la lectura inicial. La carga la jefatura de mantención.")).toBeDefined()
+    expect(screen.getByText("Falta la lectura inicial. La carga el administrador de contrato.")).toBeDefined()
     expect(screen.queryByText(/Editar plan de mantención/)).toBeNull()
   })
 

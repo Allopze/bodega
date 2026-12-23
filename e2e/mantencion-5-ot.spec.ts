@@ -194,8 +194,8 @@ test.describe("Orden de trabajo (OT)", () => {
     await page.getByRole("banner").getByRole("button", { name: "Nueva orden", exact: true }).click()
     const hoja = page.getByRole("dialog", { name: "Nueva orden de trabajo" })
     await expect(hoja).toBeVisible()
-    // El selector abierto (cualquier mecánico, opcional) es de la jefatura.
-    await expect(hoja.getByLabel("Mecánico (opcional)")).toHaveCount(0)
+    // Gestiona las OT de su faena (2026-12-22): elige a cualquier mecánico o la deja por asignar.
+    await expect(hoja.getByLabel("Mecánico (opcional)")).toBeVisible()
 
     await hoja.locator("#ot-equipo").click()
     await hoja.locator("#ot-equipo").fill(equipo.code)
@@ -203,7 +203,8 @@ test.describe("Orden de trabajo (OT)", () => {
     // La faena de imputación es la del equipo, de sólo lectura (Trinorma, R4), y vive plegada en «Más datos de la orden» (SIM-OT-12).
     await hoja.getByText(/^Más datos de la orden/).click()
     await expect(hoja.getByLabel("Faena que paga la orden")).toHaveValue("Biodiversa")
-    // La OT queda asignada al mecánico de su faena; con dos en Biodiversa, se elige entre ellos.
+    // Con un solo mecánico en la faena vendría elegido; Biodiversa tiene dos, así que parte sin asignar y se elige.
+    await expect(hoja.locator("#ot-mecanico")).toContainText("Dejar por asignar")
     await selectRadixById(page, "ot-mecanico", NOMBRE_MECANICO_BIO)
 
     // «¿Qué se pide?» parte en Reparación; se piden las dos y una línea en cada lista.
@@ -229,14 +230,10 @@ test.describe("Orden de trabajo (OT)", () => {
     await expect(textoVisible(page, ITEM_MANTENCION)).toBeVisible()
     await expect(page.getByRole("list", { name: "Movimientos de la orden de trabajo" }).getByText("Orden solicitada")).toBeVisible()
     await expect(page.getByRole("list", { name: "Movimientos de la orden de trabajo" }).getByText("Mecánico asignado")).toBeVisible()
-    // Reasignar es de la jefatura: el administrador de contrato no lo ve. «Más acciones» sólo existe si tiene algo
-    // (el PDF salió del menú), así que se abre únicamente cuando está.
-    const masAcciones = page.getByRole("button", { name: /^Más acciones/ })
-    if (await masAcciones.count()) {
-      await masAcciones.click()
-      await expect(page.getByRole("menuitem", { name: "Reasignar", exact: true })).toHaveCount(0)
-      await page.keyboard.press("Escape")
-    }
+    // Reasignar también es suyo, en su faena.
+    await page.getByRole("button", { name: /^Más acciones/ }).click()
+    await expect(page.getByRole("menuitem", { name: "Reasignar", exact: true })).toBeVisible()
+    await page.keyboard.press("Escape")
 
     // La lista la muestra «Asignada».
     await page.goto("/mantencion/ot")

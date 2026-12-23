@@ -202,7 +202,7 @@ describe("POST /sync/ot: idempotencia", () => {
   it("una OT inexistente o sin permiso de ejecutar es un 422", async () => {
     expect((await send(IDS.mecBio, startOp("no-existe"))).status).toBe(422)
     const id = await assignedTo()
-    const noExecute = await applyWorkOrderOp(op(startOp(id)), (await contextOf(IDS.adminBio)).sync)
+    const noExecute = await applyWorkOrderOp(op(startOp(id)), (await contextOf(IDS.plain)).sync)
     expect(noExecute.status).toBe(422)
     expect((await row(id)).status).toBe("asignada")
   })

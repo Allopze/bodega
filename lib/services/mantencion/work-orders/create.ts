@@ -270,8 +270,8 @@ function existingResult(existing: NonNullable<Awaited<ReturnType<typeof findByCl
 }
 
 /**
- * A quién queda asignada la OT que crea quien NO es jefatura (el administrador
- * de contrato): al mecánico de la faena del equipo, que es la suya. Con uno
+ * A quién queda asignada la OT que crea quien NO gestiona órdenes (sólo
+ * `mant:ot:create`): al mecánico de la faena del equipo, que es la suya. Con uno
  * solo, se asigna sin preguntar; con varios, quien crea elige entre ellos; sin
  * ninguno, queda por asignar para la jefatura. La jefatura puede reasignar
  * después.
@@ -293,8 +293,9 @@ async function worksiteAssignee(tx: Tx, input: CreateWorkOrderInput, worksite: {
  * Alta web de una OT. Idempotente por `clientRequestId` (el formulario lo genera
  * al abrirse): reenviar el mismo formulario devuelve la OT ya creada. Exige
  * `mant:ot:create` y que la faena del equipo esté en el alcance de quien crea
- * (un rol global, todas). La jefatura (`mant:ot:manage`) asigna a quien quiera
- * o la deja por asignar; para el resto, la OT queda asignada al mecánico de la
+ * (un rol global, todas). Quien gestiona (`mant:ot:manage`: desde el 2026-12-22,
+ * el administrador de contrato en sus faenas) asigna a quien quiera o la deja
+ * por asignar; el formulario le propone el mecánico de la faena. Para el resto, la OT queda asignada al mecánico de la
  * faena (`worksiteAssignee`).
  */
 export async function createWorkOrder(actor: WorkOrderActor, input: CreateWorkOrderInput): Promise<WorkOrderResult<Created>> {

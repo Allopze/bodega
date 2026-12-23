@@ -167,12 +167,12 @@ export function canActOnWorkOrder(viewer: AccessViewer, ot: WorkOrderAccessFacts
     // registros (se firman sólo «en taller», y `unassign`/`assign` no pasan por
     // ahí): ninguna ejecución ha empezado.
     const creator = (ot.status === "solicitada" || ot.status === "asignada") && ot.requestedByUserId === viewer.userId && hasMantPermission(viewer, OT_PERMISSIONS.create)
-    if (!manage && !creator) return outOfScope ? forbidden(OTHER_WORKSITE) : forbidden("Sólo la jefatura de mantención puede anular una OT (quien la creó, mientras no haya entrado a taller).")
+    if (!manage && !creator) return outOfScope ? forbidden(OTHER_WORKSITE) : forbidden("Sólo el administrador de contrato puede anular una OT (quien la creó, mientras no haya entrado a taller).")
     return allow
   }
   if (rule.actor === "assignee_or_manage") {
     const assignee = ot.assignedToUserId === viewer.userId && hasMantPermission(viewer, OT_PERMISSIONS.execute)
-    if (!manage && !assignee) return outOfScope ? forbidden(OTHER_WORKSITE) : forbidden("Sólo el mecánico asignado o la jefatura de mantención pueden hacer esto.")
+    if (!manage && !assignee) return outOfScope ? forbidden(OTHER_WORKSITE) : forbidden("Sólo el mecánico asignado o el administrador de contrato pueden hacer esto.")
     return allow
   }
   if (!holds) return outOfScope && rule.permission === OT_PERMISSIONS.manage ? forbidden(OTHER_WORKSITE) : forbidden("No tienes permiso para esta acción.")
@@ -204,7 +204,7 @@ export function canEditExecution(viewer: AccessViewer, ot: WorkOrderAccessFacts)
     return { ok: false, code: "conflict", message: `La OT está «${statusLabel(ot.status)}»: el ingreso y los ítems sólo se editan mientras está en taller.` }
   }
   const assignee = ot.assignedToUserId === viewer.userId && hasMantPermission(viewer, OT_PERMISSIONS.execute)
-  if (!assignee && !managesWorkOrder(viewer, ot)) return forbidden("Sólo el mecánico asignado o la jefatura de mantención pueden hacer esto.")
+  if (!assignee && !managesWorkOrder(viewer, ot)) return forbidden("Sólo el mecánico asignado o el administrador de contrato pueden hacer esto.")
   return allow
 }
 
@@ -223,7 +223,7 @@ export function canRegisterWorkOrderRecord(viewer: AccessViewer, ot: WorkOrderAc
   }
   if (!hasMantPermission(viewer, APP_PERMISSION)) return forbidden("Tu cuenta no puede firmar registros de mantención.")
   const assignee = ot.assignedToUserId === viewer.userId && hasMantPermission(viewer, OT_PERMISSIONS.execute)
-  if (!assignee && !managesWorkOrder(viewer, ot)) return forbidden("Sólo el mecánico asignado o la jefatura de mantención pueden registrar trabajo en esta OT.")
+  if (!assignee && !managesWorkOrder(viewer, ot)) return forbidden("Sólo el mecánico asignado o el administrador de contrato pueden registrar trabajo en esta OT.")
   return allow
 }
 
@@ -236,7 +236,7 @@ export function canEditRequest(viewer: AccessViewer, ot: WorkOrderAccessFacts): 
   const creator = ot.requestedByUserId === viewer.userId
     && hasMantPermission(viewer, OT_PERMISSIONS.create)
     && inWorksiteScope(viewer, ot.worksiteId)
-  return creator ? allow : forbidden("Sólo la jefatura de mantención o quien creó la OT pueden editar la solicitud.")
+  return creator ? allow : forbidden("Sólo el administrador de contrato o quien creó la OT pueden editar la solicitud.")
 }
 
 /**
@@ -248,7 +248,7 @@ export function canReclassifyWorkOrder(viewer: AccessViewer, ot: WorkOrderAccess
   if (!isOtStatus(ot.status) || ot.status === "anulada") {
     return { ok: false, code: "conflict", message: `La OT está «${statusLabel(ot.status)}»: ya no se puede corregir su clasificación.` }
   }
-  if (!managesWorkOrder(viewer, ot)) return forbidden("Sólo la jefatura de mantención puede corregir la clasificación de una OT.")
+  if (!managesWorkOrder(viewer, ot)) return forbidden("Sólo el administrador de contrato puede corregir la clasificación de una OT.")
   return allow
 }
 

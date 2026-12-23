@@ -88,7 +88,7 @@ describe("«Falta completar» de Equipos: la lectura inicial", () => {
   it("sin ese permiso, no manda a la ficha: dice que la carga la jefatura de mantención", async () => {
     perms.list = ["mant:records:view_worksite"]
     await renderPage()
-    expect(screen.getByText(/Falta la lectura inicial\. La carga la jefatura de mantención\./)).toBeDefined()
+    expect(screen.getByText(/Falta la lectura inicial\. La carga el administrador de contrato\./)).toBeDefined()
     expect(screen.queryByText(/cárgala en su ficha/)).toBeNull()
     expect(screen.getByRole("link", { name: "Ver equipos sin lecturas" })).toBeDefined()
   })

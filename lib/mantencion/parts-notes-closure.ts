@@ -37,8 +37,8 @@ export function pendingNotesListText(lines: readonly PendingNoteLine[]): string 
   return rest > 0 ? `${named.join("; ")}; y ${rest} más` : named.join("; ")
 }
 
-/** Quién las resuelve: quien tiene `mant:np:manage` en la faena (supervisión o jefatura de mantención). */
-export const PENDING_NOTES_OWNER = "la jefatura de mantención"
+/** Quién las resuelve: quien tiene `mant:np:manage` en la faena (administrador de contrato o supervisión). */
+export const PENDING_NOTES_OWNER = "el administrador de contrato"
 
 /** Qué hay que hacer con ellas antes de cerrar. */
 export const PENDING_NOTES_FIX = "Rechaza esas líneas o anula sus notas, con motivo, y luego cierra la orden."
@@ -51,7 +51,7 @@ export function closeRefusalMessage(folio: string, lines: readonly PendingNoteLi
 /** Lo que falta para cerrar, con quién lo resuelve: lo que la ficha le dice a quien da la conformidad. */
 export interface ClosureBlockerItem {
   text: string
-  /** Quien lo resuelve, para leerse tras «Lo resuelve»: «el mecánico Javier Roa», «la jefatura de mantención». */
+  /** Quien lo resuelve, para leerse tras «Lo resuelve»: «el mecánico Javier Roa», «el administrador de contrato». */
   owner: string
 }
 

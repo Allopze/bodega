@@ -57,12 +57,12 @@ describe("alertas de un registro", () => {
     }
     // Sin permiso y sin el botón: sólo manda a la jefatura.
     const sin = actions({ canVoid: false })
-    expect(sin.workOrder).toContain("pide al jefe de mantención que lo anule y que lo registren de nuevo")
-    expect(sin.outside).toContain("pide al jefe de mantención que lo anule.")
-    expect(sin.duplicate).toBe("Si es el mismo trabajo, pide al jefe de mantención que anule uno de los dos.")
+    expect(sin.workOrder).toContain("pide al administrador de contrato que lo anule y que lo registren de nuevo")
+    expect(sin.outside).toContain("pide al administrador de contrato que lo anule.")
+    expect(sin.duplicate).toBe("Si es el mismo trabajo, pide al administrador de contrato que anule uno de los dos.")
     // Con el botón «Pedir anulación» a mano, lo nombra.
     const pide = actions({ canVoid: false, canRequestVoid: true })
-    expect(pide.outside).toContain("pide al jefe de mantención que lo anule con «Pedir anulación»")
+    expect(pide.outside).toContain("pide al administrador de contrato que lo anule con «Pedir anulación»")
     expect(pide.duplicate).toContain("anule uno de los dos con «Pedir anulación»")
     for (const text of [sin, pide]) expect(Object.values(text).join(" ")).not.toMatch(/anúlalo|anula el registro|anula uno/)
   })
@@ -172,7 +172,7 @@ describe("nombre de cada foto", () => {
     expect(review[0]!.anchor).toBeUndefined()
     // Sin permiso (o en el PDF), dice quién lo confirma y lleva al dato.
     const readOnly = recordAlertTags(source)
-    expect(readOnly[0]!.action).toBe("Lo confirma la jefatura de mantención.")
+    expect(readOnly[0]!.action).toBe("Lo confirma quien administra las pautas.")
     expect(readOnly[0]!.anchor?.href).toBe("#datos-del-registro")
     const quiet = recordAlertTags({
       ...clean,

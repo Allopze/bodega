@@ -107,7 +107,7 @@ export function EquipmentStatusCard({ data, canEditPlan = false }: { data: Equip
         <p className="mb-3 text-sm text-[var(--color-text-muted)]">
           {canEditPlan
             ? "Falta la lectura inicial. Cárgala en «Editar plan de mantención» o espera la primera firma."
-            : "Falta la lectura inicial. La carga la jefatura de mantención."}
+            : "Falta la lectura inicial. La carga el administrador de contrato."}
         </p>
       ) : null}
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -1,5 +1,7 @@
 # Brief: Mantención en «Mis pendientes» y avisos del menú
 
+> **Cambio del 2026-12-22.** El puesto de jefe de mantención ya no existe: cada administrador de contrato hace ese trabajo en sus faenas (asignar, revisar y anular registros, resolver notas). Las notas de pedido pasaron de `global_first` a `local_first`. Lo que sigue describe el diseño original; donde dice «jefe» para una faena con administrador de contrato, hoy la fila es de quien la administra. El rol `jefe_mantencion` queda como respaldo global.
+
 Estado: **decisiones tomadas el 2026-11-26 (todas las recomendadas del §7.2) e implementado en `fix/mant-mis-pendientes`** (ver el §8). Era la fase 3 de `/impeccable shape` (sin código). La entrevista ya ocurrió: la decisión del 26-11 es «por responsable» (`qa/reports/mantencion-encontrabilidad-2026-11-26.md` §4.1 y §9.4). Lo que no pude verificar en el código va marcado «Supuesto».
 
 ## Resumen

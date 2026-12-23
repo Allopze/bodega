@@ -329,7 +329,7 @@ describe("detalle de un registro", () => {
     // Sin permiso (supervisión) no hay botón: dice quién lo confirma y lleva al dato.
     render(<RecordAlerts detail={pending} />)
     expect(screen.queryByRole("button", { name: "Confirmar hito" })).toBeNull()
-    expect(screen.getByText("Lo confirma la jefatura de mantención.")).toBeTruthy()
+    expect(screen.getByText("Lo confirma quien administra las pautas.")).toBeTruthy()
     expect(screen.getByRole("link", { name: "Ver los datos del registro" }).getAttribute("href")).toBe("#datos-del-registro")
   })
 
@@ -340,7 +340,7 @@ describe("detalle de un registro", () => {
     unmount()
     render(<RecordAlerts detail={duplicate} canVoid={false} canRequestVoid />)
     expect(screen.queryByText("Si es el mismo trabajo, anula uno de los dos.")).toBeNull()
-    expect(screen.getByText("Si es el mismo trabajo, pide al jefe de mantención que anule uno de los dos con «Pedir anulación».")).toBeTruthy()
+    expect(screen.getByText("Si es el mismo trabajo, pide al administrador de contrato que anule uno de los dos con «Pedir anulación».")).toBeTruthy()
   })
 
   it("el dato «Hito» sigue en los datos del registro, sin el botón (que vive en el aviso)", () => {

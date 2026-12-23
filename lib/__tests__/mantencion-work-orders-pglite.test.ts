@@ -199,6 +199,12 @@ beforeEach(async () => {
   readingCounter = 0
 })
 
+/** Quien crea OT sin gestionarlas (un rol personalizado de `/admin/roles`): los roles del sistema que crean también gestionan. */
+async function creatorOnly(userId: string) {
+  const actor = await actorOf(userId)
+  return { ...actor, permissions: actor.permissions.filter((permission) => permission !== "mant:ot:manage") }
+}
+
 describe("alta de la OT", () => {
   it("el administrador de contrato crea en su faena: folio por faena, ítems, historial, bitácora y aviso a la jefatura (no a quien la creó)", async () => {
     const created = ok(await createWorkOrder(await actorOf(IDS.adminBio), adminInput()))
@@ -246,9 +252,26 @@ describe("alta de la OT", () => {
     await vi.waitFor(async () => expect((await notificationsOf("mant_ot_assigned")).map((notice) => notice.userId)).toEqual([IDS.mecCho]))
   })
 
-  it("la OT del administrador de contrato queda asignada al mecánico de su faena; con varios, elige; sin ninguno, queda por asignar", async () => {
-    // Cholguán tiene un solo mecánico: se asigna sin preguntar.
+  it("el administrador de contrato gestiona las OT de sus faenas: elige a cualquier mecánico o la deja por asignar, y no toca las de otra faena", async () => {
+    const admin = await actorOf(IDS.adminBio)
+    const open = ok(await createWorkOrder(admin, createInput()))
+    expect(open.status).toBe("solicitada")
+    ok(await transitions.assignWorkOrder(admin, { workOrderId: open.id, assignedToUserId: IDS.mecBio }))
+    // Una faena sin mecánico propio pide uno prestado: cualquiera puede ejecutar en cualquier faena.
+    ok(await transitions.assignWorkOrder(admin, { workOrderId: open.id, assignedToUserId: IDS.mecCho }))
+    expect((await row(open.id)).assignedToUserId).toBe(IDS.mecCho)
+    expect((await row(ok(await createWorkOrder(admin, createInput({ assignedToUserId: IDS.mecCho }))).id)).assignedToUserId).toBe(IDS.mecCho)
+
+    // La de Cholguán es de su administrador: el de Biodiversa ni la asigna ni la anula.
     const cho = ok(await createWorkOrder(await actorOf(IDS.adminCho), createInput({ vehicleId: IDS.truckCho })))
+    expect(refused(await transitions.assignWorkOrder(admin, { workOrderId: cho.id, assignedToUserId: IDS.mecCho })).code).toBe("forbidden")
+    expect(refused(await transitions.voidWorkOrder(admin, { workOrderId: cho.id, reason: "No es de mi faena, no debería poder" })).code).toBe("forbidden")
+    expect((await row(cho.id)).status).toBe("solicitada")
+  })
+
+  it("la OT de quien crea sin gestionar queda asignada al mecánico de su faena; con varios, elige; sin ninguno, queda por asignar", async () => {
+    // Cholguán tiene un solo mecánico: se asigna sin preguntar.
+    const cho = ok(await createWorkOrder(await creatorOnly(IDS.adminCho), createInput({ vehicleId: IDS.truckCho })))
     expect(cho.status).toBe("asignada")
     expect(await row(cho.id)).toMatchObject({ assignedToUserId: IDS.mecCho, assignedByUserId: IDS.adminCho })
     await vi.waitFor(async () => expect((await notificationsOf("mant_ot_assigned")).map((notice) => notice.userId)).toEqual([IDS.mecCho]))
@@ -256,7 +279,7 @@ describe("alta de la OT", () => {
     await vi.waitFor(async () => expect((await notificationsOf("mant_ot_created"))[0]?.body).toContain("Ya tiene mecánico asignado"))
 
     // Biodiversa tiene dos: hay que elegir, y sólo entre los de esa faena.
-    const admin = await actorOf(IDS.adminBio)
+    const admin = await creatorOnly(IDS.adminBio)
     const unchosen = refused(await createWorkOrder(admin, createInput()))
     expect(unchosen).toMatchObject({ code: "invalid", field: "assignedToUserId" })
     expect(unchosen.message).toContain("Biodiversa")
@@ -271,7 +294,7 @@ describe("alta de la OT", () => {
     // Sin mecánico activo en la faena, queda por asignar para la jefatura.
     await testDb.update(schema.users).set({ isActive: false }).where(eq(schema.users.id, IDS.mecCho))
     try {
-      const orphan = ok(await createWorkOrder(await actorOf(IDS.adminCho), createInput({ vehicleId: IDS.truckCho })))
+      const orphan = ok(await createWorkOrder(await creatorOnly(IDS.adminCho), createInput({ vehicleId: IDS.truckCho })))
       expect(orphan.status).toBe("solicitada")
       expect((await row(orphan.id)).assignedToUserId).toBeNull()
     } finally {
@@ -325,12 +348,12 @@ describe("permisos por estado (rol × transición)", () => {
       solicitada: ["assign", "void"], asignada: ["assign", "unassign", "start", "void"], en_ejecucion: ["assign", "finish", "void"],
       trabajo_terminado: ["receive", "reject_receipt"], recepcionada: [], cerrada: ["reopen"], anulada: [],
     },
-    // El administrador de contrato de la faena: anula lo suyo mientras no entra a taller (por asignar o asignada, que es como nace la suya); recibe y da la conformidad.
+    // El administrador de contrato hace la jefatura en su faena (2026-12-22) y, además, da la conformidad.
     [IDS.adminBio]: {
-      solicitada: ["void"], asignada: ["void"], en_ejecucion: [], trabajo_terminado: ["receive", "reject_receipt"],
-      recepcionada: ["conform", "reject_conformity"], cerrada: [], anulada: [],
+      solicitada: ["assign", "void"], asignada: ["assign", "unassign", "start", "void"], en_ejecucion: ["assign", "finish", "void"],
+      trabajo_terminado: ["receive", "reject_receipt"], recepcionada: ["conform", "reject_conformity"], cerrada: ["reopen"], anulada: [],
     },
-    // El de otra faena no recibe ni da la conformidad de equipos ajenos.
+    // El de otra faena no puede nada sobre equipos ajenos: sus permisos de jefatura valen sólo en las suyas.
     [IDS.adminCho]: { solicitada: [], asignada: [], en_ejecucion: [], trabajo_terminado: [], recepcionada: [], cerrada: [], anulada: [] },
     // El mecánico asignado ejecuta. Nadie toma una OT por asignar: la asigna la jefatura.
     [IDS.mecBio]: { solicitada: [], asignada: ["start"], en_ejecucion: ["finish"], trabajo_terminado: [], recepcionada: [], cerrada: [], anulada: [] },
@@ -351,10 +374,10 @@ describe("permisos por estado (rol × transición)", () => {
     for (const status of OT_STATUSES) expect(allowedTransitions(viewer, FACTS(status))).toEqual([])
   })
 
-  it("el servicio aplica la misma regla: el mecánico no asignado no inicia, el administrador no asigna, la jefatura no da conformidad", async () => {
+  it("el servicio aplica la misma regla: el mecánico no asignado no inicia, el administrador de otra faena no asigna, la jefatura no da conformidad", async () => {
     const id = await assigned(IDS.mecBio)
     expect(refused(await transitions.startWorkOrder(await actorOf(IDS.mecBio2), { workOrderId: id, entry: entry() })).code).toBe("forbidden")
-    expect(refused(await transitions.assignWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, assignedToUserId: IDS.mecBio2 })).code).toBe("forbidden")
+    expect(refused(await transitions.assignWorkOrder(await actorOf(IDS.adminCho), { workOrderId: id, assignedToUserId: IDS.mecBio2 })).code).toBe("forbidden")
     expect(canActOnWorkOrder(await viewerOf(IDS.jefe), { ...FACTS("recepcionada") }, "conform")).toMatchObject({ ok: false, code: "forbidden" })
     expect(canActOnWorkOrder(await viewerOf(IDS.mecBio), { ...FACTS("asignada") }, "finish")).toMatchObject({ ok: false, code: "conflict" })
   })
@@ -868,10 +891,10 @@ describe("recepciones, rechazo y conformidad", () => {
 
 describe("anular y reabrir", () => {
   it("quien la creó puede anularla mientras está por asignar; después sólo la jefatura, siempre con motivo", async () => {
-    // La del administrador nace asignada: la jefatura la devuelve a «por asignar».
+    // Quien crea sin gestionar: su OT nace asignada y la jefatura la devuelve a «por asignar».
     const id = await newOt({ assignedToUserId: IDS.mecBio }, IDS.adminBio)
     ok(await transitions.unassignWorkOrder(await actorOf(IDS.jefe), { workOrderId: id }))
-    const admin = await actorOf(IDS.adminBio)
+    const admin = await creatorOnly(IDS.adminBio)
     expect(refused(await transitions.voidWorkOrder(admin, { workOrderId: id, reason: "corto" })).field).toBe("reason")
     ok(await transitions.voidWorkOrder(admin, { workOrderId: id, reason: "Se pidió el equipo equivocado" }))
     expect(await row(id)).toMatchObject({ status: "anulada", voidedByUserId: IDS.adminBio, voidReason: "Se pidió el equipo equivocado" })
@@ -883,8 +906,8 @@ describe("anular y reabrir", () => {
     expect(refused(await transitions.assignWorkOrder(await actorOf(IDS.jefe), { workOrderId: assignedId, assignedToUserId: IDS.mecBio })).code).toBe("conflict")
   })
 
-  it("la OT que el administrador de contrato creó nace asignada y él puede anularla ahí; en taller ya no, y el mecánico y la jefatura de la faena reciben el aviso", async () => {
-    const admin = await actorOf(IDS.adminBio)
+  it("quien creó la OT sin gestionarlas puede anularla ya asignada; en taller ya no, y el mecánico y la jefatura de la faena reciben el aviso", async () => {
+    const admin = await creatorOnly(IDS.adminBio)
     const id = await newOt({ assignedToUserId: IDS.mecBio }, IDS.adminBio)
     expect(await row(id)).toMatchObject({ status: "asignada", assignedToUserId: IDS.mecBio })
     ok(await transitions.voidWorkOrder(admin, { workOrderId: id, reason: "Se pidió el equipo equivocado" }))
@@ -923,7 +946,7 @@ describe("anular y reabrir", () => {
   it("reabrir (jefatura) deja la OT en taller con todo limpio, el equipo en mantención y un motivo", async () => {
     const id = await received()
     ok(await transitions.conformWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, faenaReceivedAt: new Date().toISOString(), faenaReceiverName: "Ana Faena" }))
-    expect(refused(await transitions.reopenWorkOrder(await actorOf(IDS.adminBio), { workOrderId: id, reason: "Quiero reabrirla ya" })).code).toBe("forbidden")
+    expect(refused(await transitions.reopenWorkOrder(await actorOf(IDS.adminCho), { workOrderId: id, reason: "Quiero reabrirla ya" })).code).toBe("forbidden")
     expect(refused(await transitions.reopenWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, reason: "corto" })).field).toBe("reason")
     ok(await transitions.reopenWorkOrder(await actorOf(IDS.jefe), { workOrderId: id, reason: "La falla reapareció en terreno" }))
     expect(await row(id)).toMatchObject({
@@ -1199,9 +1222,10 @@ describe("OT de un hallazgo de inspección: la conformidad acredita la CAPA", ()
           type: "system_alert", title: `Acción correctiva cancelada: ${capaCode}`, body: text, dedupeKey,
           entityType: "inspection_run", entityId: runId, entityHref: `/prevencion/inspecciones/${runId}#hallazgos`,
         })
-        // Quien anuló (la jefatura) no se avisa a sí mismo, y el aviso de la OT sigue siendo aparte (no hay a quién: nadie la tenía).
+        // Quien anuló (la jefatura) no se avisa a sí mismo, y el aviso de la OT sigue siendo aparte: nadie la tenía asignada, así que va
+        // sólo a quien gestiona las OT de la faena.
         expect(await noticeOf(IDS.jefe)).toBeUndefined()
-        expect(await notificationsOf("mant_ot_voided")).toEqual([])
+        expect((await notificationsOf("mant_ot_voided")).map((notice) => notice.userId)).toEqual([IDS.adminBio])
       })
 
       it("quien anuló no se avisa aunque sea el responsable o el inspector; si una misma persona cumple los dos papeles recibe un solo aviso, con el enlace al hallazgo", async () => {

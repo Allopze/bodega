@@ -345,8 +345,8 @@ describe("crear una nota de pedido desde el teléfono", () => {
     expect(audits).toHaveLength(1)
     expect(audits[0]).toMatchObject({ action: "create", entityType: "mant_parts_note", entityCode: note.code, userId: IDS.mecBio })
 
-    // Mismo reparto que la cola (`global_first`): con jefatura global presente, sólo ella; administración y supervisión de la faena quedan de respaldo.
-    await vi.waitFor(async () => expect((await notificationsOf("mant_np_created")).map((row) => row.userId).sort()).toEqual([IDS.jefe]))
+    // Mismo reparto que la cola (`local_first`): administración y supervisión de la faena; la jefatura global queda de respaldo.
+    await vi.waitFor(async () => expect((await notificationsOf("mant_np_created")).map((row) => row.userId).sort()).toEqual([IDS.adminBio, IDS.supBio].sort()))
     const [notice] = await notificationsOf("mant_np_created")
     expect(notice?.body).toBe(`${note.code} · OT-L3-a · 2 repuestos · equipo detenido`)
     expect(notice?.entityHref).toBe(`/mantencion/notas-pedido/${note.id}`)

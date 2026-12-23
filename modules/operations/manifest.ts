@@ -43,7 +43,9 @@ export const operationsModule = {
      * la cola les produce trabajo, pero no podían abrirla ni verla en el menú:
      * `/pendientes` los mandaba a prohibido. Una bandeja unificada que no
      * alcanza a quien ejecuta el trabajo obliga a recorrer módulo por módulo,
-     * que es justo lo que la bandeja existe para evitar.
+     * que es justo lo que la bandeja existe para evitar. En producción, donde
+     * el permiso y los roles ya existían, lo aplica `GRANT_ADDITIONS` (2026-12-22),
+     * igual que al comité, más abajo.
      */
     { roleSlug: "admin_contrato", permission: "operations:view_work" },
     { roleSlug: "jefe_terreno", permission: "operations:view_work" },

@@ -233,24 +233,22 @@ const bySource = (items: QueueItem[]) => {
 const otIds = (...keys: string[]) => keys.map(OT).sort()
 
 describe("matriz rol × alcance: cada persona ve sólo lo suyo", () => {
-  it("el jefe: asignar, notas, y lo que no tiene dueño más cercano (recibir en Arauco, registros de Cholguán y Arauco)", async () => {
+  it("el jefe (rol global) sólo recibe lo de la faena sin administrador de contrato: Arauco", async () => {
     const queue = await queueOf(IDS.jefe)
     expect(queue.sourceErrors).toEqual([])
     expect(bySource(queue.items)).toEqual({
-      "mant_work_order/assign": otIds("sol-bio", "sol-ara"),
-      // Biodiversa y Cholguán tienen administrador de contrato: sólo Arauco sube al jefe.
+      // Biodiversa y Cholguán tienen administrador de contrato, que hace la jefatura en su faena (2026-12-22).
+      "mant_work_order/assign": otIds("sol-ara"),
       "mant_work_order/receive": otIds("term-ara"),
-      "mant_parts_note/resolve": ["np-q-bio", "np-q-cho"],
-      // Biodiversa tiene supervisor: el jefe no ve sus registros. Cholguán y Arauco, sí.
-      "mant_records/review": [IDS.wsAra, IDS.wsCho].sort(),
+      "mant_records/review": [IDS.wsAra],
     })
-    expect(queue.total).toBe(7)
+    expect(queue.total).toBe(3)
   })
 
-  it("el supervisor de Biodiversa: sólo la fila de registros de su faena, sin los que firmó él", async () => {
+  it("el supervisor de Biodiversa: los registros de su faena, sin los que firmó él, y sus notas de pedido", async () => {
     const queue = await queueOf(IDS.supBio)
-    expect(bySource(queue.items)).toEqual({ "mant_records/review": [IDS.wsBio] })
-    const [row] = mantencion(queue.items)
+    expect(bySource(queue.items)).toEqual({ "mant_records/review": [IDS.wsBio], "mant_parts_note/resolve": ["np-q-bio"] })
+    const row = mantencion(queue.items).find((item) => item.sourceType === "mant_records")
     // r-bio-1 y r-bio-2 (de Javier). No cuenta el que firmó él, ni el observado, ni el revisado, ni el anulado.
     expect(row).toMatchObject({
       title: "Revisar 2 registros de mantención", status: "por_revisar", statusLabel: "Por revisar", priority: "critical",
@@ -262,13 +260,16 @@ describe("matriz rol × alcance: cada persona ve sólo lo suyo", () => {
     expect(row!.createdAt.startsWith(receivedDaysAgo(40).slice(0, 10))).toBe(true)
   })
 
-  it("el administrador de contrato de Biodiversa: recibir y dar la conformidad en su faena, y ninguna nota", async () => {
+  it("el administrador de contrato de Biodiversa: asignar, recibir, dar la conformidad, revisar registros y resolver notas, todo de su faena", async () => {
     const queue = await queueOf(IDS.adminBio)
     expect(bySource(queue.items)).toEqual({
+      "mant_work_order/assign": otIds("sol-bio"),
       "mant_work_order/receive": otIds("term-bio"),
       "mant_work_order/conform": otIds("recep-bio"),
+      "mant_parts_note/resolve": ["np-q-bio"],
+      "mant_records/review": [IDS.wsBio],
     })
-    expect(queue.total).toBe(2)
+    expect(queue.total).toBe(5)
     const conform = mantencion(queue.items).find((item) => item.actionKey === "conform")!
     expect(conform).toMatchObject({
       title: "Dar conformidad por KA-135", code: FOLIO("recep-bio"), statusLabel: "Por conformidad", ctaLabel: "Dar conformidad",
@@ -286,6 +287,8 @@ describe("matriz rol × alcance: cada persona ve sólo lo suyo", () => {
     expect(bySource(queue.items)).toEqual({
       "mant_work_order/receive": otIds("term-cho"),
       "mant_work_order/conform": otIds("recep-cho"),
+      "mant_parts_note/resolve": ["np-q-cho"],
+      "mant_records/review": [IDS.wsCho],
     })
   })
 
@@ -335,7 +338,7 @@ describe("matriz rol × alcance: cada persona ve sólo lo suyo", () => {
     // La nota enviada que nadie puede aprobar (en esta suite no hay aprobador de notas) también le llega (NP-1).
     expect(bySource(queue.items)).toEqual({ "mant_work_order/conform": otIds("recep-ara"), "mant_parts_note/approve": ["np-q-bio"] })
     expect(mantencion(queue.items).find((item) => item.actionKey === "conform")).toMatchObject({ subtitle: "Reparación · Nadie más puede resolverlo en esta faena", worksiteName: "Arauco" })
-    // Registros, recibir, asignar y resolver notas tienen a la jefatura: ahí el administrador no recibe nada.
+    // Registros, recibir, asignar y resolver notas tienen a la jefatura o a quien administra la faena: ahí el administrador no recibe nada.
     expect(queue.total).toBe(2)
   })
 
@@ -356,21 +359,25 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
     const records = items.filter((item) => item.sourceType === "mant_records")
     expect(records.map((item) => [item.worksiteName, item.title, item.subtitle]).sort()).toEqual([
       ["Arauco", "Revisar 1 registro de mantención", "Sin supervisor en la faena"],
-      ["Cholguán", "Revisar 2 registros de mantención", "Sin supervisor en la faena"],
     ])
-    // Prioridad por antigüedad del pendiente más viejo: Cholguán tiene uno de 10 días («alta»); Arauco, uno de hoy («normal»).
-    expect(records.find((item) => item.worksiteName === "Cholguán")).toMatchObject({ priority: "high", createdAt: expect.stringMatching(new RegExp(`^${receivedDaysAgo(10).slice(0, 10)}`)) })
+    // Prioridad por antigüedad del pendiente más viejo: Cholguán (de su administrador, sin nota de respaldo) tiene uno de 10 días («alta»);
+    // Arauco, uno de hoy («normal»).
+    const cho = mantencion((await queueOf(IDS.adminCho)).items).find((item) => item.sourceType === "mant_records")
+    expect(cho).toMatchObject({ title: "Revisar 2 registros de mantención", subtitle: "", priority: "high", createdAt: expect.stringMatching(new RegExp(`^${receivedDaysAgo(10).slice(0, 10)}`)) })
     expect(records.find((item) => item.worksiteName === "Arauco")).toMatchObject({ priority: "normal" })
-    // Asignar es del jefe por naturaleza: no hay nada que explicar. Las notas, tampoco (el jefe va primero).
-    expect(items.find((item) => item.sourceId === OT("sol-bio"))!.subtitle).toBe("Reparación")
+    // Asignar no lleva nota de respaldo, ni para quien administra la faena ni para el jefe.
+    expect(mantencion((await queueOf(IDS.adminBio)).items).find((item) => item.sourceId === OT("sol-bio"))!.subtitle).toBe("Reparación")
     // La casilla «mantención» del talonario se dice «Mantención».
     expect(items.find((item) => item.sourceId === OT("sol-ara"))!.subtitle).toBe("Mantención")
   })
 
-  it("sin supervisor activo, los registros de Biodiversa suben al jefe; con una cuenta temporal vencida, también", async () => {
+  it("sin supervisor ni administrador de contrato activos, los registros de Biodiversa suben al jefe; con una cuenta temporal vencida, también", async () => {
     const jefe = () => queueOf(IDS.jefe)
     const bioRow = async () => mantencion((await jefe()).items).find((item) => item.sourceType === "mant_records" && item.worksiteId === IDS.wsBio)
 
+    // Con uno de los dos basta para que no suba.
+    expect(await bioRow()).toBeUndefined()
+    await testDb.update(schema.users).set({ isActive: false }).where(eq(schema.users.id, IDS.adminBio))
     expect(await bioRow()).toBeUndefined()
 
     await testDb.update(schema.users).set({ isActive: false }).where(eq(schema.users.id, IDS.supBio))
@@ -386,18 +393,19 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
     try {
       expect(await bioRow()).toMatchObject({ title: "Revisar 3 registros de mantención" })
     } finally {
-      await testDb.update(schema.users).set({ isTemporary: false, validUntil: null }).where(eq(schema.users.id, IDS.supBio))
+      await testDb.update(schema.users).set({ isTemporary: false, validUntil: null, isActive: true }).where(inArray(schema.users.id, [IDS.supBio, IDS.adminBio]))
     }
     expect(await bioRow()).toBeUndefined()
   })
 
-  it("las notas de pedido llegan al jefe y no al supervisor ni al administrador de contrato (el jefe va primero)", async () => {
-    for (const userId of [IDS.supBio, IDS.adminBio, IDS.adminCho]) {
-      expect(mantencion((await queueOf(userId)).items).filter((item) => item.sourceType === "mant_parts_note"), userId).toEqual([])
-    }
-    const notes = mantencion((await queueOf(IDS.jefe)).items).filter((item) => item.sourceType === "mant_parts_note")
+  it("las notas de pedido llegan a la supervisión y la administración de SU faena, y no al jefe", async () => {
+    const notesOf = async (userId: string) => mantencion((await queueOf(userId)).items).filter((item) => item.sourceType === "mant_parts_note")
     // Cerrada y anulada quedan fuera: «por resolver» es no anulada con alguna línea pendiente.
-    expect(notes.map((item) => item.sourceId).sort()).toEqual(["np-q-bio", "np-q-cho"])
+    expect((await notesOf(IDS.supBio)).map((item) => item.sourceId)).toEqual(["np-q-bio"])
+    expect((await notesOf(IDS.adminBio)).map((item) => item.sourceId)).toEqual(["np-q-bio"])
+    expect((await notesOf(IDS.adminCho)).map((item) => item.sourceId)).toEqual(["np-q-cho"])
+    expect(await notesOf(IDS.jefe)).toEqual([])
+    const notes = [...await notesOf(IDS.adminBio), ...await notesOf(IDS.adminCho)]
     const byId = Object.fromEntries(notes.map((item) => [item.sourceId, item]))
     expect(byId["np-q-bio"]).toMatchObject({
       title: "Resolver repuestos de KA-135", code: "NP-Q-0001", priority: "high", statusLabel: "Por resolver", ctaLabel: "Resolver nota",
@@ -406,7 +414,7 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
     expect(byId["np-q-cho"]).toMatchObject({ priority: "normal", statusLabel: "Por resolver", subtitle: `${FOLIO("asig-cho")} · 1 por resolver`, worksiteName: "Cholguán" })
   })
 
-  it("seguimiento (D29): una nota con el equipo detenido que lleva 3 días en compra vuelve al jefe, y sale sola al cambiar de estado", async () => {
+  it("seguimiento (D29): una nota con el equipo detenido que lleva 3 días en compra vuelve a quien la resuelve en la faena, y sale sola al cambiar de estado", async () => {
     const daysAgo = (n: number) => `${todayInChile(new Date(Date.now() - n * 86_400_000))}T12:00:00Z`
     const base = { workOrderKey: "taller-bio", vehicleId: IDS.truckBio, worksiteId: IDS.wsBio, lines: ["en_compra" as const] }
     await insertNote({ id: "np-fu-vieja", code: "NP-FU-0001", ...base, status: "en_compra", stopped: true, createdAt: daysAgo(10) })
@@ -434,7 +442,7 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
     })
     try {
       const followUps = async (userId: string) => mantencion((await queueOf(userId)).items).filter((item) => item.actionKey === "follow_up")
-      const rows = await followUps(IDS.jefe)
+      const rows = await followUps(IDS.adminBio)
       expect(rows.map((item) => item.sourceId).sort()).toEqual(["np-fu-parcial", "np-fu-vieja"])
       const byId = Object.fromEntries(rows.map((item) => [item.sourceId, item]))
       expect(byId["np-fu-vieja"]).toMatchObject({
@@ -443,13 +451,13 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
       })
       // M13: con la OC con fecha, la fila dice cuándo llega; sin ninguna OC con fecha, dice que todavía no se sabe.
       expect(byId["np-fu-parcial"]).toMatchObject({ statusLabel: "Llegó una parte", subtitle: `${FOLIO("taller-bio")} · equipo detenido · Llegó una parte desde hace 5 días · Sin fecha de llegada todavía` })
-      // Un seguimiento sólo le llega a quien resuelve notas: ni supervisor, ni administrador de contrato, ni el mecánico que la pidió.
-      for (const userId of [IDS.supBio, IDS.adminBio, IDS.mecBio]) expect(await followUps(userId), userId).toEqual([])
-      await expectActionable(IDS.jefe)
+      // Un seguimiento sólo le llega a quien resuelve notas en la faena: ni el jefe, ni otra faena, ni el mecánico que la pidió.
+      for (const userId of [IDS.jefe, IDS.adminCho, IDS.mecBio]) expect(await followUps(userId), userId).toEqual([])
+      await expectActionable(IDS.adminBio)
 
       // Llega todo: la nota se cierra y el seguimiento desaparece solo.
       await testDb.update(schema.mantPartsNotes).set({ status: "cerrada" }).where(eq(schema.mantPartsNotes.id, "np-fu-vieja"))
-      expect((await followUps(IDS.jefe)).map((item) => item.sourceId)).toEqual(["np-fu-parcial"])
+      expect((await followUps(IDS.adminBio)).map((item) => item.sourceId)).toEqual(["np-fu-parcial"])
     } finally {
       const ids = ["np-fu-vieja", "np-fu-parcial", "np-fu-reciente", "np-fu-sin-detener", "np-fu-cerrada", "np-fu-evento"]
       // El historial es de sólo añadir: se limpia con el mismo ayudante que usan las suites de notas (la fixture no deja otros eventos).
@@ -464,24 +472,18 @@ describe("escalamiento: la fila sube al jefe cuando el nivel más cercano no exi
     }
   })
 
-  it("sin ningún global con permiso de notas, el supervisor y el administrador de contrato de la faena las reciben", async () => {
-    // Se le quita a la jefatura el permiso de resolver notas (como un rol personalizado): los locales suben.
-    const permission = (await testDb.select().from(schema.permissions).where(eq(schema.permissions.name, "mant:np:manage")))[0]!
-    const grant = { roleId: "rol-jefe-mant", permissionId: permission.id }
-    await testDb.delete(schema.rolePermissions).where(and(eq(schema.rolePermissions.roleId, grant.roleId), eq(schema.rolePermissions.permissionId, grant.permissionId)))
+  it("sin nadie que resuelva notas en la faena, suben al jefe y la fila dice por qué", async () => {
+    const locals = [IDS.supBio, IDS.adminBio]
+    await testDb.update(schema.users).set({ isActive: false }).where(inArray(schema.users.id, locals))
     try {
-      const sup = mantencion((await queueOf(IDS.supBio)).items).filter((item) => item.sourceType === "mant_parts_note")
-      expect(sup.map((item) => item.sourceId)).toEqual(["np-q-bio"])
-      expect(sup[0]!.subtitle).toBe(`${FOLIO("taller-bio")} · 2 por resolver · equipo detenido · Sin jefatura de mantención activa`)
-      // Los dos locales de una misma faena la comparten.
-      expect(mantencion((await queueOf(IDS.adminBio)).items).filter((item) => item.sourceType === "mant_parts_note").map((item) => item.sourceId)).toEqual(["np-q-bio"])
-      expect(mantencion((await queueOf(IDS.adminCho)).items).filter((item) => item.sourceType === "mant_parts_note").map((item) => item.sourceId)).toEqual(["np-q-cho"])
-      // El jefe ya no tiene el permiso: no recibe notas.
-      expect(mantencion((await queueOf(IDS.jefe)).items).filter((item) => item.sourceType === "mant_parts_note")).toEqual([])
-      // Y el administrador sólo las de la faena sin ningún local: ninguna aquí (Biodiversa y Cholguán tienen administrador de contrato).
+      const jefe = mantencion((await queueOf(IDS.jefe)).items).filter((item) => item.sourceType === "mant_parts_note")
+      // Sólo la de Biodiversa: Cholguán sigue teniendo administrador de contrato.
+      expect(jefe.map((item) => item.sourceId)).toEqual(["np-q-bio"])
+      expect(jefe[0]!.subtitle).toBe(`${FOLIO("taller-bio")} · 2 por resolver · equipo detenido · Sin administrador de contrato en la faena`)
+      // Con el jefe presente, la cuenta de administrador no recibe ninguna.
       expect(mantencion((await queueOf(ADMIN)).items).filter((item) => item.sourceType === "mant_parts_note" && item.actionKey === "resolve")).toEqual([])
     } finally {
-      await testDb.insert(schema.rolePermissions).values(grant).onConflictDoNothing()
+      await testDb.update(schema.users).set({ isActive: true }).where(inArray(schema.users.id, locals))
     }
   })
 })
@@ -613,9 +615,10 @@ describe("paridad: el menú sale del mismo cálculo que la lista", () => {
     expect(queue.items.length).toBe(queue.total)
   })
 
-  it("el jefe: 3 registros (no 1 fila por cada uno) y las cifras de los tres avisos", async () => {
-    expect(await getOperationalWorkCounts(await sessionOf(IDS.jefe))).toEqual({ total: 7, ot: 3, registros: 3, notas: 2 })
-    expect(await getOperationalWorkCounts(await sessionOf(IDS.supBio))).toEqual({ total: 1, ot: 0, registros: 2, notas: 0 })
+  it("el administrador de contrato: 3 registros (no 1 fila por cada uno) y las cifras de los tres avisos", async () => {
+    expect(await getOperationalWorkCounts(await sessionOf(IDS.adminBio))).toEqual({ total: 5, ot: 3, registros: 3, notas: 1 })
+    expect(await getOperationalWorkCounts(await sessionOf(IDS.jefe))).toEqual({ total: 3, ot: 2, registros: 1, notas: 0 })
+    expect(await getOperationalWorkCounts(await sessionOf(IDS.supBio))).toEqual({ total: 2, ot: 0, registros: 2, notas: 1 })
     expect(await getOperationalWorkCounts(await sessionOf(IDS.mecBio))).toEqual({ total: 4, ot: 4, registros: 0, notas: 0 })
   })
 
@@ -639,18 +642,18 @@ describe("paridad: el menú sale del mismo cálculo que la lista", () => {
 
 describe("filtros, orden y cursor", () => {
   it("el filtro de módulo «mantencion» y las opciones de la cola", async () => {
-    const queue = await queueOf(IDS.jefe, { module: "mantencion" })
-    expect(queue.total).toBe(7)
+    const queue = await queueOf(IDS.adminBio, { module: "mantencion" })
+    expect(queue.total).toBe(5)
     expect(queue.filterOptions.modules).toContain("mantencion")
-    expect(queue.summary.moduleCounts).toEqual({ mantencion: 7 })
-    expect((await queueOf(IDS.jefe, { module: "solicitudes" })).items).toEqual([])
+    expect(queue.summary.moduleCounts).toEqual({ mantencion: 5 })
+    expect((await queueOf(IDS.adminBio, { module: "solicitudes" })).items).toEqual([])
   })
 
   it("el filtro por faena y el estado «Por asignar» se aplican a las filas de Mantención", async () => {
     const queue = await queueOf(IDS.jefe, { worksiteId: IDS.wsAra })
     expect(queue.items.map((item) => item.sourceId).sort()).toEqual([IDS.wsAra, OT("sol-ara"), OT("term-ara")].sort())
     const porAsignar = await queueOf(IDS.jefe, { status: "solicitada" })
-    expect(porAsignar.items.map((item) => item.sourceId).sort()).toEqual(otIds("sol-ara", "sol-bio"))
+    expect(porAsignar.items.map((item) => item.sourceId).sort()).toEqual(otIds("sol-ara"))
   })
 
   it("las etiquetas de estado de las OT son las de OT_STATUS_LABELS", async () => {
@@ -687,17 +690,17 @@ describe("filtros, orden y cursor", () => {
     expect(oldest.items.map((item) => item.createdAt)).toEqual([...oldest.items.map((item) => item.createdAt)].sort())
   })
 
-  it("el jefe pagina sus siete filas sin repetir ninguna", async () => {
+  it("el administrador de contrato pagina sus cinco filas sin repetir ninguna", async () => {
     const seen: string[] = []
     let cursor: string | undefined
     for (let guard = 0; guard < 6; guard += 1) {
-      const page = await queueOf(IDS.jefe, { limit: 2, cursor })
+      const page = await queueOf(IDS.adminBio, { limit: 2, cursor })
       seen.push(...page.items.map((item) => item.id))
       if (!page.nextCursor) break
       cursor = page.nextCursor
     }
-    expect(seen).toHaveLength(7)
-    expect(new Set(seen).size).toBe(7)
+    expect(seen).toHaveLength(5)
+    expect(new Set(seen).size).toBe(5)
   })
 })
 
@@ -706,20 +709,20 @@ describe("resiliencia", () => {
     // Se rompe sólo la rama de notas de pedido (la columna que lee).
     await pg.exec("ALTER TABLE mant_parts_note_items RENAME COLUMN resolution TO resolution_roto")
     try {
-      const queue = await queueOf(IDS.jefe)
+      const queue = await queueOf(IDS.adminBio)
       expect(queue.sourceErrors).toEqual([{
         module: "mantencion",
         message: "No fue posible cargar las tareas de mantención. El resto de la cola permanece disponible.",
       }])
-      // Las otras fuentes de Mantención del jefe (asignar, recibir y registros) siguen: 7 menos las 2 notas.
+      // Las otras fuentes de Mantención del administrador de contrato (asignar, recibir, conformidad y registros) siguen: 5 menos la nota.
       expect(bySource(queue.items)["mant_parts_note/resolve"]).toBeUndefined()
-      expect(queue.total).toBe(5)
+      expect(queue.total).toBe(4)
       // El aviso degrada igual, sin lanzar: las notas quedan en cero y lo demás se cuenta.
-      expect(await getOperationalWorkCounts(await sessionOf(IDS.jefe))).toEqual({ total: 5, ot: 3, registros: 3, notas: 0 })
+      expect(await getOperationalWorkCounts(await sessionOf(IDS.adminBio))).toEqual({ total: 4, ot: 3, registros: 3, notas: 0 })
     } finally {
       await pg.exec("ALTER TABLE mant_parts_note_items RENAME COLUMN resolution_roto TO resolution")
     }
-    expect((await queueOf(IDS.jefe)).total).toBe(7)
+    expect((await queueOf(IDS.adminBio)).total).toBe(5)
   })
 
   it("PAN-4: si el conteo falla por completo devuelve null y deja un error en el log, no ceros", async () => {
@@ -727,28 +730,28 @@ describe("resiliencia", () => {
     const loggerError = vi.spyOn(logger, "error").mockImplementation(() => undefined)
     const execute = vi.spyOn(testDb, "execute").mockRejectedValue(new Error("base caída"))
     try {
-      expect(await getOperationalWorkCounts(await sessionOf(IDS.jefe))).toBeNull()
+      expect(await getOperationalWorkCounts(await sessionOf(IDS.adminBio))).toBeNull()
       expect(loggerError).toHaveBeenCalled()
-      expect(await getOperationalWorkCount(await sessionOf(IDS.jefe))).toBe(0)
+      expect(await getOperationalWorkCount(await sessionOf(IDS.adminBio))).toBe(0)
     } finally {
       execute.mockRestore()
       loggerError.mockRestore()
     }
     // Recuperada la base, el mismo cálculo vuelve a dar la cifra real.
-    expect((await getOperationalWorkCounts(await sessionOf(IDS.jefe)))?.total).toBe(7)
+    expect((await getOperationalWorkCounts(await sessionOf(IDS.adminBio)))?.total).toBe(5)
   })
 
   it("si falla la lectura de los registros del aviso, el resto del conteo no se cae", async () => {
     await pg.exec("ALTER TABLE mant_records RENAME COLUMN review TO review_roto")
     try {
-      const counts = (await getOperationalWorkCounts(await sessionOf(IDS.jefe)))!
+      const counts = (await getOperationalWorkCounts(await sessionOf(IDS.adminBio)))!
       expect(counts.registros).toBe(0)
       expect(counts.ot).toBe(3)
-      expect(counts.notas).toBe(2)
+      expect(counts.notas).toBe(1)
     } finally {
       await pg.exec("ALTER TABLE mant_records RENAME COLUMN review_roto TO review")
     }
-    expect((await getOperationalWorkCounts(await sessionOf(IDS.jefe)))?.registros).toBe(3)
+    expect((await getOperationalWorkCounts(await sessionOf(IDS.adminBio)))?.registros).toBe(3)
   })
 })
 

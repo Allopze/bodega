@@ -11,7 +11,7 @@ import { ErrorLine, Footer, DiscardConfirm } from "./parts"
 
 // ── Rechazar / reabrir (con motivo) ──────────────────────────────────────────
 
-const REJECT_DESCRIPTION = "La orden vuelve a «En taller» con el mismo mecánico, que verá tu motivo. Se borran la salida de taller y las recepciones registradas (quedan en los movimientos), el equipo vuelve a figurar en mantención y habrá que registrar de nuevo el trabajo y la salida. Avisamos a la jefatura de mantención."
+const REJECT_DESCRIPTION = "La orden vuelve a «En taller» con el mismo mecánico, que verá tu motivo. Se borran la salida de taller y las recepciones registradas (quedan en los movimientos), el equipo vuelve a figurar en mantención y habrá que registrar de nuevo el trabajo y la salida."
 
 const REOPEN_DESCRIPTION = "La orden cerrada vuelve a «En taller». Se borran la salida, la recepción y la conformidad (quedan en los movimientos), el equipo vuelve a figurar en mantención y lo reservado se liberó al cerrar y no se vuelve a reservar: pídelo de nuevo."
 

@@ -69,7 +69,7 @@ export interface RecordAlertOptions {
  * nombra, sin él sólo manda a la jefatura.
  */
 function askToVoid(options: RecordAlertOptions, what: string): string {
-  return `pide al jefe de mantención que ${what}${options.canRequestVoid ? " con «Pedir anulación»" : ""}`
+  return `pide al administrador de contrato que ${what}${options.canRequestVoid ? " con «Pedir anulación»" : ""}`
 }
 
 const canVoidHere = (options: RecordAlertOptions) => options.canVoid !== false
@@ -163,7 +163,7 @@ export function recordAlertTags(detail: AlertSource, options: RecordAlertOptions
       message: "Falta confirmar qué hito cubrió esta preventiva. Mientras tanto, la próxima mantención del equipo es provisoria.",
       action: options.canConfirmMilestone
         ? "Elige el hito que cubrió: queda con tu nombre y un motivo."
-        : "Lo confirma la jefatura de mantención.",
+        : "Lo confirma quien administra las pautas.",
       anchor: options.canConfirmMilestone ? undefined : { href: DATA_ANCHOR, label: "Ver los datos del registro" },
     })
   }

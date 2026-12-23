@@ -34,9 +34,11 @@ export interface NewOtSheetProps {
   /** Sólo con `mant:ot:manage`: asignar al crear a cualquier mecánico (opcional). `null` oculta el selector. */
   mechanics: Array<{ id: string; name: string; worksiteNames: string[]; appState?: MechanicAppState }> | null
   /**
-   * Sin `mant:ot:manage` (administrador de contrato): los mecánicos de sus
-   * faenas. La OT queda asignada al de la faena del equipo; si hay varios, se
-   * elige. El servidor aplica la misma regla.
+   * Los mecánicos de las faenas de quien crea, si no es un rol global.
+   * - Con `mechanics` (administrador de contrato, que gestiona sus faenas): al elegir el equipo, el selector parte con el
+   *   mecánico de su faena si hay uno solo; se puede cambiar por otro o dejar por asignar.
+   * - Sin `mechanics` (sólo `mant:ot:create`): la OT queda asignada al de la faena; si hay varios, se elige entre ellos.
+   *   El servidor aplica la misma regla.
    */
   worksiteMechanics?: Array<{ id: string; name: string; worksiteId: string }> | null
   /** Hoy en Chile (`todayInChile()` del servidor): fecha por defecto de la OT. */
@@ -58,12 +60,20 @@ export interface NewOtSheetProps {
   defaultVehicleId?: string
 }
 
+/** El mecánico con que parte el selector de quien gestiona sus faenas: el de la faena del equipo, si es el único. */
+function suggestedMechanic(props: Pick<NewOtSheetProps, "equipment" | "mechanics" | "worksiteMechanics">, vehicleId: string): string {
+  if (!props.mechanics || !props.worksiteMechanics) return ""
+  const worksiteId = props.equipment.find((item) => item.id === vehicleId)?.worksiteId
+  const own = props.worksiteMechanics.filter((mechanic) => mechanic.worksiteId === worksiteId)
+  return own.length === 1 ? own[0]!.id : ""
+}
+
 /** Parte pidiendo una reparación (lo más común) y con el tipo de acción que eso deduce: correctiva. */
-function initialValues(props: Pick<NewOtSheetProps, "today" | "defaultRequesterName" | "defaultVehicleId">): FormValues {
+function initialValues(props: NewOtSheetProps): FormValues {
   const checks = { repair: true, maintenance: false }
   return {
     vehicleId: props.defaultVehicleId ?? "", ...checks, requestDate: props.today, requesterName: props.defaultRequesterName,
-    repairDescription: "", observations: "", annexItems: [], maintenanceItems: [], assignedToUserId: "",
+    repairDescription: "", observations: "", annexItems: [], maintenanceItems: [], assignedToUserId: suggestedMechanic(props, props.defaultVehicleId ?? ""),
     actionType: actionTypeForChecks(checks) ?? "", specialties: [], executionWorksiteId: "",
   }
 }
@@ -217,7 +227,7 @@ function NewOtForm({
                 onChange={(value) => {
                   // El mecánico elegido es de la faena del equipo anterior: con otro equipo se vuelve a elegir.
                   // La faena de ejecución no puede ser la del equipo: con otro equipo se vuelve a elegir.
-                  setValues((current) => ({ ...current, vehicleId: value, executionWorksiteId: "", ...(props.worksiteMechanics ? { assignedToUserId: "" } : {}) }))
+                  setValues((current) => ({ ...current, vehicleId: value, executionWorksiteId: "", ...(props.worksiteMechanics ? { assignedToUserId: suggestedMechanic(props, value) } : {}) }))
                 }}
                 placeholder="Busca por código o patente"
               />
@@ -245,9 +255,9 @@ function NewOtForm({
             </Field>
           )}
 
-          {props.worksiteMechanics && chosen && (
+          {!props.mechanics && props.worksiteMechanics && chosen && (
             faenaMechanics.length > 1 ? (
-              <Field label="Mecánico" htmlFor="ot-mecanico" required error={fieldError("assignedToUserId")} helper={`Mecánicos de ${chosen.worksiteName}. La jefatura de mantención puede reasignarla.`}>
+              <Field label="Mecánico" htmlFor="ot-mecanico" required error={fieldError("assignedToUserId")} helper={`Mecánicos de ${chosen.worksiteName}. El administrador de contrato puede reasignarla.`}>
                 <OptionSelect
                   id="ot-mecanico"
                   emptyLabel="Elige un mecánico"
@@ -259,8 +269,8 @@ function NewOtForm({
             ) : (
               <p className="text-sm text-[var(--color-text-muted)]" data-testid="ot-mecanico-faena">
                 {faenaMechanics.length === 1
-                  ? <>Se asigna a <strong className="font-semibold text-[var(--color-text)]">{faenaMechanics[0]!.name}</strong>, mecánico de {chosen.worksiteName}. La jefatura de mantención puede reasignarla.</>
-                  : `${chosen.worksiteName} no tiene mecánico: la orden queda por asignar y la jefatura de mantención la asigna.`}
+                  ? <>Se asigna a <strong className="font-semibold text-[var(--color-text)]">{faenaMechanics[0]!.name}</strong>, mecánico de {chosen.worksiteName}. El administrador de contrato puede reasignarla.</>
+                  : `${chosen.worksiteName} no tiene mecánico: la orden queda por asignar y el administrador de contrato la asigna.`}
               </p>
             )
           )}
