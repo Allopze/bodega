@@ -5,7 +5,8 @@ import { isTemporaryAccountExpired } from "@/lib/auth/temporary-account"
 
 /**
  * Personas que pueden figurar como «otro mecánico» (§9, regla 10): usuarios
- * activos con `mant:app:use`, ya sea por rol o por permiso directo. Lo usan el
+ * activos con `mant:app:use`, ya sea por rol o por permiso directo, salvo quien
+ * administra el contrato sin ser mecánico (`listedAsMechanicSql`). Lo usan el
  * catálogo (la lista que ve el mecánico) y la validación del registro (quien
  * llega nombrado como ejecutor tiene que ser alguien de esta lista).
  */
@@ -36,6 +37,16 @@ export function userHasPermissionSql(permission: string): SQL {
   )`
 }
 
+/**
+ * No es «sólo administrador de contrato»: ese rol gestiona el taller de sus faenas y tiene los permisos para registrar y
+ * ejecutar, pero no es un mecánico, así que no se ofrece como tal (decisión del usuario del 2026-12-22). Quien además
+ * tiene el rol `mecanico` sí aparece. Sólo lo usan las listas de personas: no quita ningún permiso.
+ */
+export function listedAsMechanicSql(): SQL {
+  const hasRole = (name: string) => sql`exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ${users.id} and r.name = ${name})`
+  return sql`(not ${hasRole("admin_contrato")} or ${hasRole("mecanico")})`
+}
+
 const hasAppPermissionSql = (): SQL => userHasPermissionSql(APP_PERMISSION)
 
 /**
@@ -54,6 +65,7 @@ export async function findAppUsers(
     .where(and(
       eq(users.isActive, true),
       hasAppPermissionSql(),
+      listedAsMechanicSql(),
       filter.ids ? inArray(users.id, filter.ids) : undefined,
       filter.worksiteIds
         ? inArray(users.id, client.select({ id: worksiteUsers.userId }).from(worksiteUsers).where(inArray(worksiteUsers.worksiteId, filter.worksiteIds)))

@@ -5,11 +5,12 @@ import { isTemporaryAccountExpired } from "@/lib/auth/temporary-account"
 import type { MechanicAppState } from "@/lib/mantencion/app-connection"
 import { OT_OPEN_STATUSES, OT_PERMISSIONS } from "@/lib/mantencion/work-order-states"
 import { resolveAppStates } from "../../notification-channels"
-import { userHasPermissionSql } from "../sync-app-users"
+import { listedAsMechanicSql, userHasPermissionSql } from "../sync-app-users"
 
 /**
  * Mecánicos asignables a una OT: usuarios activos con `mant:ot:execute`, de
- * CUALQUIER faena. A diferencia de `findAppUsers` (que acota por faena porque
+ * CUALQUIER faena, salvo quien administra el contrato sin ser mecánico
+ * (`listedAsMechanicSql`). A diferencia de `findAppUsers` (que acota por faena porque
  * «otro mecánico» de una correctiva es alguien con quien se comparte faena), la
  * OT la puede trabajar cualquier mecánico en cualquier faena: la faena distinta
  * sólo marca `outOfWorksite`, nunca bloquea.
@@ -30,13 +31,14 @@ export async function findAssignableMechanics(client: Reader, filter: { ids?: st
     .where(and(
       eq(users.isActive, true),
       userHasPermissionSql(OT_PERMISSIONS.execute),
+      listedAsMechanicSql(),
       filter.ids ? inArray(users.id, filter.ids) : undefined,
     ))
     .orderBy(asc(users.name))
   return rows.filter((row) => !isTemporaryAccountExpired(row)).map((row) => ({ id: row.id, name: row.name }))
 }
 
-/** Un mecánico asignable por su id, o `null` si está inactivo o ya no tiene `mant:ot:execute`. */
+/** Un mecánico asignable por su id, o `null` si no está entre los asignables (`findAssignableMechanics`). */
 export async function findAssignableMechanic(client: Reader, id: string): Promise<AssignableMechanic | null> {
   const [mechanic] = await findAssignableMechanics(client, { ids: [id] })
   return mechanic ?? null

@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { eq, inArray } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import path from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
@@ -201,6 +201,23 @@ describe("lo que la lista necesita para asignar", () => {
     // El rol de mecánico separa a quien sólo ejecuta por otro rol (jefatura): quién es elegible no cambia.
     expect(mechanics.find((mechanic) => mechanic.id === IDS.mecBio)).toMatchObject({ isMechanicRole: true })
     expect(mechanics.find((mechanic) => mechanic.id === IDS.jefe)).toMatchObject({ isMechanicRole: false })
+  })
+
+  it("el administrador de contrato no sale entre los mecánicos ni se le puede asignar una OT, salvo que además tenga el rol", async () => {
+    const listed = async () => (await listAssignableMechanics()).map((mechanic) => mechanic.id)
+    const id = await pending(IDS.truckBio)
+    const assign = async () => transitions.assignWorkOrders(await actorOf(IDS.adminBio), { assignedToUserId: IDS.adminBio, workOrders: [{ workOrderId: id, expectedVersion: 1 }] })
+    expect(await listed()).not.toContain(IDS.adminBio)
+    expect((await assign()).ok).toBe(false)
+
+    const both = { userId: IDS.adminBio, roleId: "rol-mecanico" }
+    await testDb.insert(schema.userRoles).values(both)
+    try {
+      expect(await listed()).toContain(IDS.adminBio)
+      ok(await assign())
+    } finally {
+      await testDb.delete(schema.userRoles).where(and(eq(schema.userRoles.userId, both.userId), eq(schema.userRoles.roleId, both.roleId)))
+    }
   })
 
   it("cada mecánico dice si tiene la app conectada y cuándo sincronizó (AV-7, F9); sin credencial vigente, «sin app»", async () => {

@@ -105,8 +105,8 @@ describe("catálogo", () => {
     expect(body.drivers).toHaveLength(2)
     expect(body.workshops).toEqual([{ id: IDS.workshop, name: "Maestranza Melo" }])
     // Otros mecánicos: activos, con la app y que comparten faena. Ni él mismo, ni el inactivo, ni el de otra faena.
-    // El administrador de contrato de la faena también registra desde la app (2026-12-22).
-    expect(body.mechanics).toEqual([{ id: IDS.adminBio, name: "Ana Contrato Biodiversa" }, { id: IDS.mecBio2, name: "Deivis González" }, { id: IDS.supBio, name: "Francisco Amestica" }])
+    // Tampoco el administrador de contrato de la faena: gestiona el taller y usa la app, pero no es mecánico (2026-12-22).
+    expect(body.mechanics).toEqual([{ id: IDS.mecBio2, name: "Deivis González" }, { id: IDS.supBio, name: "Francisco Amestica" }])
 
     const others = (await fetchCatalog(IDS.mecBio, "?alcance=todos")).body
     expect(others.equipment.map((equipment) => equipment.code).sort()).toEqual(["KA-200", "KA-300"])
