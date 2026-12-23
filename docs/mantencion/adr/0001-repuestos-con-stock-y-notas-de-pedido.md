@@ -129,6 +129,7 @@ Esta revisión **revierte** D22 en lo que permitía notas sin OT (alta desde la 
     - Los catálogos de Mantención (marcas, conductores, tipos de trabajo, aceites y talleres) también los cambia (`canEditMantCatalogs`); un taller propio, sólo si es de una de sus faenas.
     - Las pautas y los catálogos son comunes: el editor de la pauta avisa cuántos equipos de otras faenas la usan. Los documentos DTE no tienen faena y sólo los ve un rol global (`canViewDteDocuments`).
     - Flor del Laja es el lugar donde se dejan equipos para despiece o mantención, no una faena sin administrador.
+    - Traslada los equipos de sus faenas a cualquier faena activa, aunque no administre la de destino; no puede traer uno de una faena ajena. Puede anular el traslado que registró; después de enviarlo, el equipo deja de aparecerle si no administra el destino.
 
 **Despliegue.** Migración 0408 (`ALTER` + backfill + CHECK) → `npm run db:sync-rbac` (permiso `mant:np:approve` y rol `aprobador_np`) → asignar `aprobador_np` a Alexis a mano, en `/admin/roles` → servidor y luego PWA (D29). Las notas que ya estaban en `enviada` no cambian de estado.
 

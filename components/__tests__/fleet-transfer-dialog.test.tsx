@@ -59,10 +59,12 @@ const CANDIDATES = [
   candidate("KA-7A", "ws-mi"),
   candidate("GR-11", "ws-mi", { typeName: "Grúa" }),
 ]
-const WORKSITES = [{ id: "ws-sf", name: "Santa Fe" }, { id: "ws-mi", name: "Mininco" }, { id: "ws-te", name: "Teno" }]
+const WORKSITES = [
+  { id: "ws-sf", name: "Santa Fe", managed: true }, { id: "ws-mi", name: "Mininco", managed: true }, { id: "ws-te", name: "Teno", managed: false },
+]
 const WINDOW = { min: "2026-10-01", max: "2026-11-18" }
 
-function renderDialog(props: { initialVehicleId?: string } = {}) {
+function renderDialog(props: { initialVehicleId?: string; awayHref?: string } = {}) {
   return render(
     <TransferDialog open onOpenChange={vi.fn()} candidates={CANDIDATES} worksites={WORKSITES} window={WINDOW} {...props} />,
   )
@@ -171,6 +173,26 @@ describe("TransferDialog", () => {
     expect(router.push).toHaveBeenCalledWith("/flota/traslados?resaltar=t1")
     expect(toast).toHaveBeenCalledWith("Revisa la importación manual de Copec.", expect.anything())
     expect(router.refresh).toHaveBeenCalled()
+  })
+
+  it.each([
+    ["ws-te", "sale de la ficha si el equipo pasa a una faena que no administra"],
+    ["ws-mi", "se queda en la ficha si administra la faena de destino"],
+  ])("destino %s: %s", async (destino) => {
+    actions.transferVehiclesAction.mockResolvedValue({ ok: true, message: "TR-1", data: { transferId: "t1", folio: "TR-1", moved: 1, copecRecheckFrom: null, manualImportNotice: null } })
+    renderDialog({ initialVehicleId: "v-KA-70", awayHref: "/flota" })
+    fireEvent.change(field("A la faena"), { target: { value: destino } })
+    fireEvent.change(field("Motivo"), { target: { value: "Se deja para mantención" } })
+    fireEvent.change(field("Autorizado por"), { target: { value: "Gerencia" } })
+    fireEvent.click(screen.getByRole("button", { name: "Trasladar" }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    if (destino === "ws-te") {
+      expect(router.replace).toHaveBeenCalledWith("/flota")
+      expect(router.refresh).not.toHaveBeenCalled()
+    } else {
+      expect(router.replace).not.toHaveBeenCalled()
+      expect(router.refresh).toHaveBeenCalled()
+    }
   })
 
   it("una fecha que no sirve para un equipo marcado se dice bajo su fila y bloquea «Trasladar» antes de enviar", () => {

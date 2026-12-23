@@ -50,7 +50,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
   const worksiteId = worksites.some((site) => site.id === requested) ? requested : ""
 
   const filters = { from, to, ...(worksiteId ? { worksiteId } : {}) }
-  const rows = await listTransfers(serviceWorksiteScope(session), filters)
+  const rows = await listTransfers(serviceWorksiteScope(session), filters, today, session.user.id)
   const canTransfer = can(session, "flota:transfer")
   // Una lista vacía puede ser «aún no hay ninguno» o «los filtros lo esconden» (el período por defecto es el
   // año en curso: en enero el año pasado no se ve). Sólo con la lista vacía se mira todo el historial.

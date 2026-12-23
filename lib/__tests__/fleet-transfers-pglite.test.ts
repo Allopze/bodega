@@ -143,15 +143,23 @@ describe("traslado de equipos", () => {
     expect((await testDb.select().from(schema.fleetTransfers)).length).toBe(before)
   })
 
-  it("rechaza destino inactivo y fuera de alcance", async () => {
+  it("rechaza destino inactivo o inexistente", async () => {
     const v = await newVehicle()
     const inactive = await transferVehicles(ALL, input([v], { toWorksiteId: "ws-c" }), TODAY)
     expect(inactive.ok === false && inactive.fieldErrors?.toWorksiteId).toBe("Esa faena no existe o está inactiva.")
     const missing = await transferVehicles(ALL, input([v], { toWorksiteId: "nope" }), TODAY)
     expect(missing.ok === false && missing.fieldErrors?.toWorksiteId).toBe("Esa faena no existe o está inactiva.")
-    const outOfScope = await transferVehicles(ONLY_A, input([v]), TODAY)
-    expect(outOfScope.ok === false && outOfScope.fieldErrors?.toWorksiteId).toBe("No administras la faena de destino.")
     expect(await worksiteOf(v)).toBe("ws-a")
+  })
+
+  it("envía un equipo de sus faenas a una que no administra, pero no trae uno ajeno", async () => {
+    const v = await newVehicle()
+    expect((await transferVehicles(ONLY_A, input([v]), TODAY)).ok).toBe(true)
+    expect(await worksiteOf(v)).toBe("ws-b")
+    // Ya no es de sus faenas: no lo puede volver a mover, ni siquiera hacia la suya.
+    const back = await transferVehicles(ONLY_A, input([v], { toWorksiteId: "ws-a", effectiveDate: "2026-11-17" }), TODAY)
+    expect(back.ok === false && back.rowErrors?.[v]).toBe("Es de Mininco, una faena que no administras.")
+    expect(await worksiteOf(v)).toBe("ws-b")
   })
 
   it("rechaza equipos fuera de alcance, texto corto y lista vacía o excesiva", async () => {
@@ -430,9 +438,24 @@ describe("anular un traslado", () => {
       .toEqual({ ok: false, message: "Explica el motivo en al menos 10 caracteres." })
     expect(await voidTransfer(ALL, { transferId: "nope", reason: "Motivo suficiente" }, TODAY))
       .toEqual({ ok: false, message: "Ese traslado no existe." })
-    expect(await voidTransfer(ONLY_A, { transferId: made.data.transferId, reason: "Motivo suficiente" }, TODAY))
-      .toEqual({ ok: false, message: "No administras todas las faenas de este traslado." })
+    // Administra el origen, pero lo registró otra persona; o lo registró, pero no administra el origen.
+    for (const actor of [{ ...ONLY_A, userId: "u-otro" }, { ...ALL, scope: ["ws-b"] }]) {
+      expect(await voidTransfer(actor, { transferId: made.data.transferId, reason: "Motivo suficiente" }, TODAY))
+        .toEqual({ ok: false, message: "No administras todas las faenas de este traslado." })
+    }
     expect(await worksiteOf(v)).toBe("ws-b")
+  })
+
+  it("quien envió sus equipos a una faena ajena puede deshacerlo, y la lista se lo ofrece sólo a esa persona", async () => {
+    const v = await newVehicle()
+    const made = await transferVehicles(ONLY_A, input([v]), TODAY)
+    if (!made.ok) throw new Error("setup")
+    const voidableFor = async (userId: string) =>
+      (await listTransfers(["ws-a"], { from: "2026-11-01", to: "2026-11-30" }, TODAY, userId)).find((r) => r.id === made.data.transferId)?.voidable
+    expect(await voidableFor(ONLY_A.userId)).toBe(true)
+    expect(await voidableFor("u-otro")).toBe(false)
+    expect((await voidTransfer(ONLY_A, { transferId: made.data.transferId, reason: "Se envió por error" }, TODAY)).ok).toBe(true)
+    expect(await worksiteOf(v)).toBe("ws-a")
   })
 
   it("no anula un traslado anterior a la ventana de registro, ni lo ofrece en la lista", async () => {

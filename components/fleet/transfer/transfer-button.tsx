@@ -14,7 +14,7 @@ type Loaded = Extract<Awaited<ReturnType<typeof listTransferCandidatesAction>>, 
  * la página): así refleja el estado de ese momento y la página no carga toda la flota para una
  * acción que casi nadie toca a la vez.
  */
-export function useVehicleTransfer({ initialVehicleId, title }: { initialVehicleId?: string; title?: string } = {}) {
+export function useVehicleTransfer({ initialVehicleId, awayHref, title }: { initialVehicleId?: string; awayHref?: string; title?: string } = {}) {
   const [loading, setLoading] = React.useState(false)
   const [open, setOpen] = React.useState(false)
   const [loaded, setLoaded] = React.useState<{ data: Loaded; key: number } | null>(null)
@@ -38,7 +38,7 @@ export function useVehicleTransfer({ initialVehicleId, title }: { initialVehicle
     <TransferDialog
       key={loaded.key} open={open} onOpenChange={setOpen}
       candidates={loaded.data.candidates} worksites={loaded.data.worksites} window={loaded.data.window}
-      initialVehicleId={initialVehicleId} title={title}
+      initialVehicleId={initialVehicleId} awayHref={awayHref} title={title}
     />
   ) : null
 
@@ -48,15 +48,17 @@ export function useVehicleTransfer({ initialVehicleId, title }: { initialVehicle
 /**
  * Entrada de «Trasladar equipos». `initialVehicleId` (desde la ficha de un equipo) abre el modal
  * con ese equipo ya marcado. `title` es el título del modal: la ficha lo abre como «Cambiar faena»;
- * la lista, como «Trasladar equipos».
+ * la lista, como «Trasladar equipos». `awayHref` (también desde la ficha) es adónde ir si el equipo
+ * pasa a una faena que quien traslada no administra.
  */
-export function TransferButton({ initialVehicleId, label = "Trasladar equipos", title, variant }: {
+export function TransferButton({ initialVehicleId, awayHref, label = "Trasladar equipos", title, variant }: {
   initialVehicleId?: string
+  awayHref?: string
   label?: string
   title?: string
   variant?: React.ComponentProps<typeof Button>["variant"]
 }) {
-  const transfer = useVehicleTransfer({ initialVehicleId, title })
+  const transfer = useVehicleTransfer({ initialVehicleId, awayHref, title })
   return (
     <>
       <Button type="button" variant={variant} onClick={transfer.openDialog} loading={transfer.loading}>{label}</Button>

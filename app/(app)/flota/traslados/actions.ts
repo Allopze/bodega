@@ -1,7 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import { worksites } from "@/db/schema"
@@ -87,7 +87,7 @@ function revalidateAfterTransfer(vehicleIds: string[]): void {
 }
 
 export async function listTransferCandidatesAction(): Promise<
-  | { ok: true; data: { candidates: TransferCandidate[]; worksites: Array<{ id: string; name: string }>; window: { min: string; max: string } } }
+  | { ok: true; data: { candidates: TransferCandidate[]; worksites: Array<{ id: string; name: string; managed: boolean }>; window: { min: string; max: string } } }
   | Failure
 > {
   const guard = await authorize("flota:transfer")
@@ -95,10 +95,11 @@ export async function listTransferCandidatesAction(): Promise<
   try {
     const scope = serviceWorksiteScope(guard.session)
     const candidates = await listTransferCandidates(scope)
-    const filters = [eq(worksites.isActive, true), ...(scope === "all" ? [] : [inArray(worksites.id, scope)])]
+    // Los equipos son sólo los de sus faenas; el destino, cualquier faena activa. `managed`: si seguirá viéndolos allí.
     const sites = scope !== "all" && scope.length === 0
       ? []
-      : await db.select({ id: worksites.id, name: worksites.name }).from(worksites).where(and(...filters)).orderBy(asc(worksites.name))
+      : (await db.select({ id: worksites.id, name: worksites.name }).from(worksites).where(eq(worksites.isActive, true)).orderBy(asc(worksites.name)))
+        .map((site) => ({ ...site, managed: scope === "all" || scope.includes(site.id) }))
     return { ok: true, data: { candidates, worksites: sites, window: transferDateWindow(todayInChile()) } }
   } catch (error) {
     return failure(error, "No se pudieron cargar los equipos. Inténtalo de nuevo.")

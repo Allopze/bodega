@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { cerrarSesion, login } from "./helpers"
+import { withSql } from "./mantencion-3-helpers"
 
 /**
  * El administrador de contrato hace en sus faenas todo lo que hacía el jefe de mantención (ADR 0001, D42). Abre sus
@@ -57,4 +58,44 @@ test("al editar una pauta común avisa que otras faenas también la usan", async
   await page.goto("/mantencion/pautas")
   await page.getByRole("link", { name: /Maquinaria pesada/ }).first().click()
   await expect(page.getByText(/También la usan? \d+ equipos? de otras faenas/)).toBeVisible()
+})
+
+test("envía un equipo de su faena a una que no administra y puede deshacerlo", async ({ page }) => {
+  // Un equipo de Biodiversa sin OT abierta; al final vuelve a su faena, así que ninguna otra spec lo nota.
+  const [vehicle] = await withSql((sql) => sql<{ id: string; code: string }[]>`
+    select v.id, v.code from fuel_vehicles v join worksites w on w.id = v.worksite_id
+    where w.name = 'Biodiversa' and v.is_active and v.operational_status <> 'baja' and v.code is not null
+      and not exists (select 1 from mant_work_orders o where o.vehicle_id = v.id and o.status not in ('cerrada', 'anulada'))
+    order by v.code desc limit 1`)
+  expect(vehicle, "Biodiversa debe tener un equipo sin OT abierta").toBeTruthy()
+  const reason = `QA_envío ${Date.now()} a otra faena`
+
+  await login(page, "admin.contrato@e2e.chome.cl")
+  await page.goto(`/flota/${vehicle!.id}/flota`)
+  await page.getByRole("button", { name: "Cambiar faena", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Cambiar faena" })
+  await dialog.getByRole("combobox", { name: "A la faena" }).click()
+  await page.getByRole("option", { name: "Cholguan", exact: true }).click()
+  await dialog.getByRole("textbox", { name: "Motivo" }).fill(reason)
+  await dialog.getByRole("textbox", { name: "Autorizado por" }).fill("QA_Gerencia")
+  await dialog.getByRole("button", { name: "Trasladar", exact: true }).click()
+
+  // La ficha ya no es suya: queda en la flota con el aviso, no en una página «no encontrada».
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: /TR-\d+/ })).toBeVisible()
+  await expect(page).toHaveURL(/\/flota$/)
+  await expect(page.locator("main").getByRole("heading", { level: 1 }).first()).toBeVisible()
+  await expect(page.locator(`main a[href^='/flota/${vehicle!.id}']`)).toHaveCount(0)
+
+  // En Traslados sigue viendo lo que envió, y puede anularlo.
+  await page.goto("/flota/traslados")
+  const row = page.getByRole("row").filter({ hasText: reason })
+  await expect(row).toContainText("Cholguan")
+  await row.getByRole("button", { name: /^Anular traslado TR-/ }).click()
+  const voidDialog = page.getByRole("dialog", { name: /^Anular traslado TR-/ })
+  await voidDialog.getByRole("textbox", { name: "Motivo de la anulación" }).fill("QA_ se envió por error")
+  await voidDialog.getByRole("button", { name: "Anular traslado", exact: true }).click()
+  await expect(voidDialog).toBeHidden()
+  await page.goto(`/flota/${vehicle!.id}/flota`)
+  await expect(page.locator("main")).toContainText("Biodiversa")
+  await cerrarSesion(page)
 })

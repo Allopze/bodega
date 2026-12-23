@@ -97,7 +97,7 @@ export default async function FlotaVehiclePage({
 
   return (
     <PageContainer width="workbench">
-      <PageHeader title={ctx.label} description={vehicleFichaDescription(ctx)} breadcrumb={vehicleFichaBreadcrumb(ctx, "flota")} actions={<><VehicleFichaPersonalUseBadge periods={personalUsePeriods} />{canTransfer && <TransferButton initialVehicleId={vehicle.id} label="Cambiar faena" title="Cambiar faena" variant="secondary" />}<VehicleFichaEditAction ctx={ctx} /></>} />
+      <PageHeader title={ctx.label} description={vehicleFichaDescription(ctx)} breadcrumb={vehicleFichaBreadcrumb(ctx, "flota")} actions={<><VehicleFichaPersonalUseBadge periods={personalUsePeriods} />{canTransfer && <TransferButton initialVehicleId={vehicle.id} awayHref="/flota" label="Cambiar faena" title="Cambiar faena" variant="secondary" />}<VehicleFichaEditAction ctx={ctx} /></>} />
       <VehicleFichaEquipmentHold vehicleId={ctx.vehicle.id} session={session} />
       <VehicleFichaIdentity ctx={ctx} />
       <VehicleFichaTabs ctx={ctx} active="flota" />

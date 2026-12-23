@@ -148,14 +148,14 @@ describe("acciones de traslados", () => {
       expect(await actions.listTransferCandidatesAction()).toEqual({ ok: false, message: "Los traslados aún no están habilitados." })
     })
 
-    it("devuelve candidatos, faenas activas en alcance y la ventana de fechas", async () => {
+    it("ofrece los equipos de sus faenas y cualquier faena activa como destino, y dice cuáles administra", async () => {
       listCandidates.mockResolvedValue([{ vehicleId: "veh-1" }])
-      worksiteRows.mockResolvedValue([{ id: "w-1", name: "Mininco" }])
+      worksiteRows.mockResolvedValue([{ id: "w-1", name: "Mininco" }, { id: "w-9", name: "Teno" }])
       const result = await actions.listTransferCandidatesAction()
       expect(listCandidates).toHaveBeenCalledWith(["w-1", "w-2"])
       expect(result).toMatchObject({
         ok: true,
-        data: { candidates: [{ vehicleId: "veh-1" }], worksites: [{ id: "w-1", name: "Mininco" }], window: { min: expect.stringMatching(/^\d{4}-\d{2}-01$/), max: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } },
+        data: { candidates: [{ vehicleId: "veh-1" }], worksites: [{ id: "w-1", name: "Mininco", managed: true }, { id: "w-9", name: "Teno", managed: false }], window: { min: expect.stringMatching(/^\d{4}-\d{2}-01$/), max: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } },
       })
     })
   })

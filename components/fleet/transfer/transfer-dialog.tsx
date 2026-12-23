@@ -29,13 +29,15 @@ type FieldErrors = NonNullable<Failure["fieldErrors"]>
  * contenido de un diálogo). El servidor valida todo de nuevo y es todo o nada: sus errores por campo
  * y por fila se muestran donde se corrigen.
  */
-export function TransferDialog({ open, onOpenChange, candidates, worksites, window, initialVehicleId, title = "Trasladar equipos" }: {
+export function TransferDialog({ open, onOpenChange, candidates, worksites, window, initialVehicleId, awayHref, title = "Trasladar equipos" }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   candidates: TransferCandidate[]
-  worksites: Array<{ id: string; name: string }>
+  worksites: Array<{ id: string; name: string; managed: boolean }>
   window: { min: string; max: string }
   initialVehicleId?: string
+  /** Adónde ir si el equipo pasa a una faena que quien traslada no administra: su ficha deja de abrirse para esa persona. */
+  awayHref?: string
   /** Título del modal: «Trasladar equipos» en la lista; «Cambiar faena» cuando se abre desde la ficha de un equipo. */
   title?: string
 }) {
@@ -121,7 +123,8 @@ export function TransferDialog({ open, onOpenChange, candidates, worksites, wind
         const notice = result.data?.notice
         if (typeof notice === "string" && notice) toast(notice, { duration: 10_000 })
         onOpenChange(false)
-        router.refresh()
+        if (awayHref && destination && !destination.managed) router.replace(awayHref)
+        else router.refresh()
       },
     )
   }

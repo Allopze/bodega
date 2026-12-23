@@ -115,7 +115,7 @@ export interface TransferListRow {
   /**
    * Lo que el servidor aceptaría anular para quien mira: no anulado, cada equipo sigue
    * en la estadía que abrió este traslado, la fecha está dentro de la ventana
-   * (`transferDateWindow`) y quien mira administra el destino y todos los orígenes.
+   * (`transferDateWindow`) y quien mira puede deshacerlo (`canVoidByScope`).
    */
   voidable: boolean
 }
@@ -285,15 +285,17 @@ export async function listTransferCandidates(scope: string[] | "all"): Promise<T
   }))
 }
 
+/**
+ * El destino puede ser cualquier faena activa: quien traslada entrega un equipo de SUS faenas (eso se exige
+ * por equipo en `transferVehiclesTx`) y no necesita administrar la que lo recibe (decisión 2026-12-23).
+ */
 function validateHeader(
-  actor: TransferActor,
   input: TransferInput,
   today: string,
   destination: { id: string; isActive: boolean } | undefined,
 ): Partial<Record<TransferFieldKey, string>> {
   const errors: Partial<Record<TransferFieldKey, string>> = { ...transferTextErrors(input) }
   if (!destination || !destination.isActive) errors.toWorksiteId = "Esa faena no existe o está inactiva."
-  else if (!inScope(actor.scope, destination.id)) errors.toWorksiteId = "No administras la faena de destino."
   const dateError = transferDateError(input.effectiveDate, today, null)
   if (dateError) errors.effectiveDate = dateError
   if (input.vehicleIds.length === 0) errors.vehicleIds = "Marca al menos un equipo."
@@ -318,7 +320,7 @@ export async function transferVehiclesTx(
 
   const [destination] = await tx.select({ id: worksites.id, name: worksites.name, isActive: worksites.isActive })
     .from(worksites).where(eq(worksites.id, input.toWorksiteId))
-  const fieldErrors = validateHeader(actor, { ...input, vehicleIds }, today, destination)
+  const fieldErrors = validateHeader({ ...input, vehicleIds }, today, destination)
   if (Object.keys(fieldErrors).length > 0) {
     return { ok: false, message: "Revisa los datos del traslado.", fieldErrors }
   }
@@ -558,6 +560,20 @@ function voidWindowError(effectiveDate: string, today: string): string | null {
     : null
 }
 
+/**
+ * Quién puede deshacer un traslado: quien administra todas sus faenas, o quien lo registró si administra
+ * todos los orígenes (envió sus equipos a una faena ajena y corrige su propio error). La usan la anulación y
+ * la lista (`voidable`), para que el botón no ofrezca lo que el servidor rechaza.
+ */
+function canVoidByScope(
+  viewer: { userId: string | null; scope: string[] | "all" },
+  transfer: { toWorksiteId: string; createdBy: string | null },
+  items: Array<{ fromWorksiteId: string }>,
+): boolean {
+  if (items.some((item) => !inScope(viewer.scope, item.fromWorksiteId))) return false
+  return inScope(viewer.scope, transfer.toWorksiteId) || (viewer.userId !== null && transfer.createdBy === viewer.userId)
+}
+
 async function voidTransferTx(
   tx: Tx,
   actor: TransferActor,
@@ -571,7 +587,7 @@ async function voidTransferTx(
 
   const items = await tx.select({ vehicleId: fleetTransferItems.vehicleId, fromWorksiteId: fleetTransferItems.fromWorksiteId })
     .from(fleetTransferItems).where(eq(fleetTransferItems.transferId, transfer.id))
-  if (!inScope(actor.scope, transfer.toWorksiteId) || items.some((item) => !inScope(actor.scope, item.fromWorksiteId))) {
+  if (!canVoidByScope(actor, transfer, items)) {
     return { ok: false, message: "No administras todas las faenas de este traslado." }
   }
   const windowError = voidWindowError(transfer.effectiveDate, today)
@@ -705,12 +721,14 @@ async function voidTransferTx(
 /**
  * Traslados visibles para el alcance (destino u origen en el alcance). De cada uno, quien
  * no administra el destino ve sólo los equipos que salieron de sus faenas: códigos,
- * patentes y orígenes de faenas ajenas no se muestran ni se exportan.
+ * patentes y orígenes de faenas ajenas no se muestran ni se exportan. `viewerUserId` es
+ * quien mira: sólo decide si puede anular lo que registró (`voidable`).
  */
 export async function listTransfers(
   scope: string[] | "all",
   filters: { from: string; to: string; worksiteId?: string },
   today: string = todayInChile(),
+  viewerUserId: string | null = null,
 ): Promise<TransferListRow[]> {
   if (scope !== "all" && scope.length === 0) return []
   const itemsOf = (extra: SQL) => sql`exists (
@@ -734,6 +752,7 @@ export async function listTransfers(
   }
   const transfers = await db.select({
     id: fleetTransfers.id,
+    createdBy: fleetTransfers.createdBy,
     folio: fleetTransfers.folio,
     effectiveDate: fleetTransfers.effectiveDate,
     toWorksiteId: fleetTransfers.toWorksiteId,
@@ -781,7 +800,7 @@ export async function listTransfers(
   const itemsByTransfer = new Map<string, typeof itemRows>()
   for (const row of itemRows) itemsByTransfer.set(row.transferId, [...(itemsByTransfer.get(row.transferId) ?? []), row])
 
-  return transfers.map((transfer) => {
+  return transfers.map(({ createdBy, ...transfer }) => {
     const rows = itemsByTransfer.get(transfer.id) ?? []
     const visible = inScope(scope, transfer.toWorksiteId) ? rows : rows.filter((row) => inScope(scope, row.fromWorksiteId))
     // Con TODOS los equipos, no sólo los visibles: el servidor exige el traslado completo.
@@ -789,8 +808,7 @@ export async function listTransfers(
       && rows.every((row) => openTransferByVehicle.get(row.vehicleId) === transfer.id)
       && rows.every((row) => transferBlockReason(row, withOpenWorkOrder.has(row.vehicleId)) === null)
       && voidWindowError(transfer.effectiveDate, today) === null
-      && inScope(scope, transfer.toWorksiteId)
-      && rows.every((row) => inScope(scope, row.fromWorksiteId))
+      && canVoidByScope({ userId: viewerUserId, scope }, { toWorksiteId: transfer.toWorksiteId, createdBy }, rows)
     return {
       ...transfer,
       items: visible.map((row) => ({
