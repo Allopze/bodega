@@ -3,7 +3,6 @@
 import Link from "next/link"
 import { useEffect } from "react"
 import { Splash } from "@/components/mantencion/app/boot-screens"
-import { reportBoundaryError } from "@/lib/observability/sentry-client"
 
 /**
  * Límite de error de la app del mecánico. Va dentro de `(mecanico)/layout.tsx`, así que hereda `.mant` y el
@@ -19,7 +18,6 @@ export default function MecanicoError({
 }) {
   useEffect(() => {
     console.error(error)
-    reportBoundaryError(error)
   }, [error])
 
   return (

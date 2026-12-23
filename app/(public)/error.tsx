@@ -3,7 +3,6 @@
 import { useEffect } from "react"
 import { WarningOctagon } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
-import { reportBoundaryError } from "@/lib/observability/sentry-client"
 
 /**
  * UIUX-253: sin este límite, una caída de transporte dentro de una Server Action
@@ -19,7 +18,7 @@ export default function PublicError({
   reset: () => void
 }) {
   useEffect(() => {
-    reportBoundaryError(error)
+    console.error(error)
   }, [error])
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-4 py-8">

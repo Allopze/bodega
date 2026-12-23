@@ -12,7 +12,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refres
 const actions = vi.hoisted(() => ({ createAssetAction: vi.fn(), updateAssetAction: vi.fn() }))
 vi.mock("./actions", () => actions)
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { EditAssetCta, NewAssetCta } from "./asset-form-sheet"
 

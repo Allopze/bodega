@@ -6,7 +6,6 @@ import { ArrowsClockwise, PencilSimple } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import { toast } from "@/lib/toast"
-import { reportBoundaryError } from "@/lib/observability/sentry-client"
 import type { FuelSourceStatus } from "@/lib/combustibles/sources-status"
 import { COPEC_CHANNEL_SHORT_LABELS } from "@/lib/combustibles/source-labels"
 import { Progress } from "@/components/ui/progress"
@@ -184,7 +183,7 @@ export function CopecSyncStatus({ source, initialStatus, initialStartOptions, qu
       try {
         started = await startCopecSyncAction()
       } catch (error) {
-        reportBoundaryError(error instanceof Error ? error : new Error("No fue posible iniciar la sincronización Copec"))
+        console.error(error)
         const message = "No se pudo confirmar el inicio de la sincronización de Copec. Podría estar en curso; revisa su estado antes de volver a intentarlo."
         dispatchView({ type: "patch", patch: { result: message, syncInProgress: false } })
         toast.error(message)
@@ -214,7 +213,7 @@ export function CopecSyncStatus({ source, initialStatus, initialStartOptions, qu
           } } })
           if (!response.running) break
         } catch (error) {
-          reportBoundaryError(error instanceof Error ? error : new Error("No fue posible leer el avance de Copec"))
+          console.error(error)
         }
       }
 
@@ -230,7 +229,7 @@ export function CopecSyncStatus({ source, initialStatus, initialStartOptions, qu
         if (updated.ok) dispatchView({ type: "patch", patch: { status: updated.data } })
         else statusRefreshFailed = true
       } catch (error) {
-        reportBoundaryError(error instanceof Error ? error : new Error("No fue posible actualizar el estado de Copec"))
+        console.error(error)
         statusRefreshFailed = true
       }
       if (statusRefreshFailed) {
@@ -256,7 +255,7 @@ export function CopecSyncStatus({ source, initialStatus, initialStartOptions, qu
       try {
         await run()
       } catch (error) {
-        reportBoundaryError(error instanceof Error ? error : new Error("No fue posible completar la sincronización Copec"))
+        console.error(error)
         const message = "No se pudo completar la sincronización de Copec. La corrida podría seguir en curso; revisa su estado antes de volver a intentarlo."
         dispatchView({ type: "patch", patch: { progress: null, syncInProgress: false, result: message } })
         toast.error(message)

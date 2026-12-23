@@ -17,7 +17,6 @@ vi.mock("./actions", () => ({
   savePhysicalInventoryDraftAction: mockDraft,
 }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { PhysicalInventoryPanel } from "./physical-inventory-panel"
 

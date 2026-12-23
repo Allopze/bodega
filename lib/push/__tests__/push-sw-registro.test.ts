@@ -46,7 +46,7 @@ describe("descarga del service worker de avisos", () => {
 })
 
 describe("registro del service worker de avisos bajo la CSP", () => {
-  const csp = createCspHeader("nonce-de-prueba", { isDev: false, sentryDsn: "", mapStyleUrl: null })
+  const csp = createCspHeader("nonce-de-prueba", { isDev: false, mapStyleUrl: null })
   const directive = (name: string) => csp.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name} `))
 
   it("no define `worker-src` ni `child-src`: el worker cae bajo `script-src`, que admite el propio origen", () => {

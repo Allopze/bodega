@@ -22,7 +22,6 @@ vi.mock("react", async (importOriginal) => {
     }) as unknown as typeof actual.useActionState,
   }
 })
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { useFormAction, type FormActionState, type FormServerAction } from "./use-form-action"
 

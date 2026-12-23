@@ -6,8 +6,6 @@ import { SUCCESS_HOLD_MS } from "@/lib/motion"
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast }))
-const reportBoundaryError = vi.hoisted(() => vi.fn())
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError }))
 
 import { useOperation } from "@/lib/hooks/use-operation"
 
@@ -116,29 +114,25 @@ describe("useOperation", () => {
     })
 
     /*
-     * Antes la excepción llegaba a app/(app)/error.tsx, que la registra en la consola
-     * y en Sentry. El hook la absorbe para no tirar la pantalla, pero no puede
+     * Antes la excepción llegaba a app/(app)/error.tsx, que la registra en la
+     * consola. El hook la absorbe para no tirar la pantalla, pero no puede
      * dejarla sin rastro: quien depura sólo vería «No se pudo completar la acción».
      */
-    it("un error que no es de red queda en la consola y se reporta", async () => {
+    it("un error que no es de red queda en la consola", async () => {
       const consola = vi.spyOn(console, "error").mockImplementation(() => {})
-      reportBoundaryError.mockClear()
       const fallo = new TypeError("Cannot read properties of undefined")
       const { result } = renderHook(() => useOperation())
       act(() => result.current.run(async () => { throw fallo }))
       await waitFor(() => expect(result.current.message).toBe("No se pudo completar la acción. Inténtalo de nuevo."))
       expect(consola).toHaveBeenCalledWith(fallo)
-      expect(reportBoundaryError).toHaveBeenCalledWith(fallo)
       consola.mockRestore()
     })
 
-    it("un fallo de red no se reporta como defecto", async () => {
+    it("un fallo de red no queda en la consola como defecto", async () => {
       const consola = vi.spyOn(console, "error").mockImplementation(() => {})
-      reportBoundaryError.mockClear()
       const { result } = renderHook(() => useOperation())
       act(() => result.current.run(async () => { throw new TypeError("Failed to fetch") }))
       await waitFor(() => expect(result.current.message).toMatch(/Sin conexión/))
-      expect(reportBoundaryError).not.toHaveBeenCalled()
       expect(consola).not.toHaveBeenCalled()
       consola.mockRestore()
     })

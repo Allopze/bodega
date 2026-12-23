@@ -53,11 +53,11 @@ describe("límites de error de Mantención (UI-TRV-4)", () => {
     "app/(print)/error.tsx",
   ]
 
-  it.each(limites)("%s es un componente cliente que reporta el error y ofrece reintentar", (ruta) => {
+  it.each(limites)("%s es un componente cliente que deja el error en la consola y ofrece reintentar", (ruta) => {
     expect(existsSync(ruta), ruta).toBe(true)
     const fuente = readFileSync(ruta, "utf8")
     expect(fuente.startsWith('"use client"'), ruta).toBe(true)
-    expect(fuente, ruta).toContain("reportBoundaryError(error)")
+    expect(fuente, ruta).toContain("console.error(error)")
     // Todos llaman a `reset` directamente desde el botón de reintento (`onClick={reset}`).
     expect(fuente, ruta).toMatch(/onClick=\{reset\}/)
   })

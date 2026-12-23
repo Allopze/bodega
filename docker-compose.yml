@@ -177,11 +177,6 @@ services:
       - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
       - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
       - VAPID_SUBJECT=${VAPID_SUBJECT:-}
-      # Errores de servidor a Sentry (sentry.server.config.ts). Vacío = sin
-      # telemetría. El DSN del navegador NO va aquí: se inlinea en el build
-      # (NEXT_PUBLIC_SENTRY_DSN, --build-arg en scripts/deploy-prod.sh).
-      - SENTRY_DSN=${SENTRY_DSN:-}
-      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-production}
       - STORAGE_PATH=${STORAGE_PATH:-/data/storage}
       # Backend de documentos SST: filesystem (default) o cloudreve. Solo
       # `cloudreve` activa las credenciales de abajo.
@@ -369,8 +364,6 @@ services:
       - TALANA_SYNC_MODE=${TALANA_SYNC_MODE:-off}
       - GENERATED_DOCS_ARCHIVE_ENABLED=${GENERATED_DOCS_ARCHIVE_ENABLED:-true}
       - PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-/usr/bin/chromium-browser}
-      - SENTRY_DSN=${SENTRY_DSN:-}
-      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-production}
       - NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA=${NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA:-}
       - DTE_PORTAL_BASE_URL=${DTE_PORTAL_BASE_URL:-https://clientes.dtefacturaenlinea.cl/facturaenlinea}
       - DTE_PORTAL_RUT_USR=${DTE_PORTAL_RUT_USR:-}

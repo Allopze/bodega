@@ -28,7 +28,6 @@ vi.mock("@/lib/push/client", async (importOriginal) => ({
   unsubscribeBrowser: mocks.unsubscribeBrowser,
   waitForActiveWorker: async () => ({}),
 }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { PushToggle } from "./push-toggle"

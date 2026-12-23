@@ -3,7 +3,6 @@
 import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
-import { reportBoundaryError } from "@/lib/observability/sentry-client"
 
 /** Impresos y PDF: un fallo al armar el documento ofrece reintentar, no el error global de la plataforma (UI-TRV-4). */
 export default function PrintError({
@@ -15,7 +14,6 @@ export default function PrintError({
 }) {
   useEffect(() => {
     console.error(error)
-    reportBoundaryError(error)
   }, [error])
 
   return (

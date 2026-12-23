@@ -18,26 +18,10 @@
  */
 import { mapStyleConnectSrcOrigin, resolveMapStyleUrl } from "@/lib/maps/map-style"
 
-/**
- * Origen de ingest de Sentry, derivado del DSN que el build inlineó en el
- * cliente, en vez de un wildcard *.sentry.io: `connect-src` no se abre más de
- * lo que el proyecto realmente usa (auditoría UIUX-018: sin esto el navegador
- * bloquea el envío del evento).
- */
-export function sentryConnectSrcOrigin(dsn: string | undefined = process.env.NEXT_PUBLIC_SENTRY_DSN): string | null {
-  if (!dsn?.trim()) return null
-  try {
-    return new URL(dsn.trim()).origin
-  } catch {
-    return null
-  }
-}
-
 export function createCspHeader(
   nonce: string,
   options: {
     isDev?: boolean
-    sentryDsn?: string
     mapStyleUrl?: string | null
     /**
      * Sólo el endpoint de archivos documentales se incrusta, y sólo en el propio
@@ -48,7 +32,6 @@ export function createCspHeader(
   } = {},
 ): string {
   const isDev = options.isDev ?? process.env.NODE_ENV === "development"
-  const sentryOrigin = "sentryDsn" in options ? sentryConnectSrcOrigin(options.sentryDsn) : sentryConnectSrcOrigin()
   // El estilo del mapa de Monitoreo GPS (y sus tiles, glifos y sprites) se pide
   // por fetch: sin su origen en `connect-src` el mapa queda en blanco.
   const mapOrigin = mapStyleConnectSrcOrigin(
@@ -69,10 +52,9 @@ export function createCspHeader(
     // ya no hace falta habilitar un origen externo para pintar una imagen.
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    // Los orígenes opcionales (Sentry, mapa) van al final para que el prefijo de
-    // la directiva no dependa de ellos (una aserción de test se rompió así el
-    // 2026-08-04).
-    `connect-src 'self'${isDev ? " ws: wss:" : ""}${sentryOrigin ? ` ${sentryOrigin}` : ""}${mapOrigin ? ` ${mapOrigin}` : ""}`,
+    // El origen opcional del mapa va al final para que el prefijo de la
+    // directiva no dependa de él.
+    `connect-src 'self'${isDev ? " ws: wss:" : ""}${mapOrigin ? ` ${mapOrigin}` : ""}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

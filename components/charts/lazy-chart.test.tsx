@@ -16,7 +16,6 @@ vi.mock("next/dynamic", async () => {
   const appDynamic = await import("next/dist/shared/lib/app-dynamic")
   return { default: appDynamic.default }
 })
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { lazyChart } from "./lazy-chart"
 

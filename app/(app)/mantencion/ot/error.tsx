@@ -5,7 +5,6 @@ import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ReportErrorButton } from "@/components/report-error-button"
-import { reportBoundaryError } from "@/lib/observability/sentry-client"
 
 /** Mismo patrón que el Panel: un fallo de OT vuelve a la lista de OT, no al error global (UI-TRV-4). */
 export default function MantencionOtError({
@@ -17,7 +16,6 @@ export default function MantencionOtError({
 }) {
   useEffect(() => {
     console.error(error)
-    reportBoundaryError(error)
   }, [error])
 
   return (

@@ -6,8 +6,6 @@ import { startTransition } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { SUCCESS_HOLD_MS } from "@/lib/motion"
 
-const reportBoundaryError = vi.hoisted(() => vi.fn())
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError }))
 
 import { runFormAction, useFormAction, type FormActionState, type FormServerAction } from "./use-form-action"
 
@@ -30,6 +28,7 @@ describe("useFormAction", () => {
    * todo lo tecleado— y «Intentar de nuevo» lo remontaba vacío.
    */
   it("un fallo de red queda como estado «sin conexión» y no se propaga", async () => {
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {})
     const action = formAction(async () => { throw new TypeError("Failed to fetch") })
     const { result } = renderHook(() => useFormAction(action, { initialState: INITIAL }))
 
@@ -39,9 +38,11 @@ describe("useFormAction", () => {
       "Sin conexión: tus datos siguen aquí. Revisa la señal y vuelve a intentarlo.",
     ))
     expect(result.current[0]).toMatchObject({ ok: false, offline: true })
-    expect(reportBoundaryError).not.toHaveBeenCalled()
+    expect(consola).not.toHaveBeenCalled()
+    consola.mockRestore()
   })
   it("un rechazo de la acción se entrega tal cual", async () => {
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {})
     const rejection: FormActionState = {
       ok: false,
       message: "Revisa los campos marcados: El motivo es obligatorio.",
@@ -54,7 +55,8 @@ describe("useFormAction", () => {
 
     await waitFor(() => expect(result.current[0]).toBe(rejection))
     expect(result.current[3]("reason")).toBe("El motivo es obligatorio.")
-    expect(reportBoundaryError).not.toHaveBeenCalled()
+    expect(consola).not.toHaveBeenCalled()
+    consola.mockRestore()
   })
   it("un éxito se entrega tal cual", async () => {
     const action = formAction(async () => ({ ok: true, message: "Ajuste registrado." }))
@@ -67,11 +69,10 @@ describe("useFormAction", () => {
   })
   /*
    * Una excepción que no es de red sí es un defecto: se absorbe para no tirar la
-   * pantalla, pero no puede quedar sin rastro en consola ni en Sentry.
+   * pantalla, pero no puede quedar sin rastro en la consola.
    */
-  it("otra excepción devuelve el mensaje genérico, se reporta y no se propaga", async () => {
+  it("otra excepción devuelve el mensaje genérico, queda en la consola y no se propaga", async () => {
     const consola = vi.spyOn(console, "error").mockImplementation(() => {})
-    reportBoundaryError.mockClear()
     const defecto = new Error("boom")
     const action = formAction(async () => { throw defecto })
     const { result } = renderHook(() => useFormAction(action, { initialState: INITIAL }))
@@ -84,7 +85,6 @@ describe("useFormAction", () => {
     expect(result.current[0].ok).toBe(false)
     expect(result.current[0].offline).toBe(false)
     expect(consola).toHaveBeenCalledWith(defecto)
-    expect(reportBoundaryError).toHaveBeenCalledWith(defecto)
     consola.mockRestore()
   })
 
@@ -180,23 +180,25 @@ describe("runFormAction", () => {
    * Next. Si se atrapa, el guardado exitoso se pinta como «No se pudo completar
    * la acción» y quien lo ve reintenta: en recepción eso suma el stock dos veces.
    */
-  it("relanza el redirect() de la acción sin pintarlo como fallo ni reportarlo", async () => {
-    reportBoundaryError.mockClear()
+  it("relanza el redirect() de la acción sin pintarlo como fallo ni dejarlo en la consola", async () => {
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {})
     const action = formAction(async () => { redirect("/recepcion/rec-1") })
 
     await expect(runFormAction(action, INITIAL, new FormData())).rejects.toMatchObject({
       digest: expect.stringMatching(/^NEXT_REDIRECT;/),
     })
-    expect(reportBoundaryError).not.toHaveBeenCalled()
+    expect(consola).not.toHaveBeenCalled()
+    consola.mockRestore()
   })
   it("relanza el notFound() de la acción", async () => {
-    reportBoundaryError.mockClear()
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {})
     const action = formAction(async () => { notFound() })
 
     await expect(runFormAction(action, INITIAL, new FormData())).rejects.toMatchObject({
       digest: expect.stringMatching(/^NEXT_HTTP_ERROR_FALLBACK;404/),
     })
-    expect(reportBoundaryError).not.toHaveBeenCalled()
+    expect(consola).not.toHaveBeenCalled()
+    consola.mockRestore()
   })
   /* UIUX-02: React 19 vacía los campos no controlados al terminar la acción, aunque rechace. */
   it("con `keep`, un rechazo devuelve lo tecleado en esos campos", async () => {

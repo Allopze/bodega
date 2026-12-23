@@ -179,6 +179,7 @@ test.describe("Estados — cambios sin guardar", () => {
     // el del panel que contiene este campo.
     const estado = page.locator("[data-autosave-status]").first()
     await expect(estado).toHaveText("Guardado")
+    const original = await titulo.inputValue()
     await titulo.fill("Programa con cambios sin guardar E2E")
 
     /*
@@ -192,6 +193,14 @@ test.describe("Estados — cambios sin guardar", () => {
     // Y que vuelva a "Guardado" cuando el autoguardado cierra el ciclo: un
     // aviso que se queda encendido para siempre deja de significar algo.
     await expect(estado).toHaveText("Guardado", { timeout: 15_000 })
+
+    // El borrador es de todas las specs del shard: `pdtp-crear-actividad` y
+    // `reflow-anchos` leen su título de la siembra, así que se devuelve.
+    await titulo.fill(original)
+    await expect(estado).toHaveText("Cambios sin guardar", { timeout: 3_000 })
+    await expect(estado).toHaveText("Guardado", { timeout: 15_000 })
+    await page.reload()
+    await expect(page.locator("#meta-title")).toHaveValue(original)
   })
 })
 

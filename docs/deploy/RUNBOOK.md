@@ -10,7 +10,7 @@ repiten acá: este documento cubre detección, diagnóstico y recuperación de u
 |---|---|---|
 | `GET /api/health` | `app/api/health/route.ts` | 503 si Postgres no responde, el volumen no es escribible o el disco está bajo el umbral. Es la misma medición que muestra `/admin/modulos` (`lib/services/platform-health.ts`). **Desde la remediación de `SEC-001` el cuerpo público es sólo `{"status":"ok"|"error"}`**: el detalle (base, volumen, disco) exige sesión con `admin:module_management`, o se mira en `/admin/modulos` |
 | `HEALTHCHECK` de Docker | `docker-compose.yml` | Pega a `/api/health` cada 30 s, 3 reintentos, 15 s de gracia al arranque. Un contenedor `unhealthy` ya falló tres veces seguidas |
-| Sentry (`plataforma-chome-produccion`) | `sentry.server.config.ts`, `instrumentation.ts` (`onRequestError`), `lib/observability/sentry-client.ts` | Sólo errores: servidor (requests no capturados y todo `logger.error` que traiga un `Error`) y navegador (errores atrapados por los `error.tsx`). Servidor sin `SENTRY_DSN` (runtime) o navegador sin `NEXT_PUBLIC_SENTRY_DSN` (inlineado en el build: cambiarlo exige reconstruir la imagen) = no se reporta nada. El tag `digest` es el código que ve el usuario en la pantalla de error. Todo evento pasa por `lib/security/telemetry-scrub.ts`. Sin source maps: los stacks del navegador llegan minificados |
+| Log de la aplicación | `docker compose logs app` (`lib/logger.ts`, `instrumentation.ts`) | Una línea JSON por error de servidor. La que dice `[request] error no capturado` trae el `digest`, que es el código que ve la persona en la pantalla de error. Los errores que nacen en el navegador no llegan aquí: quedan en su consola, y la persona puede avisar con «Reportar error» |
 | Cobertura de snapshots operacionales | workflow `operational-snapshot-health` (diario, 04:35 UTC) | Los snapshots dejaron de generarse o quedaron incompletos |
 | Verificación diaria de respaldo | ver RESPALDOS_Y_RESTAURACION.md § "Verificación diaria" | El snapshot del día no se produjo o no se pudo descifrar |
 
@@ -22,7 +22,7 @@ app cuando el problema es la base sólo agrega un arranque fallido al historial.
 1. **¿Responde la app?** `curl -sS -o /dev/null -w '%{http_code}' http://<host>/api/health`
    - Sin respuesta / conexión rechazada → el contenedor `app` no está arriba: `docker compose ps`, `docker compose logs --tail=200 app`.
    - `503` → la app está viva pero una dependencia no. El cuerpo de la respuesta dice cuál (base, volumen o disco). Seguir al punto correspondiente.
-   - `200` → el problema no es de plataforma; es funcional. Ir a Sentry y al módulo afectado.
+   - `200` → el problema no es de plataforma; es funcional. Ir al log de la aplicación (buscar el `digest`) y al módulo afectado.
 2. **¿Responde la base?** `docker compose exec db pg_isready`
    - Si la base está caída, la app queda en 503 por diseño y no hay que reiniciarla: se recupera sola cuando `db` vuelve.
 3. **¿Hay disco?** `df -h` en el host, mirando el volumen de datos y el de respaldos.

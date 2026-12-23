@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const updateBackupConfigAction = vi.hoisted(() => vi.fn())
 vi.mock("./actions", () => ({ updateBackupConfigAction, probeCloudreveBackupAction: vi.fn() }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import type { BackupConfig } from "@/lib/services/backups"
 import { BackupSettingsForm, validateBackupDraft } from "./backup-settings-form"

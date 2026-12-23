@@ -15,7 +15,6 @@ const pautasActions = vi.hoisted(() => ({
 }))
 vi.mock("@/app/(app)/mantencion/pautas/actions", () => pautasActions)
 vi.mock("@/lib/toast", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { NewScheduleDialog } from "./new-schedule-dialog"
 

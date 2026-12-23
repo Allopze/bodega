@@ -91,7 +91,7 @@ describe("build-image-artifacts", () => {
       expect(runs[0]).toMatch(/^BODEGA_RESOURCE_GUARD=0 /)
       expect(runs[0]).toMatch(/ npm run build$/)
       expect(runs[1]).toBe('node scripts/retarget-native-modules.mjs --root .next/standalone --target-arch "$TARGETARCH"')
-      for (const name of ["BODEGA_BUILD_SKIP_TYPECHECK", "NEXT_PUBLIC_SENTRY_DSN", "NEXT_PUBLIC_MAP_STYLE_URL", "BODEGA_BUILD_SHA", "TARGETARCH"]) {
+      for (const name of ["BODEGA_BUILD_SKIP_TYPECHECK", "NEXT_PUBLIC_MAP_STYLE_URL", "BODEGA_BUILD_SHA", "TARGETARCH"]) {
         expect(args, name).toHaveProperty(name)
       }
     })
