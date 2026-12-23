@@ -1,5 +1,6 @@
 import { ImapFlow } from "imapflow"
-import { simpleParser } from "mailparser"
+import PostalMime from "postal-mime"
+import { decodificarEntidadesHtml } from "../adapters/utilidades"
 
 export interface ConfigCorreoImap {
   host: string
@@ -7,6 +8,24 @@ export interface ConfigCorreoImap {
   usuario: string
   clave: string
   carpeta: string
+}
+
+/** Un correo con un código pesa pocos KB; lo que pase de esto no se descarga. */
+const MAX_CORREO = 512 * 1024
+
+const EN_LINEA = /^<\/?(?:a|b|big|em|font|i|small|span|strong|u)\b/i
+
+/**
+ * Texto visible de un correo que viene sólo en HTML. Sin los estilos: un color `#123456` pasaría por código.
+ * Los patrones terminan en `|$` para que una etiqueta sin cerrar no obligue a releer el resto del correo.
+ */
+export function textoDeHtml(html: string): string {
+  const visible = html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
+    .replace(/<(style|script)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
+    // Una etiqueta en línea no separa: `48<b>21</b>` se lee 4821.
+    .replace(/<[a-z/!?][^>]*(?:>|$)/gi, (etiqueta) => (EN_LINEA.test(etiqueta) ? "" : " "))
+  return decodificarEntidadesHtml(visible).replace(/\s+/g, " ").trim()
 }
 
 const esAnio = (n: string) => /^(19|20)\d{2}$/.test(n)
@@ -40,7 +59,7 @@ function remitenteAceptado(de: string, remitentes?: string[]): boolean {
   const direccion = de.toLowerCase()
   return remitentes.some((r) => {
     const patron = r.toLowerCase().replace(/^@/, "")
-    return direccion === patron || direccion.endsWith(`@${patron}`) || direccion.endsWith(`.${patron}`) || direccion.endsWith(patron)
+    return direccion === patron || direccion.endsWith(`@${patron}`) || direccion.endsWith(`.${patron}`)
   })
 }
 
@@ -73,15 +92,17 @@ export async function leerCodigoVerificacion(config: ConfigCorreoImap, op: Opcio
         for (const uid of [...uids].sort((a, b) => b - a)) {
           if (vistos.has(uid)) continue
           vistos.add(uid)
-          const msg = await cliente.fetchOne(String(uid), { source: true, internalDate: true }, { uid: true })
-          if (!msg || !msg.source) continue
-          const fecha = msg.internalDate ? new Date(msg.internalDate) : null
+          // Primero quién y cuándo: el contenido de un correo ajeno ni se descarga ni se abre.
+          const sobre = await cliente.fetchOne(String(uid), { envelope: true, internalDate: true }, { uid: true })
+          if (!sobre) continue
+          const fecha = sobre.internalDate ? new Date(sobre.internalDate) : null
           if (fecha && fecha.getTime() < desde.getTime()) continue
-          const correo = await simpleParser(msg.source)
-          const de = correo.from?.value?.[0]?.address ?? ""
-          if (!remitenteAceptado(de, op.remitentes)) continue
+          if (!remitenteAceptado(sobre.envelope?.from?.[0]?.address ?? "", op.remitentes)) continue
+          const msg = await cliente.fetchOne(String(uid), { source: { maxLength: MAX_CORREO } }, { uid: true })
+          if (!msg || !msg.source) continue
+          const correo = await PostalMime.parse(msg.source)
           const asunto = correo.subject ?? ""
-          const cuerpo = correo.text ?? (correo.html ? String(correo.html).replace(/<[^>]+>/g, " ") : "")
+          const cuerpo = correo.text ?? textoDeHtml(correo.html ?? "")
           if (!op.remitentes?.length && !/c[óo]digo|verificaci[óo]n/i.test(`${asunto} ${cuerpo}`)) continue
           const codigo = extraerCodigoDeCorreo(asunto, cuerpo)
           if (codigo) return codigo
