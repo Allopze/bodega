@@ -715,6 +715,25 @@ describe("PdtpSheetTable — paginación de la vista anual", () => {
     expect(routerReplace).toHaveBeenCalledWith("/prevencion/pdtp/actividades?page=2", { scroll: false })
   })
 
+  it("la tabla no abre un scroll vertical propio y, al cambiar de página, vuelve al inicio de la lista", () => {
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      for (const viewMode of ["anual", "semana"] as const) {
+        const { container, unmount } = render(<PdtpSheetTable view={makeView(makeMany(35))} viewMode={viewMode} currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
+        const region = container.querySelector("[data-table-scroll]")!
+        expect(region.className).not.toMatch(/max-h-|overflow-y-auto/)
+        unmount()
+      }
+      render(<PdtpSheetTable view={makeView(makeMany(35))} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
+      fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }))
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" })
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
   it("no pagina cuando el total no supera el límite", () => {
     const view = makeView(makeMany(30))
     render(<PdtpSheetTable view={view} viewMode="anual" currentPeriod={CURRENT_PERIOD} sheetCode="pdtp_general" />)
