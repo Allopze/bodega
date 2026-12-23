@@ -125,6 +125,12 @@ const nextConfig: NextConfig = {
       // `nuevo`, `importar` e `incorporar` son rutas hermanas de Equipos y no se redirigen.
       { source: "/mantencion/equipos/:id((?!nuevo$|importar$|incorporar$)[^/]+)", destination: "/flota/:id/mantencion", permanent: true },
       { source: "/combustibles/consumo/equipos/:id", destination: "/flota/:id/combustible", permanent: true },
+      // Peajes salió de Flota (2026-12-23). De borde y no como página: sin esto `/flota/peajes` abriría la ficha
+      // del vehículo «peajes». Next conserva la query original, así que los filtros guardados siguen sirviendo.
+      { source: "/flota/peajes", has: [{ type: "query", key: "vista", value: "configuracion" }], destination: "/peajes/configuracion", permanent: false },
+      { source: "/flota/peajes", has: [{ type: "query", key: "vista", value: "recepcion" }], destination: "/peajes/portales", permanent: false },
+      { source: "/flota/peajes", has: [{ type: "query", key: "vista" }], destination: "/peajes/conciliacion", permanent: false },
+      { source: "/flota/peajes", destination: "/peajes", permanent: false },
     ];
   },
   // playwright-core ships non-JS assets (browsers.json, etc.) that NFT

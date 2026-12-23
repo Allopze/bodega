@@ -34,6 +34,14 @@ const shippedPackages = new Set(instructions
   .filter((line) => line.startsWith("RUN ") && line.includes(" /out/node_modules/"))
   .flatMap((line) => [...line.matchAll(/ node_modules\/((?:@[^\s/]+\/)?[^\s/]+)(?=\s)/g)].map((match) => match[1]!)))
 
+/**
+ * El worker de Peajes no corre en la imagen `prod` sino en la etapa `peajes`,
+ * que instala lo suyo desde services/peajes/package.json.
+ */
+const peajesPackages = new Set(Object.keys(
+  (JSON.parse(readFileSync(path.join(repoRoot, "services/peajes/package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies,
+))
+
 const builtins = new Set(builtinModules)
 
 function packageName(specifier: string): string {
@@ -82,11 +90,12 @@ describe("bundles de scripts del Dockerfile", () => {
           const spec = imported.path.replace(/^node:/, "")
           if (imported.path.startsWith("node:") || builtins.has(spec) || builtins.has(packageName(spec))) continue
           if (OPTIONAL_RUNTIME_PROBES.has(packageName(spec))) continue
-          if (!shippedPackages.has(packageName(spec))) missing.add(packageName(spec))
+          const shipped = command.includes("scripts/peajes-worker.ts") ? peajesPackages : shippedPackages
+          if (!shipped.has(packageName(spec))) missing.add(packageName(spec))
         }
       }
       const entry = command.match(/scripts\/\S+\.ts/g)?.join(", ")
-      expect([...missing], `${entry} importa paquetes que la imagen prod no trae`).toEqual([])
+      expect([...missing], `${entry} importa paquetes que su imagen no trae`).toEqual([])
     },
     60_000,
   )

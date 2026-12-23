@@ -70,6 +70,8 @@ const OWN_SEARCH_PATTERNS = [
   // Equipos y Pautas de Mantención buscan en la página con `?q=` (crítica de UI 2026-12-01). Sólo las listas:
   // `/mantencion/equipos/incorporar` conserva el buscador de la cabecera.
   /^\/mantencion\/(equipos|pautas)$/,
+  // Peajes: Portales y Configuración son estados y formularios. El Panel y la Conciliación sí tienen su tabla.
+  /^\/peajes\/(portales|configuracion)$/,
   // La ayuda de Mantención son guías, no una lista: no hay nada que filtrar.
   /^\/mantencion\/ayuda$/,
   /^\/prevencion\/miper\/(?!factores(?:\/|$)|controles(?:\/|$))[^/]+$/,

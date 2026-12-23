@@ -720,6 +720,9 @@ const eslintConfig = defineConfig([
       // Volumen Docker propio del scraper de OnWay (sesión de Auth0), fuera de
       // STORAGE_PATH a propósito: no se respalda. Usa `turbopackIgnore` igual.
       "lib/integrations/onway/onway-profile.ts",
+      // Igual con los portales de peaje: volumen propio del servicio `peajes`, que corre fuera de Next
+      // (scripts/peajes-worker.ts). La aplicación sólo usa su modelo de dominio, que no toca el disco.
+      "lib/fleet/tolls/portales/**",
       // Sirve el worker de MapLibre desde node_modules (con turbopackIgnore).
       "app/vendor/maplibre/**/route.ts",
       // Sólo manipulan el nombre (extname/basename), nunca arman una ruta de escritura.

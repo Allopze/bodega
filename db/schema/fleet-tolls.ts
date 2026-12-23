@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm"
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { fuelVehicles } from "./fuel-vehicles"
 
@@ -72,7 +73,69 @@ export const tollCharges = pgTable(
     timeKnown: boolean("time_known"),
     point: text("point").notNull(),
     direction: text("direction"),
+    // Categoría con que cobró la concesionaria, tal como la escribe su portal. No todas la informan.
+    category: text("category"),
     amount: integer("amount").notNull(),
   },
   (t) => [uniqueIndex("toll_charge_once").on(t.revision, t.key), index("toll_charge_day").on(t.day, t.plate)],
 )
+
+/** Un paso de una consulta, para seguirla desde la pantalla. */
+export type TollQueryStep = { at: string; text: string }
+
+/**
+ * Cola de consultas a los portales de las concesionarias. La llena la página de Peajes o el cron y
+ * la vacía el servicio `peajes` (scripts/peajes-worker.ts), que es el único con navegador.
+ */
+export const tollQueries = pgTable(
+  "fleet_toll_queries",
+  {
+    id: text("id").primaryKey(),
+    account: text("account").notNull(),
+    /** Mes `AAAA-MM`; `null` si sólo se prueba el ingreso, sin traer cobros. */
+    month: text("month"),
+    status: text("status")
+      .$type<"pending" | "running" | "done" | "failed" | "cancelled">()
+      .notNull()
+      .default("pending"),
+    /** Quién la pidió; `null` si la encoló el cron. */
+    author: text("author"),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "string" }),
+    /** El servicio la renueva mientras trabaja. Sin latido reciente, otra vuelta la recupera. */
+    heartbeatAt: timestamp("heartbeat_at", { withTimezone: true, mode: "string" }),
+    /** Alguien pidió detenerla mientras corría; el servicio cierra el navegador en su próximo latido. */
+    cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true, mode: "string" }),
+    finishedAt: timestamp("finished_at", { withTimezone: true, mode: "string" }),
+    coverage: text("coverage"),
+    passes: integer("passes"),
+    /** Motivo por el que no terminó. */
+    error: text("error"),
+    /** Avisos que dejaron la consulta incompleta. */
+    notices: jsonb("notices").$type<string[]>().notNull().default([]),
+    /** Cobros que una misma factura trae más de una vez. No suman al total: son por reclamar. */
+    repeated: jsonb("repeated").$type<{ plate: string; at: string; point: string; amount: number; invoice: string }[]>().notNull().default([]),
+    /** Lo que fue haciendo el servicio, en orden. */
+    steps: jsonb("steps").$type<TollQueryStep[]>().notNull().default([]),
+    createdAt: created(),
+  },
+  (t) => [
+    uniqueIndex("toll_query_active")
+      .on(t.account, sql`coalesce(${t.month}, '')`)
+      .where(sql`${t.status} in ('pending', 'running')`),
+    index("toll_query_month").on(t.month, t.account, t.createdAt),
+    index("toll_query_created").on(t.createdAt),
+  ],
+)
+
+/**
+ * Cómo se veía el portal cuando una consulta falló. Va en la base y no en disco porque el servicio que
+ * la toma y la aplicación que la muestra son contenedores sin carpetas en común. Se borra a los 30 días.
+ */
+export const tollQueryShots = pgTable("fleet_toll_query_shots", {
+  queryId: text("query_id")
+    .primaryKey()
+    .references(() => tollQueries.id, { onDelete: "cascade" }),
+  /** JPEG en base64. */
+  image: text("image").notNull(),
+  createdAt: created(),
+})

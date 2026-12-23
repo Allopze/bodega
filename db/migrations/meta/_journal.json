@@ -3060,6 +3060,27 @@
       "when": 1797986839013,
       "tag": "0436_pdtp_vinculacion_bidireccional",
       "breakpoints": true
+    },
+    {
+      "idx": 437,
+      "version": "7",
+      "when": 1798042674014,
+      "tag": "0437_fleet_toll_charge_category",
+      "breakpoints": true
+    },
+    {
+      "idx": 438,
+      "version": "7",
+      "when": 1798044851010,
+      "tag": "0438_fleet_toll_queries",
+      "breakpoints": true
+    },
+    {
+      "idx": 439,
+      "version": "7",
+      "when": 1798050768143,
+      "tag": "0439_fleet_toll_portals",
+      "breakpoints": true
     }
   ]
 }

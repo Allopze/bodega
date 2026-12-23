@@ -153,8 +153,6 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
       { href: "/flota/turnos", nombre: "Turnos y ralentí" },
       { href: "/flota/conductores", nombre: "Conductores" },
       { href: "/flota/monitoreo", nombre: "Monitoreo GPS" },
-      // Peajes (2026-12-21): `flota:view_tolls`, que el administrador del seed tiene.
-      { href: "/flota/peajes", nombre: "Peajes" },
       { href: "/flota/indicadores", nombre: "Indicadores GPS" },
     ],
   },
@@ -210,6 +208,16 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
       },
     ],
   },
+  {
+    // Salió de Flota el 2026-12-23. Las cuatro son pantallas de primer nivel: su «Configuración» no agrupa nada.
+    grupo: "Peajes",
+    destinos: [
+      { href: "/peajes", nombre: "Panel de peajes" },
+      { href: "/peajes/conciliacion", nombre: "Conciliación" },
+      { href: "/peajes/portales", nombre: "Portales" },
+      { href: "/peajes/configuracion", nombre: "Configuración" },
+    ],
+  },
 ]
 
 /** Destinos propios de cada pantalla (los hijos de un padre y las hojas), sin contar al padre, que es sólo un encabezado. */
@@ -224,7 +232,7 @@ test.describe("Control operacional — menú del área", () => {
     await login(page)
   })
 
-  test("agrupa el área en Seguimiento, Flota, Mantención y Combustible con sus ítems de primer nivel en orden", async ({ page }) => {
+  test("agrupa el área en Seguimiento, Flota, Mantención, Combustible y Peajes con sus ítems de primer nivel en orden", async ({ page }) => {
     await page.goto("/control-operacional")
 
     const area = page
@@ -240,7 +248,7 @@ test.describe("Control operacional — menú del área", () => {
     }
     await expect(menu.getByRole("link")).toHaveCount(1)
 
-    // Con los cuatro grupos abiertos: los ítems de primer nivel y los destinos de «Configuración» de Mantención, que viene
+    // Con los cinco grupos abiertos: los ítems de primer nivel y los destinos de «Configuración» de Mantención, que viene
     // desplegada (`defaultOpen`). La de Combustible sigue plegada: sólo se pintan sus hijos con el padre abierto.
     await abrirGrupos(page)
     const hijosDeMantencion = MENU_DEL_AREA.find((grupo) => grupo.grupo === "Mantención")!.destinos.flatMap((destino) => destino.hijos ?? []).length

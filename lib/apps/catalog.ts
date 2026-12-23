@@ -44,6 +44,7 @@ const APP_META: Record<string, AppMeta> = {
   mantencion_equipos: { href: "/mantencion/panel",      iconName: "Wrench" },
   repuestos:          { href: "/mantencion/repuestos",  iconName: "Toolbox" },
   combustibles:       { href: "/combustibles",          iconName: "GasPump" },
+  peajes:             { href: "/peajes",                iconName: "RoadHorizon" },
   warehouse:          { href: "/bodega",                iconName: "Warehouse" },
   deliveries:         { href: "/entregas",              iconName: "HardHat" },
   billing:            { href: "/facturacion",           iconName: "Receipt" },

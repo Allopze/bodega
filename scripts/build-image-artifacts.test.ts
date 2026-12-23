@@ -70,7 +70,9 @@ describe("build-image-artifacts", () => {
     const version = read(".nvmrc").trim()
 
     expect(version).toMatch(/^\d+\.\d+$/)
-    expect([...new Set([...dockerfile.matchAll(/^FROM .*node:(\S+)/gm)].map((match) => match[1]))]).toEqual([`${version}-alpine`])
+    // El servicio de Peajes usa Debian (Chrome no corre en Alpine), con el mismo Node.
+    const images = new Set([...dockerfile.matchAll(/^FROM .*node:(\S+)/gm)].map((match) => match[1]))
+    expect([...images].sort()).toEqual([`${version}-alpine`, `${version}-trixie-slim`])
     expect(JSON.parse(read("package.json")).engines.node).toMatch(new RegExp(`^>=${version.replace(".", "\\.")}\\.0 `))
     expect(/^ {2}NODE_VERSION: "(.+)"$/m.exec(read(".github/workflows/ci.yml"))?.[1]).toBe(version)
   })

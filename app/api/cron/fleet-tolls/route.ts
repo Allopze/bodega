@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { logger } from "@/lib/logger"
+import { alertTolls } from "@/lib/fleet/tolls/alerts"
+import { enqueueAutomatic } from "@/lib/fleet/tolls/queries"
 import { checkRateSources } from "@/lib/fleet/tolls/watch"
 import { syncTolls } from "@/lib/fleet/tolls/sync"
 import { onwayCronContractFor, type OnwayCronOutcome } from "@/lib/integrations/onway/onway-cron-contract"
@@ -36,7 +38,7 @@ export async function GET(request: NextRequest) {
       process.env.FLEET_GPS_CRON_INTERNAL_SECRET,
     )
   if (!secret || (!authorizedBySource && !authorizedInternally)) return respond("unauthorized")
-  if (!(await isRouteOperational("/flota/peajes"))) return respond("disabled")
+  if (!(await isRouteOperational("/api/cron/fleet-tolls"))) return respond("disabled")
   const source = cronRequestSource({
     forwardedFor: request.headers.get("x-forwarded-for"),
     realIp: request.headers.get("x-real-ip"),
@@ -45,7 +47,7 @@ export async function GET(request: NextRequest) {
     const result = await withCronLock("fleet-tolls", async () => {
       const result = await syncTolls()
       await checkRateSources()
-      return result
+      return { ...result, queries: await enqueueAutomatic(), alerts: await alertTolls() }
     })
     if ("skipped" in result) return respond("conflict", { source })
     logger.info("[cron/fleet-tolls] completed", result)

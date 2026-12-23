@@ -37,8 +37,9 @@ set -euo pipefail
 # -> datos demo (solo deploy:dev) -> recreate app
 # then cron containers ->
 # authenticated smoke check -> prune -> smoke público por el túnel
-# -> respaldo programado -> lector de letra manuscrita (modelo y servicio; no
-# revierte ni pone en rojo la release).
+# -> respaldo programado -> lector de letra manuscrita (modelo y servicio) ->
+# servicio de Peajes (imagen y servicio); los dos últimos no revierten ni ponen
+# en rojo la release.
 # ─────────────────────────────────────────────────────────────────────────────
 
 PROD_SSH="${PROD_SSH:-allopze@ssh.portalchome.cl}"
@@ -93,6 +94,15 @@ PAPER_READER_MIN_FREE_MB="${PAPER_READER_MIN_FREE_MB:-4608}"
 # Espera a que la app lo vea: cargar el modelo toma ~10-30 s.
 PAPER_READER_READY_ATTEMPTS="${PAPER_READER_READY_ATTEMPTS:-36}"
 PAPER_READER_READY_SLEEP="${PAPER_READER_READY_SLEEP:-5}"
+# Servicio de Peajes (portales de las concesionarias): este deploy arma su imagen
+# y lo levanta. deploy-dev.sh lo apaga por defecto: dos servicios consultarían los
+# mismos portales con las mismas cuentas.
+PEAJES_DEPLOY="${PEAJES_DEPLOY:-1}"
+# Memoria disponible que exige cuando no está corriendo: un navegador más el modelo
+# de voz llegan a ~3 GB (tope mem_limit, 5 GB).
+PEAJES_MIN_FREE_MB="${PEAJES_MIN_FREE_MB:-4096}"
+# Espera antes de mirar si sigue en pie (un arranque malo se reinicia en bucle).
+PEAJES_SETTLE_SECONDS="${PEAJES_SETTLE_SECONDS:-10}"
 DEPLOY_STARTED_SECONDS=$SECONDS
 
 format_duration() {
@@ -980,6 +990,51 @@ if ! run_timed "Lector de letra manuscrita (modelo y servicio)" deploy_paper_rea
   echo "       El próximo deploy lo reintenta; a mano:"
   echo "         docker compose --profile lector run --rm install-paper-reader-model"
   echo "         docker compose --profile lector up -d lector-manuscrito"
+fi
+
+# Servicio de Peajes. Igual que el lector: al final y fuera del rollback, porque
+# la aplicación no depende de él (sin el servicio las consultas esperan en la cola y
+# la pantalla lo avisa). Si la imagen nueva no se arma, sigue corriendo la anterior.
+deploy_peajes() {
+  if [ "$PEAJES_DEPLOY" != "1" ]; then
+    echo "    omitido en $DEPLOY_LABEL (PEAJES_DEPLOY=${PEAJES_DEPLOY:-vacío})"
+    return 0
+  fi
+
+  local running free_mb
+  running="$(run_in_prod docker compose --profile peajes ps -q --status running peajes | tr -d '\r')"
+  if [ -z "$running" ]; then
+    free_mb="$(prod_sh "awk '/^MemAvailable:/ {print int(\$2 / 1024)}' /proc/meminfo" | tr -d '\r')"
+    if ! [ "${free_mb:-0}" -ge "$PEAJES_MIN_FREE_MB" ] 2>/dev/null; then
+      echo "    el servidor tiene ${free_mb:-?} MB disponibles y el servicio pide $PEAJES_MIN_FREE_MB: no se levanta"
+      return 1
+    fi
+  fi
+
+  # La primera vez instala Chrome, Firefox y Python; después sólo cambia el worker.
+  if ! build_image_on_prod peajes "${IMAGE}-peajes" empty --build-context bundles=bundles; then
+    echo "    no se pudo armar la imagen (¿el servidor llega a dl.google.com, github.com y pypi.org?)"
+    return 1
+  fi
+  if ! run_in_prod docker compose --profile peajes up -d peajes; then
+    echo "    no se pudo levantar el servicio"
+    return 1
+  fi
+  sleep "$PEAJES_SETTLE_SECONDS"
+  running="$(run_in_prod docker compose --profile peajes ps -q --status running peajes | tr -d '\r')"
+  if [ -z "$running" ]; then
+    echo "    el servicio no se mantuvo en pie"
+    return 1
+  fi
+  echo "    en marcha (la primera vez baja ≈1,7 GB de modelos antes de atender la cola)"
+}
+
+if ! run_timed "Servicio de Peajes (imagen y servicio)" deploy_peajes; then
+  echo
+  echo "AVISO: la release quedó arriba, pero el servicio de Peajes no se actualizó."
+  echo "       Las consultas a los portales quedan en espera. Revisa en el servidor:"
+  echo "         docker compose --profile peajes logs --tail=50 peajes"
+  echo "       El próximo deploy lo reintenta."
 fi
 
 echo

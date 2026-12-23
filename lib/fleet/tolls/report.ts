@@ -1,13 +1,11 @@
-import { and, between, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, between, desc, eq, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import {
   fuelVehicles as vehicles,
   worksites,
   tollPassages as gps,
-  tollCharges as charges,
   tollProfiles,
-  tollImports,
 } from "@/db/schema"
 import { worksiteScopeSqlFor } from "@/lib/auth/scope"
 import { stayWorksiteOnDaySql } from "@/lib/fleet/stays-sql"
@@ -15,7 +13,9 @@ import { notPersonalUseOnDaySql } from "@/lib/fleet/personal-use-sql"
 import { nameKey } from "@/lib/mantencion/normalize"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { operators } from "./catalog"
+import { chargeRows } from "./charges"
 import { localTime, price } from "./engine"
+import { misreadPlates } from "./misread-plates"
 import { currentCatalog } from "./sync"
 
 export const filterSchema = z
@@ -41,6 +41,10 @@ export type Line = {
   point: string
   direction: string
   category: string
+  /** Categoría con que cobró la concesionaria, si su portal la informa. */
+  billedCategory?: string
+  /** Patente que cobró la concesionaria, si leyó mal la del vehículo. */
+  misreadPlate?: string
   confidence: string
   provider: string
   rule: string
@@ -91,6 +95,8 @@ export function reconcile(events: Line[], bills: Line[]) {
     return {
       ...e,
       charge: b.charge,
+      billedCategory: b.billedCategory,
+      misreadPlate: b.misreadPlate,
       chargeTime: b.time,
       revision: b.revision,
       official: b.official,
@@ -118,7 +124,7 @@ export function summary(lines: Line[], by: "site" | "plate" | "operator") {
   >()
   const cents = (a: number, b: number) => (Math.round(a * 100) + Math.round(b * 100)) / 100
   for (const line of lines) {
-    const name = line[by] || "Sin asignar"
+    const name = line[by] || "Sin faena"
     const g = groups.get(name) ?? {
       name,
       passes: 0,
@@ -138,54 +144,8 @@ export function summary(lines: Line[], by: "site" | "plate" | "operator") {
   return [...groups.values()].sort((a, b) => (b.estimate ?? 0) - (a.estimate ?? 0))
 }
 
-/** Respaldo por día de cobro, limitado al alcance y los filtros del informe. */
-export function tollAssignments(lines: Line[]) {
-  const assignments = new Map<string, string[]>()
-  for (const l of lines) {
-    if (l.charge === null || !l.vehicleId || !l.site || !l.revision) continue
-    const key = l.plate + "/" + l.day
-    assignments.set(key, [l.plate, l.day, l.day, l.site, "Estadía Chome · " + l.day + " · " + l.revision])
-  }
-  return [...assignments.values()]
-}
-
 export async function report(scope: "all" | string[], f: Filters) {
   const { catalog } = await currentCatalog()
-  const imports = await db
-    .select()
-    .from(tollImports)
-    .where(between(tollImports.month, f.from.slice(0, 7), f.to.slice(0, 7)))
-    .orderBy(desc(tollImports.createdAt))
-  // Una consulta parcial vacía no equivale a una declaración de cero movimientos.
-  const partial = imports.filter((lot) => Object.values(lot.coverage).includes("incompleta"))
-  const nonempty = new Set(
-    partial.length
-      ? (
-          await db
-            .selectDistinct({ revision: charges.revision, account: charges.account })
-            .from(charges)
-            .where(
-              inArray(
-                charges.revision,
-                partial.map((lot) => lot.revision),
-              ),
-            )
-        ).map((row) => row.revision + "/" + row.account)
-      : [],
-  )
-  const active = new Map<string, (typeof imports)[number]>()
-  for (const lot of imports)
-    for (const [account, coverage] of Object.entries(lot.coverage)) {
-      const k = lot.month + account
-      if (
-        coverage === "fallida" ||
-        (coverage === "incompleta" && !nonempty.has(lot.revision + "/" + account))
-      )
-        continue
-      const current = active.get(k)
-      if (!current || (current.coverage[account] === "incompleta" && coverage !== "incompleta"))
-        active.set(k, lot)
-    }
   const profiles = await db
     .select()
     .from(tollProfiles)
@@ -234,34 +194,16 @@ export async function report(scope: "all" | string[], f: Filters) {
       official: false,
     }
   })
-  const chargedSite = stayWorksiteOnDaySql(vehicles.id, sql`${charges.day}`)
-  // Avoid attributing a charge twice if different spellings of the same plate coexist.
-  const uniqueVehicle = sql`(select min(v.id) from fuel_vehicles v where regexp_replace(upper(v.plate),'[^A-Z0-9]','','g')=${charges.plate} having count(*)=1)`
-  const rows = active.size
-    ? await db
-        .select({ b: charges, site: worksites.name, id: vehicles.id, plate: vehicles.plate })
-        .from(charges)
-        .leftJoin(vehicles, eq(vehicles.id, uniqueVehicle))
-        .leftJoin(worksites, eq(worksites.id, chargedSite))
-        .where(
-          and(
-            between(charges.day, f.from, f.to),
-            inArray(charges.revision, [...new Set([...active.values()].map((l) => l.revision))]),
-            worksiteScopeSqlFor(scope, worksites.id, f.faena || undefined),
-            notPersonalUseOnDaySql(vehicles.id, sql`${charges.day}`),
-          ),
-        )
-    : []
-  const bills: Line[] = rows.flatMap(({ b, site, id, plate }) => {
-    const lot = active.get(b.day.slice(0, 7) + b.account)
-    if (!lot || lot.revision !== b.revision) return []
+  const { active, rows } = await chargeRows(scope, f.from, f.to, f.faena)
+  const bills: Line[] = rows.flatMap(({ charge: b, site, vehicleId, plate, personal, official }) => {
+    if (personal) return []
     const time = (b.timeKnown ?? !b.local.endsWith("T00:00:00")) ? b.local.slice(11) : ""
     return [
       {
         day: b.day,
         time,
         chargeTime: time,
-        vehicleId: id ?? "",
+        vehicleId: vehicleId ?? "",
         site: site ?? "",
         plate: plate ?? b.plate,
         operator: operators[b.account]![0],
@@ -270,6 +212,8 @@ export async function report(scope: "all" | string[], f: Filters) {
         direction: b.direction ?? "",
         aliases: [],
         category: "",
+        billedCategory: b.category ?? "",
+        misreadPlate: vehicleId && b.plate in misreadPlates ? b.plate : undefined,
         provider: "",
         confidence: "",
         source: "",
@@ -278,7 +222,7 @@ export async function report(scope: "all" | string[], f: Filters) {
         charge: b.amount,
         status: site && time ? "Solo concesionaria" : "Pendiente",
         revision: b.revision,
-        official: lot.official,
+        official,
       },
     ]
   })

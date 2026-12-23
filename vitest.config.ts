@@ -28,6 +28,8 @@ export default defineConfig({
     setupFiles:  ["./components/__tests__/setup.ts"],
     env: {
       DATABASE_URL: "postgres:///bodega_test",
+      // Los lectores de peajes hacen pausas entre consultas al portal; en pruebas no hay portal que cuidar.
+      PEAJES_RITMO: "0",
     },
     // En local Vitest 4 usaría CPU-1 workers (11 en este servidor). Tres
     // conservan paralelismo sin desplazar sshd, Next y Postgres. CI mantiene

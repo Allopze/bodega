@@ -653,6 +653,25 @@ RUN ./node_modules/.bin/esbuild scripts/backfill-epp-logo.ts \
     --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
     --outfile=/tmp/backfill-epp-logo.mjs
 
+# Servicio de Peajes (etapa `peajes`, más abajo): el worker que consulta los
+# portales de las concesionarias. Sólo quedan afuera los navegadores, que esa
+# etapa instala desde services/peajes/package.json.
+RUN ./node_modules/.bin/esbuild scripts/peajes-worker.ts \
+    --bundle \
+    --platform=node \
+    --format=esm \
+    --external:patchright \
+    --external:camoufox \
+    --banner:js='import{createRequire as __cr}from"module";import{fileURLToPath as __f}from"url";import{dirname as __d}from"path";const require=__cr(import.meta.url);const __filename=__f(import.meta.url);const __dirname=__d(__filename);' \
+    --outfile=/tmp/peajes-worker.mjs
+
+# Todo lo que la etapa `peajes` copia. Viaja en /out como lo demás: el servidor
+# arma las dos imágenes con la misma carpeta.
+RUN mkdir -p /out/peajes/captcha && \
+    cp -a /tmp/peajes-worker.mjs /out/peajes/worker.mjs && \
+    cp -a lib/fleet/tolls/portales/captcha/transcribir_captcha.py lib/fleet/tolls/portales/captcha/vision.py /out/peajes/captcha/ && \
+    cp -a scripts/install-onway-vision-model.mjs services/peajes/package.json services/peajes/package-lock.json services/peajes/requirements.txt services/peajes/instalar_voz.py services/peajes/entrypoint.sh /out/peajes/
+
 # Tesseract launches a child Node worker. Its runtime-only image decoders and
 # fetch helpers are not statically visible to Next's file tracer, so copy the
 # worker's dependency closure explicitly into the standalone image.
@@ -802,6 +821,61 @@ RUN --mount=type=cache,id=chome-next,target=/app/.next/cache,sharing=locked \
 ARG TARGETARCH
 RUN --mount=type=cache,id=chome-npm,target=/root/.npm,sharing=locked \
     node scripts/retarget-native-modules.mjs --root .next/standalone --target-arch "$TARGETARCH"
+
+
+# ── Servicio de Peajes: consulta los portales de las concesionarias ──
+# Imagen aparte de `prod` porque necesita glibc (Chrome, Firefox y onnxruntime no
+# publican binarios musl), Python y ~2,5 GB que la aplicación no usa. Va antes de
+# `prod` para que un `docker build` sin --target siga armando la aplicación.
+# Sólo x86_64: Google no publica Chrome para Linux arm64.
+#
+# Lo caro (sistema, Python, navegadores) queda en capas que sólo cambian con
+# services/peajes/; un deploy normal rehace la copia del worker y la comprobación.
+FROM node:22.24-trixie-slim AS peajes
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates curl ffmpeg python3 python3-venv xauth xvfb && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /srv/peajes
+
+COPY --from=bundles /out/peajes/requirements.txt ./
+RUN python3 -m venv /opt/captcha && \
+    /opt/captcha/bin/pip install --no-cache-dir --only-binary :all: --require-hashes -r requirements.txt
+
+# Chrome estable desde el repositorio de Google (Patchright lo maneja) y el Firefox
+# de Camoufox en la versión exacta que fija su paquete. `install-deps` trae las
+# bibliotecas y fuentes que piden los dos.
+ENV XDG_CACHE_HOME=/opt/navegadores
+COPY --from=bundles /out/peajes/package.json /out/peajes/package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && \
+    npx patchright install-deps firefox && \
+    npx patchright install chrome && \
+    npx camoufox fetch && \
+    chown -R node:node /opt/navegadores && \
+    rm -rf /var/lib/apt/lists/* /root/.npm
+
+COPY --from=bundles /out/peajes/ ./
+
+# El volumen toma el dueño de esta carpeta al nacer. Guarda sesiones de portales.
+RUN mkdir -p /data/peajes && chown node:node /data/peajes && chmod 700 /data/peajes
+
+ENV NODE_ENV=production \
+    PEAJES_DATA_DIR=/data/peajes \
+    CAPTCHA_DIR=/srv/peajes/captcha \
+    CAPTCHA_PYTHON=/opt/captcha/bin/python \
+    CAPTCHA_WHISPER_MODEL=/data/peajes/modelos/whisper-large-v3-turbo \
+    CAPTCHA_VISION_MODELO=/data/peajes/modelos/recaptcha_cls.onnx \
+    ONWAY_VISION_MODEL_PATH=/data/peajes/modelos/recaptcha_cls.onnx
+
+USER node
+
+# Abre los dos navegadores con las opciones reales y carga el Python de los
+# resolvers: si algo falta, la imagen no se arma y sigue corriendo la anterior.
+RUN DATABASE_URL=postgres://sin-base@127.0.0.1/ninguna PEAJES_DATA_DIR=/tmp/comprobacion \
+    xvfb-run -a node worker.mjs --comprobar && rm -rf /tmp/comprobacion
+
+ENTRYPOINT ["./entrypoint.sh"]
 
 
 # ── Production stage: standalone build, minimal runtime ──

@@ -51,8 +51,11 @@ describe("Tarifas", () => {
     expect(price(catalog, gate, hit).amount).toBeNull()
     expect(price(catalog, gate, { ...hit, day: "2027-01-01" }, profile).amount).toBeNull()
   })
-  it("cubre nueve cuentas y no habilita geometrías históricas sin revisión", () => {
-    expect(new Set(catalog.points.map((p) => p.account))).toEqual(new Set(Object.keys(operators)))
+  it("cubre las cuentas con pórticos ubicados y no habilita geometrías históricas sin revisión", () => {
+    // Survías sólo concilia por cobros: su plaza todavía no tiene ubicación en el catálogo.
+    expect(new Set(catalog.points.map((p) => p.account))).toEqual(
+      new Set(Object.keys(operators).filter((account) => account !== "survias_chome")),
+    )
     expect(
       catalog.points
         .filter((p) => p.reviewed)
