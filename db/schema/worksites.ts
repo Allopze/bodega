@@ -23,7 +23,8 @@ export const worksites = pgTable("worksites", {
    * Qué es este lugar (2026-11-21, Trinorma): `operacion` es una faena con
    * contrato; `deposito` guarda equipos sin operar (Flor del Laja);
    * `administracion` es la oficina. Lo leen los importadores y el tablero para
-   * no contar un depósito como faena. No cambia permisos ni alcance.
+   * no contar un depósito como faena. Los equipos de un depósito los atiende quien
+   * pueda trasladar equipos, sin tenerlo asignado (`withDepots`, `lib/auth/scope.ts`).
    */
   kind:      text("kind").notNull().default("operacion"),
   /**

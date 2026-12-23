@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { fuelVehicles } from "@/db/schema"
 import { can, guardPermission, requirePermission } from "@/lib/auth/can"
-import { canAccessWorksite, serviceWorksiteScope } from "@/lib/auth/scope"
+import { canAccessWorksiteOrDepot, serviceScopeWithDepots, withDepots } from "@/lib/auth/scope"
 import { VEHICLE_EXPIRY_FIELDS, formatFuelVehicleStatus, updateVehicleExpiriesSchema, type VehicleExpiryField } from "@/lib/combustibles/validation"
 import { meterSourceLabel } from "@/lib/combustibles/meter-source"
 import { nanoid } from "@/lib/id"
@@ -100,7 +100,7 @@ export async function uploadFleetDocumentAction(
       fileSize: file.size,
       mimeType: validation.mimeType,
       expiresAt: expiresAt || null,
-    }, session, serviceWorksiteScope(session))
+    }, session, serviceScopeWithDepots(session))
 
     revalidatePath("/flota")
     revalidateVehicleFicha(vehicleId)
@@ -127,7 +127,7 @@ export async function deleteFleetDocumentAction(
 
   try {
     // FLO-003: se anula con motivo, no se borra. El archivo se conserva.
-    await deleteFleetDocument(documentId, session, serviceWorksiteScope(session), reason)
+    await deleteFleetDocument(documentId, session, serviceScopeWithDepots(session), reason)
     revalidatePath("/flota")
     if (vehicleId) revalidateVehicleFicha(vehicleId)
     return { ok: true, message: "Documento anulado" }
@@ -162,7 +162,7 @@ export async function changeVehicleContractAction(
   try {
     const vehicle = await db.query.fuelVehicles.findFirst({ where: eq(fuelVehicles.id, vehicleId) })
     if (!vehicle) return { ok: false, message: "Vehículo no encontrado" }
-    if (!canAccessWorksite(session, vehicle.worksiteId)) {
+    if (!canAccessWorksiteOrDepot(session, vehicle.worksiteId)) {
       return { ok: false, message: "No puedes gestionar vehículos de esta faena" }
     }
 
@@ -200,12 +200,12 @@ function revalidateAfterContractChange(vehicleId: string, worksiteId: string): v
 const OUT_OF_SCOPE = "No puedes gestionar vehículos de esta faena"
 
 async function personalUseVehicleInScope(
-  session: Parameters<typeof canAccessWorksite>[0],
+  session: Parameters<typeof canAccessWorksiteOrDepot>[0],
   vehicleId: string,
 ): Promise<{ ok: true; worksiteId: string } | { ok: false; message: string }> {
   const vehicle = await db.query.fuelVehicles.findFirst({ where: eq(fuelVehicles.id, vehicleId) })
   if (!vehicle) return { ok: false, message: "Vehículo no encontrado" }
-  if (!canAccessWorksite(session, vehicle.worksiteId)) return { ok: false, message: OUT_OF_SCOPE }
+  if (!canAccessWorksiteOrDepot(session, vehicle.worksiteId)) return { ok: false, message: OUT_OF_SCOPE }
   return { ok: true, worksiteId: vehicle.worksiteId }
 }
 
@@ -247,7 +247,7 @@ export async function savePersonalUsePeriodAction(
     const scope = await personalUseVehicleInScope(session, vehicleId)
     if (!scope.ok) return scope
 
-    const actor = { userId: session.user.id, email: session.user.email ?? null, scope: serviceWorksiteScope(session) }
+    const actor = { userId: session.user.id, email: session.user.email ?? null, scope: serviceScopeWithDepots(session) }
     const result = id
       ? await updatePersonalUsePeriod(actor, id, input)
       : await createPersonalUsePeriod(actor, { vehicleId, ...input })
@@ -270,7 +270,7 @@ export async function deletePersonalUsePeriodAction(id: string): Promise<ActionS
     const scope = await personalUseVehicleInScope(session, vehicleId)
     if (!scope.ok) return scope
 
-    const result = await deletePersonalUsePeriod({ userId: session.user.id, email: session.user.email ?? null, scope: serviceWorksiteScope(session) }, id)
+    const result = await deletePersonalUsePeriod({ userId: session.user.id, email: session.user.email ?? null, scope: serviceScopeWithDepots(session) }, id)
     if (!result.ok) return { ok: false, message: result.message }
     revalidateAfterPersonalUse(vehicleId)
     return { ok: true, message: "Uso personal quitado" }
@@ -318,7 +318,7 @@ export async function updateVehicleExpiriesAction(
     const outcome = await db.transaction(async (tx) => {
       const [vehicle] = await tx.select().from(fuelVehicles).where(eq(fuelVehicles.id, vehicleId)).for("update")
       if (!vehicle) return { kind: "not_found" as const }
-      if (!canAccessWorksite(session, vehicle.worksiteId)) return { kind: "forbidden" as const }
+      if (!canAccessWorksiteOrDepot(session, vehicle.worksiteId)) return { kind: "forbidden" as const }
 
       const changed = VEHICLE_EXPIRY_FIELDS.filter((field) => incoming[field] !== undefined && incoming[field] !== vehicle[field])
       if (changed.length === 0) return { kind: "unchanged" as const }
@@ -368,9 +368,9 @@ export async function exportFleetXlsxAction(filters: FleetOverviewFilters = {}) 
   catch { return { ok: false as const, message: "Sin permisos para exportar la flota" } }
 
   const [rows, settings, providerGapMonths] = await Promise.all([
-    getFleetOverview(session, undefined, undefined, { workOrders: true }),
+    getFleetOverview(withDepots(session), undefined, undefined, { workOrders: true }),
     getFleetAdminSettings(),
-    getFleetProviderGapMonths(session),
+    getFleetProviderGapMonths(withDepots(session)),
   ])
   const today = todayInChile()
   const filtered = filterFleetOverviewRows(rows, filters, {
@@ -513,7 +513,7 @@ export async function saveVehicleOwnershipAction(input: VehicleOwnershipInput): 
   try {
     const vehicle = await db.query.fuelVehicles.findFirst({ where: eq(fuelVehicles.id, vehicleId), columns: { id: true, worksiteId: true } })
     if (!vehicle) return { ok: false, message: "Vehículo no encontrado" }
-    if (!canAccessWorksite(session, vehicle.worksiteId)) return { ok: false, message: "No puedes gestionar vehículos de esta faena" }
+    if (!canAccessWorksiteOrDepot(session, vehicle.worksiteId)) return { ok: false, message: "No puedes gestionar vehículos de esta faena" }
 
     const actor = { userId: session.user.id, email: session.user.email }
     const result = await db.transaction(async (tx) => {
@@ -527,7 +527,7 @@ export async function saveVehicleOwnershipAction(input: VehicleOwnershipInput): 
       return setVehicleOwnershipTx(tx, actor, {
         vehicleId, ownerId: nextOwnerId, locationPendingConfirmation,
         expectedWorksiteId: confirmAtWorksiteId,
-        canAccessWorksite: (worksiteId) => canAccessWorksite(session, worksiteId),
+        canAccessWorksite: (worksiteId) => canAccessWorksiteOrDepot(session, worksiteId),
       })
     })
     if (!result.ok) return result

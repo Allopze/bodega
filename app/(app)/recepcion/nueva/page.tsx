@@ -13,7 +13,8 @@ import {
   receiptItems,
 } from "@/db/schema"
 import { and, asc, eq, inArray, ne } from "drizzle-orm"
-import { requireAuth, can, canAny, canAccessWorksite } from "@/lib/auth/can"
+import { requireAuth, can, canAny } from "@/lib/auth/can"
+import { canAccessWorksiteOrDepot } from "@/lib/auth/scope"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { ReceiptForm } from "../receipt-form"
@@ -59,7 +60,7 @@ export default async function NuevaRecepcionPage({
   })
 
   if (!order) notFound()
-  if (!canAccessWorksite(session, order.worksiteId)) notFound()
+  if (!canAccessWorksiteOrDepot(session, order.worksiteId)) notFound()
   if (!RECEIVABLE_ORDER_STATUSES.includes(order.status)) {
     redirect("/recepcion")
   }

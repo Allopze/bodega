@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { guardPermission } from "@/lib/auth/can"
-import { canAccessWorksite } from "@/lib/auth/scope"
+import { canAccessWorksiteOrDepot } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
 import { revalidateVehicleFicha } from "@/lib/routing/revalidate-vehicle-ficha"
 import { decommissionVehicle, reactivateVehicle, type DecommissionResult } from "@/lib/services/fleet-decommission"
@@ -42,7 +42,7 @@ export async function decommissionVehicleAction(input: unknown): Promise<Decommi
     const result = await decommissionVehicle(
       { userId: session.user.id, email: session.user.email ?? null },
       parsed.data,
-      { canAccess: (worksiteId) => canAccessWorksite(session, worksiteId) },
+      { canAccess: (worksiteId) => canAccessWorksiteOrDepot(session, worksiteId) },
     )
     if (result.ok) afterChange(parsed.data.vehicleId)
     return result
@@ -61,7 +61,7 @@ export async function reactivateVehicleAction(input: unknown): Promise<Decommiss
     const result = await reactivateVehicle(
       { userId: session.user.id, email: session.user.email ?? null },
       parsed.data,
-      { canAccess: (worksiteId) => canAccessWorksite(session, worksiteId) },
+      { canAccess: (worksiteId) => canAccessWorksiteOrDepot(session, worksiteId) },
     )
     if (result.ok) afterChange(parsed.data.vehicleId)
     return result

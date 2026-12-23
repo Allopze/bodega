@@ -8,7 +8,7 @@ import { CoverageNotice } from "@/components/charts/coverage-notice"
 import { Button } from "@/components/ui/button"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { can, requirePermission } from "@/lib/auth/can"
-import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { resolveWorksiteScope, withDepots } from "@/lib/auth/scope"
 import { fuelSourcesHref } from "@/lib/combustibles/coverage-notice"
 import { FLEET_OVERVIEW_LOOKBACK_MONTHS, getFleetOverviewPage } from "@/lib/services/fleet"
 import { listFleetWorksiteOptions } from "@/lib/services/fleet-worksite-options"
@@ -33,7 +33,7 @@ export default async function FlotaPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   let session
-  try { session = await requirePermission("flota:view") }
+  try { session = withDepots(await requirePermission("flota:view")) }
   catch { redirect("/forbidden") }
   const canViewCosts = can(session, "combustibles:view_costs")
   const canViewFuel = can(session, "combustibles:view")

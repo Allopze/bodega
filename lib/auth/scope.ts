@@ -51,6 +51,33 @@ export function visibleWorksiteIds(session: Session | null): string[] {
   return session.user.worksiteIds ?? []
 }
 
+/** Quien puede trasladar equipos atiende también los que están en un depósito. */
+export const DEPOT_ACCESS_PERMISSION = "flota:transfer"
+
+/**
+ * La misma sesión con los depósitos activos (`worksites.kind = 'deposito'`, Flor del Laja) sumados a sus faenas.
+ *
+ * Un depósito no es una faena con administrador: es donde se dejan equipos para despiece o mantención, y los atiende
+ * cualquiera que pueda trasladarlos (decisión 2026-12-23). Se pide explícitamente, y sólo donde se trata de esos
+ * equipos —Mantención, la flota, la ficha, los traslados y la recepción de sus repuestos—: `worksiteIds` a secas no los
+ * trae, para que el depósito no aparezca como una faena más en Prevención, Solicitudes o Bodega.
+ */
+export function withDepots<S extends Session | null>(session: S): S {
+  const depots = session?.user?.depotWorksiteIds ?? []
+  if (!session || depots.length === 0) return session
+  return { ...session, user: { ...session.user, worksiteIds: [...new Set([...session.user.worksiteIds, ...depots])] } }
+}
+
+/** `canAccessWorksite`, contando los depósitos (ver `withDepots`). */
+export function canAccessWorksiteOrDepot(session: Session | null, worksiteId: string): boolean {
+  return canAccessWorksite(withDepots(session), worksiteId)
+}
+
+/** `serviceWorksiteScope`, contando los depósitos (ver `withDepots`). */
+export function serviceScopeWithDepots(session: Session | null): string[] | "all" {
+  return serviceWorksiteScope(withDepots(session))
+}
+
 export type WorksiteScope =
   | { mode: "all"; ids: [] }
   | { mode: "some"; ids: string[] }

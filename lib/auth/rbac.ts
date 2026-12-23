@@ -1,6 +1,7 @@
-import { eq, inArray } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
-import { users, userRoles, roles, rolePermissions, permissions, userPermissions, worksiteUsers } from "@/db/schema"
+import { users, userRoles, roles, rolePermissions, permissions, userPermissions, worksites, worksiteUsers } from "@/db/schema"
+import { DEPOT_ACCESS_PERMISSION } from "@/lib/auth/scope"
 import { isTemporaryAccountExpired } from "@/lib/auth/temporary-account"
 
 export interface UserRbacSnapshot {
@@ -13,6 +14,8 @@ export interface UserRbacSnapshot {
   roles: string[]
   permissions: string[]
   worksiteIds: string[]
+  /** Depósitos activos que atiende sin tenerlos asignados (ver `withDepots` en `lib/auth/scope.ts`). */
+  depotWorksiteIds: string[]
   primaryWorksiteId: string | null
   /**
    * AUTH-003: instante desde el cual las sesiones de esta persona son válidas.
@@ -118,16 +121,23 @@ export async function getUserRbacById(
     ]),
   ]
 
+  const isGlobal = userRoleRows.some((r) => r.isGlobal)
+  // Un rol global ya ve todas las faenas; al resto sólo le cuesta la consulta si puede trasladar equipos.
+  const depotRows = !isGlobal && permissionNames.includes(DEPOT_ACCESS_PERMISSION)
+    ? await db.select({ id: worksites.id }).from(worksites).where(and(eq(worksites.kind, "deposito"), eq(worksites.isActive, true)))
+    : []
+
   const snapshot = {
     id: user.id,
     name: user.name,
     email: user.email,
     avatarColor: user.avatarColor,
     isActive: user.isActive,
-    isGlobal: userRoleRows.some((r) => r.isGlobal),
+    isGlobal,
     roles: userRoleRows.map((r) => r.roleName),
     permissions: permissionNames,
     worksiteIds: wsRows.map((w) => w.worksiteId),
+    depotWorksiteIds: depotRows.map((row) => row.id),
     primaryWorksiteId: wsRows.find((w) => w.isPrimary)?.worksiteId ?? wsRows[0]?.worksiteId ?? null,
     sessionsValidFrom: user.sessionsValidFrom,
   }
@@ -144,6 +154,7 @@ export function applyRbacToToken(
     token.roles = []
     token.permissions = []
     token.worksiteIds = []
+    token.depotWorksiteIds = []
     token.primaryWorksiteId = null
     token.avatarColor = null
     token.isActive = false
@@ -157,6 +168,7 @@ export function applyRbacToToken(
   token.roles = snapshot.roles
   token.permissions = snapshot.permissions
   token.worksiteIds = snapshot.worksiteIds
+  token.depotWorksiteIds = snapshot.depotWorksiteIds
   token.primaryWorksiteId = snapshot.primaryWorksiteId
   token.avatarColor = snapshot.avatarColor
   token.isActive = true

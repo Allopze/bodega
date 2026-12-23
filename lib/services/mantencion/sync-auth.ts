@@ -96,7 +96,8 @@ export async function authenticateSyncRequest(request: Request, options: { pathn
         userId: rbac.id,
         email: rbac.email,
         permissions: rbac.permissions,
-        worksiteIds: rbac.worksiteIds,
+        // Con los depósitos, como `viewerFromSession`: la app y el PC muestran los mismos equipos.
+        worksiteIds: [...new Set([...rbac.worksiteIds, ...rbac.depotWorksiteIds])],
         isGlobal: rbac.isGlobal,
       },
     },

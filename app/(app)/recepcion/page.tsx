@@ -6,7 +6,7 @@ import {
 } from "@/db/schema"
 import { and, or, ilike, eq, inArray, desc, count, ne, sql } from "drizzle-orm"
 import { requirePermission, can } from "@/lib/auth/can"
-import { worksiteScopeSql } from "@/lib/auth/scope"
+import { withDepots, worksiteScopeSql } from "@/lib/auth/scope"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { ExportExcelButton } from "@/components/ui/export-excel-button"
 import { PageContainer } from "@/components/ui/page-container"
@@ -60,7 +60,7 @@ export default async function RecepcionPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   let session
-  try { session = await requirePermission("receiving:view") }
+  try { session = withDepots(await requirePermission("receiving:view")) }
   catch { redirect("/forbidden") }
 
   const sp = await searchParams

@@ -1,7 +1,8 @@
 /**
  * Tipo de faena (Trinorma, 2026-11-21): `operacion` (por defecto), `deposito`
- * (Flor del Laja) o `administracion` (Oficina Central). Es un rótulo: no cambia
- * permisos, alcance ni dónde se imputa el costo.
+ * (Flor del Laja) o `administracion` (Oficina Central). No cambia dónde se
+ * imputa el costo. `deposito` sí cambia el alcance: sus equipos los atiende quien
+ * pueda trasladar equipos, sin tenerlo asignado (`withDepots`, `lib/auth/scope.ts`).
  *
  * Sin dependencias de servidor: lo importan componentes de cliente. La
  * escritura vive en `lib/services/worksite-kind.ts`.

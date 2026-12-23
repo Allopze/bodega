@@ -5,7 +5,7 @@ import { z } from "zod"
 import { db } from "@/db"
 import { fuelVehicleProducts, fuelVehicles } from "@/db/schema"
 import { can, requirePermission } from "@/lib/auth/can"
-import { canAccessWorksite } from "@/lib/auth/scope"
+import { canAccessWorksiteOrDepot } from "@/lib/auth/scope"
 import type { PadronBrandOption } from "@/lib/mantencion/padron-identity"
 import { logger } from "@/lib/logger"
 import { listFleetOwners, type FleetOwnerRow } from "@/lib/services/fleet-owners"
@@ -43,7 +43,7 @@ export async function loadVehicleEditAction(vehicleId: string): Promise<VehicleE
   try {
     const vehicle = await db.query.fuelVehicles.findFirst({ where: eq(fuelVehicles.id, id) })
     if (!vehicle) return { ok: false, message: "Ese vehículo ya no existe. Recarga la página." }
-    if (!canAccessWorksite(session, vehicle.worksiteId)) return { ok: false, message: "No puedes editar vehículos de esta faena." }
+    if (!canAccessWorksiteOrDepot(session, vehicle.worksiteId)) return { ok: false, message: "No puedes editar vehículos de esta faena." }
 
     const canTransfer = can(session, "flota:transfer") && await isRouteOperational("/flota/traslados")
     const [catalogs, products, maintenance] = await Promise.all([
@@ -114,7 +114,7 @@ export async function loadVehicleOwnershipAction(vehicleId: string): Promise<Veh
       columns: { worksiteId: true, ownerId: true, locationPendingConfirmation: true },
     })
     if (!vehicle) return { ok: false, message: "Ese vehículo ya no existe. Recarga la página." }
-    if (!canAccessWorksite(session, vehicle.worksiteId)) return { ok: false, message: "No puedes editar vehículos de esta faena." }
+    if (!canAccessWorksiteOrDepot(session, vehicle.worksiteId)) return { ok: false, message: "No puedes editar vehículos de esta faena." }
     // Las inactivas sólo se ofrecen si son la actual del equipo.
     const owners = (await listFleetOwners(db)).filter((owner) => owner.isActive || owner.id === vehicle.ownerId)
     return { ok: true, data: { ownerId: vehicle.ownerId, locationPendingConfirmation: vehicle.locationPendingConfirmation, owners } }

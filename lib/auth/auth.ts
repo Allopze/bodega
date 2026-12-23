@@ -174,6 +174,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       session.user.roles            = token.roles as string[]
       session.user.permissions      = token.permissions as string[]
       session.user.worksiteIds      = token.worksiteIds as string[]
+      session.user.depotWorksiteIds = (token.depotWorksiteIds as string[] | undefined) ?? []
       session.user.primaryWorksiteId = token.primaryWorksiteId as string | null
       session.user.avatarColor      = token.avatarColor as string | null
       session.user.isActive         = token.isActive as boolean

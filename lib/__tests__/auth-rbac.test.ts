@@ -11,6 +11,7 @@ const activeSnapshot: UserRbacSnapshot = {
   roles: ["administrador"],
   permissions: ["reports:view"],
   worksiteIds: ["ws-1"],
+  depotWorksiteIds: ["ws-dep"],
   primaryWorksiteId: "ws-1",
   // AUTH-003: la marca de revocación de sesiones viaja en el snapshot; nula =
   // esta persona nunca restableció su contraseña.
@@ -25,6 +26,7 @@ describe("applyRbacToToken", () => {
     expect(token.roles).toEqual(["administrador"])
     expect(token.permissions).toEqual(["reports:view"])
     expect(token.worksiteIds).toEqual(["ws-1"])
+    expect(token.depotWorksiteIds).toEqual(["ws-dep"])
     expect(token.isActive).toBe(true)
   })
 

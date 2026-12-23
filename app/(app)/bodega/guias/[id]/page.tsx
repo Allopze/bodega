@@ -5,7 +5,7 @@ import { and, asc, desc, eq } from "drizzle-orm"
 import { db } from "@/db"
 import { statusHistory, users, workers } from "@/db/schema"
 import { can, requirePermission } from "@/lib/auth/can"
-import { canAccessWorksite } from "@/lib/auth/scope"
+import { canAccessWorksiteOrDepot } from "@/lib/auth/scope"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { StateBadge } from "@/components/states/state-badge"
@@ -48,7 +48,7 @@ export default async function DispatchGuideDetailPage({
   const detail = await getDispatchGuideDetail(id)
   if (!detail) notFound()
   const { guide, movements } = detail
-  if (!canAccessWorksite(session, guide.destinationWorksiteId)) notFound()
+  if (!canAccessWorksiteOrDepot(session, guide.destinationWorksiteId)) notFound()
   const [timelineEvents, destinationWorkers] = await Promise.all([
     db
       .select({

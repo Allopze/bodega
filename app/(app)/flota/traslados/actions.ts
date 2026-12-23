@@ -8,7 +8,7 @@ import { worksites } from "@/db/schema"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { recordAudit } from "@/lib/audit"
 import { guardPermission } from "@/lib/auth/can"
-import { serviceWorksiteScope } from "@/lib/auth/scope"
+import { serviceScopeWithDepots } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
 import { transferDateWindow } from "@/lib/fleet/transfer-rules"
 import { EXCEL_DATE_FORMAT, EXCEL_DATETIME_FORMAT, excelDateTime, excelPlainDate } from "@/lib/reports/excel-dates"
@@ -62,7 +62,7 @@ const exportFiltersSchema = z.object({
 })
 
 function actorOf(session: Session): TransferActor {
-  return { userId: session.user.id, email: session.user.email ?? null, scope: serviceWorksiteScope(session) }
+  return { userId: session.user.id, email: session.user.email ?? null, scope: serviceScopeWithDepots(session) }
 }
 
 /** Permiso + interruptor del submódulo. El interruptor se lee ya autorizado: no revela nada a quien no puede. */
@@ -93,7 +93,7 @@ export async function listTransferCandidatesAction(): Promise<
   const guard = await authorize("flota:transfer")
   if (guard.error) return guard.error
   try {
-    const scope = serviceWorksiteScope(guard.session)
+    const scope = serviceScopeWithDepots(guard.session)
     const candidates = await listTransferCandidates(scope)
     // Los equipos son sólo los de sus faenas; el destino, cualquier faena activa. `managed`: si seguirá viéndolos allí.
     const sites = scope !== "all" && scope.length === 0
@@ -146,7 +146,7 @@ export async function exportTransfersAction(filters: { from: string; to: string;
   const parsed = exportFiltersSchema.safeParse(filters)
   if (!parsed.success) return { ok: false, message: "El rango de fechas no es válido." }
   try {
-    const transfers = await listTransfers(serviceWorksiteScope(guard.session), parsed.data)
+    const transfers = await listTransfers(serviceScopeWithDepots(guard.session), parsed.data)
     const rows = transfers.flatMap((transfer) => transfer.items.map((item) => ({ transfer, item })))
     const truncated = rows.length > EXPORT_LIMIT
     const exportRows = rows.slice(0, EXPORT_LIMIT)

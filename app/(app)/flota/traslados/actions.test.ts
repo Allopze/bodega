@@ -24,7 +24,7 @@ vi.mock("@/db", () => {
 })
 vi.mock("next/cache", () => ({ revalidatePath }))
 vi.mock("@/lib/auth/can", () => ({ guardPermission: guard, can: () => true }))
-vi.mock("@/lib/auth/scope", () => ({ serviceWorksiteScope: scopeOf }))
+vi.mock("@/lib/auth/scope", () => ({ serviceScopeWithDepots: scopeOf }))
 vi.mock("@/lib/services/module-toggles", () => ({ isRouteOperational: operational }))
 vi.mock("@/lib/routing/revalidate-vehicle-ficha", () => ({ revalidateVehicleFicha: revalidateFicha }))
 const built = vi.hoisted(() => ({ workbook: null as null | { getWorksheet: (name: string) => { getRow: (n: number) => { getCell: (key: string | number) => { value: unknown } } } | undefined } }))

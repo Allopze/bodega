@@ -2,6 +2,7 @@ import { eq, inArray, or, sql, type SQL } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import type { Session } from "next-auth"
 import { fuelVehicles, mantRecords } from "@/db/schema"
+import { withDepots } from "@/lib/auth/scope"
 import type { MantWorksiteScope } from "./fleet"
 
 /**
@@ -23,12 +24,13 @@ export interface MantViewer {
   isGlobal: boolean
 }
 
+/** Sus faenas incluyen los depósitos (`withDepots`): los equipos que están ahí se atienden desde Mantención. */
 export function viewerFromSession(session: Session): MantViewer {
   return {
     userId: session.user.id,
     email: session.user.email ?? null,
     permissions: session.user.permissions ?? [],
-    worksiteIds: session.user.worksiteIds ?? [],
+    worksiteIds: withDepots(session).user.worksiteIds ?? [],
     isGlobal: !!session.user.isGlobal,
   }
 }

@@ -4,8 +4,8 @@ import { redirect }      from "next/navigation"
 import { db } from "@/db"
 import { purchaseOrders } from "@/db/schema"
 import { eq } from "drizzle-orm"
-import { canAccessWorksite, requirePermission } from "@/lib/auth/can"
-import { serviceWorksiteScope } from "@/lib/auth/scope"
+import { requirePermission } from "@/lib/auth/can"
+import { canAccessWorksiteOrDepot, serviceScopeWithDepots } from "@/lib/auth/scope"
 import { registerReceiptOnce } from "@/lib/services/receiving"
 import { readClientSubmissionId } from "@/lib/services/client-submission"
 import { receiptSchema, type ActionState } from "@/lib/validation/operations"
@@ -88,7 +88,7 @@ export async function registerReceiptAction(
   })
   if (!order) return { ok: false, message: "OC no encontrada" }
   // Faena reception is scoped to the OC's worksite; office reception is global.
-  if (stage === "faena" && !canAccessWorksite(session, order.worksiteId)) {
+  if (stage === "faena" && !canAccessWorksiteOrDepot(session, order.worksiteId)) {
     return { ok: false, message: "No tienes acceso a la faena de esta OC" }
   }
 
@@ -117,7 +117,7 @@ export async function registerReceiptAction(
       items:           itemsWithCertificates,
       // Un reintento del mismo formulario (la red se cayó tras guardar) devuelve la recepción ya registrada.
       clientSubmissionId: readClientSubmissionId(formData.get("clientSubmissionId")),
-    }, serviceWorksiteScope(session))
+    }, serviceScopeWithDepots(session))
     receiptId = result.receiptId
     // Lo que el reintento volvió a subir no lo usa nadie: la recepción guardada conserva sus certificados.
     if (result.replayed) await Promise.allSettled(storedCertificates.map((absolutePath) => fs.unlink(absolutePath)))

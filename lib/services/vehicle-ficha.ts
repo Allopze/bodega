@@ -3,7 +3,8 @@ import { and, asc, eq, gte, isNull, lte, or } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { db } from "@/db"
 import { contractVehicleAssignments, contracts, fleetOwners, fuelEquipmentTypes, fuelVehicles, mantBrands, mantEquipmentProfiles, worksites } from "@/db/schema"
-import { can, canAccessWorksite, canAny } from "@/lib/auth/can"
+import { can, canAny } from "@/lib/auth/can"
+import { canAccessWorksiteOrDepot } from "@/lib/auth/scope"
 import { VEHICLE_FICHA_AREAS, type VehicleFichaArea, type VehicleFichaTab } from "@/lib/routing/vehicle-ficha"
 import { listVehicleAssignmentHistory, type VehicleAssignmentRow } from "@/lib/services/contracts/assignments"
 import { equipmentScope, isWorksiteInScope, viewerFromSession } from "@/lib/services/mantencion/access"
@@ -142,7 +143,7 @@ const loadFichaVehicle = cache(async (vehicleId: string): Promise<(VehicleFichaV
 /** ¿La faena del vehículo está en el alcance de esa área? Flota y Combustible usan el alcance de la sesión; Mantención, el de equipos. */
 export function areaCoversWorksite(session: Session, area: VehicleFichaArea, worksiteId: string): boolean {
   if (area === "mantencion") return isWorksiteInScope(equipmentScope(viewerFromSession(session)), worksiteId)
-  return canAccessWorksite(session, worksiteId)
+  return canAccessWorksiteOrDepot(session, worksiteId)
 }
 
 /** Las pestañas que se dibujan para un conjunto de áreas visibles. */
@@ -168,9 +169,9 @@ export async function loadVehicleFichaContext(session: Session, vehicleId: strin
     permittedAreas,
     areas,
     tabs: fichaTabsFor(areas),
-    canEditVehicle: can(session, "admin:fleet_vehicles") && canAccessWorksite(session, vehicle.worksiteId),
-    canDecommission: vehicle.operationalStatus !== "baja" && can(session, "flota:decommission") && canAccessWorksite(session, vehicle.worksiteId),
-    canReactivate: vehicle.operationalStatus === "baja" && can(session, "flota:reactivate") && canAccessWorksite(session, vehicle.worksiteId),
+    canEditVehicle: can(session, "admin:fleet_vehicles") && canAccessWorksiteOrDepot(session, vehicle.worksiteId),
+    canDecommission: vehicle.operationalStatus !== "baja" && can(session, "flota:decommission") && canAccessWorksiteOrDepot(session, vehicle.worksiteId),
+    canReactivate: vehicle.operationalStatus === "baja" && can(session, "flota:reactivate") && canAccessWorksiteOrDepot(session, vehicle.worksiteId),
   }
 }
 

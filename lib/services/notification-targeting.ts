@@ -6,6 +6,7 @@
 import { eq, and, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { permissions, rolePermissions, roles, userPermissions, userRoles, users, worksiteUsers } from "@/db/schema"
+import { activeDepotIds, depotAttendantIds, reachesDepots } from "@/lib/services/depot-access"
 
 /**
  * Returns user IDs who have at least one of the given permissions.
@@ -109,6 +110,7 @@ export async function getGlobalUserIdsWithAllPermissions(...permissionNames: str
 
 /**
  * Returns user IDs who have the given permission AND are scoped to a specific worksite.
+ * Un aviso de Mantención sobre un depósito llega además a quienes lo atienden (`depot-access.ts`).
  */
 export async function getUserIdsWithPermissionForWorksite(
   permissionName: string,
@@ -149,10 +151,13 @@ export async function getUserIdsWithPermissionForWorksite(
   ])
 
   const globalUserIds = new Set(globalRoleRows.map((row) => row.userId))
+  const attendants = reachesDepots(permissionName) && (await activeDepotIds()).includes(worksiteId)
+    ? await depotAttendantIds(candidateIds)
+    : new Set<string>()
 
   return [...new Set(
     activeScopeRows
-      .filter((row) => globalUserIds.has(row.userId) || row.assignedWorksiteId === worksiteId)
+      .filter((row) => globalUserIds.has(row.userId) || attendants.has(row.userId) || row.assignedWorksiteId === worksiteId)
       .map((row) => row.userId)
   )]
 }

@@ -8,6 +8,8 @@ declare module "next-auth" {
       roles:             string[]
       permissions:       string[]
       worksiteIds:       string[]
+      /** Depósitos activos que atiende sin tenerlos asignados; sólo se suman con `withDepots` (`lib/auth/scope.ts`). */
+      depotWorksiteIds?: string[]
       primaryWorksiteId: string | null
       avatarColor:       string | null
       isActive:          boolean

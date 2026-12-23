@@ -7,7 +7,8 @@ import { notFound, redirect } from "next/navigation"
 import { db } from "@/db"
 import { purchaseOrderInvoiceReceipts, purchaseOrderInvoices, receipts } from "@/db/schema"
 import { desc, eq } from "drizzle-orm"
-import { can, canAccessWorksite, requirePermission } from "@/lib/auth/can"
+import { can, requirePermission } from "@/lib/auth/can"
+import { canAccessWorksiteOrDepot } from "@/lib/auth/scope"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { Button } from "@/components/ui/button"
@@ -70,7 +71,7 @@ export default async function RecepcionDetallePage({
   const worksiteId = receipt.locationType === "office"
     ? receipt.purchaseOrder.worksiteId
     : receipt.worksiteId ?? receipt.purchaseOrder.worksiteId
-  if (!canAccessWorksite(session, worksiteId)) notFound()
+  if (!canAccessWorksiteOrDepot(session, worksiteId)) notFound()
 
   const productIds = receipt.items
     .map((item) => item.purchaseOrderItem.productId)

@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { permissions, rolePermissions, roles, userPermissions, userRoles, users, worksiteUsers } from "@/db/schema"
 import { isTemporaryAccountExpired } from "@/lib/auth/temporary-account"
 import { ADMIN_ROLE, type QueueHolder } from "@/lib/mantencion/queue-owners"
+import { activeDepotIds, depotAttendantIds, reachesDepots } from "@/lib/services/depot-access"
 
 /**
  * Los titulares activos de unos permisos, con lo que la cola necesita para repartir
@@ -58,7 +59,7 @@ export async function loadQueueHolders(permissionNames: readonly string[]): Prom
   const candidateIds = [...new Set(grants.map((grant) => grant.userId))]
   if (candidateIds.length === 0) return byPermission
 
-  const [globalRows, siteRows] = await Promise.all([
+  const [globalRows, siteRows, depots, attendants] = await Promise.all([
     db.select({ userId: userRoles.userId })
       .from(userRoles)
       .innerJoin(roles, eq(roles.id, userRoles.roleId))
@@ -66,6 +67,8 @@ export async function loadQueueHolders(permissionNames: readonly string[]): Prom
     db.select({ userId: worksiteUsers.userId, worksiteId: worksiteUsers.worksiteId })
       .from(worksiteUsers)
       .where(inArray(worksiteUsers.userId, candidateIds)),
+    names.some(reachesDepots) ? activeDepotIds() : [],
+    names.some(reachesDepots) ? depotAttendantIds(candidateIds) : new Set<string>(),
   ])
   const globalUsers = new Set(globalRows.map((row) => row.userId))
   const sitesByUser = new Map<string, string[]>()
@@ -85,7 +88,11 @@ export async function loadQueueHolders(permissionNames: readonly string[]): Prom
       userId: grant.userId,
       responsible: grant.responsible,
       isGlobal: globalUsers.has(grant.userId),
-      worksiteIds: sitesByUser.get(grant.userId) ?? [],
+      worksiteIds: [...new Set([
+        ...(sitesByUser.get(grant.userId) ?? []),
+        // Los depósitos no tienen administrador: su cola es de quienes los atienden.
+        ...(reachesDepots(grant.permission) && attendants.has(grant.userId) ? depots : []),
+      ])],
     })
     byPermission.get(grant.permission)?.push(merged.get(key)!)
   }

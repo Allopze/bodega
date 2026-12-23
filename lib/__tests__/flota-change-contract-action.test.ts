@@ -17,7 +17,7 @@ const mockRevalidatePath = vi.hoisted(() => vi.fn())
 
 vi.mock("next/cache", () => ({ revalidatePath: mockRevalidatePath, revalidateTag: vi.fn() }))
 vi.mock("@/lib/auth/can", () => ({ guardPermission: mockGuardPermission, can: vi.fn(() => true), requirePermission: vi.fn() }))
-vi.mock("@/lib/auth/scope", () => ({ canAccessWorksite: mockCanAccessWorksite, serviceWorksiteScope: vi.fn() }))
+vi.mock("@/lib/auth/scope", () => ({ canAccessWorksiteOrDepot: mockCanAccessWorksite, serviceScopeWithDepots: vi.fn() }))
 vi.mock("@/db", () => ({ db: { query: { fuelVehicles: { findFirst: (...args: unknown[]) => mockFindVehicle(...args) } } } }))
 vi.mock("@/lib/services/contracts/assignments", () => ({
   assignVehiclesToContract: (...args: unknown[]) => mockAssign(...args),

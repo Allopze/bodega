@@ -14,7 +14,7 @@ import { Callout } from "@/components/ui/callout"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { can, requirePermission } from "@/lib/auth/can"
-import { serviceWorksiteScope } from "@/lib/auth/scope"
+import { serviceScopeWithDepots } from "@/lib/auth/scope"
 import { getSparePartDetail } from "@/lib/services/spare-parts-catalog"
 import { loadSparePartUnits } from "../unit-options"
 import { bodegaProductHref } from "@/lib/routing/bodega-product"
@@ -32,7 +32,7 @@ export default async function SparePartDetailPage({ params }: { params: Promise<
   }
 
   const { id } = await params
-  const detail = await getSparePartDetail(id, serviceWorksiteScope(session))
+  const detail = await getSparePartDetail(id, serviceScopeWithDepots(session))
   const units = loadSparePartUnits()
   if (!detail) notFound()
   const { part, suppliers, priceHistory, purchasedFor, recentLines } = detail

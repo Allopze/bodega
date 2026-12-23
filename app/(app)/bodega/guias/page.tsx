@@ -5,7 +5,7 @@ import { Truck } from "@phosphor-icons/react/dist/ssr"
 import { db } from "@/db"
 import { dispatchGuides, worksites } from "@/db/schema"
 import { can, requirePermission } from "@/lib/auth/can"
-import { worksiteScopeSql } from "@/lib/auth/scope"
+import { withDepots, worksiteScopeSql } from "@/lib/auth/scope"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import Link from "next/link"
@@ -51,7 +51,7 @@ export default async function DispatchGuidesPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   let session
-  try { session = await requirePermission("warehouse:view_guides") }
+  try { session = withDepots(await requirePermission("warehouse:view_guides")) }
   catch { redirect(`/forbidden?desde=${encodeURIComponent("/bodega/guias")}`) }
   const sp = await searchParams
   const estadoParam = readParam(sp.estado)

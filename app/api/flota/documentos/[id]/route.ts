@@ -6,7 +6,8 @@ import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { fleetVehicleDocuments, fuelVehicles } from "@/db/schema"
 import { auth } from "@/lib/auth/auth"
-import { can, canAccessWorksite } from "@/lib/auth/can"
+import { can } from "@/lib/auth/can"
+import { canAccessWorksiteOrDepot } from "@/lib/auth/scope"
 import { resolveFleetDocumentFile } from "@/lib/storage/config"
 import { encodeContentDisposition } from "@/lib/utils"
 import { isRouteOperational } from "@/lib/services/module-toggles"
@@ -38,7 +39,7 @@ export async function GET(
     const vehicle = await db.query.fuelVehicles.findFirst({
       where: eq(fuelVehicles.id, document.vehicleId),
     })
-    if (!vehicle?.worksiteId || !canAccessWorksite(session, vehicle.worksiteId)) {
+    if (!vehicle?.worksiteId || !canAccessWorksiteOrDepot(session, vehicle.worksiteId)) {
       return NextResponse.json({ error: "Documento no encontrado" }, { status: 404 })
     }
   }

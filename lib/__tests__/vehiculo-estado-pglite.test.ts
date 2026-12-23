@@ -274,10 +274,10 @@ describe("baja y reactivación", () => {
 })
 
 describe("permisos", () => {
-  it("baja: administrador y jefe de mantención; reactivación: sólo administrador", () => {
+  it("baja: administrador, jefe de mantención y administrador de contrato (D42); reactivación: sólo administrador", () => {
     const roles = (permission: string) => flotaModule.defaultGrants.filter((grant) => grant.permission === permission).map((grant) => grant.roleSlug).sort()
     expect(flotaModule.permissions).toEqual(expect.arrayContaining(["flota:decommission", "flota:reactivate"]))
-    expect(roles("flota:decommission")).toEqual(["administrador", "jefe_mantencion"])
+    expect(roles("flota:decommission")).toEqual(["admin_contrato", "administrador", "jefe_mantencion"])
     expect(roles("flota:reactivate")).toEqual(["administrador"])
   })
 

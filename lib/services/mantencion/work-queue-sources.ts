@@ -1,7 +1,7 @@
 import { inArray, or, sql, type SQL } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { mantPartsNoteItems, mantPartsNotes, mantRecords, mantWorkOrders, fuelVehicles, worksites } from "@/db/schema"
-import { isGlobalRole } from "@/lib/auth/scope"
+import { isGlobalRole, withDepots } from "@/lib/auth/scope"
 import {
   ADMIN_ROLE, QUEUE_OWNER_RULES, ownsAnyWorksite, resolveOwnedWorksites,
   type OwnedResolution, type OwnedWorksites, type QueueDirection, type QueueHolder,
@@ -126,7 +126,7 @@ export function resolveOwnership(
     // Si la lectura no lo trae (sesión desfasada), manda el nombre del rol: sólo el administrador es «sin responsable».
     const adminOnly = self ? !self.responsible : (session.user.roles ?? []).includes(ADMIN_ROLE)
     result[key] = resolveOwnedWorksites({
-      viewer: { userId, isGlobal: isGlobalRole(session), worksiteIds: session.user.worksiteIds ?? [], adminOnly },
+      viewer: { userId, isGlobal: isGlobalRole(session), worksiteIds: withDepots(session).user.worksiteIds ?? [], adminOnly },
       holders: list,
       direction,
     })

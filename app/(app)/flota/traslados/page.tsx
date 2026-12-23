@@ -6,7 +6,7 @@ import { PeriodControl } from "@/components/ui/period-control"
 import { ExportButton } from "@/components/ui/export-button"
 import { TransferButton } from "@/components/fleet/transfer/transfer-button"
 import { can, requirePermission } from "@/lib/auth/can"
-import { resolveWorksiteScope, serviceWorksiteScope } from "@/lib/auth/scope"
+import { resolveWorksiteScope, serviceWorksiteScope, withDepots } from "@/lib/auth/scope"
 import { listTransfers } from "@/lib/services/fleet-transfers"
 import { isRouteOperational } from "@/lib/services/module-toggles"
 import { listVisibleWorksites } from "@/lib/services/prevention-indicadores"
@@ -36,7 +36,7 @@ function resolvePeriod(params: SearchParams, today: string): { from: string; to:
 
 export default async function TransfersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   let session
-  try { session = await requirePermission("flota:view") }
+  try { session = withDepots(await requirePermission("flota:view")) }
   catch { redirect("/forbidden") }
   // Apagado de fábrica: lo enciende un administrador. Sin el interruptor la pantalla no existe para nadie.
   if (!(await isRouteOperational("/flota/traslados"))) redirect("/flota")

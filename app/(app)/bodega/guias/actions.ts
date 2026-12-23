@@ -4,7 +4,7 @@ import { safeActionMessage } from "@/lib/action-error"
 
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
-import { serviceWorksiteScope } from "@/lib/auth/scope"
+import { serviceScopeWithDepots, serviceWorksiteScope } from "@/lib/auth/scope"
 import { logger } from "@/lib/logger"
 import { omittedGuideLinesNotice } from "@/lib/purchasing/guide-omitted-lines"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
@@ -186,7 +186,7 @@ export async function receiveGuideAction(
       parsed.data.guideId,
       { receivedByWorkerId: parsed.data.receivedByWorkerId, items: parsed.data.items },
       { userId: session.user.id, userEmail: session.user.email ?? undefined },
-      serviceWorksiteScope(session),
+      serviceScopeWithDepots(session),
     )
     revalidateGuideViews(guideId)
     return { ok: true, message: `Recepción de la guía ${result.code} confirmada.` }

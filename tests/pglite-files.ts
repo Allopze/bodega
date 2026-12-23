@@ -903,6 +903,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/np-desde-ot-aprobacion-pglite.test.ts",
   // ADR 0001 D41: la nota de quien aprueba sale sola a Compras (web y teléfono), salvo lo que la bodega ya cubre.
   "lib/__tests__/np-propia-sin-aprobacion-pglite.test.ts",
+  // ADR 0001 D42: los equipos de un depósito los atiende quien puede trasladar equipos, sin tenerlo asignado; en Prevención no cuenta.
+  "lib/__tests__/depositos-alcance-pglite.test.ts",
 
   // NP · R9: notas de pedido y consumos de repuestos en la hoja de vida del equipo.
   "lib/__tests__/equipment-parts-pglite.test.ts",

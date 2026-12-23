@@ -99,3 +99,64 @@ test("envía un equipo de su faena a una que no administra y puede deshacerlo", 
   await expect(page.locator("main")).toContainText("Biodiversa")
   await cerrarSesion(page)
 })
+
+test("un equipo en un depósito lo atiende cualquier administrador, sin tener el depósito asignado", async ({ page }) => {
+  test.setTimeout(180_000)
+  const depot = { id: `ws-qa-dep-${Date.now()}`, name: `QA_Depósito ${Date.now()}` }
+  const reason = `QA_depósito ${Date.now()} para mantención`
+  const [vehicle] = await withSql(async (sql) => {
+    await sql`insert into worksites (id, name, code, kind) values (${depot.id}, ${depot.name}, ${depot.id}, 'deposito')`
+    return sql<{ id: string; code: string }[]>`
+      select v.id, v.code from fuel_vehicles v join worksites w on w.id = v.worksite_id join mant_equipment_profiles p on p.vehicle_id = v.id
+      where w.name = 'Biodiversa' and v.is_active and v.operational_status <> 'baja' and v.code is not null
+        and not exists (select 1 from mant_work_orders o where o.vehicle_id = v.id and o.status not in ('cerrada', 'anulada'))
+      order by v.code desc limit 1`
+  })
+  expect(vehicle, "Biodiversa debe tener un equipo sin OT abierta").toBeTruthy()
+
+  try {
+    // Quien lo envía sigue en su ficha: el depósito también es suyo.
+    await login(page, "admin.contrato@e2e.chome.cl")
+    await page.goto(`/flota/${vehicle!.id}/flota`)
+    await page.getByRole("button", { name: "Cambiar faena", exact: true }).click()
+    const dialog = page.getByRole("dialog", { name: "Cambiar faena" })
+    await dialog.getByRole("combobox", { name: "A la faena" }).click()
+    await page.getByRole("option", { name: depot.name, exact: true }).click()
+    await dialog.getByRole("textbox", { name: "Motivo" }).fill(reason)
+    await dialog.getByRole("textbox", { name: "Autorizado por" }).fill("QA_Gerencia")
+    await dialog.getByRole("button", { name: "Trasladar", exact: true }).click()
+    await expect(page.locator("[data-sonner-toast]").filter({ hasText: /TR-\d+/ })).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`/flota/${vehicle!.id}/flota$`))
+    await expect(page.locator("main")).toContainText(depot.name)
+    await cerrarSesion(page)
+
+    // Otro administrador, de otra faena: lo ve, le puede hacer una OT y puede llevárselo.
+    await login(page, "admin.contrato.cho@e2e.chome.cl")
+    await page.goto(`/flota/${vehicle!.id}/flota`)
+    await expect(page.locator("main")).toContainText(depot.name)
+    await expect(page.getByRole("button", { name: "Cambiar faena", exact: true })).toBeVisible()
+    await page.goto("/mantencion/ot")
+    await page.getByRole("banner").getByRole("button", { name: "Nueva orden", exact: true }).click()
+    const sheet = page.getByRole("dialog", { name: "Nueva orden de trabajo" })
+    await sheet.locator("#ot-equipo").click()
+    await sheet.locator("#ot-equipo").fill(vehicle!.code)
+    await expect(page.getByRole("option", { name: new RegExp(vehicle!.code) }).first()).toBeVisible()
+    await page.keyboard.press("Escape")
+
+    // En Prevención el depósito no es una faena suya.
+    await page.goto("/prevencion/inspecciones")
+    await expect(page.locator("main")).not.toContainText(depot.name)
+    await cerrarSesion(page)
+
+    await login(page, "admin.contrato@e2e.chome.cl")
+    await page.goto("/flota/traslados")
+    await page.getByRole("row").filter({ hasText: reason }).getByRole("button", { name: /^Anular traslado TR-/ }).click()
+    const voidDialog = page.getByRole("dialog", { name: /^Anular traslado TR-/ })
+    await voidDialog.getByRole("textbox", { name: "Motivo de la anulación" }).fill("QA_ fin de la prueba")
+    await voidDialog.getByRole("button", { name: "Anular traslado", exact: true }).click()
+    await expect(voidDialog).toBeHidden()
+    await cerrarSesion(page)
+  } finally {
+    await withSql((sql) => sql`update worksites set is_active = false where id = ${depot.id}`)
+  }
+})
