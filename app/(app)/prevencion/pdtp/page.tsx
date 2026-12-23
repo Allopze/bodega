@@ -357,7 +357,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
           </p>
           {canManageProgram && (
             <Button asChild className="mt-4" size="sm">
-              <Link href="/prevencion/pdtp/nuevo">Crear programa para {year}</Link>
+              <Link href={`/prevencion/pdtp/nuevo?anio=${year}`}>Crear programa para {year}</Link>
             </Button>
           )}
         </Card>

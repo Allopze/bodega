@@ -95,7 +95,7 @@ export default async function PdtpProgramasListPage({ searchParams }: PdtpProgra
           </p>
           {canManageProgram && (
             <Button asChild className="mt-4" size="sm">
-              <Link href="/prevencion/pdtp/nuevo">Crear programa</Link>
+              <Link href={`/prevencion/pdtp/nuevo?anio=${year}`}>Crear programa</Link>
             </Button>
           )}
         </div>

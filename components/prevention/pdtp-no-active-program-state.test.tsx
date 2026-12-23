@@ -35,7 +35,7 @@ describe("PdtpNoActiveProgramState", () => {
   })
   it("sin ningún programa del año ofrece crearlo", () => {
     render(<PdtpNoActiveProgramState year={2027} state="ninguno" canManage />)
-    expect(screen.getByRole("link", { name: "Crear programa" })).toHaveAttribute("href", "/prevencion/pdtp/nuevo")
+    expect(screen.getByRole("link", { name: "Crear programa" })).toHaveAttribute("href", "/prevencion/pdtp/nuevo?anio=2027")
     expect(screen.queryByRole("link", { name: "Abrir el programa" })).toBeNull()
   })
   it("quien no gestiona el programa no recibe el CTA de crear", () => {

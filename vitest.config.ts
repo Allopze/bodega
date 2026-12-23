@@ -24,7 +24,7 @@ export default defineConfig({
     // el resultado local deja de ser comparable con CI, donde el worktree no
     // existe: un archivo arreglado en esta rama seguía fallando por la copia de
     // otra rama.
-    exclude:     [...pgliteTestFiles, "**/node_modules/**", ".next", ".tmp", ".claude/worktrees/**", ".worktrees/**", "referencia-resolver-onway/**"],
+    exclude:     [...pgliteTestFiles, "**/node_modules/**", ".next", ".tmp", ".claude/worktrees/**", ".worktrees/**", "referencia-resolver-onway/**", "peajes-scrapper/**"],
     setupFiles:  ["./components/__tests__/setup.ts"],
     env: {
       DATABASE_URL: "postgres:///bodega_test",

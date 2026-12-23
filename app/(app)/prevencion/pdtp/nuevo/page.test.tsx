@@ -27,10 +27,10 @@ vi.mock("./create-form", () => ({
   ),
 }))
 
-const program = (year: number) => ({ id: `p-${year}`, year, version: 1, status: "active", creationMode: "blank" })
+const program = (year: number, status = "active") => ({ id: `p-${year}`, year, version: 1, status, creationMode: "blank" })
 
-async function renderPage(params: Record<string, string>, years: number[]) {
-  mockList.mockResolvedValue(years.map(program))
+async function renderPage(params: Record<string, string>, years: number[], status = "active") {
+  mockList.mockResolvedValue(years.map((year) => program(year, status)))
   render(await PdtpCreateProgramPage({ searchParams: Promise.resolve(params) }))
   return screen.getByTestId("form")
 }
@@ -52,7 +52,11 @@ describe("Nuevo programa: el año que se pide", () => {
   it("si el año pedido ya tiene programa, usa el siguiente libre y lo dice", async () => {
     const form = await renderPage({ anio: "2027" }, [2027, 2028])
     expect(form).toHaveAttribute("data-year", "2029")
-    expect(form).toHaveTextContent("El año 2027 ya tiene programa. Se propone 2029.")
+    expect(form).toHaveTextContent("Los años 2027 y 2028 ya tienen programa. Se propone 2029.")
+  })
+
+  it("con borradores de este año y los siguientes abre en el de este año, no en el primero libre", async () => {
+    expect(await renderPage({}, [2026, 2027, 2028], "draft")).toHaveAttribute("data-year", "2026")
   })
 
   it.each(["abc", "1900", "2027.5"])("ignora un año no válido (%s)", async (anio) => {

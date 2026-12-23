@@ -151,6 +151,8 @@ Lista Empleados de servicios-industriales-chome-ltda.xlsx
 OC-ejemplo-pdfcn.pdf
 /erpnext-develop
 /odoo-19.0
+# Proyecto aparte de peajes: tiene su propio repositorio y su `.env`.
+/peajes-scrapper/
 # Worktrees de sesión (EnterWorktree) — scratch local, no código fuente
 .claude/worktrees/
 .worktrees/

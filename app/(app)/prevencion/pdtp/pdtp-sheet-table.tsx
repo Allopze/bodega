@@ -492,7 +492,7 @@ export function PdtpSheetTable({
   // Cambiar de vista, faena u hoja borra `?page=` (lo hace `useUrlFilters`):
   // sin esto la tabla seguía en la página 3 de la vista anterior.
   React.useEffect(() => setPage(pageFromUrl), [pageFromUrl])
-  const tableRef = React.useRef<HTMLDivElement>(null)
+  const listTopRef = React.useRef<HTMLDivElement>(null)
   // Compute status counts for the summary
   const statusCounts: PdtpStatusCounts = (() => {
     const counts = { executed: 0, pending: 0, overdue: 0, not_scheduled: 0, not_performed: 0, zero: 0 }
@@ -539,9 +539,10 @@ export function PdtpSheetTable({
     if (next > 1) params.set("page", String(next))
     else params.delete("page")
     router.replace(`${pathname}${params.size ? `?${params}` : ""}`, { scroll: false })
-    // La tabla tiene su propio scroll vertical (`stickyHeader`): sin esto la
-    // página nueva se abría a la altura donde estaba el botón.
-    tableRef.current?.scrollTo?.({ top: 0 })
+    // La tabla crece con sus filas y el único scroll vertical es el del pozo (sin
+    // `stickyHeader`, pedido del usuario 2026-12-23): sin esto la página nueva se
+    // abría a la altura donde estaba el botón, al final de la lista.
+    listTopRef.current?.scrollIntoView?.({ block: "start" })
   }
   // La agrupación por objetivo sólo aplica a la vista anual y sólo si el
   // programa declaró objetivos: fuera de eso, un único grupo "Actividades",
@@ -622,7 +623,7 @@ export function PdtpSheetTable({
   )
 
   return (
-    <div className="space-y-4">
+    <div ref={listTopRef} className="space-y-4">
       {/* Activity status summary + density toggle */}
       {sourceActivities.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -716,7 +717,7 @@ export function PdtpSheetTable({
         ) : (
           <>
           <div className="hidden md:block">
-          <TableRoot ref={tableRef} stickyHeader>
+          <TableRoot>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -856,7 +857,7 @@ export function PdtpSheetTable({
             <p id="pdtp-horizontal-scroll-hint" className="mb-2 text-xs text-[var(--color-text-muted)] sm:hidden">
               Desliza horizontalmente para revisar más semanas y columnas.
             </p>
-            <TableRoot ref={tableRef} stickyHeader aria-describedby="pdtp-horizontal-scroll-hint pdtp-plan-view-description">
+            <TableRoot scrollHint aria-describedby="pdtp-horizontal-scroll-hint pdtp-plan-view-description">
             <Table>
               <TableHeader>
                 <TableRow>

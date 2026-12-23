@@ -72,7 +72,7 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
     return (
       <PageContainer>
         <PageHeader title="Actividades del programa preventivo" description="Consulta y ejecuta las actividades asignadas por faena." breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "Prevención", href: "/prevencion" }, { label: "Programa de trabajo", href: "/prevencion/pdtp" }, { label: "Actividades" }]} />} />
-        <EmptyState title={`Sin programa preventivo para ${year}`} description="No hay actividades que consultar todavía." action={canManageProgram ? <Button asChild><Link href="/prevencion/pdtp/nuevo">Crear programa</Link></Button> : undefined} />
+        <EmptyState title={`Sin programa preventivo para ${year}`} description="No hay actividades que consultar todavía." action={canManageProgram ? <Button asChild><Link href={`/prevencion/pdtp/nuevo?anio=${year}`}>Crear programa</Link></Button> : undefined} />
       </PageContainer>
     )
   }

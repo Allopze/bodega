@@ -60,6 +60,9 @@ db/migrations/meta/*_snapshot.json
 # referencia). Medido el 2026-11-30: el contexto pesaba 1,96 GB y tardaba 32 s
 # en llegar al builder; 1,1 GB eran de `referencia-resolver-onway/`.
 /referencia-resolver-onway
+# Proyecto aparte de peajes (3,4 GB, con su `.env` y perfiles de navegador). Git lo
+# ignora, así que el control de árbol limpio del deploy no lo detecta.
+/peajes-scrapper
 /referencia
 /dashboards-referencia
 /Flota y mantenci*

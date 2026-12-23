@@ -6,6 +6,7 @@ import { listCurrentMiperByWorksite } from "@/lib/services/pdtp/miper-coverage"
 import { getCurrentPdtpBase2026Version, listPdtpCopySourceCandidates, listPdtpPrograms } from "@/lib/services/prevention-pdtp"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
+import { resolveNewPdtpProgramYear } from "@/lib/prevention/pdtp/new-program-year"
 import { codeYear } from "@/lib/utils"
 import { getPdtpAnnualEvaluation } from "@/lib/services/pdtp/annual-evaluation"
 import { PdtpCreateProgramForm } from "./create-form"
@@ -27,7 +28,6 @@ export default async function PdtpCreateProgramPage({ searchParams }: { searchPa
     getCurrentPdtpBase2026Version(),
     listCurrentMiperByWorksite(scope.mode === "all" ? "all" : scope.mode === "some" ? scope.ids : []),
   ])
-  const existingYearSet = new Set(existingPrograms.map((program) => program.year))
   const { desdeEvaluacion: fromParam, anio } = await searchParams
   const fromProgramId = typeof fromParam === "string" ? fromParam : null
   // El año pedido: `?anio=`, o el siguiente al del programa cuya evaluación anual trajo hasta acá.
@@ -36,12 +36,9 @@ export default async function PdtpCreateProgramPage({ searchParams }: { searchPa
   const requestedYear = urlYear !== null && urlYear >= 2024 && urlYear <= 2100
     ? urlYear
     : evaluatedYear !== undefined ? evaluatedYear + 1 : null
-  // PRG-16: si ese año (o el año en curso) ya tiene programa, se sugiere el siguiente libre.
-  let suggestedYear = requestedYear ?? codeYear()
-  while (existingYearSet.has(suggestedYear)) suggestedYear++
-  const yearNotice = requestedYear !== null && requestedYear !== suggestedYear
-    ? `El año ${requestedYear} ya tiene programa. Se propone ${suggestedYear}.`
-    : null
+  // PRG-16: si ese año (o el año en curso) ya tiene programa vigente, se avanza al
+  // siguiente; si tiene uno sin activar, el formulario ofrece continuarlo.
+  const { year: suggestedYear, notice: yearNotice } = resolveNewPdtpProgramYear(existingPrograms, { requestedYear, currentYear: codeYear() })
   // PRG-05: `?desdeEvaluacion=<programId>` ofrece las medidas de mejora de la
   // evaluación anual FIRMADA de ese programa como sugerencias; no crea nada.
   const evaluation = fromProgramId ? await getPdtpAnnualEvaluation(fromProgramId) : null
@@ -55,7 +52,7 @@ export default async function PdtpCreateProgramPage({ searchParams }: { searchPa
     <PageContainer width="form">
       <PageHeader
         title="Nuevo programa preventivo"
-        description="Crea el programa anual copiando la versión vigente del año anterior o desde la Base preventiva 2026."
+        description="Crea el programa anual copiando el del año anterior o desde la Base preventiva 2026."
         breadcrumb={
           <Breadcrumbs items={[
             { label: "Inicio", href: "/dashboard" },
@@ -68,6 +65,7 @@ export default async function PdtpCreateProgramPage({ searchParams }: { searchPa
       <PdtpCreateProgramForm
         suggestedYear={suggestedYear}
         yearNotice={yearNotice}
+        currentYear={codeYear()}
         existingPrograms={existingPrograms.map((program) => ({
           year: program.year,
           id: program.id,
