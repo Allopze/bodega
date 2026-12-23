@@ -251,19 +251,21 @@ export function anioEnChile(): number {
  * (`pdtp-activity-creator.tsx`). Es un campo de texto mientras
  * `pdtpResponsibleCatalog` está vacío y un Select en cuanto tiene una fila, que
  * otros specs del PDTP escriben como efecto secundario: cuál aparece depende del
- * orden de la suite. En el Select la opción no importa para quien lo usa.
+ * orden de la suite. En el Select se elige por nombre, y quien llama siembra el
+ * suyo: la primera opción puede ser el responsable temporal de otro spec, que lo
+ * borra al terminar y hace que el servidor rechace el guardado.
  *
  * Se ubica por id: por rótulo, «¿Quién responde?» nombra también al grupo de la
  * pregunta.
  */
-export async function setPdtpResponsable(page: Page, name = "Prevencionista E2E") {
+export async function setPdtpResponsable(page: Page, name: string) {
   const field = page.locator("#guided-responsible")
   const tagName = await field.evaluate((el) => el.tagName)
   if (tagName === "INPUT") {
     await field.fill(name)
   } else {
     await field.click()
-    await page.getByRole("option").first().click()
+    await page.getByRole("option", { name, exact: true }).click()
   }
 }
 

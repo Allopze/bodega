@@ -28,6 +28,7 @@ const EDITOR = `/prevencion/pdtp/${PROGRAM_ID}/editar`
 const CENTRO = `/prevencion/pdtp/${PROGRAM_ID}/habilitacion?pestana=actividades`
 const CURSOS = "/prevencion/capacitacion?vista=cursos"
 const RESPONSIBLE_SLUG = "pdtp-resp-vinculacion-e2e"
+const RESPONSIBLE_NAME = "Prevencionista E2E vinculación"
 
 function openDb() {
   const databaseUrl = process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL
@@ -48,7 +49,7 @@ async function actividadNuevaDeCapacitacion(page: Page, input: { title: string; 
   // Los rótulos llevan la marca de obligatorio: se ubican por el id estable.
   await creador.locator("#pdtp-creator-title").fill(input.title)
   await creador.locator("#pdtp-creator-description").fill(input.description)
-  await setPdtpResponsable(page)
+  await setPdtpResponsable(page, RESPONSIBLE_NAME)
   await elegirEnSelect(page, /¿Cómo sabremos que se cumplió\?/, "Con una capacitación")
   // La guía y el código son opcionales y van plegados.
   await creador.getByText("Ajustar detalles").click()
@@ -89,7 +90,7 @@ test.describe("PDTP — vinculación bidireccional con Capacitación", () => {
     try {
       await sql`
         insert into pdtp_responsible_catalog (slug, display_name, role_name, kind, is_active)
-        values (${RESPONSIBLE_SLUG}, 'Prevencionista E2E vinculación', 'administrador', 'rbac_role', true)
+        values (${RESPONSIBLE_SLUG}, ${RESPONSIBLE_NAME}, 'administrador', 'rbac_role', true)
         on conflict (slug) do nothing
       `
     } finally {
