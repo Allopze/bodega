@@ -283,7 +283,7 @@ async function main() {
   const context = join(work, "context")
   const dockerfile = readFileSync(join(src, "Dockerfile"), "utf8")
 
-  // La imagen compila con node:22.13: otra versión podría compilar distinto.
+  // La imagen compila con node:22.24: otra versión podría compilar distinto.
   const wanted = /^FROM\s.*node:(\d+\.\d+)-alpine\s+AS\s+build-base/m.exec(dockerfile)?.[1]
   if (wanted && !process.version.startsWith(`v${wanted}.`)) {
     throw new Error(`El Dockerfile compila con Node ${wanted} y esta sesión usa ${process.version}. Usa \`fnm use\` en el repo.`)

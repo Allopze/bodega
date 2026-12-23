@@ -131,7 +131,7 @@ function isPdf(buffer: Buffer) {
  *
  * Se comprueba antes de rasterizar para convertir eso en un error accionable
  * (auditoría OCR 2026-07-30: "el warning debe convertirse en error estructurado,
- * no quedar en stderr"). `engines` y la imagen de producción ya exigen 22.13.
+ * no quedar en stderr"). `engines` y la imagen de producción ya exigen 22.24.
  */
 export function supportsPdfRasterization(): boolean {
   return typeof (ArrayBuffer.prototype as { transferToFixedLength?: unknown }).transferToFixedLength === "function"
@@ -141,7 +141,7 @@ export function supportsPdfRasterization(): boolean {
 async function rasterizePdfPages(buffer: Buffer): Promise<Buffer[]> {
   if (!supportsPdfRasterization()) {
     throw new Error(
-      `Este runtime (Node ${process.versions.node}) no puede rasterizar PDF para OCR; se requiere Node 22.13 o superior.`,
+      `Este runtime (Node ${process.versions.node}) no puede rasterizar PDF para OCR; se requiere Node 22.24 o superior.`,
     )
   }
 

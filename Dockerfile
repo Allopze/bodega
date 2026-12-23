@@ -21,7 +21,7 @@
 # nada (todos los paquetes nativos traen binarios hechos), y los que verifican
 # su binario ejecutarían uno de otra arquitectura. esbuild encuentra el suyo en
 # tiempo de ejecución.
-FROM --platform=$BUILDPLATFORM node:22.13-alpine AS deps-target
+FROM --platform=$BUILDPLATFORM node:22.24-alpine AS deps-target
 ARG TARGETARCH
 WORKDIR /app
 COPY package*.json ./
@@ -33,7 +33,7 @@ RUN --mount=type=cache,id=chome-npm,target=/root/.npm,sharing=locked \
 # ── Development stage: provides a full dev environment with hot reload ──
 # Corre en la plataforma de destino: es la imagen `seed-dev` de deploy:dev. Sus
 # dependencias llegan ya resueltas para ella desde `deps-target`.
-FROM node:22.13-alpine AS dev
+FROM node:22.24-alpine AS dev
 
 WORKDIR /app
 
@@ -67,7 +67,7 @@ CMD ["npm", "run", "dev"]
 # paralelo: los ~30 bundles de esbuild y el armado de los archivos sueltos de
 # la imagen ya no esperan a `next build` (medido el 2026-12-10: ~2 min de
 # esbuild y ~3,5 min de COPY sueltos, todos en serie detrás del build).
-FROM --platform=$BUILDPLATFORM node:22.13-alpine AS build-base
+FROM --platform=$BUILDPLATFORM node:22.24-alpine AS build-base
 
 WORKDIR /app
 
@@ -805,7 +805,7 @@ RUN --mount=type=cache,id=chome-npm,target=/root/.npm,sharing=locked \
 
 
 # ── Production stage: standalone build, minimal runtime ──
-FROM node:22.13-alpine AS prod
+FROM node:22.24-alpine AS prod
 
 # DO-02 (security audit): tools needed for HEALTHCHECK wget probe.
 RUN apk add --no-cache wget
@@ -826,6 +826,9 @@ RUN addgroup -g 1001 -S nodejs && \
 # gnupg: backup-orchestrator.sh cifra el snapshot con gpg cuando
 # BACKUP_ENCRYPTION_PASSPHRASE está definida, y aborta si gpg no existe. Sin el
 # paquete, definir la passphrase dejaba de producir respaldos del todo.
+# postgresql17-client: con versión a propósito. `postgresql-client` instala la
+# más nueva que traiga Alpine (la 19 en 3.25), y así un cambio de imagen de Node
+# cambiaría también el pg_dump de los respaldos, contra una base que es la 16.
 RUN apk add --no-cache \
     libc6-compat \
     chromium \
@@ -834,7 +837,7 @@ RUN apk add --no-cache \
     harfbuzz \
     ca-certificates \
     ttf-freefont \
-    postgresql-client \
+    postgresql17-client \
     coreutils \
     bash \
     rclone \
