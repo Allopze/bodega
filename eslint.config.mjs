@@ -512,6 +512,9 @@ const eslintConfig = defineConfig([
     // raíz pero no se versiona (`.git/info/exclude`), así que ningún `git status`
     // lo delata y los globs `**` del repo lo recorren igual.
     "referencia-resolver-onway/**",
+    // Proyecto aparte de peajes (su propio git y node_modules); los perfiles de
+    // navegador que guarda en `data/` sumaban 221 errores y tumbaban el pre-commit.
+    "peajes-scrapper/**",
   ]),
   {
     plugins: {

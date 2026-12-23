@@ -45,6 +45,7 @@
     "odoo-19.0",
     "dashboards-referencia",
     "referencia-resolver-onway",
+    "peajes-scrapper",
     ".claude/worktrees"
   ]
 }
