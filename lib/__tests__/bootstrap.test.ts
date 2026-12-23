@@ -317,6 +317,7 @@ describe("auth bootstrap service", () => {
     const granted = [
       "p-mant-app-use", "p-mant-records-own", "p-mant-records-observe", "p-mant-records-review", "p-mant-records-void",
       "p-mant-equipment-manage", "p-mant-devices-manage", "p-mant-ot-manage", "p-mant-ot-execute", "p-mant-np-create", "p-mant-np-reopen",
+      "p-mant-np-approve",
     ]
     const held = async () => (await inMemoryDb.select().from(schema.rolePermissions).where(eq(schema.rolePermissions.roleId, roleId))).map((row) => row.permissionId)
     for (const permissionId of granted) {
@@ -330,8 +331,8 @@ describe("auth bootstrap service", () => {
     await ensureSystemRbac()
     const after = await held()
     expect(after).toEqual(expect.arrayContaining(granted))
-    // Los `view_all` abren todas las faenas, las pautas son comunes a todas y aprobar notas es de otro rol (ADR 0001 D38).
-    for (const forbidden of ["p-mant-records-all", "p-mant-ot-view-all", "p-mant-schedules-manage", "p-mant-np-approve"]) expect(after).not.toContain(forbidden)
+    // Los `view_all` abren todas las faenas, las pautas son comunes a todas.
+    for (const forbidden of ["p-mant-records-all", "p-mant-ot-view-all", "p-mant-schedules-manage"]) expect(after).not.toContain(forbidden)
   })
 
   // Oleada 1 de fricciones (2026-12-13): los tres roles ya existen en producción, así que el manifiesto no basta.

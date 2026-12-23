@@ -11,6 +11,7 @@ import { NP_PERMISSIONS } from "./access"
 import { appliedConflict, destinationIssue, findAppliedNote, insertPartsNoteTx, targetOfWorkOrderTx, targetOfWorksiteTx, type NoteTarget } from "./create"
 import { findLineIssueTx } from "./create-lines"
 import { notifyPartsNoteCreated, type PartsNoteCreatedNotice } from "./notifications"
+import { ownNoteIsSettled, sendOwnNoteToPurchase, type OwnNotePurchase } from "./own-note"
 
 /**
  * Alta de una nota de pedido (NP) desde la WEB. Con destino `faena` una NP NACE DE UNA OT (ADR 0001, D35, 2026-12-02): la
@@ -22,6 +23,8 @@ import { notifyPartsNoteCreated, type PartsNoteCreatedNotice } from "./notificat
  *   (la misma regla del teléfono).
  * - Idempotente por `clientOpId`: el mismo id devuelve la misma NP (`duplicate: true`); un id usado por otra persona o
  *   en otra OT es un rechazo (no se da por aplicado).
+ * - Quien puede aprobar notas en esa faena no espera aprobación por la suya (D41): nace aceptada y sus líneas van a Compras tras
+ *   el commit; `purchase` dice qué salió.
  * - Orden de bloqueo: equipo (sólo con OT) → OT (`FOR SHARE`) → filas que escribe el alta. Todo rechazo ocurre antes de escribir.
  */
 
@@ -79,12 +82,12 @@ export interface CreatePartsNoteInput {
 }
 
 export type CreatePartsNoteResult =
-  | { ok: true; noteId: string; code: string; duplicate: boolean }
+  | { ok: true; noteId: string; code: string; duplicate: boolean; purchase?: OwnNotePurchase }
   | { ok: false; message: string; field?: string }
 
 type Attempt =
   | { kind: "refused"; message: string; field?: string }
-  | { kind: "created"; noteId: string; code: string; notice: PartsNoteCreatedNotice }
+  | { kind: "created"; noteId: string; code: string; accepted: boolean; notice: PartsNoteCreatedNotice }
 
 async function createAttempt(tx: Tx, viewer: MantViewer, data: z.infer<typeof inputSchema>): Promise<Attempt> {
   const workOrderId = data.workOrderId ?? null
@@ -123,6 +126,7 @@ async function createAttempt(tx: Tx, viewer: MantViewer, data: z.infer<typeof in
     kind: "created",
     noteId: written.noteId,
     code: written.code,
+    accepted: written.accepted,
     notice: {
       noteId: written.noteId,
       code: written.code,
@@ -174,6 +178,7 @@ export async function createPartsNote(viewer: MantViewer, input: CreatePartsNote
   }
   if (attempt.kind === "refused") return { ok: false, message: attempt.message, ...(attempt.field ? { field: attempt.field } : {}) }
   const notice = attempt.notice
-  notifyAfterCommit(() => notifyPartsNoteCreated(notice))
-  return { ok: true, noteId: attempt.noteId, code: attempt.code, duplicate: false }
+  const purchase = attempt.accepted ? await sendOwnNoteToPurchase(viewer, attempt.noteId) : null
+  if (!ownNoteIsSettled(purchase)) notifyAfterCommit(() => notifyPartsNoteCreated(notice))
+  return { ok: true, noteId: attempt.noteId, code: attempt.code, duplicate: false, ...(purchase ? { purchase } : {}) }
 }

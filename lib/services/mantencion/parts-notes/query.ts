@@ -29,7 +29,7 @@ export { loadPartsNotePrefill } from "./prefill"
 const iso = (value: string) => new Date(value).toISOString()
 
 /** Stock libre (stock − reservado, nunca negativo) por producto en una faena. Lectura sin bloqueo: sirve para mostrar, no para decidir. */
-async function freeByProduct(worksiteId: string, productIds: readonly string[]): Promise<Map<string, number>> {
+export async function freeByProduct(worksiteId: string, productIds: readonly string[]): Promise<Map<string, number>> {
   if (productIds.length === 0) return new Map()
   const [stock, reserved] = await Promise.all([
     db.select({ productId: worksiteStock.productId, quantity: worksiteStock.quantity }).from(worksiteStock)

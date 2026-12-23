@@ -476,16 +476,16 @@ describe("consumo desde la faena que abastece la OT", () => {
 })
 
 describe("paridad del permiso de aprobar", () => {
-  it("mant:np:approve está en el manifiesto y lo reciben sólo el rol aprobador y el administrador por su rol", () => {
+  it("mant:np:approve está en el manifiesto y lo reciben el administrador de contrato, el rol aprobador y el administrador por su rol", () => {
     expect(mantencionEquiposModule.permissions).toContain("mant:np:approve")
     expect(mantencionEquiposModule.permissionMeta["mant:np:approve"]?.id).toBe("p-mant-np-approve")
     const granted = mantencionEquiposModule.defaultGrants.filter((grant) => grant.permission === "mant:np:approve").map((grant) => grant.roleSlug)
-    expect(granted).toEqual(["aprobador_np"])
+    expect(granted).toEqual(["admin_contrato", "aprobador_np"])
 
     const role = SYSTEM_ROLES.find((entry) => entry.name === "aprobador_np")
     expect(role).toMatchObject({ id: "rol-aprobador-np", isGlobal: true })
     const approveId = SYSTEM_PERMISSIONS.find((entry) => entry.name === "mant:np:approve")!.id
     const holders = SYSTEM_ROLE_PERMISSIONS.filter((grant) => grant.permissionId === approveId).map((grant) => grant.roleId)
-    expect(new Set(holders)).toEqual(new Set(["rol-admin", "rol-aprobador-np"]))
+    expect(new Set(holders)).toEqual(new Set(["rol-admin", "rol-admin-contrato", "rol-aprobador-np"]))
   })
 })

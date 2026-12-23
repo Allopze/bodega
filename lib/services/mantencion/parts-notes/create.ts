@@ -13,10 +13,12 @@ import { codeYear } from "@/lib/utils"
 import type { MantViewer } from "../access"
 import type { SyncContext } from "../sync-auth"
 import { equipmentLabel, lockVehicle } from "../work-orders/core"
-import { inWorksiteScope, NP_PERMISSIONS } from "./access"
+import { canApproveNote, inWorksiteScope, NP_PERMISSIONS } from "./access"
+import { loadNoteContext } from "./context"
 import { findLineIssueTx, type NoteLineInput } from "./create-lines"
 import { notifyPartsNoteCreated, type PartsNoteCreatedNotice } from "./notifications"
-import { insertNoteEventTx } from "./set-status"
+import { ownNoteIsSettled, sendOwnNoteToPurchase } from "./own-note"
+import { insertNoteEventTx, setNoteStatusTx } from "./set-status"
 
 /**
  * Alta de una nota de pedido (NP) desde el teléfono (`POST /api/mantencion/sync/notas-pedido`, ADR mantención 0001). El alta
@@ -34,6 +36,9 @@ import { insertNoteEventTx } from "./set-status"
  *
  * Orden de bloqueo: equipo → OT (`FOR SHARE`, como la recepción y la guía). Todo rechazo ocurre ANTES de escribir; el
  * folio se toma al final. Cada alta deja el evento `creada` del historial de la NP y la auditoría.
+ *
+ * Si quien pide puede aprobar notas en esa faena, la suya no espera aprobación (D41): nace aceptada y, tras el commit, sus
+ * líneas van a Compras (`own-note.ts`).
  */
 
 export interface PartsNoteOutcome {
@@ -167,7 +172,13 @@ export function destinationIssue(input: { destination: PartsNoteDestination; wor
   return null
 }
 
-/** Escribe la NP, sus líneas, su evento `creada`, el evento de la OT (si la hay) y la auditoría. Dentro de la transacción. */
+/** Lo que lee en el historial quien abre una nota que nació aceptada (D41). */
+export const OWN_NOTE_ACCEPTED_REASON = "La pidió quien aprueba las notas de esta faena: no necesita aprobación."
+
+/**
+ * Escribe la NP, sus líneas, su evento `creada`, el evento de la OT (si la hay) y la auditoría. Dentro de la transacción.
+ * `accepted`: quien pide puede aprobarla (permiso y faena, `canApproveNote`), así que nace aceptada.
+ */
 export async function insertPartsNoteTx(tx: Tx, input: {
   viewer: MantViewer
   deviceId: string | null
@@ -178,7 +189,7 @@ export async function insertPartsNoteTx(tx: Tx, input: {
   equipmentStopped: boolean
   urgent: boolean
   notes: string | null
-}): Promise<{ noteId: string; code: string; now: string }> {
+}): Promise<{ noteId: string; code: string; now: string; accepted: boolean }> {
   const now = new Date().toISOString()
   const code = await nextCodeTx(tx, "NP", codeYear())
   const noteId = nanoid()
@@ -216,6 +227,9 @@ export async function insertPartsNoteTx(tx: Tx, input: {
     createdAt: now,
   })))
   await insertNoteEventTx(tx, { noteId, kind: "creada", fromStatus: null, toStatus: "enviada", actorUserId: input.viewer.userId })
+  const context = input.viewer.permissions.includes(NP_PERMISSIONS.approve) ? await loadNoteContext(tx, noteId) : null
+  const accepted = !!context && canApproveNote(input.viewer, context).ok
+  if (accepted) await setNoteStatusTx(tx, noteId, "aceptada", { actorUserId: input.viewer.userId, reason: OWN_NOTE_ACCEPTED_REASON })
   // Sin `client_op_id` en el evento de la OT: ese índice es único global y la idempotencia de la NP vive en la NP.
   if (target.workOrderId) {
     await tx.insert(mantWorkOrderEvents).values({
@@ -234,10 +248,10 @@ export async function insertPartsNoteTx(tx: Tx, input: {
     entityType: "mant_parts_note",
     entityId: noteId,
     entityCode: code,
-    newState: { destination: input.destination, workOrderId: target.workOrderId, workOrderFolio: target.workOrderFolio, lines: input.lines.length, equipmentStopped: input.equipmentStopped, urgent: input.urgent },
+    newState: { destination: input.destination, workOrderId: target.workOrderId, workOrderFolio: target.workOrderFolio, lines: input.lines.length, equipmentStopped: input.equipmentStopped, urgent: input.urgent, ...(accepted ? { accepted } : {}) },
     worksiteId: target.worksiteId,
   }, tx)
-  return { noteId, code, now }
+  return { noteId, code, now, accepted }
 }
 
 async function createInTransaction(tx: Tx, payload: SyncPartsNote, context: SyncContext, vehicleId: string | null): Promise<Created> {
@@ -272,6 +286,7 @@ async function createInTransaction(tx: Tx, payload: SyncPartsNote, context: Sync
   })
   return {
     outcome: { status: 200, body: { ok: true, id: payload.id, noteId: written.noteId, code: written.code, receivedAt: toIso(written.now), duplicate: false } },
+    accepted: written.accepted,
     notice: {
       noteId: written.noteId,
       code: written.code,
@@ -286,7 +301,7 @@ async function createInTransaction(tx: Tx, payload: SyncPartsNote, context: Sync
   }
 }
 
-type Created = { outcome: PartsNoteOutcome; notice?: PartsNoteCreatedNotice }
+type Created = { outcome: PartsNoteOutcome; accepted?: boolean; notice?: PartsNoteCreatedNotice }
 
 export async function createPartsNoteFromDevice(payload: SyncPartsNote, context: SyncContext): Promise<PartsNoteOutcome> {
   const { viewer } = context
@@ -319,7 +334,8 @@ export async function createPartsNoteFromDevice(payload: SyncPartsNote, context:
     }
     throw error
   }
-  const { notice } = created
-  if (notice) notifyAfterCommit(() => notifyPartsNoteCreated(notice))
+  const { notice, accepted } = created
+  const purchase = notice && accepted ? await sendOwnNoteToPurchase(viewer, notice.noteId) : null
+  if (notice && !ownNoteIsSettled(purchase)) notifyAfterCommit(() => notifyPartsNoteCreated(notice))
   return created.outcome
 }

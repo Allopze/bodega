@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm"
 import type { Session } from "next-auth"
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest"
 import * as schema from "@/db/schema"
-import { APROBADOR_ID, IDS, NOW, OT_ID, orderFor, pg, requestFor, setupDatabase, testDb } from "./np-transiciones-fixtures"
+import { APROBADOR_ID, IDS, NOW, OT_ID, orderFor, pg, requestFor, setupDatabase, testDb, withoutLocalApprovers } from "./np-transiciones-fixtures"
 
 vi.mock("@/db", () => ({
   get db() { return (globalThis as { __db?: unknown }).__db },
@@ -140,9 +140,9 @@ describe("el rol de mayor rango manda", () => {
   })
 })
 
-describe("manage: las notas por revisar de sus faenas (como hoy)", () => {
-  it("el jefe cuenta lo que muestra la cola: las notas con alguna línea pendiente (n7 a n11, también las de espera); no las «En compra»", async () => {
-    const session = await sessionOf(IDS.jefe)
+describe("manage: las notas por revisar de sus faenas", () => {
+  it("el administrador de contrato de la faena cuenta lo que muestra la cola: las notas con alguna línea pendiente (n7 a n11, también las de espera); no las «En compra»", async () => {
+    const session = await sessionOf(IDS.adminBio)
     const queue = await getOperationalWorkQueue(session, { limit: 100 })
     const rows = queue.items.filter((item) => item.sourceType === "mant_parts_note").map((item) => item.sourceId).sort()
     // Con `manage` el aviso es la fuente de la cola: n7 a n11 tienen una línea pendiente; las «En compra» no.
@@ -151,35 +151,35 @@ describe("manage: las notas por revisar de sus faenas (como hoy)", () => {
   })
 
   it("manage con purchase y view_own: gana manage (no el conteo de compras)", async () => {
-    // El jefe tiene los tres; su conteo de compras sería 4 (n1, n3, n4, n6), pero cuenta las 5 por revisar.
-    expect(await notas(await sessionOf(IDS.jefe))).toBe(5)
-    expect((await sessionOf(IDS.jefe)).user.permissions).toEqual(expect.arrayContaining(["mant:np:manage", "mant:np:purchase", "mant:np:view_own"]))
+    // Con los tres, su conteo de compras sería 3 (n1, n3 y n6), pero cuenta las 5 por revisar.
+    const session = await sessionOf(IDS.adminBio)
+    session.user.permissions = [...new Set([...session.user.permissions, "mant:np:manage", "mant:np:purchase", "mant:np:view_own"])]
+    expect(await notas(session)).toBe(5)
   })
 
-  it("el administrador de contrato de Biodiversa (manage y purchase): las notas por revisar de su faena, no las de compras", async () => {
-    const session = await sessionOf(IDS.adminBio)
-    const queue = await getOperationalWorkQueue(session, { limit: 100 })
-    const fromQueue = queue.items.filter((item) => item.sourceType === "mant_parts_note").length
-    expect(await notas(session)).toBe(fromQueue)
-    // Su conteo de compras en Biodiversa sería 3 (n1, n3 y n6): no es el que manda.
-    expect(fromQueue).not.toBe(3)
+  it("un rol global que resuelve no cuenta las de las faenas que ya tienen administrador de contrato", async () => {
+    expect(await notas(await sessionOf(IDS.jefe))).toBe(0)
   })
+
 })
 
 describe("approve (sin manage): las notas «Enviadas» de sus faenas, desde la cola (NP-1)", () => {
   const approveRows = async (session: Session) =>
     (await getOperationalWorkQueue(session, { limit: 100 })).items.filter((item) => item.sourceType === "mant_parts_note" && item.actionKey === "approve")
 
-  it("el aprobador (global) ve una fila «Aprobar nota» por cada nota enviada y el número del menú la cuenta", async () => {
+  it("sin administrador que apruebe en la faena, el aprobador (global) ve una fila «Aprobar nota» por cada nota enviada y el número del menú la cuenta", async () => {
     const session = await sessionOf(APROBADOR_ID)
+    expect(await approveRows(session)).toEqual([])
+    const restore = await withoutLocalApprovers()
+    onTestFinished(restore)
     const rows = await approveRows(session)
     expect(rows.map((row) => row.sourceId).sort()).toEqual(["n10", "n11", "n7"])
     expect(rows[0]).toMatchObject({ ctaLabel: "Aprobar nota", statusLabel: "Por aprobar", status: "enviada" })
     expect(await notas(session)).toBe(3)
   })
 
-  it("con un aprobador global, un local no recibe la fila; y el permiso de ver no basta", async () => {
-    expect(await approveRows(sessionWith(["mant:np:approve"], [IDS.wsBio]))).toEqual([])
+  it("quien aprueba en la faena recibe la fila aunque haya un aprobador global; y el permiso de ver no basta", async () => {
+    expect((await approveRows(sessionWith(["mant:np:approve"], [IDS.wsBio]))).map((row) => row.sourceId).sort()).toEqual(["n10", "n11", "n7"])
     expect(await approveRows(sessionWith(["mant:np:view_worksite"], [IDS.wsBio]))).toEqual([])
   })
 

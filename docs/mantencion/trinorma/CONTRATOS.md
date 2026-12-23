@@ -420,6 +420,6 @@ Verificadas contra `db/migrations/*.sql` y `db/migrations/meta/_journal.json`.
 
 - **`flota:decommission`**: dar de baja un equipo, con motivo y fecha, sin OT abierta. Lo traen `administrador` y `jefe_mantencion` (`modules/flota/manifest.ts`).
 - **`flota:reactivate`**: reactivar un equipo dado de baja, con motivo y de forma excepcional. Lo trae `administrador` (`modules/flota/manifest.ts`).
-- **`mant:np:approve`**: aceptar una nota de pedido y enviar sus líneas a compra. Lo trae el rol `aprobador_np` (`modules/mantencion-equipos/manifest.ts`).
+- **`mant:np:approve`**: aceptar una nota de pedido y enviar sus líneas a compra. Lo traen `admin_contrato`, en sus faenas (2026-12-22, ADR 0001 D41), y el rol global `aprobador_np` (`modules/mantencion-equipos/manifest.ts`).
 - **Rol `aprobador_np`** («Aprobador de notas de pedido», global, en `lib/auth/system-rbac.ts`). Trae `mant:np:approve` y `mant:np:view_worksite`. Sólo aprueba: no resuelve, no rechaza y no recibe. Ningún usuario se asigna por código.
 - Tras el deploy, correr `npm run db:sync-rbac` para que el rol y los permisos queden en la base.

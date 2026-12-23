@@ -13,7 +13,7 @@ import { withSql } from "./mantencion-3-helpers"
 
 export const JEFE = "jefe.mant@e2e.chome.cl"
 export const ADMIN_CONTRATO = "admin.contrato@e2e.chome.cl"
-/** Quien acepta una nota y la envía a compra (`mant:np:approve`, rol `aprobador_np`, 2026-12-02): la jefatura resuelve pero no aprueba. */
+/** Quien acepta una nota y la envía a compra (`mant:np:approve`) en cualquier faena: el rol `aprobador_np`. En la suya también aprueba `ADMIN_CONTRATO` (D41); el jefe no. */
 export const APROBADOR = "aprobador.np@e2e.chome.cl"
 export const MECANICO = "mecanico1@e2e.chome.cl"
 export const NOMBRE_MECANICO = "Mecánico Uno E2E"

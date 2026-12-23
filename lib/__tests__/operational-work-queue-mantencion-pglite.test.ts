@@ -335,11 +335,10 @@ describe("matriz rol × alcance: cada persona ve sólo lo suyo", () => {
 
   it("el administrador sólo recibe lo que nadie más puede resolver: la conformidad de Arauco", async () => {
     const queue = await queueOf(ADMIN)
-    // La nota enviada que nadie puede aprobar (en esta suite no hay aprobador de notas) también le llega (NP-1).
-    expect(bySource(queue.items)).toEqual({ "mant_work_order/conform": otIds("recep-ara"), "mant_parts_note/approve": ["np-q-bio"] })
+    expect(bySource(queue.items)).toEqual({ "mant_work_order/conform": otIds("recep-ara") })
     expect(mantencion(queue.items).find((item) => item.actionKey === "conform")).toMatchObject({ subtitle: "Reparación · Nadie más puede resolverlo en esta faena", worksiteName: "Arauco" })
-    // Registros, recibir, asignar y resolver notas tienen a la jefatura o a quien administra la faena: ahí el administrador no recibe nada.
-    expect(queue.total).toBe(2)
+    // Registros, recibir, asignar, resolver y aprobar notas tienen a la jefatura o a quien administra la faena: ahí el administrador no recibe nada.
+    expect(queue.total).toBe(1)
   })
 
   it("quien no tiene permisos de Mantención no recibe nada, y sus avisos son cero", async () => {

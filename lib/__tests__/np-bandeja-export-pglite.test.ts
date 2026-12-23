@@ -340,7 +340,7 @@ describe("detalle: historial, espera y acciones por permiso", () => {
 
   it("quien sólo compra (mant:np:purchase) puede comprar pero no resolver; sin OT no hay stock que ofrecer", async () => {
     const board = await seedBoard()
-    const buyer = await viewerOf(IDS.adminBio, (permissions) => [...permissions.filter((permission) => permission !== "mant:np:manage"), "mant:np:purchase"])
+    const buyer = await viewerOf(IDS.adminBio, (permissions) => [...permissions.filter((permission) => !["mant:np:manage", "mant:np:approve"].includes(permission)), "mant:np:purchase"])
     const note = (await query.getPartsNote(buyer, board.n2.noteId))!
     expect(note).toMatchObject({ canManage: false, canBuy: true, actions: [], stockOptions: [] })
     const manager = (await query.getPartsNote(await viewerOf(IDS.jefe), board.n2.noteId))!

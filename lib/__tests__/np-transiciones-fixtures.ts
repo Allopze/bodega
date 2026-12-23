@@ -77,6 +77,17 @@ async function seedAprobador(): Promise<void> {
   await testDb.insert(schema.userRoles).values({ userId: APROBADOR_ID, roleId: role.id })
 }
 
+/**
+ * Sin administradores de contrato que aprueben: la aprobación queda en el rol global `aprobador_np` (el respaldo de las faenas
+ * que no tienen administrador, ADR 0001 D41). Devuelve cómo dejarlo como estaba.
+ */
+export async function withoutLocalApprovers(): Promise<() => Promise<void>> {
+  const grant = and(eq(schema.rolePermissions.roleId, "rol-admin-contrato"), eq(schema.rolePermissions.permissionId, "p-mant-np-approve"))
+  const removed = await testDb.delete(schema.rolePermissions).where(grant).returning()
+  expect(removed).toHaveLength(1)
+  return async () => { await testDb.insert(schema.rolePermissions).values(removed) }
+}
+
 export const NOW = "2026-11-27T10:00:00.000Z"
 export const OT_ID = "ot-tr-1"
 export const SNAPSHOT: MantEquipmentSnapshot = { code: "KA-135", plate: "RBYD-98", noPlate: false, type: "Camión", brand: "Scania", model: "R450", year: 2021, worksite: "Biodiversa", unit: "km" }

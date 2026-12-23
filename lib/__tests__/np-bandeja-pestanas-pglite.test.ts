@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm"
 import type { Session } from "next-auth"
 import * as schema from "@/db/schema"
 import {
+  withoutLocalApprovers,
   APROBADOR_ID,
   IDS,
   ingress,
@@ -345,12 +346,18 @@ describe("quien aprueba (NP-1, NP-2, NP-3)", () => {
     expect(ids((await query.listPartsNotes(approver, { tab: "por_revisar", ...page })).rows)).toEqual([note.noteId])
   })
 
-  it("el número del menú cuenta lo que le toca aprobar", async () => {
+  it("el número del menú cuenta lo que le toca aprobar: nada si la faena tiene administrador de contrato", async () => {
     await manual({})
     await manual({})
     const session = await sessionOf(APROBADOR_ID)
-    // El número sale de la cola (fuente `mant_parts_note` / `approve`), igual que la fila de Mis pendientes.
-    expect((await getOperationalWorkCounts(session))?.notas).toBe(2)
+    expect((await getOperationalWorkCounts(session))?.notas).toBe(0)
+    const restore = await withoutLocalApprovers()
+    try {
+      // El número sale de la cola (fuente `mant_parts_note` / `approve`), igual que la fila de Mis pendientes.
+      expect((await getOperationalWorkCounts(session))?.notas).toBe(2)
+    } finally {
+      await restore()
+    }
   })
 
   it("ve el stock libre de la línea (sólo lectura) y quien sólo ve las suyas no", async () => {
@@ -362,10 +369,23 @@ describe("quien aprueba (NP-1, NP-2, NP-3)", () => {
     expect(detail!.canManage).toBe(false)
   })
 
-  it("el aviso de nota nueva llega al aprobador («por aprobar») además de a quien resuelve, sin duplicar", async () => {
-    const note = await manual({ viewerId: IDS.mecBio })
+  it("el aviso de nota nueva le llega al administrador de contrato de la faena, no al aprobador global", async () => {
+    await manual({ viewerId: IDS.mecBio })
+    const recipients = async () => (await testDb.select().from(schema.notifications).where(eq(schema.notifications.type, "mant_np_created"))).map((row) => row.userId)
+    await vi.waitFor(async () => expect(await recipients()).toContain(IDS.adminBio))
+    expect(await recipients()).not.toContain(APROBADOR_ID)
+  })
+
+  it("sin administrador que apruebe en la faena, el aviso llega al aprobador («por aprobar») además de a quien resuelve, sin duplicar", async () => {
     const notices = () => testDb.select().from(schema.notifications).where(eq(schema.notifications.type, "mant_np_created"))
-    await vi.waitFor(async () => expect((await notices()).map((row) => row.userId)).toContain(APROBADOR_ID))
+    const restore = await withoutLocalApprovers()
+    let note: { noteId: string }
+    try {
+      note = await manual({ viewerId: IDS.mecBio })
+      await vi.waitFor(async () => expect((await notices()).map((row) => row.userId)).toContain(APROBADOR_ID))
+    } finally {
+      await restore()
+    }
     const all = await notices()
     expect(new Set(all.map((row) => row.userId)).size).toBe(all.length)
     expect(all.find((row) => row.userId === APROBADOR_ID)?.body).toMatch(/por aprobar$/)

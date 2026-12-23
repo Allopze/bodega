@@ -10,7 +10,9 @@ import { logger } from "@/lib/logger"
 import { MANT_PARTS_NOTE_MAX_LINES, PARTS_NOTE_DESTINATIONS } from "@/lib/mantencion/contracts"
 import { viewerFromSession } from "@/lib/services/mantencion/access"
 import { createPartsNote } from "@/lib/services/mantencion/parts-notes/create-manual"
+import type { OwnNotePurchase } from "@/lib/services/mantencion/parts-notes/own-note"
 import { revalidateQueueOfNote } from "@/lib/services/mantencion/queue-revalidation"
+import { revalidateOperationalViews } from "@/lib/services/operational-cache"
 import { SPARE_PART_SEARCH_LIMIT, searchSpareParts } from "@/lib/services/spare-parts-catalog"
 import type { Permission } from "@/modules/permissions"
 
@@ -53,7 +55,7 @@ const createSchema = z.object({
 })
 
 export type CreatePartsNoteActionResult =
-  | { ok: true; message: string; data: { noteId: string; code: string; duplicate: boolean } }
+  | { ok: true; message: string; data: { noteId: string; code: string; duplicate: boolean; purchaseFailed?: boolean } }
   | { ok: false; message: string; fieldErrors?: Record<string, string[]> }
 
 /** Errores de Zod por la ruta completa del campo (`lines.1.quantity`): el formulario los pinta bajo su línea. */
@@ -61,6 +63,19 @@ function invalid(error: z.ZodError): CreatePartsNoteActionResult {
   const fieldErrors: Record<string, string[]> = {}
   for (const issue of error.issues) (fieldErrors[issue.path.join(".") || "form"] ??= []).push(issue.message)
   return { ok: false, message: error.issues[0]?.message ?? "Revisa los datos de la nota.", fieldErrors }
+}
+
+/** Qué pasó con la nota de quien puede aprobarla (D41): salió a Compras, quedó algo en bodega por reservar, o no se pudo enviar. */
+function ownNoteMessage(code: string, purchase: OwnNotePurchase): string {
+  if (purchase.problem) return `La nota ${code} quedó creada, pero no se pudo enviar a compra: ${purchase.problem}`
+  const parts = [`Nota ${code} creada.`]
+  if (purchase.sent) parts.push(purchase.sent.message)
+  if (purchase.inStock > 0) {
+    parts.push(purchase.inStock === 1
+      ? "1 repuesto ya está en la bodega de la faena: resérvalo o cómpralo desde la nota."
+      : `${purchase.inStock} repuestos ya están en la bodega de la faena: resérvalos o cómpralos desde la nota.`)
+  }
+  return parts.join(" ")
 }
 
 /** «Enviar nota»: crea la NP (con o sin OT) y deja listo el detalle al que navega la pantalla. */
@@ -78,10 +93,12 @@ export async function createPartsNoteAction(input: unknown): Promise<CreateParts
     revalidatePath(PATH)
     revalidatePath("/mantencion/panel")
     await revalidateQueueOfNote(result.noteId)
+    const sent = result.purchase?.sent
+    if (sent) revalidateOperationalViews(["/compras", "/compras/nueva", "/solicitudes", `/solicitudes/${sent.requestId}`])
     return {
       ok: true,
-      message: result.duplicate ? `La nota ${result.code} ya estaba creada.` : `Nota ${result.code} creada.`,
-      data: { noteId: result.noteId, code: result.code, duplicate: result.duplicate },
+      message: result.duplicate ? `La nota ${result.code} ya estaba creada.` : result.purchase ? ownNoteMessage(result.code, result.purchase) : `Nota ${result.code} creada.`,
+      data: { noteId: result.noteId, code: result.code, duplicate: result.duplicate, ...(result.purchase?.problem ? { purchaseFailed: true } : {}) },
     }
   } catch (error) {
     return actionErrorResult(error, "No se pudo crear la nota de pedido. Inténtalo de nuevo.")

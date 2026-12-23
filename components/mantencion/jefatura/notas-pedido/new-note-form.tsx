@@ -123,7 +123,9 @@ export function NewNoteForm({ userId, options, initial }: {
         const noteId = String(result.data?.noteId ?? "")
         clearDraft(userId)
         setDone(true)
-        toast.success(result.message ?? "Nota creada.")
+        // La nota existe igual: si no pudo salir a Compras, el aviso lo dice y la ficha a la que se navega permite enviarla.
+        if (result.data?.purchaseFailed) toast.errorPersistent(result.message ?? "La nota no se pudo enviar a compra.")
+        else toast.success(result.message ?? "Nota creada.")
         router.replace(noteId ? `/mantencion/notas-pedido/${noteId}` : "/mantencion/notas-pedido")
       },
       (result) => {

@@ -13,8 +13,9 @@ import { equipmentCurrentlyInWorksites, type MantViewer } from "../access"
  *   global las ve todas. `mant:np:view_own` suma las que pidió él mismo.
  * - Resolver (`mant:np:manage`): lo mismo que ver, más el permiso. Reabrir
  *   (`mant:np:reopen`) y comprar (`mant:np:purchase`) siguen el mismo alcance.
- * - Aprobar (`mant:np:approve`, 2026-12-02): aceptar la nota y enviarla a compra. Es aprobar la compra, así que lo
- *   tiene sólo el rol `aprobador_np`, con el mismo alcance que resolver. Ver ADR 0001, D35.
+ * - Aprobar (`mant:np:approve`, 2026-12-02): aceptar la nota y enviarla a compra. Lo tienen el
+ *   administrador de contrato, en sus faenas, y el rol global `aprobador_np`, con el mismo alcance que resolver. La
+ *   nota que pide quien puede aprobarla nace aceptada (`own-note.ts`). Ver ADR 0001, D38 y D41.
  *
  * «Sus faenas» = la de la NP (la de la OT, que no se mueve) o la ACTUAL del
  * equipo (`fuel_vehicles.worksite_id`): la OT sigue al equipo trasladado, así que

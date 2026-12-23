@@ -42,7 +42,8 @@ export const QUEUE_OWNER_RULES = {
   void: { permission: "mant:records:void", direction: "local_first" },
   // Hasta el 2026-12-22 iban primero al jefe de mantención (global). Sin ese puesto, las resuelve quien administra la faena.
   notes: { permission: "mant:np:manage", direction: "local_first" },
-  approval: { permission: "mant:np:approve", direction: "global_first" },
+  // Aprueba quien administra la faena; el rol global de aprobador cubre las que no tienen administrador (2026-12-22, ADR 0001 D41).
+  approval: { permission: "mant:np:approve", direction: "local_first" },
 } as const satisfies Record<string, { permission: string; direction: QueueDirection }>
 
 export interface QueueHolder {

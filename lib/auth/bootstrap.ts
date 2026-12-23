@@ -52,10 +52,11 @@ const RETIRED_PERMISSION_NAMES = [
 export const GRANT_ADDITIONS = [
   // La jefatura de mantención pasa a cada administrador de contrato, en sus faenas (decisión del usuario del 2026-12-22:
   // el puesto de jefe de mantención ya no existe). Réplica de `modules/mantencion-equipos/manifest.ts`, que explica por
-  // qué quedan fuera los `view_all`, las pautas y la aprobación de notas.
+  // qué quedan fuera los `view_all` y las pautas.
   ...([
     "p-mant-app-use", "p-mant-records-own", "p-mant-records-observe", "p-mant-records-review", "p-mant-records-void",
     "p-mant-equipment-manage", "p-mant-devices-manage", "p-mant-ot-manage", "p-mant-ot-execute", "p-mant-np-create", "p-mant-np-reopen",
+    "p-mant-np-approve",
   ] as const).map((permissionId) => ({ key: `2026-12-22-rol-admin-contrato-${permissionId}`, roleId: "rol-admin-contrato" as const, permissionId })),
   // «Mis pendientes» para los seis roles que ejecutan trabajo del PDTP y no podían abrir la bandeja (decisión del
   // 2026-12-22). El manifiesto de Operaciones se lo da desde el 2026-09-14 (PEND-002), pero sin alta puntual nunca

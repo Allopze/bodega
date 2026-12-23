@@ -195,7 +195,7 @@ test.describe("Nota de pedido · casos negativos", () => {
     expect(await repetirAccion(supervisor.page, acciones.reabrir!, { noteId: rechazable.id, reason: "Intento sin permiso" })).toMatchObject({ ok: false, message: "No tienes permisos para realizar esta acción" })
     await supervisor.context.close()
 
-    // La jefatura resuelve, rechaza y reabre, pero NO aprueba (2026-12-02): aceptar es de `mant:np:approve`, que sólo trae el rol «aprobador_np».
+    // La jefatura resuelve, rechaza y reabre, pero NO aprueba (2026-12-02): aceptar es de `mant:np:approve`, que traen el administrador de contrato en su faena y el rol «aprobador_np».
     const jefatura = await sesionComo(browser, JEFE)
     await jefatura.page.goto(detalle(rechazable.id))
     await expect(jefatura.page.getByRole("heading", { level: 1, name: new RegExp(`^${rechazable.code}`) })).toBeVisible({ timeout: 30_000 })
@@ -225,12 +225,13 @@ test.describe("Nota de pedido · casos negativos", () => {
       await expect(listRecord(cholguan.page, rechazable.code), `«${estado}» de Cholguan no lista notas de Biodiversa`).toHaveCount(0)
       await expect(listRecord(cholguan.page, anulable.code)).toHaveCount(0)
     }
-    // El alcance lo pone el servidor: «rechazar» es de quien resuelve en SU faena. («Aceptar» ya no sirve para esto: es del rol
-    // «aprobador_np», que es global, y el administrador de contrato de Cholguan no lo tiene.)
+    // El alcance lo pone el servidor: el administrador de contrato resuelve y aprueba (ADR 0001 D41), pero sólo en SU faena.
     const respuesta = await repetirAccion(cholguan.page, acciones.rechazar!, { noteId: rechazable.id, reason: "QA_NEG Intento de otra faena" }, { ruta: detalle(rechazable.id) })
     expect(respuesta.ok).toBe(false)
     expect(respuesta.message).toMatch(/alcance|no existe|ya no existe/i)
-    expect(await repetirAccion(cholguan.page, acciones.aceptar!, { noteId: rechazable.id }, { ruta: detalle(rechazable.id) })).toMatchObject({ ok: false, message: "No tienes permisos para realizar esta acción" })
+    const aceptar = await repetirAccion(cholguan.page, acciones.aceptar!, { noteId: rechazable.id }, { ruta: detalle(rechazable.id) })
+    expect(aceptar.ok, "«aceptar» una nota de otra faena").toBe(false)
+    expect(aceptar.message).toMatch(/alcance|no existe|ya no existe/i)
     // La exportación tampoco la lleva: el alcance de faena lo pone el servidor.
     const excel = await cholguan.page.request.get("/api/mantencion/notas-pedido/export")
     expect(excel.status()).toBe(200)

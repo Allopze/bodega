@@ -41,7 +41,7 @@ export const mantencionEquiposModule = {
     "mant:np:reopen",
     "mant:np:export",
     // Aprobación de la nota (2026-12-02): aceptarla y enviarla a compra es aprobar su compra. Permiso propio, validado en el
-    // servidor y no amarrado a una persona: lo tiene el rol `aprobador_np`.
+    // servidor y no amarrado a una persona: `admin_contrato` en sus faenas y el rol global `aprobador_np`.
     "mant:np:approve",
   ] as const,
 
@@ -72,7 +72,7 @@ export const mantencionEquiposModule = {
     "mant:np:purchase":           { id: "p-mant-np-purchase", description: "Comprar lo que pidió una nota de pedido (solicitud de repuestos) y ver la bandeja de notas de sus faenas" },
     "mant:np:reopen":             { id: "p-mant-np-reopen", description: "Reabrir una nota de pedido rechazada, o cerrada con líneas rechazadas, de sus faenas" },
     "mant:np:export":             { id: "p-mant-np-export", description: "Exportar a Excel la bandeja de notas de pedido de sus faenas" },
-    "mant:np:approve":            { id: "p-mant-np-approve", description: "Aprobar notas de pedido de repuestos: aceptarlas y enviar sus líneas a compra (la solicitud queda aprobada). Lo tiene el rol Aprobador de notas de pedido, no quien las resuelve" },
+    "mant:np:approve":            { id: "p-mant-np-approve", description: "Aprobar notas de pedido de repuestos: aceptarlas y enviar sus líneas a compra (la solicitud queda aprobada). Lo tienen el administrador de contrato, en sus faenas, y el rol Aprobador de notas de pedido" },
   },
 
   nav: [
@@ -233,9 +233,10 @@ export const mantencionEquiposModule = {
     { roleSlug: "admin_contrato", permission: "mant:export" },
     // Decisión del usuario del 2026-12-22: el puesto de jefe de mantención ya no existe y su trabajo lo hace cada
     // administrador de contrato EN SUS FAENAS. Aquí van sólo los permisos que el servidor acota por faena para un rol no
-    // global. Quedan fuera a propósito los que abren todas las faenas (`mant:records:view_all`, `mant:ot:view_all`), las
-    // pautas (`mant:schedules:manage`: son comunes a todas) y aprobar notas (`mant:np:approve`, ADR 0001 D38). En
-    // producción lo aplica `GRANT_ADDITIONS`.
+    // global. Quedan fuera a propósito los que abren todas las faenas (`mant:records:view_all`, `mant:ot:view_all`) y las
+    // pautas (`mant:schedules:manage`: son comunes a todas). Aprueba las notas de sus faenas (`mant:np:approve`) y la que
+    // pide él mismo no espera aprobación: la compra se decide al hacer la OC (ADR 0001, D41). En producción lo aplica
+    // `GRANT_ADDITIONS`.
     { roleSlug: "admin_contrato", permission: "mant:app:use" },
     { roleSlug: "admin_contrato", permission: "mant:records:view_own" },
     { roleSlug: "admin_contrato", permission: "mant:records:observe" },
@@ -247,6 +248,7 @@ export const mantencionEquiposModule = {
     { roleSlug: "admin_contrato", permission: "mant:ot:execute" },
     { roleSlug: "admin_contrato", permission: "mant:np:create" },
     { roleSlug: "admin_contrato", permission: "mant:np:reopen" },
+    { roleSlug: "admin_contrato", permission: "mant:np:approve" },
     // Jefatura de mantención (rol global; sin titular desde 2026-12-22): recibe el aviso, asigna y gestiona. No da la
     // conformidad: sería aprobar su propio trabajo.
     { roleSlug: "jefe_mantencion", permission: "mant:ot:view_worksite" },
@@ -291,10 +293,10 @@ export const mantencionEquiposModule = {
     { roleSlug: "secretaria", permission: "mant:np:export" },
     { roleSlug: "jefe_mantencion", permission: "mant:np:export" },
     { roleSlug: "admin_contrato", permission: "mant:np:export" },
-    // Aprobación (2026-12-02, ADR 0001 D35). Aceptar una nota y enviarla a compra exigen `mant:np:approve`. Sólo el rol
-    // `aprobador_np` lo trae por defecto; ningún usuario se asigna aquí (eso lo hace quien administra, en /admin/roles o a mano).
-    // `administrador` lo recibe por su rol. Jefatura, supervisión y administración de contrato conservan resolver, rechazar,
-    // poner en espera y anular (`mant:np:manage`), pero ya no aprueban.
+    // Aprobación (2026-12-02, ADR 0001 D35). Aceptar una nota y enviarla a compra exigen `mant:np:approve`. Lo traen
+    // `admin_contrato` en sus faenas (arriba, 2026-12-22) y el rol global `aprobador_np`; ningún usuario se asigna aquí (eso lo
+    // hace quien administra, en /admin/roles o a mano). `administrador` lo recibe por su rol. Jefatura y supervisión conservan
+    // resolver, rechazar, poner en espera y anular (`mant:np:manage`), pero no aprueban.
     { roleSlug: "aprobador_np", permission: "mant:np:approve" },
     { roleSlug: "aprobador_np", permission: "mant:np:view_worksite" },
   ],

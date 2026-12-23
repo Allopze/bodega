@@ -71,7 +71,7 @@ const OWNER_SOURCES: Record<OwnerKey, OwnerSource> = {
   conform: { ...QUEUE_OWNER_RULES.conform, source: "mant_ot_conform", fallbackNotice: null },
   review: { ...QUEUE_OWNER_RULES.review, source: "mant_review", fallbackNotice: "Sin supervisor en la faena" },
   notes: { ...QUEUE_OWNER_RULES.notes, source: "mant_np", fallbackNotice: "Sin administrador de contrato en la faena" },
-  approval: { ...QUEUE_OWNER_RULES.approval, source: "mant_np_approve", fallbackNotice: "Sin aprobador de notas global" },
+  approval: { ...QUEUE_OWNER_RULES.approval, source: "mant_np_approve", fallbackNotice: "Sin administrador de contrato en la faena" },
   // «Corrección pedida» de un registro (`operational-work-queue-correcciones.ts`): le toca a quien anula en la faena.
   void: { ...QUEUE_OWNER_RULES.void, source: "mant_correction_record", fallbackNotice: "Sin quien anule registros en la faena" },
 }
