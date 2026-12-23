@@ -52,6 +52,11 @@ export const pdtpExecutionApprovalSchema = z.object({
   reason: z.string().trim().max(1000).optional(),
 })
 
+/** Aprobación de varias semanas; la regla de una sola faena y el tope viven en el servicio. */
+export const pdtpExecutionBatchApprovalSchema = z.object({
+  executionIds: z.array(z.string().min(1)).min(1, "Elige al menos una semana para aprobar."),
+})
+
 export const pdtpExecutionRejectionSchema = z.object({
   executionId: z.string().min(1, "Ejecución requerida"),
   // #24: mismo mínimo que el resto de los motivos del PDTP

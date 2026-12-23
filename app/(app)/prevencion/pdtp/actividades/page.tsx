@@ -16,6 +16,7 @@ import {
   listPdtpObjectives,
   listPdtpActivityAssignees,
   resolveProgramWorksiteIds,
+  listOwnPdtpDeviationIds,
   type PdtpAggregatedSheetView,
 } from "@/lib/services/prevention-pdtp"
 import { listScopedWorksites } from "@/lib/services/ppa"
@@ -157,6 +158,10 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
   const registrableActivityIds = canExecute && selectedWorksiteId && view && !registrationActor.canRegisterAnyActivity
     ? [...await listPdtpRegistrableActivityIds({ activityIds: view.activities.map((a) => a.id), worksiteId: selectedWorksiteId, actor: registrationActor })]
     : undefined
+  // Cada uno retira sólo los desvíos que declaró; quien administra el programa, todos.
+  const ownDeviationIds = view && !can(session, "prevention:pdtp:override:manage")
+    ? await listOwnPdtpDeviationIds({ activityIds: view.activities.map((a) => a.id), year: view.program.year, userId: session.user.id })
+    : undefined
   // F131: «No aplica» y cancelar una fecha programada. En un borrador no hay
   // fechas y un año cerrado formalmente no admite cambios.
   const occurrencePermissions = selectedWorksiteId && acceptsRecords
@@ -258,7 +263,7 @@ export default async function PdtpActivitiesPage({ searchParams }: ActivityViewe
                 <div className="flex flex-wrap gap-2 pt-2">{faenaChips}</div>
               </details>
             )}
-            <PdtpSheetTable view={view} worksiteId={selectedWorksiteId} canExecute={canExecute} registrableActivityIds={registrableActivityIds} occurrencePermissions={occurrencePermissions} occurrenceOutcomes={occurrenceOutcomes} canManageProgram={canManageProgram && acceptsRecords} viewMode={viewMode} currentPeriod={currentPeriod} sheetCode={sheetCode} initialStatusFilter={statusFilter} aggregateWorksiteNames={Object.fromEntries(worksites.map((worksite) => [worksite.id, worksite.name]))} objectives={objectives} objectiveFilter={objectiveFilter} assigneesByActivity={assigneesByActivity} canManageAssignees={Boolean(selectedWorksiteId) && can(session, "prevention:pdtp:assignee:manage")} assigneeFilterUserId={assigneeFilterUserId} today={today} />
+            <PdtpSheetTable view={view} worksiteId={selectedWorksiteId} canExecute={canExecute} registrableActivityIds={registrableActivityIds} ownDeviationIds={ownDeviationIds} occurrencePermissions={occurrencePermissions} occurrenceOutcomes={occurrenceOutcomes} canManageProgram={canManageProgram && acceptsRecords} viewMode={viewMode} currentPeriod={currentPeriod} sheetCode={sheetCode} initialStatusFilter={statusFilter} aggregateWorksiteNames={Object.fromEntries(worksites.map((worksite) => [worksite.id, worksite.name]))} objectives={objectives} objectiveFilter={objectiveFilter} assigneesByActivity={assigneesByActivity} canManageAssignees={Boolean(selectedWorksiteId) && can(session, "prevention:pdtp:assignee:manage")} assigneeFilterUserId={assigneeFilterUserId} today={today} />
           </>
         )}
       </div>

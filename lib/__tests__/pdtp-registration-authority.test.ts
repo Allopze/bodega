@@ -54,6 +54,7 @@ afterAll(async () => {
 
 const { markPdtpExecution } = await import("@/lib/services/pdtp/executions")
 const { createPdtpObligation, reportPdtpObligation } = await import("@/lib/services/pdtp/obligations")
+const { recordPdtpDeviation, withdrawPdtpDeviation, listOwnPdtpDeviationIds } = await import("@/lib/services/pdtp/deviations")
 const { recordPdtpScheduledInstanceOutcome } = await import("@/lib/services/pdtp/scheduled-execution")
 const {
   decidePdtpRegistrationAuthority,
@@ -111,11 +112,11 @@ beforeEach(async () => {
   await inMemoryDb.delete(schema.pdtpScheduledInstances)
   await inMemoryDb.delete(schema.pdtpObligations)
   await inMemoryDb.delete(schema.pdtpActivityWorksiteAssignees)
+  await inMemoryDb.delete(schema.pdtpExecutionDeviations)
   await inMemoryDb.delete(schema.pdtpActivities)
   await inMemoryDb.delete(schema.pdtpPrograms)
   await inMemoryDb.delete(schema.pdtpResponsibleCatalog)
   await inMemoryDb.delete(schema.pdtpEvidenceUploads)
-  await inMemoryDb.delete(schema.pdtpExecutionDeviations)
   await inMemoryDb.delete(schema.pdtpActivityScheduleOverrides)
   await inMemoryDb.delete(schema.worksites)
   await inMemoryDb.delete(schema.users)
@@ -219,6 +220,36 @@ describe("PREV-I03 — planilla (markPdtpExecution)", () => {
       .rejects.toThrow(/asignada a otra persona/i)
     await markPdtpExecution(cell(ACT_JT, { evidenceUrl: await uploadedEvidence(`${ACT_JT}-${Math.random().toString(36).slice(2)}.pdf`, JT) }), JT, "all", { actor: JT_ACTOR })
     expect((await executionOf(ACT_JT))?.executedByUserId).toBe(JT)
+  })
+})
+
+describe("desvíos — declarar sigue la misma regla que registrar, y retirar es de quien lo declaró", () => {
+  const notPerformed = { activityId: ACT_JT, worksiteId: WS, year: YEAR, month: CURRENT_MONTH, week: 1, kind: "not_performed", reason: "La cuadrilla estuvo detenida por lluvia." }
+  const withdrawal = (deviationId: string) => ({ deviationId, reason: "Al final la actividad sí se hizo." })
+
+  it("quien no responde por la actividad no la declara «No realizada»; el responsable sí", async () => {
+    await expect(recordPdtpDeviation(notPerformed, LEGAL, "all", undefined, { actor: LEGAL_ACTOR })).rejects.toThrow(/Jefe de terreno/)
+    const deviation = await recordPdtpDeviation(notPerformed, JT, "all", undefined, { actor: JT_ACTOR })
+    expect(deviation.createdByUserId).toBe(JT)
+  })
+
+  it("con una persona asignada, el resto del cargo tampoco la declara", async () => {
+    await assign(ACT_JT, JT_2)
+    await expect(recordPdtpDeviation(notPerformed, JT, "all", undefined, { actor: JT_ACTOR })).rejects.toThrow()
+    await expect(recordPdtpDeviation(notPerformed, JT_2, "all", undefined, { actor: JT_2_ACTOR })).resolves.toBeDefined()
+  })
+
+  it("retirar lo de otra persona se rechaza; quien administra el programa puede", async () => {
+    const own = await recordPdtpDeviation(notPerformed, JT, "all", undefined, { actor: JT_ACTOR })
+    expect(await listOwnPdtpDeviationIds({ activityIds: [ACT_JT], year: YEAR, userId: JT })).toEqual([own.id])
+    expect(await listOwnPdtpDeviationIds({ activityIds: [ACT_JT], year: YEAR, userId: JT_2 })).toEqual([])
+
+    await expect(withdrawPdtpDeviation(withdrawal(own.id), JT_2, "all", undefined, { ownOnly: true })).rejects.toThrow(/lo declaró otra persona/)
+    await withdrawPdtpDeviation(withdrawal(own.id), JT, "all", undefined, { ownOnly: true })
+
+    const again = await recordPdtpDeviation(notPerformed, JT, "all", undefined, { actor: JT_ACTOR })
+    await withdrawPdtpDeviation(withdrawal(again.id), PREV, "all", undefined, { ownOnly: false })
+    expect(await listOwnPdtpDeviationIds({ activityIds: [ACT_JT], year: YEAR, userId: JT })).toEqual([])
   })
 })
 

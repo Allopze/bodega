@@ -304,6 +304,12 @@ describe("PdtpDeviationList", () => {
     expect(screen.getByRole("button", { name: "Retirar" })).toBeInTheDocument()
   })
 
+  it("de varios desvíos, ofrece retirar sólo los que declaró esta persona", () => {
+    render(<PdtpDeviationList canWithdraw withdrawableIds={new Set(["dev-2"])} deviations={[...deviations, { ...deviations[0]!, id: "dev-2", reason: "Sin personal esa semana." }]} />)
+    const button = screen.getByRole("button", { name: "Retirar" })
+    expect(button.closest("li")).toHaveTextContent("Sin personal esa semana.")
+  })
+
   it("el retiro exige su propio motivo y viaja con el id del desvío", async () => {
     render(<PdtpDeviationList deviations={deviations} canWithdraw />)
     fireEvent.click(screen.getByRole("button", { name: "Retirar" }))

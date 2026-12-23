@@ -680,7 +680,8 @@ export async function getPdtpSheetViewByProgram(programId: string, sheetCode: st
       pendingMonthlyExecuted,
       pendingTotalExecuted: pendingMonthlyExecuted.reduce((s, v) => s + v, 0),
       executions: activityExecutions
-        .filter((e) => e.evidenceUrl || (Array.isArray(e.evidencePhotos) && e.evidencePhotos.length > 0) || e.evidenceText)
+        // Una rechazada va siempre: hay que ver el motivo para corregirla, aunque llegara sin respaldo.
+        .filter((e) => e.status === "rejected" || e.evidenceUrl || (Array.isArray(e.evidencePhotos) && e.evidencePhotos.length > 0) || e.evidenceText)
         .map((e) => ({
           id: e.id,
           year: e.year,

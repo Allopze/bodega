@@ -14,7 +14,8 @@ import { cerrarSesion, login } from "./helpers"
  *     pendiente (PREV-B03);
  *  3. la cola de aprobaciones enlaza el PDF y la descarga responde (PREV-I05,
  *     M02-A: se sirve como PDF porque la extensión sale del tipo detectado);
- *  4. se rechaza con motivo, se reenvía con otro archivo y se aprueba;
+ *  4. se rechaza con motivo, el autor lo ve en la campana y llega a su semana,
+ *     reenvía con otro archivo y se aprueba;
  *  5. el detalle muestra el "Historial de envíos" con los cuatro hechos y el
  *     archivo rechazado sigue descargable (PREV-I04).
  *
@@ -130,6 +131,7 @@ test.describe.serial("PDTP — evidencia con aprobación", () => {
           and entity_id in (select id from pdtp_executions where activity_id = ${ACTIVITY_ID})
       `
       await sql`delete from pdtp_change_log where section in (select 'execution:' || id from pdtp_executions where activity_id = ${ACTIVITY_ID})`
+      await sql`delete from notifications where type = 'pdtp_execution_rejected' and entity_id in (select id from pdtp_executions where activity_id = ${ACTIVITY_ID})`
       await sql`delete from pdtp_executions where activity_id = ${ACTIVITY_ID}`
       await sql`delete from pdtp_activity_schedule where activity_id = ${ACTIVITY_ID}`
       await sql`delete from pdtp_sheet_activities where activity_id = ${ACTIVITY_ID}`
@@ -200,6 +202,24 @@ test.describe.serial("PDTP — evidencia con aprobación", () => {
     await page.getByRole("button", { name: "Rechazar y devolver" }).click()
     await expect(page.locator("[data-sonner-toast]").getByText(/rechazada/i)).toBeVisible()
     await expect.poll(async () => (await executionRow())?.status).toBe("rejected")
+  })
+
+  test("al autor le avisa la campana, y el aviso lo deja en su semana con el motivo a la vista", async ({ page }) => {
+    await login(page, AUTHOR)
+    await page.getByRole("button", { name: /^Notificaciones/ }).filter({ visible: true }).click()
+    const notice = page.getByText(`Rechazaron tu registro de la actividad N°${ACTIVITY_N} (junio, semana ${WEEK})`).filter({ visible: true })
+    await expect(notice).toBeVisible()
+    await expect(page.getByText(REJECTION).filter({ visible: true }).first()).toBeVisible()
+    await notice.click()
+
+    await expect(page).toHaveURL(new RegExp(`actividades\\?.*mes=${MONTH}&semana=${WEEK}`))
+    // El panel de la campana se cierra solo: no tapa la página a la que lleva.
+    await expect(notice).toHaveCount(0)
+    await page.waitForLoadState("networkidle").catch(() => undefined)
+    await page.getByRole("row").filter({ hasText: ACTIVITY_NAME }).getByRole("button", { name: "Registrar" }).click()
+    const dialog = page.getByRole("dialog", { name: "Registrar ejecución" })
+    await expect(dialog.getByText(`Esta semana se rechazó. Motivo: ${REJECTION}`)).toBeVisible()
+    await expect(dialog.getByLabel("Semana")).toHaveText(String(WEEK))
   })
 
   test("el autor reenvía con otro archivo y el anterior sigue referenciado", async ({ page }) => {

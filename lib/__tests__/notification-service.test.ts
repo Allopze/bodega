@@ -135,6 +135,18 @@ describe("notification service", () => {
     expect(mocks.sendEmail).not.toHaveBeenCalled()
   })
 
+  it("bellOnly deja la campana y no manda correo, aunque la persona los reciba", async () => {
+    await insertUser("u-bell")
+    await insertUser("u-bell-2")
+
+    await createNotification({ userId: "u-bell", type: "pdtp_execution_rejected", title: "Rechazada", bellOnly: true })
+    await createNotifications(["u-bell", "u-bell-2"], { type: "pdtp_execution_rejected", title: "Rechazada", bellOnly: true })
+
+    expect(await inMemoryDb.query.notifications.findMany()).toHaveLength(3)
+    expect(mocks.sendEmail).not.toHaveBeenCalled()
+    expect(mocks.sendBatchEmails).not.toHaveBeenCalled()
+  })
+
   it("createNotifications creates rows for multiple users and batches email", async () => {
     await insertUser("u-one")
     await insertUser("u-two")

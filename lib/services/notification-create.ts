@@ -36,6 +36,8 @@ export interface CreateNotificationInput {
   push?: PushUrgentKind
   /** Con `push`, sólo estas personas reciben el aviso al teléfono; el resto de los destinatarios queda con campana y correo. */
   pushOnly?: readonly (string | null | undefined)[]
+  /** Sólo campana: el aviso no sale por correo aunque la persona los tenga activados. */
+  bellOnly?: boolean
 }
 
 /**
@@ -99,6 +101,7 @@ export async function createNotification(input: CreateNotificationInput): Promis
     dedupeKey:  input.dedupeKey ?? null,
   })
   pushInserted([input.userId], input)
+  if (input.bellOnly) return
 
   // S-15: Send email only if the user has email_notifications enabled (default true).
   const user = await db.query.users.findFirst({
@@ -192,6 +195,7 @@ export async function createNotifications(
     await db.insert(notifications).values(values)
   }
   pushInserted(recipientIds, input)
+  if (input.bellOnly) return
 
   // Send emails asynchronously — batch into a single SMTP connection
   const targetUsers = await db

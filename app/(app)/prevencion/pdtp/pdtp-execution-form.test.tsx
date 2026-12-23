@@ -36,6 +36,18 @@ describe("PdtpExecutionForm", () => {
     expect(screen.getByText(/ya tiene 1 de 3 aprobadas/)).toBeTruthy()
   })
 
+  it("en una semana rechazada dice el motivo; en otra no", () => {
+    const rejectedCells = [{ month: 3, week: 1, reason: "La foto no muestra la fecha" }]
+    const { unmount } = render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} defaultMonth={3} defaultWeek={1} rejectedCells={rejectedCells} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.getByText("Esta semana se rechazó. Motivo: La foto no muestra la fecha")).toBeTruthy()
+    unmount()
+    cleanup()
+    render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} defaultMonth={3} defaultWeek={2} rejectedCells={rejectedCells} />)
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }))
+    expect(screen.queryByText(/se rechazó/)).toBeNull()
+  })
+
   it("de una actividad retirada sólo ofrece las semanas anteriores al retiro, y abre en la última (F125)", async () => {
     render(<PdtpExecutionForm activityId="a" worksiteId="ws-1" year={2025} defaultMonth={9} defaultWeek={4} retiredFrom="2025-03-15" />)
     fireEvent.click(screen.getByRole("button", { name: "Registrar" }))

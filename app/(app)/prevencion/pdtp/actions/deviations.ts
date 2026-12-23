@@ -25,6 +25,12 @@
  *   planificación distinta a dejar constancia de un hecho, y el flujo de
  *   Constancias no la necesita.
  *
+ * El permiso dice qué tipo de desvío; sobre QUÉ actividad lo decide la misma
+ * regla que «Registrar» (`registration-authority.ts`): las del cargo, las
+ * asignadas o todas si es Prevención. Retirar se limita a lo que declaró la
+ * misma persona, salvo quien administra el programa (decisión del usuario,
+ * 2026-12-22).
+ *
  * El tipo del retiro NO se lee del formulario sino de la fila
  * (`getPdtpDeviationKindAndActivity`): dejar que el cliente declare el tipo
  * es dejar que elija su propio permiso.
@@ -33,6 +39,7 @@
 import { ZodError } from "zod"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { can, guardAnyPermission, guardPermission } from "@/lib/auth/can"
+import { pdtpRegistrationActorFromSession } from "@/lib/auth/pdtp-registration"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { parseZ } from "@/lib/actions/parse-z"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
@@ -127,7 +134,9 @@ export async function recordPdtpDeviationAction(formData: FormData): Promise<Act
     if (!can(session, strongPermissionForKind(parsed.data.kind))) {
       await assertPdtpActivityMechanism(parsed.data.activityId, "constancia")
     }
-    await recordPdtpDeviation(parsed.data, session.user.id, scopeToIds(resolveWorksiteScope(session)))
+    await recordPdtpDeviation(parsed.data, session.user.id, scopeToIds(resolveWorksiteScope(session)), undefined, {
+      actor: pdtpRegistrationActorFromSession(session),
+    })
     revalidateOperationalViews([REVALIDATE, CONSTANCIAS_REVALIDATE], { worksiteId: parsed.data.worksiteId })
     return { ok: true }
   } catch (e) {
@@ -156,7 +165,9 @@ export async function withdrawPdtpDeviationAction(formData: FormData): Promise<A
     if (!can(session, strongPermissionForKind(deviation.kind))) {
       await assertPdtpActivityMechanism(deviation.activityId, "constancia")
     }
-    await withdrawPdtpDeviation(parsed.data, session.user.id, scopeToIds(resolveWorksiteScope(session)))
+    await withdrawPdtpDeviation(parsed.data, session.user.id, scopeToIds(resolveWorksiteScope(session)), undefined, {
+      ownOnly: !can(session, "prevention:pdtp:override:manage"),
+    })
     revalidateOperationalViews([REVALIDATE, CONSTANCIAS_REVALIDATE])
     return { ok: true }
   } catch (e) {

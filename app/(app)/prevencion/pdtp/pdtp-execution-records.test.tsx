@@ -35,9 +35,10 @@ describe("PdtpExecutionRecords", () => {
     expect(screen.getByText(/Acta c/)).toBeTruthy()
   })
 
-  it("en la vista anual pliega todos", () => {
+  it("en la vista anual pliega todos, con lo rechazado primero", () => {
     render(<PdtpExecutionRecords executions={executions} programId="p1" />)
-    expect(within(unfold("Ver 4 registros del año")).getAllByRole("link", { hidden: true })).toHaveLength(4)
+    const links = within(unfold("Ver 4 registros del año")).getAllByRole("link", { hidden: true })
+    expect(links.map((link) => link.getAttribute("href")!.split("/").pop())).toEqual(["b", "a", "c", "d"])
   })
 
   it("concuerda en singular y no dibuja nada sin registros", () => {

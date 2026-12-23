@@ -53,7 +53,7 @@ const PDTP_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
 
 const EMPTY_PENDING_APPROVALS: PendingApproval[] = []
 
-type PendingApproval = { id: string; activityId: string; month: number; week: number }
+type PendingApproval = { id: string; activityId: string; month: number; week: number; origin?: string; executedByUserId?: string | null }
 
 /** La fecha del retiro, para que los formularios de la fila sólo ofrezcan semanas anteriores. */
 function retiredFromOf(activity: SheetActivity): string | null {
@@ -215,20 +215,31 @@ function pendingCellFor(activity: SheetActivity, window: CellWindow): Cell | nul
   return pending ? { month: pending.month, week: pending.week } : null
 }
 
+/** Una rechazada que sigue por corregir: ni otro registro cubrió la semana ni se declaró un desvío después. */
+function isAwaitingCorrection(activity: SheetActivity, programYear: number, execution: SheetActivity["executions"][number]): boolean {
+  if (execution.status !== "rejected" || execution.year !== programYear) return false
+  if (activity.deviations.some((deviation) => deviation.month === execution.month && deviation.week === execution.week)) return false
+  return coveredQuantity(activity, programYear, execution) < Math.max(plannedQuantityFor(activity, execution), 1)
+}
+
 /**
  * La semana de una ejecución rechazada que nadie volvió a enviar: corregirla va
- * primero, salvo que después se haya declarado un desvío sobre esa semana.
+ * primero. Si hay varias, manda la que se está mirando: el aviso del rechazo
+ * abre la suya.
  */
-function rejectedCellFor(activity: SheetActivity, window: CellWindow): Cell | null {
+function rejectedCellFor(activity: SheetActivity, window: CellWindow, viewed: Cell): Cell | null {
   const rejected = activity.executions
-    .filter((execution) => {
-      if (execution.status !== "rejected" || execution.year !== window.programYear || !isRequestableCell(activity, execution, window)) return false
-      if (activity.deviations.some((deviation) => deviation.month === execution.month && deviation.week === execution.week)) return false
-      const planned = plannedQuantityFor(activity, execution)
-      return planned === 0 || coveredQuantity(activity, window.programYear, execution) < planned
-    })
-    .sort(byCell)[0]
+    .filter((execution) => isAwaitingCorrection(activity, window.programYear, execution) && isRequestableCell(activity, execution, window))
+    .sort((a, b) => Number(byCell(b, viewed) === 0) - Number(byCell(a, viewed) === 0) || byCell(a, b))[0]
   return rejected ? { month: rejected.month, week: rejected.week } : null
+}
+
+/** Semanas rechazadas con su motivo, para que el formulario diga qué hay que corregir. */
+function rejectedNotesFor(activity: SheetActivity, programYear: number): Array<Cell & { reason: string }> {
+  return activity.executions.flatMap((execution) =>
+    execution.rejectionReason && isAwaitingCorrection(activity, programYear, execution)
+      ? [{ month: execution.month, week: execution.week, reason: execution.rejectionReason }]
+      : [])
 }
 
 /**
@@ -291,6 +302,8 @@ type PdtpSheetTableProps = {
   canManageProgram?: boolean
   canApprove?: boolean
   pendingApprovals?: PendingApproval[]
+  /** Quien mira: lo que registró no lo puede aprobar. */
+  currentUserId?: string
   viewMode: "semana" | "anual"
   currentPeriod: PdtpPeriod
   sheetCode: string
@@ -321,6 +334,11 @@ type PdtpSheetTableProps = {
    */
   registrableActivityIds?: readonly string[]
   /**
+   * Desvíos que declaró esta persona: los únicos que puede retirar. Sin la lista
+   * —quien administra el programa— se ofrece en todos. El servidor rechaza igual.
+   */
+  ownDeviationIds?: readonly string[]
+  /**
    * F131: qué puede pedir esta persona sobre una fecha programada. Sin esto —o
    * sin faena elegida— no se ofrece nada.
    */
@@ -344,6 +362,7 @@ export function PdtpSheetTable({
   canManageProgram = false,
   canApprove = false,
   pendingApprovals = EMPTY_PENDING_APPROVALS,
+  currentUserId,
   viewMode,
   currentPeriod,
   sheetCode,
@@ -356,12 +375,14 @@ export function PdtpSheetTable({
   assigneeFilterUserId,
   today = "",
   registrableActivityIds,
+  ownDeviationIds,
   occurrencePermissions,
   occurrenceOutcomes = EMPTY_OCCURRENCE_OUTCOMES,
 }: PdtpSheetTableProps) {
   const canDecideDates = Boolean(occurrencePermissions?.canDeclareNotApplicable || occurrencePermissions?.canCancel)
   const canOperate = canExecute || canManageProgram || canManageAssignees || canDecideDates
   const registrable = React.useMemo(() => registrableActivityIds ? new Set(registrableActivityIds) : null, [registrableActivityIds])
+  const withdrawableIds = React.useMemo(() => ownDeviationIds ? new Set(ownDeviationIds) : null, [ownDeviationIds])
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -386,9 +407,9 @@ export function PdtpSheetTable({
   // sin semanas vigentes no se ofrece nada.
   const hasEffectiveWeeks = (activity: SheetActivity, until?: PdtpPeriod) =>
     activity.status !== "retired" || listPdtpEffectiveWeeks(activity, programYear, { effectiveFrom, until }).length > 0
-  const canRegister = (activity: SheetActivity) => canExecute
-    && (registrable === null || registrable.has(activity.id))
-    && hasEffectiveWeeks(activity, todayPeriod)
+  // Registrar y declarar «No realizada» son de quien responde por la actividad.
+  const answersFor = (activity: SheetActivity) => canExecute && (registrable === null || registrable.has(activity.id))
+  const canRegister = (activity: SheetActivity) => answersFor(activity) && hasEffectiveWeeks(activity, todayPeriod)
   const canSetGoal = (activity: SheetActivity) => canManageProgram && !plansByOwnDates(activity)
     && isPdtpActivityEffectiveForPeriod(activity, programYear, currentPeriod.month, currentPeriod.week)
   const cellWindow: CellWindow = { programYear, today: todayPeriod, effectiveFrom }
@@ -396,7 +417,7 @@ export function PdtpSheetTable({
   // «Registrar» y «Declarar desvío» parten de la misma semana pendiente; sólo
   // «Registrar» pone antes lo rechazado, que es lo que se corrige registrando.
   const deviationCellFor = (activity: SheetActivity) => pendingCellFor(activity, cellWindow) ?? currentCell
-  const registerCellFor = (activity: SheetActivity) => rejectedCellFor(activity, cellWindow) ?? deviationCellFor(activity)
+  const registerCellFor = (activity: SheetActivity) => rejectedCellFor(activity, cellWindow, currentCell) ?? deviationCellFor(activity)
   const statusCache = new Map<string, PdtpSheetActivityStatus>()
   const statusOf = (activity: SheetActivity): PdtpSheetActivityStatus => {
     const cached = statusCache.get(activity.id)
@@ -553,6 +574,7 @@ export function PdtpSheetTable({
           manualEvidencePolicy={activity.manualEvidencePolicy}
           canMarkDeclarative={canManageProgram}
           partialApprovedCells={partialApprovedCellsFor(activity)}
+          rejectedCells={rejectedNotesFor(activity, programYear)}
         />}
         {canSetGoal(activity) && <PdtpOverrideForm
           programId={view.program.id}
@@ -574,7 +596,7 @@ export function PdtpSheetTable({
           year={view.program.year}
           defaultMonth={deviationCell.month}
           defaultWeek={deviationCell.week}
-          canDeclareNotPerformed={canExecute}
+          canDeclareNotPerformed={answersFor(activity)}
           canManagePlanning={canManageProgram}
           occurrence={plansByOwnDates(activity) ? occurrencePermissions ?? NO_OCCURRENCE_PERMISSIONS : undefined}
           retiredFrom={retiredFromOf(activity)}
@@ -594,6 +616,7 @@ export function PdtpSheetTable({
     <PdtpDeviationList
       deviations={deviationsForMonth(activity, currentPeriod.month)}
       canWithdraw={canOperate}
+      withdrawableIds={withdrawableIds}
       occurrences={(occurrenceOutcomes[activity.id] ?? EMPTY_OCCURRENCES).filter((outcome) => outcome.status === "pending_review" || pdtpPeriodFromChileDate(outcome.scheduledFor)?.month === currentPeriod.month)}
     />
   )
@@ -969,6 +992,7 @@ export function PdtpSheetTable({
                                   manualEvidencePolicy={activity.manualEvidencePolicy}
                                   canMarkDeclarative={canManageProgram}
                                   partialApprovedCells={partialApprovedCellsFor(activity)}
+                                  rejectedCells={rejectedNotesFor(activity, programYear)}
                                 />}
                                 {canSetGoal(activity) && <PdtpOverrideForm
                                   programId={view.program.id}
@@ -1012,7 +1036,7 @@ export function PdtpSheetTable({
                           )}
                           {canApprove && worksiteId && pendingApprovals.length > 0 && (
                             <TableCell className={rowPy}>
-                              <PdtpApprovalButtons activityId={activity.id} pendingApprovals={pendingApprovals} context={`actividad N°${activity.n}`} />
+                              <PdtpApprovalButtons activityId={activity.id} pendingApprovals={pendingApprovals} currentUserId={currentUserId} context={`actividad N°${activity.n}`} />
                             </TableCell>
                           )}
                         </TableRow>

@@ -132,6 +132,7 @@ export type NotificationType =
   // la foto congelada del mes se distribuye a jefatura y responsables por
   // notificación y correo, con enlace al detalle del cierre y su descarga.
   | "pdtp_period_closed"
+  | "pdtp_execution_rejected"    // ejecución del programa rechazada → quien la registró (sólo campana)
   // Avisos del flujo MIPER y de su barrido diario (§9.1 del rediseño, F3). El
   // destinatario siempre es una persona con una acción concreta, y cada aviso
   // es deduplicado (por fila, por ronda o por ocurrencia) con el índice único

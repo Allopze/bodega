@@ -10,6 +10,7 @@ const mock = vi.hoisted(() => ({
   worksites: [{ id: "ws-1", name: "Horcones", code: "H" }],
   permissions: [] as string[],
   table: vi.fn(),
+  ownDeviations: vi.fn(async (_input: unknown) => ["dev-1"]),
   sheetView: vi.fn(),
 }))
 
@@ -31,6 +32,7 @@ vi.mock("@/lib/services/prevention-pdtp", () => ({
   listPdtpPrograms: async () => [mock.program],
   listPdtpObjectives: async () => [],
   listPdtpActivityAssignees: async () => [],
+  listOwnPdtpDeviationIds: mock.ownDeviations,
   resolveProgramWorksiteIds: (_members: unknown, _scope: unknown, ids: string[]) => ids,
 }))
 vi.mock("@/lib/services/ppa", () => ({ listScopedWorksites: async () => mock.worksites }))
@@ -48,7 +50,7 @@ beforeEach(() => {
   mock.permissions = []
   mock.table.mockClear()
   mock.sheetView.mockReset()
-  mock.sheetView.mockResolvedValue({ activities: [{ id: "a1" }] })
+  mock.sheetView.mockResolvedValue({ activities: [{ id: "a1" }], program: { year: 2026 } })
 })
 afterEach(cleanup)
 
@@ -56,6 +58,16 @@ describe("Actividades: cuándo se puede registrar", () => {
   it("con el programa vigente, ofrece registrar", async () => {
     await open()
     expect(mock.table).toHaveBeenLastCalledWith(expect.objectContaining({ canExecute: true }))
+  })
+
+  it("retirar un desvío se limita a los propios, salvo quien administra el programa", async () => {
+    await open()
+    expect(mock.ownDeviations).toHaveBeenCalledWith({ activityIds: ["a1"], year: 2026, userId: "u1" })
+    expect(mock.table.mock.lastCall![0].ownDeviationIds).toEqual(["dev-1"])
+    cleanup()
+    mock.permissions = ["prevention:pdtp:override:manage"]
+    await open()
+    expect(mock.table.mock.lastCall![0].ownDeviationIds).toBeUndefined()
   })
 
   it("en borrador no ofrece registrar y lo dice", async () => {
@@ -97,7 +109,7 @@ describe("Actividades: la faena", () => {
 
 describe("Actividades: enlace a una actividad", () => {
   it("abre la hoja que la contiene cuando no está en la general", async () => {
-    mock.sheetView.mockImplementation(async (_program: string, sheet: string) => ({ activities: sheet === "pdtp_gruas" ? [{ id: "a4" }] : [{ id: "a1" }] }))
+    mock.sheetView.mockImplementation(async (_program: string, sheet: string) => ({ activities: sheet === "pdtp_gruas" ? [{ id: "a4" }] : [{ id: "a1" }], program: { year: 2026 } }))
     await open({ actividad: "a4", vista: "anual" })
     expect(mock.table).toHaveBeenLastCalledWith(expect.objectContaining({ sheetCode: "pdtp_gruas" }))
   })

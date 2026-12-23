@@ -16,12 +16,13 @@ export function NotificationBell() {
   const markRead   = useMarkRead()
   const markAllRead = useMarkAllRead()
   const [sheetOpen, setSheetOpen] = React.useState(false)
+  const [popoverOpen, setPopoverOpen] = React.useState(false)
 
   const hasUnread = (data?.unreadCount ?? 0) > 0
 
   return (
     <>
-    <Popover>
+    <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -61,6 +62,8 @@ export function NotificationBell() {
           hasUnread={hasUnread}
           markRead={markRead}
           markAllRead={markAllRead}
+          // La campana vive en el armazón: sin esto el panel seguía abierto encima de la página a la que lleva el aviso.
+          onNavigate={() => setPopoverOpen(false)}
         />
       </PopoverContent>
     </Popover>

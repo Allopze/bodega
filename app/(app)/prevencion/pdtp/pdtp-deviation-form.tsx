@@ -374,6 +374,8 @@ type PdtpDeviationListProps = {
   }>
   /** Sólo se ofrece "Retirar" a quien puede declarar algún desvío. */
   canWithdraw?: boolean
+  /** Los que declaró esta persona. Sin la lista (quien administra el programa), todos. */
+  withdrawableIds?: ReadonlySet<string> | null
   /** Lo pedido sobre fechas propias. Lo retira sólo quien lo pidió, y mientras siga en revisión. */
   occurrences?: PdtpOccurrenceOutcome[]
 }
@@ -385,7 +387,7 @@ const NO_OCCURRENCES: PdtpOccurrenceOutcome[] = []
  * exige su propio motivo: el desvío cambió el cálculo mientras estuvo activo y
  * deshacerlo también es una decisión que alguien tiene que firmar.
  */
-export function PdtpDeviationList({ deviations, canWithdraw = false, occurrences = NO_OCCURRENCES }: PdtpDeviationListProps) {
+export function PdtpDeviationList({ deviations, canWithdraw = false, withdrawableIds = null, occurrences = NO_OCCURRENCES }: PdtpDeviationListProps) {
   if (deviations.length === 0 && occurrences.length === 0) return null
   return (
     <ul className="mt-2 space-y-1.5">
@@ -429,7 +431,7 @@ export function PdtpDeviationList({ deviations, canWithdraw = false, occurrences
             )}
           </div>
           <p className="mt-0.5 text-[var(--color-text-muted)]">{deviation.reason}</p>
-          {canWithdraw && <PdtpDeviationWithdrawButton deviationId={deviation.id} />}
+          {canWithdraw && (withdrawableIds === null || withdrawableIds.has(deviation.id)) && <PdtpDeviationWithdrawButton deviationId={deviation.id} />}
         </li>
       ))}
     </ul>

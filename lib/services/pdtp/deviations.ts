@@ -54,6 +54,7 @@ import { assertPdtpCellNotInFuture, isPdtpPeriodOnOrAfterActivation } from "./pe
 export { isPdtpCellInFuture } from "./period"
 import { deriveScheduleHorizon } from "./recurrence"
 import { assertPdtpPeriodOpen } from "./period-guard"
+import { assertPdtpActorMayRegister, type PdtpRegistrationActor } from "./registration-authority"
 import { assertPdtpProgramAcceptsPeriod, assertPdtpProgramAcceptsReview, isPdtpPeriodInVersionWindow } from "./version-window"
 
 export type PdtpDeviationKind = "not_performed" | "not_applicable" | "reprogrammed"
@@ -98,6 +99,12 @@ export const PDTP_DEVIATION_LABELS: Record<PdtpDeviationKind, string> = {
  * con el permiso de su propio dominio, que es el que autorizó el cambio de la
  * casilla (`pdtp-adapters/slot-deviation-connector.ts`).
  *
+ * `options.actor`: con él, declarar sigue la misma regla que «Registrar»
+ * (`registration-authority.ts`): sólo sobre las actividades del cargo o las
+ * asignadas, salvo Prevención. Las acciones de la planilla y de Constancias
+ * siempre lo pasan; un servicio de casilla no, porque ya autorizó el hecho con
+ * la regla de su módulo.
+ *
  * `callerTx`: la transacción del llamador, cuando el desvío tiene que quedar en la
  * misma unidad de trabajo que el hecho que lo origina. Todas las lecturas y la
  * escritura pasan por ella —leer con la conexión global desde dentro de una
@@ -118,6 +125,7 @@ export async function recordPdtpDeviation(
   userId: string,
   scope: WorksiteScope,
   callerTx?: Tx,
+  options: { actor?: PdtpRegistrationActor } = {},
 ): Promise<PdtpExecutionDeviation> {
   const client = callerTx ?? db
   const data = pdtpDeviationSchema.parse(input)
@@ -165,6 +173,10 @@ export async function recordPdtpDeviation(
     ))
     .limit(1)
   if (exclusion) throw new Error("La actividad está excluida para esta faena y no admite desvíos.")
+
+  if (options.actor) {
+    await assertPdtpActorMayRegister({ activityId: data.activityId, worksiteId: data.worksiteId, actor: options.actor }, client)
+  }
 
   // PREV-C07: el "No aplica" tampoco se declara a futuro. Sobre una semana
   // que no ocurrió no hay nada que constatar, y era la vía para vaciar el
@@ -536,12 +548,16 @@ export async function countPdtpNotApplicable(
  * `callerTx` y permiso: mismo contrato que `recordPdtpDeviation`. El conector de
  * casillas lo usa para retirar el desvío que él mismo propagó cuando la
  * casilla cambia de estado, dentro de la transacción de la casilla.
+ *
+ * `options.ownOnly`: sólo lo que declaró esa misma persona. Las acciones lo
+ * piden para todos menos para quien administra el programa.
  */
 export async function withdrawPdtpDeviation(
   input: unknown,
   userId: string,
   scope: WorksiteScope,
   callerTx?: Tx,
+  options: { ownOnly?: boolean } = {},
 ): Promise<void> {
   // La regla del motivo (≥10 caracteres, recortado) vive en el schema, no
   // duplicada acá: `pdtpDeviationWithdrawSchema` ya la declara y era código
@@ -556,6 +572,9 @@ export async function withdrawPdtpDeviation(
     // PREV-C07: un "No aplica" en revisión también se retira (quien lo declaró
     // se equivocó, o ya no corresponde). Uno rechazado o retirado, no.
     if (deviation.status !== "active" && deviation.status !== "pending_review") throw new Error("El desvío ya no está vigente: fue retirado o rechazado.")
+    if (options.ownOnly && deviation.createdByUserId !== userId) {
+      throw new Error("Este desvío lo declaró otra persona. Sólo puede retirarlo quien lo declaró o quien administra el programa.")
+    }
 
     const [activity] = await tx.select({ programId: pdtpActivities.programId, n: pdtpActivities.n })
       .from(pdtpActivities).where(eq(pdtpActivities.id, deviation.activityId)).limit(1)
@@ -631,6 +650,26 @@ export async function getPdtpDeviationKindAndActivity(
     .limit(1)
   if (!row) return null
   return { kind: row.kind as PdtpDeviationKind, activityId: row.activityId }
+}
+
+/**
+ * Los desvíos abiertos que declaró esta persona. Lo usa la planilla para ofrecer
+ * «Retirar» sólo donde el servidor lo aceptaría, sin mandar al navegador quién
+ * declaró cada uno.
+ */
+export async function listOwnPdtpDeviationIds(input: {
+  activityIds: readonly string[]
+  year: number
+  userId: string
+}): Promise<string[]> {
+  if (input.activityIds.length === 0) return []
+  const rows = await db.select({ id: pdtpExecutionDeviations.id }).from(pdtpExecutionDeviations).where(and(
+    inArray(pdtpExecutionDeviations.activityId, [...input.activityIds]),
+    eq(pdtpExecutionDeviations.year, input.year),
+    eq(pdtpExecutionDeviations.createdByUserId, input.userId),
+    inArray(pdtpExecutionDeviations.status, ["active", "pending_review"]),
+  ))
+  return rows.map((row) => row.id)
 }
 
 /** Desvíos activos de un set de actividades para una faena y año. */

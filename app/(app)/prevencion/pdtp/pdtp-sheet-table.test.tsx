@@ -956,6 +956,17 @@ describe("PdtpSheetTable — celda que proponen «Registrar» y «Declarar desv�
     })
   }
 
+  it("dice por qué se rechazó la semana, salvo que otro registro ya la haya cubierto", () => {
+    const rejected = { ...execution(7, 2, "rejected", 1), rejectionReason: "La foto no muestra la fecha" }
+    open(marchActivity([cell(7, 2)], [rejected]), /^Registrar$/)
+    expectCell("Jul", "2")
+    expect(screen.getByText(/Esta semana se rechazó\. Motivo: La foto no muestra la fecha/)).toBeInTheDocument()
+    cleanup()
+    open(marchActivity([cell(7, 2)], [rejected, execution(7, 2, "approved", 1)]), /^Registrar$/)
+    expectCell("Jul", "2")
+    expect(screen.queryByText(/Esta semana se rechazó/)).toBeNull()
+  })
+
   it("«Declarar desvío» no prefiere la rechazada", () => {
     open(marchActivity([cell(3, 1), cell(3, 2)], [execution(3, 2, "rejected", 1)]), /Declarar desvío/)
     expectCell("Mar", "1")

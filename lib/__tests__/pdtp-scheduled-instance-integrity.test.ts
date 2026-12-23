@@ -298,7 +298,7 @@ describe("enlace con la ejecución del libro (PREV-I08-d/e/f)", () => {
     expect((await executionForSource("camp-1")).scheduledInstanceId).toBe(INST_A)
     // #23: una rechazada no se aprueba directo; antes el test lo hacía y así
     // fijaba el defecto. El reenvío del mismo hecho la devuelve a 'submitted'.
-    await expect(approvePdtpExecution(execution.id, APPROVER, "all", { reason: "Revisé el registro de origen en su módulo." })).rejects.toThrow(/submitted/)
+    await expect(approvePdtpExecution(execution.id, APPROVER, "all", { reason: "Revisé el registro de origen en su módulo." })).rejects.toThrow(/Ya fue rechazada/)
     await fact({ sourceType: "campana", sourceId: "camp-1", day: "03-02" })
     expect((await executionForSource("camp-1")).status).toBe("submitted")
     await approvePdtpExecution(execution.id, APPROVER, "all", { reason: "Revisé el registro de origen en su módulo." })

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { NotificationBell } from "./notification-bell"
 
@@ -49,6 +49,19 @@ describe("NotificationBell", () => {
     const sheet = screen.getByRole("dialog", { name: "Notificaciones" })
     expect(within(sheet).getByText("Solicitud pendiente")).toBeInTheDocument()
     expect(within(sheet).getByRole("button", { name: "Marcar todas leídas" })).toBeInTheDocument()
+  })
+
+  it("en escritorio, abrir un aviso cierra el panel: quedaba encima de la página de destino", async () => {
+    const item = { ...notificaciones.data.items[0]!, entityHref: "/prevencion/pdtp/actividades" }
+    estadoActual = { ...notificaciones, data: { ...notificaciones.data, items: [item] } } as unknown as typeof notificaciones
+    render(<NotificationBell />)
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Notificaciones (1 sin leer)" })[0]!)
+    const link = await screen.findByRole("link", { name: /Solicitud pendiente/ })
+    link.addEventListener("click", (event) => event.preventDefault())
+    fireEvent.click(link)
+    expect(markRead).toHaveBeenCalledWith("notification-1")
+    await waitFor(() => expect(screen.queryByRole("link", { name: /Solicitud pendiente/ })).toBeNull())
   })
 
   it("cuando la consulta falla lo dice y ofrece reintentar, en vez de «Sin notificaciones»", () => {

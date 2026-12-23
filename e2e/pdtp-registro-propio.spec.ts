@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import postgres from "postgres"
-import { login } from "./helpers"
+import { cerrarSesion, login } from "./helpers"
 
 /**
  * PREV-I03 (resto), auditoría 2026-09-26: sin asignación nominal, cualquiera
@@ -12,6 +12,9 @@ import { login } from "./helpers"
  * - el jefe de terreno ve el botón en la actividad de su cargo y no en la de
  *   la prevencionista de faena;
  * - el administrador (Prevención/administración) lo ve en las dos.
+ *
+ * Desde el 2026-12-22 «Declarar desvío» sigue la misma regla, y retirar un
+ * desvío es de quien lo declaró, salvo quien administra el programa.
  */
 
 const PROGRAM_ID = "pdtp-prog-e2e"
@@ -34,6 +37,7 @@ function openDb() {
 
 async function cleanup(sql: postgres.Sql) {
   const ids = [OWN.id, FOREIGN.id]
+  await sql`delete from pdtp_execution_deviations where activity_id in ${sql(ids)}`
   await sql`delete from pdtp_activity_schedule where activity_id in ${sql(ids)}`
   await sql`delete from pdtp_sheet_activities where activity_id in ${sql(ids)}`
   await sql`delete from pdtp_activities where id in ${sql(ids)}`
@@ -102,5 +106,40 @@ test.describe.serial("PDTP — cada quien registra lo suyo (PREV-I03)", () => {
     await page.waitForLoadState("networkidle").catch(() => undefined)
     await expect(await registerButton(page, OWN.name)).toHaveCount(1)
     await expect(await registerButton(page, FOREIGN.name)).toHaveCount(1)
+  })
+
+  test("cada uno declara desvíos en lo suyo y retira sólo los propios; la administración, todos", async ({ page }) => {
+    const sql = openDb()
+    try {
+      const now = new Date().toISOString()
+      const users = await sql<Array<{ id: string; email: string }>>`select id, email from users where email in ${sql([JT, "admin@e2e.chome.cl"])}`
+      const idOf = (email: string) => users.find((user) => user.email === email)!.id
+      for (const [activityId, userId] of [[OWN.id, idOf(JT)], [FOREIGN.id, idOf("admin@e2e.chome.cl")]] as const) {
+        await sql`
+          insert into pdtp_execution_deviations (id, activity_id, worksite_id, year, month, week, kind, reason, status, created_by_user_id, created_at)
+          values (${`dev-${activityId}`}, ${activityId}, ${WORKSITE_ID}, 2026, ${MONTH}, ${WEEK}, 'not_performed', 'Cuadrilla detenida por lluvia esa semana.', 'active', ${userId}, ${now})
+        `
+      }
+    } finally { await sql.end() }
+    const row = (name: string) => page.getByRole("row").filter({ hasText: name })
+    const open = async (email?: string) => {
+      await login(page, email)
+      await page.goto(WEEKLY_URL)
+      await page.waitForLoadState("networkidle").catch(() => undefined)
+    }
+
+    await open(JT)
+    await expect(row(OWN.name).getByRole("button", { name: /^Declarar desvío/ })).toHaveCount(1)
+    await expect(row(OWN.name).getByRole("button", { name: "Retirar" })).toHaveCount(1)
+    await expect(row(FOREIGN.name).getByText("Cuadrilla detenida por lluvia esa semana.")).toBeVisible()
+    await expect(row(FOREIGN.name).getByRole("button", { name: /^Declarar desvío/ })).toHaveCount(0)
+    await expect(row(FOREIGN.name).getByRole("button", { name: "Retirar" })).toHaveCount(0)
+
+    await cerrarSesion(page)
+    await open()
+    for (const name of [OWN.name, FOREIGN.name]) {
+      await expect(row(name).getByRole("button", { name: /^Declarar desvío/ })).toHaveCount(1)
+      await expect(row(name).getByRole("button", { name: "Retirar" })).toHaveCount(1)
+    }
   })
 })

@@ -122,16 +122,8 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
         className="mb-4"
       />
 
-      {pending.length === 0 ? (
-        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-5">
-          <p className="font-medium text-[var(--color-text)]">Sin pendientes</p>
-          <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-            No hay ejecuciones pendientes de aprobación.
-          </p>
-        </div>
-      ) : (
-        <PendingExecutionsList executions={pending} currentUserId={session.user.id} />
-      )}
+      {/* Va también sin pendientes: al aprobar las últimas, lo que no se pudo tiene que seguir a la vista. */}
+      <PendingExecutionsList executions={pending} currentUserId={session.user.id} />
 
       <NotApplicableReviewSection items={pendingNotApplicable} currentUserId={session.user.id} />
 

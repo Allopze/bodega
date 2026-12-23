@@ -313,6 +313,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/pdtp-delete-restrict.test.ts",
   // Auditoría 2026-09-26: evidencia obligatoria, envíos ajenos y asignación nominal.
   "lib/__tests__/pdtp-execution-integrity.test.ts",
+  // Aprobar varias semanas de una faena y avisar el rechazo a quien registró.
+  "lib/__tests__/pdtp-approval-batch-and-rejection.test.ts",
   // Auditoría de production readiness 2026-09-28: prueba de realidad de 10
   // actividades más PRV-01/02/03 (evidencia verificada, segregación, futuro).
   "lib/__tests__/pdtp-production-readiness.test.ts",

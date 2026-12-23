@@ -3,6 +3,7 @@ export {
   markPdtpExecutionFormAction,
   markPdtpActivityDeclarativeAction,
   approvePdtpExecutionAction,
+  approvePdtpExecutionsAction,
   rejectPdtpExecutionAction,
 } from "./actions/executions"
 

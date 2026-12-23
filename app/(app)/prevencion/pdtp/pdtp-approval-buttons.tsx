@@ -33,8 +33,17 @@ type PendingApproval = {
   needsApprovalReason?: boolean
   /** Quien registró la ejecución: no puede aprobarla (segregación). */
   executedByUserId?: string | null
+  /** `integration`: llegó de otro módulo, aunque lleve el autor del hecho de origen. */
+  origin?: string
   /** Manual y sin respaldo: el servidor no la aprueba, así que sólo se ofrece rechazarla. */
   lacksEvidence?: boolean
+}
+
+/** A quién le llega el rechazo, igual que lo decide `notifyPdtpExecutionRejected`. Lo propio no llega aquí: no ofrece rechazar. */
+function rejectionNotice(exec: PendingApproval): string {
+  if (exec.origin === "integration") return "Llegó desde otro módulo: no se avisa a nadie y el motivo queda en su historial."
+  if (!exec.executedByUserId) return "No consta quién la registró: no se avisa a nadie y el motivo queda en su historial."
+  return "Quien la registró recibe un aviso con el motivo y puede corregirla y enviarla de nuevo."
 }
 
 export function PdtpApprovalButtons({
@@ -95,7 +104,7 @@ export function PdtpApprovalButtons({
         setError(result.message ?? "Error al rechazar la ejecución.")
         toast.error(result.message ?? "Error al rechazar la ejecución.")
       } else {
-        toast.success("Ejecución rechazada y devuelta a quien la registró.")
+        toast.success(rejecting?.origin === "integration" || !rejecting?.executedByUserId ? "Ejecución rechazada." : "Ejecución rechazada y devuelta a quien la registró.")
         setRejectingId(null)
         setReason("")
       }
@@ -159,7 +168,7 @@ export function PdtpApprovalButtons({
           <DialogHeader>
             <DialogTitle>Rechazar ejecución</DialogTitle>
             <DialogDescription>
-              {rejecting ? `${periodLabel(rejecting)}${suffix}. ` : ""}Quien la registró recibe el motivo y puede corregirla y enviarla de nuevo.
+              {rejecting ? `${periodLabel(rejecting)}${suffix}. ${rejectionNotice(rejecting)}` : ""}
             </DialogDescription>
           </DialogHeader>
           <Field label="Motivo del rechazo" htmlFor={`reject-${activityId}`} required helper={`Al menos ${PDTP_REASON_MIN_LENGTH} caracteres. Di qué falta o qué hay que cambiar.`}>
@@ -182,7 +191,7 @@ export function PdtpApprovalButtons({
               onClick={handleReject}
               disabled={submittingReject || reason.trim().length < PDTP_REASON_MIN_LENGTH}
             >
-              {submittingReject ? "Rechazando…" : "Rechazar y devolver"}
+              {submittingReject ? "Rechazando…" : rejecting?.origin === "integration" ? "Rechazar" : "Rechazar y devolver"}
             </Button>
           </DialogFooter>
         </DialogContent>

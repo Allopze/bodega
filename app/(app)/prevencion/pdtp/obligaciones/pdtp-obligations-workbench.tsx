@@ -179,6 +179,9 @@ export function PdtpObligationsWorkbench({
                   <p className="mt-1 text-xs text-[var(--color-text-muted)]">
                     <ObligationOrigin obligation={row.obligation} />
                   </p>
+                  {row.rejectionReason && (row.effectiveStatus === "pending" || row.effectiveStatus === "overdue") && (
+                    <p className="mt-1 text-sm text-[var(--color-warning-ink)]">Se rechazó el reporte. Motivo: {row.rejectionReason}</p>
+                  )}
                 </div>
                 <div>
                   <p className="text-eyebrow">Plazo</p>

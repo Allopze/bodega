@@ -82,6 +82,14 @@ describe("PdtpObligationsWorkbench — filtros en la URL", () => {
     expect(screen.getByRole("navigation", { name: "Paginación" })).toBeDefined()
   })
 
+  it("un caso cuyo reporte se rechazó dice el motivo mientras siga abierto", () => {
+    const rejected = (id: string, status: "pending" | "reported") => ({ ...(row(id, `Caso ${id}`, status) as object), rejectionReason: "Falta la firma del jefe de terreno" }) as never
+    render(<PdtpObligationsWorkbench {...BASE} obligations={[rejected("o-1", "pending"), rejected("o-2", "reported")]} />)
+    const reasons = screen.getAllByText("Se rechazó el reporte. Motivo: Falta la firma del jefe de terreno")
+    expect(reasons).toHaveLength(1)
+    expect(reasons[0]!.closest("article")).toHaveTextContent("Caso o-1")
+  })
+
   it("sin resultados con filtros ofrece limpiarlos", () => {
     render(<PdtpObligationsWorkbench {...BASE} obligations={[]} total={0} filters={{ status: "overdue", worksiteId: "all", search: "xyz" }} />)
     fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))

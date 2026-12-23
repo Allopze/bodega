@@ -56,6 +56,8 @@ type PdtpExecutionFormProps = {
   manualEvidencePolicy?: string | null
   /** PRV-08: semanas ya aprobadas por debajo de lo planificado. */
   partialApprovedCells?: Array<{ month: number; week: number; executed: number; planned: number }>
+  /** Semanas rechazadas que hay que corregir, con el motivo de quien revisó. */
+  rejectedCells?: Array<{ month: number; week: number; reason: string }>
   /**
    * FR-06: quien gestiona el programa (`prevention:pdtp:program:manage`) puede
    * marcar la actividad como declarativa desde aquí. La acción del servidor
@@ -67,7 +69,7 @@ type PdtpExecutionFormProps = {
 /** Mismo tope que `POST /api/prevencion/pdtp/evidence`. */
 const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024
 
-export function PdtpExecutionForm({ activityId, activityN, activityName, worksiteId, year, defaultMonth, defaultWeek, effectiveFrom, retiredFrom, evidenceRequirement, mechanism, manualEvidencePolicy, partialApprovedCells = [], canMarkDeclarative = false }: PdtpExecutionFormProps) {
+export function PdtpExecutionForm({ activityId, activityN, activityName, worksiteId, year, defaultMonth, defaultWeek, effectiveFrom, retiredFrom, evidenceRequirement, mechanism, manualEvidencePolicy, partialApprovedCells = [], rejectedCells = [], canMarkDeclarative = false }: PdtpExecutionFormProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const [open, setOpen] = React.useState(false)
   const programYear = year ?? codeYear()
@@ -140,6 +142,7 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
   const [declarativeOpen, setDeclarativeOpen] = React.useState(false)
   const [declarativeReason, setDeclarativeReason] = React.useState("")
   const partialCell = partialApprovedCells.find((cell) => String(cell.month) === selectedMonth && String(cell.week) === selectedWeek)
+  const rejectedCell = rejectedCells.find((cell) => String(cell.month) === selectedMonth && String(cell.week) === selectedWeek)
   // PREV-B02 (ver `markPdtpExecution`): declarar una cantidad exige un
   // archivo, salvo la excepción declarada en la actividad —y una `constancia`
   // con requisito nunca la admite—. La observación sólo reemplaza al archivo
@@ -195,6 +198,11 @@ export function PdtpExecutionForm({ activityId, activityN, activityName, worksit
           <input type="hidden" name="activityId" value={activityId} />
           <input type="hidden" name="worksiteId" value={worksiteId} />
           <input type="hidden" name="year" value={programYear} />
+          {rejectedCell && (
+            <p role="status" className="rounded-[var(--radius)] bg-[var(--color-warning-tint)] px-3 py-2 text-xs text-[var(--color-warning-ink)]">
+              Esta semana se rechazó. Motivo: {rejectedCell.reason}
+            </p>
+          )}
           {partialCell && (
             <p role="status" className="rounded-[var(--radius)] bg-[var(--color-surface-2)] px-3 py-2 text-xs text-[var(--color-text-muted)]">
               Esta semana ya tiene {partialCell.executed} de {partialCell.planned} aprobadas. Lo que registres se suma como complemento y queda en revisión; lo aprobado no cambia.

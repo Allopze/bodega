@@ -64,8 +64,10 @@ export function PdtpExecutionRecords({ executions, programId, period, defaultOpe
 }) {
   const isOpen = (exec: Execution) => period !== undefined
     && (exec.status === "rejected" || (exec.month === period.month && exec.week === period.week))
-  const visible = executions.filter(isOpen)
-  const folded = executions.filter((exec) => !isOpen(exec))
+  // Lo rechazado va primero: es lo único de la lista que pide hacer algo.
+  const ordered = [...executions].sort((a, b) => Number(b.status === "rejected") - Number(a.status === "rejected"))
+  const visible = ordered.filter(isOpen)
+  const folded = ordered.filter((exec) => !isOpen(exec))
   // Lo plegado no se dibuja hasta abrirlo: la lista va dos veces (fila y tarjeta) y una actividad semanal junta cuarenta.
   const [open, setOpen] = React.useState(defaultOpen)
   if (executions.length === 0) return null

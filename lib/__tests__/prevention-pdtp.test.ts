@@ -2949,7 +2949,7 @@ describe("prevention PDTP service", () => {
     }, "user-1", ["ws-1"])
     await rejectPdtpExecution(exec.id, "user-approver", "El acta no trae las firmas", ["ws-1"])
 
-    await expect(approvePdtpExecution(exec.id, "user-approver", ["ws-1"])).rejects.toThrow(/submitted/)
+    await expect(approvePdtpExecution(exec.id, "user-approver", ["ws-1"])).rejects.toThrow(/Ya fue rechazada/)
     const [stored] = await inMemoryDb.select().from(schema.pdtpExecutions).where(eq(schema.pdtpExecutions.id, exec.id))
     expect(stored!.status).toBe("rejected")
     expect(stored!.rejectionReason).toBe("El acta no trae las firmas")

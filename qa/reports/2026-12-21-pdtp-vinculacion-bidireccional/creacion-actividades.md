@@ -368,11 +368,61 @@ Lo que no se comprobó:
 - A 1024 px, el título de la ejecución se corta si el nombre de la actividad es muy largo.
 - Las suites completas quedan para el CI.
 
-### Queda para decidir
+## Avisar un rechazo, quién declara un desvío y aprobar varias a la vez
 
-1. **Avisar un rechazo.** A quien registró no le llega nada cuando le rechazan una ejecución: tiene que entrar a mirar. Propuesta: aviso en la campana, sin correo, con un enlace para corregir y reenviar.
-2. **Quién declara «No realizada».** Hoy, quien puede registrar en una faena puede declarar un desvío en actividades que no le corresponden y retirar los de otra persona. Propuesta: la misma regla que «Registrar», y retirar sólo los propios, salvo la jefa.
-3. **Aprobar varias a la vez.** Hoy se aprueba semana por semana. Propuesta: seleccionar varias de la misma faena, sólo las que tienen evidencia.
+Las tres propuestas que dejó la revisión completa, aprobadas por el usuario el 22-12-2026. Sin migraciones ni cambios en la huella firmada.
+
+| Tema | Antes | Ahora |
+|---|---|---|
+| Rechazo | A quien registró no le llegaba nada: se enteraba si volvía a mirar | Aviso en la campana, sin correo, con el motivo, quién lo rechazó y un enlace a su semana |
+| Corregir lo rechazado | El formulario no decía por qué se había rechazado | «Registrar» abre en la semana rechazada y muestra el motivo |
+| Caso a demanda rechazado | Volvía a «Pendiente» sin explicación | La fila dice «Se rechazó el reporte» y el motivo |
+| Declarar un desvío | Quien podía registrar en una faena lo declaraba en cualquier actividad | La misma regla que «Registrar»: las de su cargo o las que tiene asignadas. Prevención, todas las de sus faenas |
+| Retirar un desvío | Cualquiera de la faena retiraba el de otra persona | Sólo quien lo declaró, o quien administra el programa (jefa de prevención y administrador) |
+| Aprobar | Semana por semana | Se marcan varias de una misma faena y se aprueban con un clic |
+
+Cómo funciona la aprobación de varias:
+
+- Llevan casilla sólo las semanas que muestran su evidencia. Quedan fuera las propias, las de cantidad 0, las que no tienen respaldo y las que exigen escribir un motivo: ésas se deciden una por una.
+- Cada semana pasa por las mismas reglas y deja el mismo registro que al aprobarla sola. Si una no se puede (alguien la resolvió antes, o el mes se cerró), las demás quedan aprobadas y la pantalla dice cuál faltó y por qué, aunque la lista quede vacía.
+- Al marcar una, las de otras faenas se bloquean y la barra explica cómo elegirlas. Si ninguna faena tiene dos semanas que juntar, las casillas no aparecen.
+- Se aprueban hasta 100 a la vez; sobre eso, la barra dice cuántas desmarcar.
+- La fila dice la cantidad cuando no es 1. Antes, quien aprobaba no veía que era 0 y que no sumaba cumplimiento.
+
+El enlace del aviso depende de la persona: quien usa la planilla llega a su semana en Actividades; quien sólo deja constancias, a Constancias; un caso a demanda, a su bandeja. No se avisa lo que llegó desde otro módulo: aunque la fila lleve el autor del hecho de origen, esa persona no lo registró en el PDTP ni puede corregirlo ahí. El diálogo de rechazo dice en cada caso si alguien recibirá el aviso.
+
+La prevencionista de faena declara desvíos en todas las actividades de sus faenas, como ya podía registrar, pero retira sólo los suyos.
+
+De paso, la campana en escritorio se cierra al abrir un aviso, en toda la plataforma: antes quedaba encima de la página de destino, como no ocurría en el teléfono.
+
+**Sin cambio:** rechazar un «No aplica» sigue sin avisar a quien lo pidió. Lo aprobado cubre las ejecuciones.
+
+### Comprobación
+
+| Revisión | Resultado |
+|---|---|
+| `npm run typecheck`, compilación de producción y lint de los archivos cambiados | En verde |
+| Unitarias: carpeta PDTP y sus dos archivos de acciones | 76 archivos, 770 pruebas en verde |
+| Unitarias: Constancias, campana y avisos | En verde, corridas antes de los dos últimos ajustes de texto, que no las tocan |
+| PGlite: las suites que aprueban, rechazan, declaran desvíos o leen la planilla | En verde. Dos pruebas antiguas buscaban el mensaje con «submitted» y se alinearon con el nuevo |
+| E2E: lote, evidencia y aprobación, registro propio, ciclo de vida, desvíos, «No aplica», creación y a demanda | 32 de 32 en verde sobre la compilación final |
+| Accesibilidad (axe) de las rutas del PDTP y de Constancias | 14 de 14 en verde, antes de esos dos ajustes de texto |
+| Recorrido a 390 y 1366 px: elegir, aprobar, fallo parcial, rechazar, campana y volver a la semana | Sin errores de consola ni de red |
+
+Una revisión independiente de sólo lectura encontró ocho defectos en la primera versión, todos corregidos:
+
+1. Avisaba también lo que llegó desde otro módulo.
+2. Si fallaba una parte del lote, lo anunciaba como éxito, y los motivos se perdían cuando la lista quedaba vacía.
+3. La selección conservaba semanas que ya habían salido de la lista.
+4. El diálogo de rechazo prometía un aviso que a veces no se enviaba.
+5. «Esta semana se rechazó» seguía apareciendo en una semana ya cubierta por otro registro.
+6. La pantalla no decía el máximo de 100.
+7. Dos registros a demanda de la misma semana se llamaban igual.
+8. Faltaban pruebas de esos casos.
+
+El recorrido final sumó dos arreglos: el motivo de una semana ya rechazada mostraba el nombre interno del estado, y lo que llegó de otro módulo ofrecía «Rechazar y devolver» sin tener a quién devolverlo.
+
+**Sin correr:** las suites completas del repositorio. Las cubre el CI.
 
 ## Verificación del formulario
 

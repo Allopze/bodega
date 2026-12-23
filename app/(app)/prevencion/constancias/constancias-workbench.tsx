@@ -27,7 +27,7 @@ export function ConstanciasWorkbench({
   initialActivityId?: string
   canExecute: boolean
   /**
-   * PREV-I03: `faena|actividad` que esta persona puede registrar. Sin la lista
+   * PREV-I03: `faena|actividad` que esta persona puede marcar o declarar no hecha. Sin la lista
    * (Prevención) se ofrece en todas. El servidor rechaza igual.
    */
   registrableKeys?: readonly string[]
@@ -158,9 +158,10 @@ export function ConstanciasWorkbench({
                       </p>
                     ))}
                   </div>
-                  {canExecute && (
+                  {/* Marcarla o declarar que no se hizo es de quien responde por ella. */}
+                  {canExecute && canRegister(row) && (
                     <div className="flex flex-wrap justify-end gap-2">
-                      {canRegister(row) && <PdtpExecutionForm
+                      <PdtpExecutionForm
                         activityId={row.activityId}
                         activityN={row.n}
                         activityName={row.activityName}
@@ -176,7 +177,7 @@ export function ConstanciasWorkbench({
                         // en lib/services/pdtp/constancias.ts) — no viene en
                         // `PdtpConstanciaDebt` porque acá siempre es ese valor.
                         mechanism="constancia"
-                      />}
+                      />
                       <PdtpDeviationForm
                         activityId={row.activityId}
                         activityN={row.n}

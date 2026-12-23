@@ -8,7 +8,7 @@ import { ConstanciasWorkbench } from "./constancias-workbench"
 vi.mock("../pdtp/pdtp-execution-form", () => ({
   PdtpExecutionForm: (props: { activityN: number; defaultMonth: number; defaultWeek?: number }) => <button>Registrar {props.activityN} mes {props.defaultMonth} semana {props.defaultWeek}</button>,
 }))
-vi.mock("../pdtp/pdtp-deviation-form", () => ({ PdtpDeviationForm: () => null }))
+vi.mock("../pdtp/pdtp-deviation-form", () => ({ PdtpDeviationForm: (props: { activityN: number }) => <button>Declarar desvío {props.activityN}</button> }))
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }), useSearchParams: () => new URLSearchParams() }))
 
@@ -56,6 +56,12 @@ describe("ConstanciasWorkbench", () => {
   it("pone primero las que la persona puede registrar", () => {
     mount([debt(1, "ws-1"), debt(2, "ws-1")], { registrableKeys: ["ws-1|act-2"] })
     expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Actividad número 2", "Actividad número 1"])
+  })
+
+  it("ni registrar ni declarar un desvío se ofrece en una actividad ajena", () => {
+    mount([debt(1, "ws-1"), debt(2, "ws-1")], { registrableKeys: ["ws-1|act-2"] })
+    expect(screen.getAllByRole("button", { name: /^Registrar/ })).toHaveLength(1)
+    expect(screen.getAllByRole("button", { name: /^Declarar desvío/ }).map((button) => button.textContent)).toEqual(["Declarar desvío 2"])
   })
 
   it("resalta la actividad del enlace y se desplaza hasta ella", () => {

@@ -584,6 +584,8 @@ export async function listPdtpObligationsPage(input: {
       worksiteName: worksites.name,
       // PRV-05: una cancelación pedida y todavía sin revisar.
       pendingCancellation: sql<boolean>`EXISTS (SELECT 1 FROM ${pdtpReviewRequests} WHERE ${pdtpReviewRequests.kind} = 'obligation_cancellation' AND ${pdtpReviewRequests.targetId} = ${pdtpObligations.id} AND ${pdtpReviewRequests.status} = 'pending_review')`,
+      // Un reporte rechazado devuelve el caso a «Pendiente»: sin el motivo no se sabía qué corregir.
+      rejectionReason: sql<string | null>`(SELECT ${pdtpExecutions.rejectionReason} FROM ${pdtpExecutions} WHERE ${pdtpExecutions.obligationId} = ${pdtpObligations.id} AND ${pdtpExecutions.status} = 'rejected' ORDER BY ${pdtpExecutions.rejectedAt} DESC LIMIT 1)`,
     }).from(pdtpObligations)
       .innerJoin(pdtpActivities, eq(pdtpObligations.activityId, pdtpActivities.id))
       .innerJoin(worksites, eq(pdtpObligations.worksiteId, worksites.id))

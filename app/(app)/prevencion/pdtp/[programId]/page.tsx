@@ -20,6 +20,7 @@ import {
   listPdtpProgramSheets,
   getPdtpYearCloseReadiness,
   countPdtpNotApplicable,
+  listOwnPdtpDeviationIds,
 } from "@/lib/services/prevention-pdtp"
 import { currentPdtpPeriod } from "@/lib/services/pdtp/period"
 import { getPdtpMinimumContentReview } from "@/lib/services/pdtp/lifecycle"
@@ -227,7 +228,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
         ? { kind: "self", name: expert.fullName }
         : { kind: "other", name: expert.fullName }
 
-  const pendingApprovals: Array<{ id: string; activityId: string; month: number; week: number }> =
+  const pendingApprovals: Awaited<ReturnType<typeof getPendingPdtpApprovalsForView>> =
     canApprove && selectedWorksiteId && view && view.activities.length > 0
       ? await getPendingPdtpApprovalsForView({
           worksiteId: selectedWorksiteId,
@@ -246,6 +247,10 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
   const registrationActor = pdtpRegistrationActorFromSession(session)
   const registrableActivityIds = canExecute && selectedWorksiteId && view && !registrationActor.canRegisterAnyActivity
     ? [...await listPdtpRegistrableActivityIds({ activityIds: view.activities.map((a) => a.id), worksiteId: selectedWorksiteId, actor: registrationActor })]
+    : undefined
+  // Cada uno retira sólo los desvíos que declaró; quien administra el programa, todos.
+  const ownDeviationIds = view && !can(session, "prevention:pdtp:override:manage")
+    ? await listOwnPdtpDeviationIds({ activityIds: view.activities.map((a) => a.id), year: view.program.year, userId: session.user.id })
     : undefined
   // F131: «No aplica» y cancelar una fecha programada. En un borrador no hay
   // fechas y un año cerrado formalmente no admite cambios.
@@ -608,11 +613,13 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
               worksiteId={selectedWorksiteId}
               canExecute={canExecute}
               registrableActivityIds={registrableActivityIds}
+              ownDeviationIds={ownDeviationIds}
               occurrencePermissions={occurrencePermissions}
               occurrenceOutcomes={occurrenceOutcomes}
               canManageProgram={canManageProgram}
               canApprove={canApprove}
               pendingApprovals={pendingApprovals}
+              currentUserId={session.user.id}
               viewMode={viewMode}
               currentPeriod={currentPeriod}
               sheetCode={sheetCode}

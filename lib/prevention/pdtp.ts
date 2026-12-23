@@ -255,6 +255,9 @@ export function pdtpResponsibleKindLabel(kind: string): string {
  */
 export const PDTP_REASON_MIN_LENGTH = 10
 
+/** Hasta cuántas semanas se aprueban de una vez en Aprobaciones. */
+export const PDTP_BATCH_APPROVAL_LIMIT = 100
+
 /**
  * Estados de un desvío (`pdtp_execution_deviations.status`). PREV-C07: un
  * "No aplica" nuevo nace `pending_review` y sólo saca la celda del
