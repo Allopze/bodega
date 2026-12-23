@@ -1,5 +1,5 @@
 {
-  "id": "68a2bc36-a1ff-446d-b424-aed069a5162b",
+  "id": "b2813c37-5c78-4888-8eaa-23dd6e973ed3",
   "prevId": "34dc26d2-17f0-4309-90d3-9fee67a032ea",
   "version": "7",
   "dialect": "postgresql",
@@ -26531,13 +26531,6 @@
           "notNull": true,
           "default": true
         },
-        "application_scope": {
-          "name": "application_scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'catalog'"
-        },
         "created_by_user_id": {
           "name": "created_by_user_id",
           "type": "text",
@@ -26669,10 +26662,6 @@
         "pdtp_accreditation_bindings_event_type_check": {
           "name": "pdtp_accreditation_bindings_event_type_check",
           "value": "\"pdtp_accreditation_bindings\".\"event_type\" IN ('execute', 'review', 'publish', 'acknowledge', 'close', 'complete_drill')"
-        },
-        "pdtp_accreditation_bindings_scope_check": {
-          "name": "pdtp_accreditation_bindings_scope_check",
-          "value": "\"pdtp_accreditation_bindings\".\"application_scope\" IN ('catalog', 'linked')"
         }
       },
       "isRLSEnabled": false
@@ -26892,13 +26881,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
-        },
-        "coverage_counting": {
-          "name": "coverage_counting",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'quantity'"
         },
         "source_sheet_row": {
           "name": "source_sheet_row",
@@ -27144,14 +27126,6 @@
         "pdtp_activities_min_annual_executions_check": {
           "name": "pdtp_activities_min_annual_executions_check",
           "value": "\"pdtp_activities\".\"min_annual_executions\" IS NULL OR (\n    \"pdtp_activities\".\"min_annual_executions\" >= 1\n    AND \"pdtp_activities\".\"schedule_mode\" IN ('on_demand', 'triggered')\n    AND \"pdtp_activities\".\"indicator_mode\" IN ('closed_on_time', 'coverage')\n  )"
-        },
-        "pdtp_activities_coverage_counting_check": {
-          "name": "pdtp_activities_coverage_counting_check",
-          "value": "\"pdtp_activities\".\"coverage_counting\" IN ('quantity', 'distinct_subjects')"
-        },
-        "pdtp_activities_distinct_subjects_requires_coverage": {
-          "name": "pdtp_activities_distinct_subjects_requires_coverage",
-          "value": "\"pdtp_activities\".\"coverage_counting\" = 'quantity' OR \"pdtp_activities\".\"indicator_mode\" = 'coverage'"
         }
       },
       "isRLSEnabled": false
@@ -27490,18 +27464,6 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "accreditation_mode": {
-          "name": "accreditation_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "completion_event_key": {
-          "name": "completion_event_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -27586,14 +27548,6 @@
         "pdtp_activity_execution_configs_evidence_kinds_check": {
           "name": "pdtp_activity_execution_configs_evidence_kinds_check",
           "value": "jsonb_typeof(\"pdtp_activity_execution_configs\".\"accepted_evidence_kinds\") = 'array'"
-        },
-        "pdtp_activity_execution_configs_mode_check": {
-          "name": "pdtp_activity_execution_configs_mode_check",
-          "value": "\"pdtp_activity_execution_configs\".\"accreditation_mode\" IS NULL OR \"pdtp_activity_execution_configs\".\"accreditation_mode\" IN ('instrument', 'native_event', 'manual')"
-        },
-        "pdtp_activity_execution_configs_completion_event_check": {
-          "name": "pdtp_activity_execution_configs_completion_event_check",
-          "value": "\"pdtp_activity_execution_configs\".\"completion_event_key\" IS NULL OR (\n    \"pdtp_activity_execution_configs\".\"accreditation_mode\" = 'native_event' AND \"pdtp_activity_execution_configs\".\"completion_event_key\" ~ '^[a-z_]+:[a-z_]+$'\n  )"
         }
       },
       "isRLSEnabled": false
@@ -27703,293 +27657,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.pdtp_activity_instrument_links": {
-      "name": "pdtp_activity_instrument_links",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "program_id": {
-          "name": "program_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "activity_id": {
-          "name": "activity_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "binding_id": {
-          "name": "binding_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "worksite_id": {
-          "name": "worksite_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "requirement_key": {
-          "name": "requirement_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "valid_from": {
-          "name": "valid_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "valid_until": {
-          "name": "valid_until",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'manual'"
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ended_by_user_id": {
-          "name": "ended_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "end_reason": {
-          "name": "end_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "pdtp_instr_links_open_all_unique": {
-          "name": "pdtp_instr_links_open_all_unique",
-          "columns": [
-            {
-              "expression": "activity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "binding_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"pdtp_activity_instrument_links\".\"worksite_id\" IS NULL AND \"pdtp_activity_instrument_links\".\"valid_until\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "pdtp_instr_links_open_worksite_unique": {
-          "name": "pdtp_instr_links_open_worksite_unique",
-          "columns": [
-            {
-              "expression": "activity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "binding_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "worksite_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"pdtp_activity_instrument_links\".\"worksite_id\" IS NOT NULL AND \"pdtp_activity_instrument_links\".\"valid_until\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "pdtp_instr_links_binding_idx": {
-          "name": "pdtp_instr_links_binding_idx",
-          "columns": [
-            {
-              "expression": "binding_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "pdtp_instr_links_program_activity_idx": {
-          "name": "pdtp_instr_links_program_activity_idx",
-          "columns": [
-            {
-              "expression": "program_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "activity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "pdtp_activity_instrument_links_created_by_user_id_users_id_fk": {
-          "name": "pdtp_activity_instrument_links_created_by_user_id_users_id_fk",
-          "tableFrom": "pdtp_activity_instrument_links",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "pdtp_activity_instrument_links_ended_by_user_id_users_id_fk": {
-          "name": "pdtp_activity_instrument_links_ended_by_user_id_users_id_fk",
-          "tableFrom": "pdtp_activity_instrument_links",
-          "tableTo": "users",
-          "columnsFrom": [
-            "ended_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "pdtp_instr_link_program_fk": {
-          "name": "pdtp_instr_link_program_fk",
-          "tableFrom": "pdtp_activity_instrument_links",
-          "tableTo": "pdtp_programs",
-          "columnsFrom": [
-            "program_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "pdtp_instr_link_activity_fk": {
-          "name": "pdtp_instr_link_activity_fk",
-          "tableFrom": "pdtp_activity_instrument_links",
-          "tableTo": "pdtp_activities",
-          "columnsFrom": [
-            "activity_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "pdtp_instr_link_binding_fk": {
-          "name": "pdtp_instr_link_binding_fk",
-          "tableFrom": "pdtp_activity_instrument_links",
-          "tableTo": "pdtp_accreditation_bindings",
-          "columnsFrom": [
-            "binding_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "pdtp_instr_link_worksite_fk": {
-          "name": "pdtp_instr_link_worksite_fk",
-          "tableFrom": "pdtp_activity_instrument_links",
-          "tableTo": "worksites",
-          "columnsFrom": [
-            "worksite_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "pdtp_instr_links_validity_check": {
-          "name": "pdtp_instr_links_validity_check",
-          "value": "\"pdtp_activity_instrument_links\".\"valid_until\" IS NULL OR \"pdtp_activity_instrument_links\".\"valid_until\" >= \"pdtp_activity_instrument_links\".\"valid_from\""
-        },
-        "pdtp_instr_links_end_check": {
-          "name": "pdtp_instr_links_end_check",
-          "value": "(\"pdtp_activity_instrument_links\".\"valid_until\" IS NULL) = (\"pdtp_activity_instrument_links\".\"ended_at\" IS NULL)"
-        },
-        "pdtp_instr_links_origin_check": {
-          "name": "pdtp_instr_links_origin_check",
-          "value": "\"pdtp_activity_instrument_links\".\"origin\" IN ('manual', 'batch', 'copy', 'revision', 'legacy_migration')"
-        },
-        "pdtp_instr_links_requirement_check": {
-          "name": "pdtp_instr_links_requirement_check",
-          "value": "\"pdtp_activity_instrument_links\".\"requirement_key\" IS NULL OR length(trim(\"pdtp_activity_instrument_links\".\"requirement_key\")) BETWEEN 1 AND 60"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.pdtp_activity_padron_changes": {
@@ -30985,12 +30652,6 @@
           "notNull": true,
           "default": 1
         },
-        "subject_key": {
-          "name": "subject_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -31005,40 +30666,6 @@
         }
       },
       "indexes": {
-        "pdtp_executions_subject_idx": {
-          "name": "pdtp_executions_subject_idx",
-          "columns": [
-            {
-              "expression": "activity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "worksite_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "subject_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"pdtp_executions\".\"subject_key\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "pdtp_executions_activity_scope_period_unique": {
           "name": "pdtp_executions_activity_scope_period_unique",
           "columns": [
@@ -31618,19 +31245,6 @@
           "notNull": false,
           "default": "'null'::jsonb"
         },
-        "instrument_binding_ids": {
-          "name": "instrument_binding_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "subject_key": {
-          "name": "subject_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "result_json": {
           "name": "result_json",
           "type": "jsonb",
@@ -31821,10 +31435,6 @@
         "pdtp_fulfillment_events_planned_year_check": {
           "name": "pdtp_fulfillment_events_planned_year_check",
           "value": "\"pdtp_fulfillment_events\".\"planned_year\" IS NULL OR \"pdtp_fulfillment_events\".\"planned_year\" BETWEEN 2024 AND 2100"
-        },
-        "pdtp_fulfillment_events_instrument_bindings_check": {
-          "name": "pdtp_fulfillment_events_instrument_bindings_check",
-          "value": "jsonb_typeof(\"pdtp_fulfillment_events\".\"instrument_binding_ids\") = 'array'"
         }
       },
       "isRLSEnabled": false
@@ -50795,19 +50405,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'catalog'"
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -50873,21 +50470,7 @@
           "with": {}
         }
       },
-      "foreignKeys": {
-        "training_catalog_creator_fk": {
-          "name": "training_catalog_creator_fk",
-          "tableFrom": "prevention_training_catalog_items",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -50911,10 +50494,6 @@
         "prevention_training_catalog_sort_order_check": {
           "name": "prevention_training_catalog_sort_order_check",
           "value": "\"prevention_training_catalog_items\".\"sort_order\" > 0"
-        },
-        "prevention_training_catalog_origin_check": {
-          "name": "prevention_training_catalog_origin_check",
-          "value": "\"prevention_training_catalog_items\".\"origin\" IN ('catalog', 'user')"
         }
       },
       "isRLSEnabled": false
@@ -67696,12 +67275,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "training_catalog_item_id": {
-          "name": "training_catalog_item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -67776,27 +67349,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "prevention_course_sessions_catalog_item_idx": {
-          "name": "prevention_course_sessions_catalog_item_idx",
-          "columns": [
-            {
-              "expression": "training_catalog_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -67858,19 +67410,6 @@
           "tableTo": "prevention_training_occurrences",
           "columnsFrom": [
             "training_occurrence_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "prevention_course_sessions_catalog_item_fk": {
-          "name": "prevention_course_sessions_catalog_item_fk",
-          "tableFrom": "prevention_course_sessions",
-          "tableTo": "prevention_training_catalog_items",
-          "columnsFrom": [
-            "training_catalog_item_id"
           ],
           "columnsTo": [
             "id"
@@ -90583,6 +90122,452 @@
           "value": "\"push_subscriptions\".\"channel\" <> 'mant_app' OR \"push_subscriptions\".\"device_id\" IS NOT NULL"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.fleet_toll_catalogs": {
+      "name": "fleet_toll_catalogs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "author": {
+          "name": "author",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "catalog": {
+          "name": "catalog",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.fleet_toll_charges": {
+      "name": "fleet_toll_charges",
+      "schema": "",
+      "columns": {
+        "revision": {
+          "name": "revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account": {
+          "name": "account",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plate": {
+          "name": "plate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "local": {
+          "name": "local",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "point": {
+          "name": "point",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "direction": {
+          "name": "direction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "toll_charge_once": {
+          "name": "toll_charge_once",
+          "columns": [
+            {
+              "expression": "revision",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "toll_charge_day": {
+          "name": "toll_charge_day",
+          "columns": [
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "plate",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "fleet_toll_charges_revision_fleet_toll_imports_revision_fk": {
+          "name": "fleet_toll_charges_revision_fleet_toll_imports_revision_fk",
+          "tableFrom": "fleet_toll_charges",
+          "tableTo": "fleet_toll_imports",
+          "columnsFrom": [
+            "revision"
+          ],
+          "columnsTo": [
+            "revision"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.fleet_toll_imports": {
+      "name": "fleet_toll_imports",
+      "schema": "",
+      "columns": {
+        "revision": {
+          "name": "revision",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "previous": {
+          "name": "previous",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "digest": {
+          "name": "digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "month": {
+          "name": "month",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "official": {
+          "name": "official",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author": {
+          "name": "author",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "coverage": {
+          "name": "coverage",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.fleet_toll_passages": {
+      "name": "fleet_toll_passages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "vehicle_id": {
+          "name": "vehicle_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "instant": {
+          "name": "instant",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "start_at": {
+          "name": "start_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "end_at": {
+          "name": "end_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "point": {
+          "name": "point",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "direction": {
+          "name": "direction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confidence": {
+          "name": "confidence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "catalog": {
+          "name": "catalog",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "toll_passages_day": {
+          "name": "toll_passages_day",
+          "columns": [
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "vehicle_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "toll_passages_time": {
+          "name": "toll_passages_time",
+          "columns": [
+            {
+              "expression": "instant",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "fleet_toll_passages_vehicle_id_fuel_vehicles_id_fk": {
+          "name": "fleet_toll_passages_vehicle_id_fuel_vehicles_id_fk",
+          "tableFrom": "fleet_toll_passages",
+          "tableTo": "fuel_vehicles",
+          "columnsFrom": [
+            "vehicle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.fleet_vehicle_toll_profiles": {
+      "name": "fleet_vehicle_toll_profiles",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "vehicle_id": {
+          "name": "vehicle_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "since": {
+          "name": "since",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payment": {
+          "name": "payment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author": {
+          "name": "author",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "toll_profiles_by_vehicle": {
+          "name": "toll_profiles_by_vehicle",
+          "columns": [
+            {
+              "expression": "vehicle_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "since",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "fleet_vehicle_toll_profiles_vehicle_id_fuel_vehicles_id_fk": {
+          "name": "fleet_vehicle_toll_profiles_vehicle_id_fuel_vehicles_id_fk",
+          "tableFrom": "fleet_vehicle_toll_profiles",
+          "tableTo": "fuel_vehicles",
+          "columnsFrom": [
+            "vehicle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

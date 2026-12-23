@@ -18,7 +18,8 @@ import { pathToFileURL } from "node:url"
  * Vacío entre el 2026-09-27 y el 2026-10-04, y de nuevo desde el 2026-10-31.
  * Las entradas anteriores (brace-expansion GHSA-mh99-v99m-4gvg y
  * GHSA-rgw5-rvv9-x895, sharp GHSA-f88m-g3jw-g9cj, js-yaml GHSA-5p4m-2wfm-xmqj,
- * braces GHSA-vfj7-8cjw-p6xm) y sus guardrails (WorkbookWriter de ExcelJS,
+ * braces GHSA-vfj7-8cjw-p6xm, glob GHSA-c6wh-w8c3-cv3g: el 2026-12-21 el aviso
+ * se acotó a 14.0.0–14.0.5 y severidad media) y sus guardrails (WorkbookWriter de ExcelJS,
  * `.eslintrc.y(a)ml`, `images.remotePatterns`, braces fuera del árbol de
  * producción) siguen en el historial de este archivo por si alguno reaparece.
  */
@@ -33,12 +34,6 @@ export const AUDIT_ALLOWLIST: readonly AuditAllowlistEntry[] = [
     ghsaId: "GHSA-2756-j7rr-9464",
     reason:
       "unzipper <=0.12.4 sólo lo usa la API de streaming de ExcelJS (WorkbookReader). El repo nunca llama a ExcelJS.stream: lee y escribe con Workbook.xlsx (JSZip + archiver), y el guardrail de main() falla si aparece un uso de streaming. Actualizar a 0.12.5 deja un require estático de @aws-sdk/client-s3 que esbuild no resuelve en los bundles del Dockerfile.",
-    reviewBy: "2027-06-30",
-  },
-  {
-    ghsaId: "GHSA-c6wh-w8c3-cv3g",
-    reason:
-      "glob (ReDoS) entra por exceljs -> archiver -> archiver-utils/zip-stream, que sólo se ejecuta al escribir XLSX por streaming (WorkbookWriter). El repo no usa esa API; el mismo guardrail de main() lo verifica.",
     reviewBy: "2027-06-30",
   },
 ]
@@ -128,9 +123,9 @@ function runNpmAudit(): AuditReport {
 }
 
 /**
- * Guardrail de las entradas anteriores: si el repo empieza a usar el streaming
- * de ExcelJS, la ruta vulnerable de `unzipper`/`glob` deja de ser inalcanzable y
- * el allowlist ya no se sostiene.
+ * Guardrail de la entrada de `unzipper`: si el repo empieza a usar el streaming
+ * de ExcelJS, su ruta vulnerable deja de ser inalcanzable y el allowlist ya no
+ * se sostiene.
  */
 function streamingUsers(): string[] {
   try {

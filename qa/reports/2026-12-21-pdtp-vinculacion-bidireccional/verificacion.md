@@ -111,3 +111,25 @@ Se corrieron los 29 specs de las pantallas tocadas: PDTP, Centro, Capacitación,
 | Quinta pasada del recorrido con perfiles | Los 5 puntos en verde: N1, N2, N3, la imputación en la ficha y el cierre sin conexión. Ver `recorrido-perfiles.md`. Con red vuelta sale **1** envío del cierre; al abrir la ficha salen **0** acciones de servidor. |
 
 El recorrido encontró además **S1** (bajo): «Firma guardada» sin el nombre de quien firma no cuenta para el acta, y el bloque de firma no dice por qué. **Es previo a esta rama**: ni `components/prevention/signature-capture.tsx` ni `validateClosingAct` (`lib/prevention/inspections.ts`) cambian en ella. Queda fuera de este alcance y no se corrigió aquí.
+
+## Fusión con `main` (22-12-2026)
+
+Se fusionó sobre `1e9be07e9`, que traía `0434_fleet_tolls` y `0435_fleet_toll_time_known`. La migración de esta rama nunca se había subido: se retiró y Drizzle la generó de nuevo como `0436_pdtp_vinculacion_bidireccional`. El SQL es idéntico al anterior; cambian el número, la marca de tiempo y la foto del esquema. Las dos de peajes quedaron sin tocar. Las filas de arriba que nombran la 0434 son de antes.
+
+| Verificación | Resultado |
+|---|---|
+| Segunda `db:generate` y `db:verify-migrations` | «No schema changes»; 437 entradas. El manifiesto suma también las 0433, 0434 y 0435, que `main` no había registrado |
+| Actualización sobre una copia aislada con datos, primero con las migraciones de `main` y después con la 0436 | La 0436 se aplica (436 → 437). Actividades, ejecuciones, vínculos, cursos y sesiones quedan iguales. Una segunda vuelta no hace nada |
+| Base desde cero | 437 aplicadas (E2E y PGlite) |
+| Tipos y compilación de producción | En verde |
+| Unitarias y PGlite de PDTP, prevención, flota, peajes, navegación y las que recorren todo el código | En verde, salvo las 6 que ya fallan en `main` |
+| E2E de PDTP, flota y menú de Control operacional | 68 de 70. Una falla ya está en `main`. La otra era de la prueba y se corrigió: repetida con las que corrían a la vez, 23 de 23 |
+
+**Lo que ya fallaba en `main`** (CI del commit de peajes, `1e9be07e9`); esta fusión no lo cambia:
+
+- `summary-tactil.test.ts`: 3 desplegables de Peajes sin alto táctil.
+- `architecture-doc-rbac.test.ts`: `ARCHITECTURE.md` no cuenta los 2 permisos nuevos (2 pruebas).
+- `backup-env-whitelist.test.ts`: falta `PEAJES_TOKEN` en la lista del respaldo.
+- `control-operacional-navegacion.spec.ts:225`: espera 25 enlaces y ahora hay 26.
+
+**La falla de la prueba.** `pdtp-vinculacion-bidireccional.spec.ts` elegía el primer responsable de la lista. Ese era uno temporal de `pdtp-registro-propio.spec.ts`, que lo borró antes de guardar, y el servidor rechazó la actividad, como corresponde. Ahora elige el suyo por nombre.

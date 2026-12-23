@@ -114,8 +114,8 @@ describe("App del mecánico · «Crear registro corregido» con los datos del an
     // Ya corregido en este teléfono (aunque el servidor aún no lo refleje), el inicio deja de ofrecerlo.
     click("Volver al inicio")
     await screen.findByRole("region", { name: /^(Órdenes de trabajo|Nuevo registro)$/ })
-    expect(screen.queryByRole("region", { name: "Registro anulado" })).toBeNull()
-    expect(screen.queryByRole("region", { name: "Registros anulados" })).toBeNull()
+    // Se espera: la app vuelve a leer la cola de IndexedDB después de firmar, y el inicio puede dibujarse antes de que termine.
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Registros? anulados?$/ })).toBeNull())
   })
 
   it("con una corrección de ese registro a medias, «Crear registro corregido» la retoma: no pisa lo que ya cambió", async () => {

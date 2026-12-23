@@ -83,6 +83,14 @@ const JOBS = Object.freeze({
     internalSecretEnv: "FLEET_GPS_CRON_INTERNAL_SECRET",
     internalSecretHeader: "X-Fleet-Gps-Cron-Secret",
   },
+  "fleet-tolls": {
+    url: "http://app:3000/api/cron/fleet-tolls",
+    timeoutMs: 2 * 60 * 1_000,
+    kind: "sync",
+    codePrefix: "FLEET_GPS_CRON_",
+    internalSecretEnv: "FLEET_GPS_CRON_INTERNAL_SECRET",
+    internalSecretHeader: "X-Fleet-Gps-Cron-Secret",
+  },
   "fleet-onway-retention": {
     url: "http://app:3000/api/cron/fleet-onway-retention",
     timeoutMs: 2 * 60 * 1_000,

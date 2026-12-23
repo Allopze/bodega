@@ -212,12 +212,17 @@ export async function pickCurrentMonthDate(
     ? page.locator("#requiredDate").or(page.getByRole("button", { name: triggerName })).first()
     : page.getByRole("button", { name: triggerName })
   await trigger.click()
-  const cell = page.locator(`[data-day="${day}"]:not([data-outside]) button`)
+  // Todo se busca dentro del calendario: fuera de un diálogo, el primer `navigation` de la
+  // página es el menú lateral. Con la fecha sugerida ya en enero, el 2026-12-22 el «mes
+  // anterior» se pulsaba ahí, el calendario no se movía y cayeron 18 pruebas.
+  const calendar = page.getByRole("dialog").filter({ has: page.getByRole("grid") }).last()
+  await expect(calendar.getByRole("grid")).toBeVisible()
+  const cell = calendar.locator(`[data-day="${day}"]:not([data-outside]) button`)
   // Una fecha del mes anterior no tiene celda propia en la grilla: `fixedWeeks`
   // asoma unos días fuera de mes, y esos quedan excluidos por `data-outside`.
   // Retroceder un mes la convierte en celda del mes visible.
   if (await cell.count() === 0) {
-    await page.getByRole("navigation").getByRole("button").first().click()
+    await calendar.getByRole("navigation").getByRole("button").first().click()
   }
   await cell.click()
 }

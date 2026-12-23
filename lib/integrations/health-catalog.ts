@@ -48,6 +48,7 @@ export const INTEGRATION_JOBS: IntegrationJob[] = [
   { jobName: "fuel-statement-notifications", moduleId: "combustibles", label: "Avisos de estados de cuenta", maxAgeHours: 26 },
   { jobName: "fleet-onway-sync", moduleId: "flota", label: "GPS OnWay", maxAgeHours: 1 },
   { jobName: "fleet-wialon-sync", moduleId: "flota", label: "GPS Wialon", maxAgeHours: 1 },
+  { jobName: "fleet-tolls", moduleId: "flota", label: "Cálculo de peajes", maxAgeHours: 2 },
   { jobName: "fleet-onway-retention", moduleId: "flota", label: "Retención de posiciones GPS", maxAgeHours: 26 },
   { jobName: "mantencion-fotos-huerfanas", moduleId: "mantencion_equipos", label: "Limpieza de fotos huérfanas", maxAgeHours: 26 },
   { jobName: "operational-integrity-scan", moduleId: "operations", label: "Revisión de integridad operacional", maxAgeHours: 26 },

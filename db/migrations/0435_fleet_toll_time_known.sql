@@ -1,0 +1,1 @@
+ALTER TABLE "fleet_toll_charges" ADD COLUMN "time_known" boolean;

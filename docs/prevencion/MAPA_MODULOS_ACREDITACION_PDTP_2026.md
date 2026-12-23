@@ -6,7 +6,7 @@
 
 ## Actualización 2026-12-21: vinculación operativa en los dos sentidos
 
-Desde la migración `0434`, una actividad del programa se vincula a su instrumento desde el PDTP o desde el submódulo, y los dos lados escriben la misma relación.
+Desde la migración `0436`, una actividad del programa se vincula a su instrumento desde el PDTP o desde el submódulo, y los dos lados escriben la misma relación.
 
 - **Compatibilidad de catálogo** (`pdtp_accreditation_bindings`, con `application_scope`). `catalog` es lo histórico y aplica en todo programa con esa actividad de catálogo; `linked` sólo aplica a través de un vínculo.
 - **Vínculo operativo** (`pdtp_activity_instrument_links`). Lo aplica a un programa, una actividad anual, una faena o todas, y una vigencia. No entra en la huella firmada: vincular después de firmar no cambia el compromiso.

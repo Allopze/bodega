@@ -1,3 +1,15 @@
+# Vinculación bidireccional del PDTP · 22 de diciembre de 2026
+
+El [informe de la vinculación](2026-12-21-pdtp-vinculacion-bidireccional/README.md) reúne el vínculo entre actividades e instrumentos, el creador de actividades, la revisión completa del PDTP y la fusión con `main` (migración 0436). Falta ver a la jefa de prevención crear una actividad sin ayuda.
+
+# Correcciones de peajes · 21 de diciembre de 2026
+
+El [informe de correcciones](2026-12-21-correcciones-peajes.md) registra la validación de los doce hallazgos, el intercambio de archivos con el extractor y los límites del cierre de noviembre.
+
+# Peajes por faena · 21 de diciembre de 2026
+
+El [informe de peajes](2026-12-21-peajes.md) documenta el piloto con cuatro plazas, 81 coincidencias entre 95 cobros, las pruebas locales y los límites de cobertura.
+
 # Simplificación de Administración · 20 de diciembre de 2026
 
 El [informe de Administración](2026-12-20-administracion.md) documenta las 13 correcciones de Impeccable, las seis áreas, 29 entradas principales y el formulario común de Operación. Las pruebas con PGlite y Chromium aislado pasaron. Queda pendiente el recorrido con sesión autenticada.

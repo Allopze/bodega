@@ -1,6 +1,6 @@
 # Vinculación bidireccional del PDTP — informe de implementación y verificación
 
-**Fecha:** 2026-12-21 · **Rama:** `feat/pdtp-vinculacion-bidireccional` (worktree `bodega-wt/pdtp-vinculacion`, base `main` ad163c3d8) · **Migración:** `0434_pdtp_vinculacion_bidireccional`
+**Fecha:** 2026-12-21 · **Rama:** `feat/pdtp-vinculacion-bidireccional` (worktree `bodega-wt/pdtp-vinculacion`, base `main` ad163c3d8) · **Migración:** `0436_pdtp_vinculacion_bidireccional` (nació como 0434 y se regeneró al fusionar con `main` el 22-12-2026)
 
 Este informe distingue lo **implementado**, lo que **ya funcionaba** y lo **pendiente de verificación**. Los resultados de pruebas están en `verificacion.md`; la matriz completa de submódulos en `matriz-submodulos.md`; la conservación de funciones en `conservacion-funciones.md`.
 
@@ -38,7 +38,7 @@ El formulario para crear actividades se rediseñó después para que la jefa de 
 | Frente | Responsable | Entregó |
 |---|---|---|
 | Inspección | 3 exploradores Sonnet (solo lectura) | Matriz de integraciones reales, inventario de funciones de la UI, análisis del motor de cálculo |
-| Etapa 0 (contratos) | Coordinador | Esquema + migración 0434, huella v21, contrato `instrument-links-contract.ts`, `instrumentKinds` por conector, plan con dueño exclusivo por archivo |
+| Etapa 0 (contratos) | Coordinador | Esquema + migración (hoy la 0436), huella v21, contrato `instrument-links-contract.ts`, `instrumentKinds` por conector, plan con dueño exclusivo por archivo |
 | A1 Servicio de vínculos | Sonnet | `accreditation-bindings.ts`, `instrument-links.ts`, `instrument-catalog.ts`, `link-state.ts`, acciones |
 | A2 Configuración de actividad | Sonnet | Validación, creación/edición sin valores fijos, compuerta `link_required`, copia/revisión/plantillas/importación |
 | B1 Motor e integraciones | Sonnet | Motor con vínculos y sujetos, libro, llamadores, eventos propios, reconciliación |
@@ -82,7 +82,7 @@ Después vinieron la E2E completa del repositorio, una E2E dirigida a las pantal
 - **Concurrencia.** Se probó con PGlite (una conexión) y `pg_locks`. Falta una prueba de carrera con dos conexiones reales de Postgres. Dos lotes que bloquean instrumentos en distinto orden pueden chocar en un deadlock: Postgres aborta uno y la persona reintenta.
 - **Números heredados.** Un número heredado fuera del manifiesto de catálogo 2026 no se materializa al crear el primer vínculo de su fuente y dejaría de acreditar por número. No se encontró ningún caso en el código; no se verificó contra datos de producción.
 - **Despliegue.**
-  - Migración 0434 sin backfill: los valores por omisión conservan el comportamiento histórico.
+  - Migración 0436 sin backfill: los valores por omisión conservan el comportamiento histórico.
   - No hay permisos nuevos (no hace falta `sync-rbac`).
-  - **Choque de numeración con peajes.** Desde el 22-12-2026 `main` tiene `0434_fleet_tolls` y `0435_fleet_toll_time_known`, de otro trabajo. Antes de fusionar hay que regenerar esta migración sobre `main`. No basta con renumerarla: su marca de tiempo es anterior a las de peajes y Drizzle la omitiría sin avisar en una base que ya las tenga.
+  - **Numeración.** `main` traía `0434_fleet_tolls` y `0435_fleet_toll_time_known`, de peajes. La migración de esta rama nunca se había subido: se retiró y Drizzle la generó de nuevo como 0436, con el mismo SQL. La comprobación está en `verificacion.md`, «Fusión con `main`».
 - **Tipografía de las capacidades.** Los chips de capacidades usan la tipografía del primitivo compartido (monoespaciada). No se cambió el primitivo.
