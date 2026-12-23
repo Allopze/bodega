@@ -1,4 +1,5 @@
 import { Certificate, Gauge, Truck, Wrench } from "@phosphor-icons/react/dist/ssr"
+import { canViewDteDocuments } from "@/lib/purchasing/dte-access"
 import { addDaysToPlainDate, formatQty } from "@/lib/utils"
 import { ChartSlot } from "@/components/ui/dashboard-panel"
 import { KpiCard } from "@/components/ui/kpi-card"
@@ -56,7 +57,7 @@ export async function FleetSection({ session, scope }: DomainSectionsProps) {
   // pinta, y su destino (/compras/dte) responde 403 a quien no lo tiene.
   // La lectura de configuración va con catch como la consulta: un keyring mal
   // pegado no puede tumbar el tablero operacional de flota.
-  const dteCodEmp = canViewFuel && canSeeCosts && permissions.includes("purchasing:view")
+  const dteCodEmp = canViewFuel && canSeeCosts && canViewDteDocuments(session)
     ? await readDtePortalConfig().then((config) => config.credentials.codEmp || null).catch(() => null)
     : null
 

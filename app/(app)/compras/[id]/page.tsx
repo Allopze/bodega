@@ -18,6 +18,7 @@ import { getPurchaseOrderInvoiceReconciliation, reconciliationWarnings } from "@
 import { requireAuth, can, canAny } from "@/lib/auth/can"
 import { canAccessWorksite }  from "@/lib/auth/can"
 import { serviceWorksiteScope } from "@/lib/auth/scope"
+import { canViewDteDocuments } from "@/lib/purchasing/dte-access"
 import { loadInvoiceLineAllocationsTx } from "@/lib/services/purchasing-module/invoice-line-allocations"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
@@ -303,7 +304,8 @@ export default async function OcDetailPage({
   // consulta —la más cara de la página— no tiene a quién servir. Una OC anulada
   // tampoco: el servicio rechaza adjuntar factura en `cancelled`, así que
   // ofrecer candidatos sería un alta que falla siempre.
-  const unlinkedDtes = canViewPurchasing && order.status !== "cancelled" && order.supplier?.rut
+  // Los DTE sin OC son de la empresa: sólo los ve un rol global.
+  const unlinkedDtes = canViewDteDocuments(session) && order.status !== "cancelled" && order.supplier?.rut
     ? await db.query.dteDocuments.findMany({
         where: and(
           isNull(dteDocuments.purchaseOrderInvoiceId),

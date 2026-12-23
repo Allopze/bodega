@@ -28,7 +28,7 @@ function callGet(id = "dte-1") {
 describe("GET /api/purchase-orders/dtes/[id]/pdf", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockAuth.mockResolvedValue({ user: { id: "user-1" } })
+    mockAuth.mockResolvedValue({ user: { id: "user-1", isGlobal: true } })
     mockCan.mockReturnValue(true)
     mockGetDteDocumentPdf.mockResolvedValue({
       buffer: Buffer.from("%PDF-1.7\n"),
@@ -40,8 +40,14 @@ describe("GET /api/purchase-orders/dtes/[id]/pdf", () => {
     mockAuth.mockResolvedValue(null)
     expect((await callGet()).status).toBe(401)
 
-    mockAuth.mockResolvedValue({ user: { id: "user-1" } })
+    mockAuth.mockResolvedValue({ user: { id: "user-1", isGlobal: true } })
     mockCan.mockReturnValue(false)
+    expect((await callGet()).status).toBe(403)
+    expect(mockGetDteDocumentPdf).not.toHaveBeenCalled()
+  })
+
+  it("no entrega el PDF a un rol de faena aunque tenga purchasing:view", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "user-2", isGlobal: false, worksiteIds: ["ws-a"] } })
     expect((await callGet()).status).toBe(403)
     expect(mockGetDteDocumentPdf).not.toHaveBeenCalled()
   })

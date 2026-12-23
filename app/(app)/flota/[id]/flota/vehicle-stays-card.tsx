@@ -9,6 +9,7 @@ function stayDays(startedOn: string, endedOn: string): number {
 
 /** Cómo llegó el equipo a la faena: el traslado (con su folio, motivo y responsables), la reconstrucción o el alta. */
 function originText(stay: VehicleStay): string {
+  if (stay.worksiteId === null) return "No administras esa faena"
   if (stay.transfer) {
     return [
       stay.transfer.folio,

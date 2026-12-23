@@ -67,7 +67,8 @@ describe("GET /api/reportes/export", () => {
 
   it("no entrega un Libro de Compras vacío cuando falta el codEmp: responde 503 con la causa", async () => {
     const { DteCodEmpMissingError } = await import("@/lib/services/dte-portal/require-cod-emp")
-    mocks.auth.mockResolvedValue(session("purchasing:view"))
+    const buyer = session("purchasing:view")
+    mocks.auth.mockResolvedValue({ user: { ...buyer.user, isGlobal: true } })
     mocks.getReportData.mockRejectedValue(new DteCodEmpMissingError())
 
     const response = await GET(request("dte_libro_compras"))

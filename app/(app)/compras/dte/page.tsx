@@ -5,6 +5,7 @@ import { Receipt } from "@phosphor-icons/react/dist/ssr"
 import { db } from "@/db"
 import { dteDocuments, purchaseOrderInvoices, fuelLoads } from "@/db/schema"
 import { can, requirePermission } from "@/lib/auth/can"
+import { canViewDteDocuments } from "@/lib/purchasing/dte-access"
 import { requireDteCodEmp, DteCodEmpMissingError, DTE_COD_EMP_MISSING_MESSAGE } from "@/lib/services/dte-portal/require-cod-emp"
 import { dteTipoLabel, estadoPlataformaLabel } from "@/lib/services/dte-portal/labels"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
@@ -68,6 +69,7 @@ export default async function DteListPage({
   let session
   try { session = await requirePermission("purchasing:view") }
   catch { redirect(`/forbidden?desde=${encodeURIComponent("/compras")}`) }
+  if (!canViewDteDocuments(session)) redirect(`/forbidden?desde=${encodeURIComponent("/compras")}`)
 
   const { vinculo, tipo, periodo: periodoParam } = await searchParams
   // Sin `codEmp` configurado la consulta no calza con ninguna fila histórica:

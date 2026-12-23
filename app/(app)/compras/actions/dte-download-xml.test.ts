@@ -14,6 +14,7 @@ const mockStat = vi.fn()
 
 vi.mock("@/lib/auth/can", () => ({
   requirePermission: (...args: unknown[]) => mockRequirePermission(...args),
+  can: () => true,
 }))
 vi.mock("@/db", () => ({
   db: {
@@ -67,12 +68,18 @@ const BASE_DOC = {
 describe("downloadDteDocumentXml", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockRequirePermission.mockResolvedValue({ user: { id: "user-1" } })
+    mockRequirePermission.mockResolvedValue({ user: { id: "user-1", isGlobal: true } })
     mockMkdirp.mockResolvedValue(undefined)
     mockWriteBuffer.mockResolvedValue(undefined)
     mockUpdateSet.mockResolvedValue([{ id: "dte-1" }])
     mockUnlink.mockResolvedValue(undefined)
     mockStat.mockResolvedValue({ size: Buffer.byteLength(SII_DTE, "latin1") })
+  })
+
+  it("no entrega el XML a un rol de faena aunque tenga purchasing:view", async () => {
+    mockRequirePermission.mockResolvedValue({ user: { id: "user-2", isGlobal: false, worksiteIds: ["ws-a"] } })
+    expect((await downloadDteDocumentXml("dte-1")).ok).toBe(false)
+    expect(mockFindFirst).not.toHaveBeenCalled()
   })
 
   it("returns an explicit error when the document does not exist", async () => {

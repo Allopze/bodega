@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { can, canAny } from "@/lib/auth/can"
+import { serviceWorksiteScope } from "@/lib/auth/scope"
 import { VehicleFichaEquipmentHold } from "../_ficha/equipment-hold-notice"
 import { logger } from "@/lib/logger"
 import { getWorkOrderConsumptionImpact } from "@/lib/services/fleet"
@@ -127,7 +128,7 @@ export default async function EquipmentDetailPage({
     loadEquipmentWorkOrders(id, viewer),
     // Sin `limit`: el tope de la tarjeta se aplica después de sacar las OT que la tarjeta «Órdenes de trabajo» ya lista.
     canSeeHistory ? loadEquipmentTimeline(viewer, id) : Promise.resolve(null),
-    canSeePurchases ? getVehiclePurchaseHistory(id) : Promise.resolve(null),
+    canSeePurchases ? getVehiclePurchaseHistory(id, undefined, serviceWorksiteScope(session)) : Promise.resolve(null),
     // Notas de pedido y repuestos usados: cada lista llega recortada a su alcance y `null` si no hay permiso para verla.
     loadEquipmentParts(id, viewer),
     // Fallas y estado que informa Cat: informativo, la ficha no cae si la lectura falla (la tarjeta simplemente no se dibuja).

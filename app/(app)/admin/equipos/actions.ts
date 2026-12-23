@@ -7,6 +7,7 @@ import { serviceEquipment } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { recordAudit } from "@/lib/audit"
 import { requirePermission } from "@/lib/auth/can"
+import { canAccessWorksite } from "@/lib/auth/scope"
 import { serviceEquipmentSchema, type ActionState } from "@/lib/validation/masters"
 
 const REVALIDATE = "/admin/equipos"
@@ -20,10 +21,12 @@ function revalidateEquipment() {
 /**
  * El registro es dato maestro propio: quien mantiene el parque de instrumentos
  * no es necesariamente quien mantiene el catálogo de productos. Lo tiene
- * `jefe_mantencion`, que es quien los manda a calibrar, además de
- * administración y secretaría.
+ * `admin_contrato`, que manda a calibrar los de sus faenas, además de
+ * administración y secretaría. El alcance de faena se revisa en cada acción:
+ * un equipo ajeno responde «no encontrado».
  */
 const PERMISSION = "admin:service_equipment" as const
+const OTHER_WORKSITE: ActionState = { ok: false, fieldErrors: { worksiteId: ["No administras esa faena"] } }
 
 function parse(formData: FormData) {
   return serviceEquipmentSchema.safeParse({
@@ -58,6 +61,7 @@ export async function createServiceEquipment(_prev: ActionState, formData: FormD
   const parsed = parse(formData)
   if (!parsed.success) return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors as Record<string, string[]> }
   const d = parsed.data
+  if (!canAccessWorksite(session, d.worksiteId)) return OTHER_WORKSITE
 
   if (await codeTaken(d.code)) {
     return { ok: false, fieldErrors: { code: ["Ese código interno ya está registrado"] } }
@@ -91,7 +95,8 @@ export async function updateServiceEquipment(_prev: ActionState, formData: FormD
   if (!d.id) return { ok: false, message: "ID requerido" }
 
   const previous = await db.query.serviceEquipment.findFirst({ where: eq(serviceEquipment.id, d.id) })
-  if (!previous) return { ok: false, message: "Equipo no encontrado" }
+  if (!previous || !canAccessWorksite(session, previous.worksiteId)) return { ok: false, message: "Equipo no encontrado" }
+  if (!canAccessWorksite(session, d.worksiteId)) return OTHER_WORKSITE
 
   if (await codeTaken(d.code, d.id)) {
     return { ok: false, fieldErrors: { code: ["Ese código interno ya está registrado"] } }
@@ -130,6 +135,8 @@ export async function toggleServiceEquipmentActive(_prev: ActionState, formData:
   const id = formData.get("id") as string
   const activate = formData.get("activate") === "true"
   if (!id) return { ok: false, message: "ID requerido" }
+  const previous = await db.query.serviceEquipment.findFirst({ where: eq(serviceEquipment.id, id) })
+  if (!previous || !canAccessWorksite(session, previous.worksiteId)) return { ok: false, message: "Equipo no encontrado" }
 
   await db.update(serviceEquipment)
     .set({ isActive: activate, updatedAt: new Date().toISOString() })

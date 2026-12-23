@@ -1,6 +1,7 @@
 "use server"
 
 import { requirePermission } from "@/lib/auth/can"
+import { canViewDteDocuments } from "@/lib/purchasing/dte-access"
 import {
   getPurchaseDteXmlDetail,
   PurchaseDteXmlError,
@@ -20,7 +21,8 @@ export type DteXmlDownloadResult =
 export async function downloadDteDocumentXml(
   dteDocumentId: string,
 ): Promise<DteXmlDownloadResult> {
-  await requirePermission("purchasing:view")
+  const session = await requirePermission("purchasing:view")
+  if (!canViewDteDocuments(session)) return { ok: false, error: "No tienes permisos para ver documentos DTE" }
 
   try {
     return {

@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { serviceEquipment, worksites } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
+import { canAccessWorksite, serviceWorksiteScope } from "@/lib/auth/scope"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -23,7 +24,8 @@ export const metadata: Metadata = { title: "Equipo de servicio" }
  * pidió y cuánto costó.
  */
 export default async function EquipoDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  try { await requirePermission("admin:service_equipment") }
+  let session
+  try { session = await requirePermission("admin:service_equipment") }
   catch { redirect("/forbidden") }
 
   const { id } = await params
@@ -42,11 +44,11 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
     .innerJoin(worksites, eq(serviceEquipment.worksiteId, worksites.id))
     .where(eq(serviceEquipment.id, id))
 
-  if (!equipment) notFound()
+  if (!equipment || !canAccessWorksite(session, equipment.worksiteId)) notFound()
 
   const [history, formOptions] = await Promise.all([
-    getEquipmentServiceHistory(equipment.id),
-    loadEquipmentFormOptions([equipment.kind]),
+    getEquipmentServiceHistory(equipment.id, undefined, serviceWorksiteScope(session)),
+    loadEquipmentFormOptions(session, [equipment.kind]),
   ])
   const lastServiced = history.find((record) => record.costRecordedAt) ?? history[0]
   // Lo que la ficha no tiene se dice una vez, no con un «—» por campo.

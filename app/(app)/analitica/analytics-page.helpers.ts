@@ -1,7 +1,7 @@
-import { asc, eq, inArray } from "drizzle-orm"
+import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { fuelVehicles, suppliers, worksites } from "@/db/schema"
-import { isGlobalRole, visibleWorksiteIds } from "@/lib/auth/scope"
+import { isGlobalRole, visibleWorksiteIds, worksiteScopeSql } from "@/lib/auth/scope"
 import type { requirePermission } from "@/lib/auth/can"
 import { can } from "@/lib/auth/can"
 
@@ -26,7 +26,7 @@ export async function getFilterOptions(session: Awaited<ReturnType<typeof requir
     can(session, "combustibles:view")
       ? db.select({ id: fuelVehicles.id, name: fuelVehicles.plate, plate: fuelVehicles.plate })
           .from(fuelVehicles)
-          .where(eq(fuelVehicles.isActive, true))
+          .where(and(eq(fuelVehicles.isActive, true), worksiteScopeSql(session, fuelVehicles.worksiteId)))
           .orderBy(asc(fuelVehicles.plate))
       : Promise.resolve([]),
   ])

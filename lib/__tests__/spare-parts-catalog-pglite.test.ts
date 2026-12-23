@@ -339,6 +339,11 @@ describe("catálogo de repuestos", () => {
     })
     expect(detail!.recentLines.find((line) => line.requestCode === "REP-df-2")).toMatchObject({ orderId: null, orderCode: null })
 
+    // Con alcance de otra faena quedan el repuesto y sus precios, no para qué equipos se compró ni en qué solicitudes.
+    const elsewhere = await catalog.getSparePartDetail(part.id, ["ws-ajena"])
+    expect(elsewhere!.suppliers).toHaveLength(2)
+    expect(elsewhere).toMatchObject({ purchasedFor: [], recentLines: [] })
+
     // Lista: el precio del preferido y la última OC emitida.
     const [listed] = await catalog.listSpareParts({ query: "DF-9" })
     expect(listed).toMatchObject({

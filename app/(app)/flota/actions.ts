@@ -247,7 +247,7 @@ export async function savePersonalUsePeriodAction(
     const scope = await personalUseVehicleInScope(session, vehicleId)
     if (!scope.ok) return scope
 
-    const actor = { userId: session.user.id, email: session.user.email ?? null }
+    const actor = { userId: session.user.id, email: session.user.email ?? null, scope: serviceWorksiteScope(session) }
     const result = id
       ? await updatePersonalUsePeriod(actor, id, input)
       : await createPersonalUsePeriod(actor, { vehicleId, ...input })
@@ -270,7 +270,7 @@ export async function deletePersonalUsePeriodAction(id: string): Promise<ActionS
     const scope = await personalUseVehicleInScope(session, vehicleId)
     if (!scope.ok) return scope
 
-    const result = await deletePersonalUsePeriod({ userId: session.user.id, email: session.user.email ?? null }, id)
+    const result = await deletePersonalUsePeriod({ userId: session.user.id, email: session.user.email ?? null, scope: serviceWorksiteScope(session) }, id)
     if (!result.ok) return { ok: false, message: result.message }
     revalidateAfterPersonalUse(vehicleId)
     return { ok: true, message: "Uso personal quitado" }

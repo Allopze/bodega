@@ -7,11 +7,13 @@ import { db } from "@/db"
 import { fuelStorageLocations } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { requirePermission as requireAuth } from "@/lib/auth/can"
+import { canAccessWorksite } from "@/lib/auth/scope"
 import { nanoid } from "@/lib/id"
 import type { ActionState } from "@/lib/validation/masters"
 import { revalidateFuel } from "@/lib/combustibles/revalidate"
 
 const PATH = "/admin/flota-catalogos/estanques-combustible"
+const OTHER_WORKSITE: ActionState = { ok: false, message: "Revisa los datos", fieldErrors: { worksiteId: ["No administras esa faena"] } }
 const locationSchema = z.object({ worksiteId: z.string().min(1, "Selecciona una faena"), productId: z.string().min(1, "Selecciona un producto"), name: z.string().trim().min(2, "Indica un nombre").max(120), capacityLiters: z.coerce.number().positive("La capacidad debe ser mayor a cero").optional(), taeCardNumber: z.string().trim().max(60).nullish(), notes: z.string().trim().max(1000).optional() })
 function data(formData: FormData) { const capacity = String(formData.get("capacityLiters") ?? "").trim(); return { worksiteId: String(formData.get("worksiteId") ?? ""), productId: String(formData.get("productId") ?? ""), name: String(formData.get("name") ?? ""), capacityLiters: capacity || undefined, taeCardNumber: String(formData.get("taeCardNumber") ?? "").trim() || null, notes: String(formData.get("notes") ?? "").trim() || undefined } }
 export async function createFuelStorageLocationAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -19,6 +21,7 @@ export async function createFuelStorageLocationAction(_prev: ActionState, formDa
   try { session = await requireAuth("admin:fleet_catalog") } catch { return { ok: false, message: "No tienes permisos para administrar estanques" } }
   const parsed = locationSchema.safeParse(data(formData))
   if (!parsed.success) return { ok: false, message: "Revisa los datos", fieldErrors: parsed.error.flatten().fieldErrors }
+  if (!canAccessWorksite(session, parsed.data.worksiteId)) return OTHER_WORKSITE
   const id = `fuel-storage-${nanoid()}`
   try {
     await db.transaction(async (tx) => {
@@ -40,8 +43,9 @@ export async function updateFuelStorageLocationAction(_prev: ActionState, formDa
   if (!id) return { ok: false, message: "ID requerido" }
   const parsed = locationSchema.safeParse(data(formData))
   if (!parsed.success) return { ok: false, message: "Revisa los datos", fieldErrors: parsed.error.flatten().fieldErrors }
+  if (!canAccessWorksite(session, parsed.data.worksiteId)) return OTHER_WORKSITE
   const current = await db.query.fuelStorageLocations.findFirst({ where: eq(fuelStorageLocations.id, id) })
-  if (!current) return { ok: false, message: "Estanque no encontrado" }
+  if (!current || !canAccessWorksite(session, current.worksiteId)) return { ok: false, message: "Estanque no encontrado" }
   const next = { ...parsed.data, updatedAt: new Date().toISOString() }
   try {
     await db.transaction(async (tx) => {
@@ -60,7 +64,7 @@ export async function setFuelStorageLocationStatusAction(id: string, isActive: b
   let session: Awaited<ReturnType<typeof requireAuth>>
   try { session = await requireAuth("admin:fleet_catalog") } catch { return { ok: false, message: "No tienes permisos para administrar estanques" } }
   const current = await db.query.fuelStorageLocations.findFirst({ where: eq(fuelStorageLocations.id, id) })
-  if (!current) return { ok: false, message: "Estanque no encontrado" }
+  if (!current || !canAccessWorksite(session, current.worksiteId)) return { ok: false, message: "Estanque no encontrado" }
   try {
     await db.transaction(async (tx) => {
       await tx.update(fuelStorageLocations).set({ isActive, updatedAt: new Date().toISOString() }).where(eq(fuelStorageLocations.id, id))

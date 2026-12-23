@@ -8,6 +8,7 @@
  */
 
 import { and, desc, eq, ne } from "drizzle-orm"
+import { worksiteScopeSqlFor } from "@/lib/auth/scope"
 import { db } from "@/db"
 import {
   products,
@@ -39,6 +40,8 @@ export interface EquipmentServiceRecord {
 export async function getEquipmentServiceHistory(
   equipmentId: string,
   limit = 50,
+  /** Faenas de quien mira: los servicios que pidió otra faena no se muestran. */
+  scope: string[] | "all" = "all",
 ): Promise<EquipmentServiceRecord[]> {
   const rows = await db
     .select({
@@ -72,7 +75,7 @@ export async function getEquipmentServiceHistory(
       eq(purchaseOrderItems.purchaseOrderId, purchaseOrders.id),
       ne(purchaseOrders.status, "cancelled"),
     ))
-    .where(eq(purchaseRequestItems.equipmentId, equipmentId))
+    .where(and(eq(purchaseRequestItems.equipmentId, equipmentId), worksiteScopeSqlFor(scope, purchaseRequests.worksiteId)))
     .orderBy(desc(purchaseRequestItems.createdAt))
     .limit(limit)
 

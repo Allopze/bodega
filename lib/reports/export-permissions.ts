@@ -1,5 +1,6 @@
 import type { Session } from "next-auth"
 import { can, canAny } from "@/lib/auth/can"
+import { canViewDteDocuments } from "@/lib/purchasing/dte-access"
 import type { Permission } from "@/modules/permissions"
 
 /**
@@ -48,6 +49,9 @@ export const TYPE_REQUIRES_ALL_PERMISSIONS = new Set([
   "bodega_rotacion",
 ])
 
+/** Documentos tributarios de toda la empresa, sin faena: además del permiso piden un rol global. */
+const DTE_REPORT_TYPES = new Set(["dte_libro_compras", "dte_conciliacion", "dte_facturas_sin_oc"])
+
 /** El tipo existe. `hasOwn` y no `TYPE_PERMISSIONS[tipo]`: `?tipo=constructor` no es un tipo. */
 export function isReportType(tipo: string): boolean {
   return Object.hasOwn(TYPE_PERMISSIONS, tipo)
@@ -56,6 +60,7 @@ export function isReportType(tipo: string): boolean {
 /** `true` si el tipo existe y la sesión puede bajarlo. Es la regla que aplica la ruta. */
 export function canExportReportType(session: Session | null, tipo: string): boolean {
   if (!isReportType(tipo)) return false
+  if (DTE_REPORT_TYPES.has(tipo) && !canViewDteDocuments(session)) return false
   const required = TYPE_PERMISSIONS[tipo]!
   return TYPE_REQUIRES_ALL_PERMISSIONS.has(tipo)
     ? required.every((permission) => can(session, permission))

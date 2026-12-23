@@ -134,6 +134,10 @@ describe("getVehiclePurchaseHistory", () => {
     expect(history).toHaveLength(1)
     expect(history[0]!.requestItemId).toBe("i-new")
     expect(await getVehiclePurchaseHistory("v-inexistente")).toEqual([])
+    // Alcance: quien no administra la faena que compró no ve la compra.
+    expect(await getVehiclePurchaseHistory(IDS.truckBio, 50, [IDS.wsBio])).toHaveLength(2)
+    expect(await getVehiclePurchaseHistory(IDS.truckBio, 50, [IDS.wsCho])).toEqual([])
+    expect(await getVehiclePurchaseHistory(IDS.truckBio, 50, [])).toEqual([])
     // La línea del vehículo B no se contaminó con la de A.
     const [item] = await testDb.select({ vehicleId: schema.purchaseRequestItems.vehicleId }).from(schema.purchaseRequestItems)
       .where(eq(schema.purchaseRequestItems.id, "i-other"))

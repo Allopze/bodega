@@ -793,6 +793,10 @@ export const pgliteTestFiles = [
   "lib/__tests__/personal-use-schema-pglite.test.ts",
   "lib/__tests__/personal-use-sql-pglite.test.ts",
   "lib/__tests__/fleet-personal-use-pglite.test.ts",
+  // «Exportar calidad» de Copec: sólo las filas de las faenas de quien exporta.
+  "lib/__tests__/fuel-provider-quality-export-scope-pglite.test.ts",
+  // Catálogos que el administrador de contrato recibió del jefe de mantención, acotados a sus faenas.
+  "lib/__tests__/admin-contrato-catalogos-scope-pglite.test.ts",
   "lib/__tests__/personal-use-fuel-sql-pglite.test.ts",
   "lib/__tests__/asset-fuel-summary-personal-use-pglite.test.ts",
   "lib/__tests__/vehicle-purchase-personal-use-pglite.test.ts",
@@ -897,6 +901,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/np-alcance-equipo-trasladado-pglite.test.ts",
   "lib/__tests__/np-lote-lineas-pglite.test.ts",
   "lib/__tests__/np-desde-ot-aprobacion-pglite.test.ts",
+  // ADR 0001 D41: la nota de quien aprueba sale sola a Compras (web y teléfono), salvo lo que la bodega ya cubre.
+  "lib/__tests__/np-propia-sin-aprobacion-pglite.test.ts",
 
   // NP · R9: notas de pedido y consumos de repuestos en la hoja de vida del equipo.
   "lib/__tests__/equipment-parts-pglite.test.ts",

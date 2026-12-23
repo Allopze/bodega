@@ -90,7 +90,7 @@ export default async function FlotaVehiclePage({
   // Verlo no pide permiso: las cifras de gestión lo excluyen y quien las mira tiene que poder saber por qué.
   const canMarkPersonalUse = can(session, "flota:personal_use") && canAccessWorksite(session, vehicle.worksiteId)
   const [stays, personalUsePeriods, transferHistory] = await Promise.all([
-    listVehicleStays(vehicle.id),
+    listVehicleStays(serviceWorksiteScope(session), vehicle.id),
     listPersonalUsePeriods(vehicle.id),
     listVehicleTransferHistory(serviceWorksiteScope(session), vehicle.id),
   ])

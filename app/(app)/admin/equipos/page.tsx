@@ -4,6 +4,7 @@ import { asc, eq } from "drizzle-orm"
 import { db } from "@/db"
 import { serviceEquipment, worksites } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
+import { worksiteScopeSql } from "@/lib/auth/scope"
 import { PageHeader } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { HeaderSignals, type HeaderSignal } from "@/components/ui/header-signals"
@@ -20,7 +21,8 @@ export const metadata: Metadata = { title: "Equipos de servicio" }
  * aquí en vez de re-escribir el código y la serie del aparato en cada una.
  */
 export default async function EquiposPage() {
-  try { await requirePermission("admin:service_equipment") }
+  let session
+  try { session = await requirePermission("admin:service_equipment") }
   catch { redirect("/forbidden") }
 
   const rows = await db
@@ -34,8 +36,9 @@ export default async function EquiposPage() {
     })
       .from(serviceEquipment)
       .innerJoin(worksites, eq(serviceEquipment.worksiteId, worksites.id))
+      .where(worksiteScopeSql(session, serviceEquipment.worksiteId))
       .orderBy(asc(serviceEquipment.code))
-  const { worksites: allWorksites, kindOptions } = await loadEquipmentFormOptions(rows.map((row) => row.kind))
+  const { worksites: allWorksites, kindOptions } = await loadEquipmentFormOptions(session, rows.map((row) => row.kind))
 
   const equipment: EquipmentRow[] = rows
   const inactiveCount = equipment.filter((e) => !e.isActive).length

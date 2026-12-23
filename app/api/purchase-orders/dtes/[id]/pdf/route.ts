@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth/auth"
-import { can } from "@/lib/auth/can"
+import { canViewDteDocuments } from "@/lib/purchasing/dte-access"
 import { encodeContentDisposition } from "@/lib/utils"
 import { logger } from "@/lib/logger"
 import { DteDocumentPdfError, getDteDocumentPdf } from "@/lib/services/dte-portal/purchase-document-pdf"
@@ -10,9 +10,8 @@ export const dynamic = "force-dynamic"
 
 /**
  * PDF de un DTE de proveedor. Los DTE no están asignados a una faena hasta que
- * se usan en una OC, así que el acceso sigue la política explícita vigente de
- * `purchasing:view`: hoy sus roles son globales. Si ese permiso se delega a
- * roles de faena, esta ruta deberá ganar una asociación/alcance antes del grant.
+ * se usan en una OC, así que sólo los abre un rol global (`canViewDteDocuments`):
+ * un rol de faena con `purchasing:view` ve las facturas de sus OC por la ruta de facturas.
  */
 export async function GET(
   _request: Request,
@@ -20,7 +19,7 @@ export async function GET(
 ) {
   const session = await auth()
   if (!session) return NextResponse.json({ error: "No autenticado" }, { status: 401 })
-  if (!can(session, "purchasing:view")) {
+  if (!canViewDteDocuments(session)) {
     return NextResponse.json({ error: "Sin permisos" }, { status: 403 })
   }
 

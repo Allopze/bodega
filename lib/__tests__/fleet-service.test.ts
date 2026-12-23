@@ -455,7 +455,12 @@ describe("getFleetVehicleDetail", () => {
 
     const detail = await getFleetVehicleDetail(withPurchases, "veh-1")
 
-    expect(getVehiclePurchaseHistory).toHaveBeenCalledWith("veh-1")
+    expect(getVehiclePurchaseHistory).toHaveBeenCalledWith("veh-1", undefined, "all")
+
+    // Quien no es global sólo trae lo que compraron sus faenas.
+    const scoped = { user: { ...withPurchases.user, isGlobal: false, worksiteIds: ["ws-1"] } } as unknown as Session
+    await getFleetVehicleDetail(scoped, "veh-1")
+    expect(getVehiclePurchaseHistory).toHaveBeenLastCalledWith("veh-1", undefined, ["ws-1"])
     expect(detail!.recentPurchases).toEqual([{ requestItemId: "item-1", itemName: "Filtro hidráulico" }])
   })
 

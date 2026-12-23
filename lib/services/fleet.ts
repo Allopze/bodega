@@ -15,7 +15,7 @@ import {
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { recordAudit } from "@/lib/audit"
-import { isGlobalRole, visibleWorksiteIds, worksiteScopeSql } from "@/lib/auth/scope"
+import { isGlobalRole, serviceWorksiteScope, visibleWorksiteIds, worksiteScopeSql } from "@/lib/auth/scope"
 import { can } from "@/lib/auth/can"
 import { accountableProviderTransactionsWhere, providerLoadCountSql } from "@/lib/combustibles/load-status"
 import { providerTxKeptAmountSql, providerTxKeptQuantitySql, providerTxKeptWhereSql, operationPerformanceTaintedByPersonalUseSql } from "@/lib/combustibles/personal-use-fuel-sql"
@@ -759,7 +759,7 @@ export async function getFleetVehicleDetail(session: Session, id: string, option
     // Repuestos y servicios comprados para el equipo (solicitud → OC → costo). El costo de una
     // compra es información de compras: `purchasing:view`. `null` (no `[]`) sin ella, para que la
     // ficha no pinte «sin compras» a quien no puede verlas.
-    includeMaintenance && can(session, "purchasing:view") ? getVehiclePurchaseHistory(id) : Promise.resolve(null),
+    includeMaintenance && can(session, "purchasing:view") ? getVehiclePurchaseHistory(id, undefined, serviceWorksiteScope(session)) : Promise.resolve(null),
   ])
 
   const workOrderConsumptionImpact = canViewFuel ? await getWorkOrderConsumptionImpact(recentWorkOrders ?? []) : []

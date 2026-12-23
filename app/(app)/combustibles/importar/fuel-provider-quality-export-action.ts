@@ -1,9 +1,10 @@
 "use server"
 
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq, inArray, sql, type AnyColumn } from "drizzle-orm"
 import { db } from "@/db"
 import { fuelProviderRejections, fuelProviderTransactions } from "@/db/schema"
 import { requirePermission } from "@/lib/auth/can"
+import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { todayInChile } from "@/lib/utils"
@@ -13,20 +14,25 @@ import { FUEL_PATHS } from "@/lib/combustibles/routes"
 
 const MAX_EXPORT_ROWS = 10_000
 
-/** Exporta sólo el estado operativo; nunca incluye el payload crudo del portal. */
+/**
+ * Exporta sólo el estado operativo; nunca incluye el payload crudo del portal. Quien no es global recibe las filas de sus faenas:
+ * las que aún no tienen faena resuelta son de quien administra la integración.
+ */
 export async function exportFuelProviderQualityAction() {
   let session
   try { session = await requirePermission("combustibles:export", FUEL_PATHS.fuentes) }
   catch { return { ok: false as const, message: "Sin permisos para exportar calidad de integración" } }
 
+  const scope = resolveWorksiteScope(session)
+  const inScope = (column: AnyColumn) => scope.mode === "all" ? undefined : scope.mode === "some" ? inArray(column, scope.ids) : sql`false`
   const [pending, rejections] = await Promise.all([
     db.query.fuelProviderTransactions.findMany({
-      where: eq(fuelProviderTransactions.status, "pending"),
+      where: and(eq(fuelProviderTransactions.status, "pending"), inScope(fuelProviderTransactions.worksiteId)),
       orderBy: [desc(fuelProviderTransactions.updatedAt)],
       limit: MAX_EXPORT_ROWS + 1,
     }),
     db.query.fuelProviderRejections.findMany({
-      where: eq(fuelProviderRejections.status, "open"),
+      where: and(eq(fuelProviderRejections.status, "open"), inScope(fuelProviderRejections.worksiteId)),
       orderBy: [desc(fuelProviderRejections.createdAt)],
       limit: MAX_EXPORT_ROWS + 1,
     }),

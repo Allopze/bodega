@@ -388,7 +388,7 @@ interface VehicleLinkRow {
  * `productIds`: sólo esos repuestos (lo que devolvió la búsqueda). `null` = todo
  * el catálogo, para la lista completa de la pantalla de gestión.
  */
-async function loadVehicleLinks(productIds: readonly string[] | null): Promise<VehicleLinkRow[]> {
+async function loadVehicleLinks(productIds: readonly string[] | null, scope: string[] | "all" = "all"): Promise<VehicleLinkRow[]> {
   if (productIds !== null && productIds.length === 0) return []
   const allSpareParts = db.select({ id: products.id }).from(products).where(eq(products.isSparePart, true))
 
@@ -417,6 +417,7 @@ async function loadVehicleLinks(productIds: readonly string[] | null): Promise<V
       productIds !== null
         ? or(inArray(purchaseRequestItems.productId, [...productIds]), inArray(purchaseOrderItems.productId, [...productIds]))
         : or(inArray(purchaseRequestItems.productId, allSpareParts), inArray(purchaseOrderItems.productId, allSpareParts)),
+      worksiteScopeSqlFor(scope, purchaseRequests.worksiteId),
     ))
 
   // Una línea entra si CUALQUIERA de sus dos lados es uno de los buscados, así
@@ -698,7 +699,11 @@ export async function listSpareParts(opts: ListSparePartsOptions = {}): Promise<
   return (await searchSpareParts(opts)).parts
 }
 
-export async function getSparePartDetail(id: string): Promise<SparePartDetail | null> {
+/**
+ * `scope`: faenas de quien mira. El repuesto, sus proveedores y precios son del catálogo común; para qué
+ * equipos se compró y en qué solicitudes y OC, no: eso se acota a sus faenas.
+ */
+export async function getSparePartDetail(id: string, scope: string[] | "all" = "all"): Promise<SparePartDetail | null> {
   if (!id) return null
   const [part] = await db
     .select({
@@ -755,7 +760,7 @@ export async function getSparePartDetail(id: string): Promise<SparePartDetail | 
     ))
     .orderBy(desc(productSupplierPriceHistory.effectiveDate), desc(productSupplierPriceHistory.createdAt))
 
-  const links = await loadVehicleLinks([id])
+  const links = await loadVehicleLinks([id], scope)
   const usageByVehicle = new Map<string, SparePartVehicleUsage & { items: Set<string> }>()
   for (const link of links) {
     const usage = usageByVehicle.get(link.vehicleId) ?? {
@@ -782,7 +787,7 @@ export async function getSparePartDetail(id: string): Promise<SparePartDetail | 
     suppliers: supplierRows,
     priceHistory,
     purchasedFor,
-    recentLines: await loadRecentLines(id),
+    recentLines: await loadRecentLines(id, scope),
   }
 }
 
@@ -790,7 +795,7 @@ export async function getSparePartDetail(id: string): Promise<SparePartDetail | 
  * Últimas líneas donde aparece el repuesto: líneas de OC (vinculadas por la OC
  * o por su solicitud) y líneas de solicitud que aún no tienen OC.
  */
-async function loadRecentLines(id: string): Promise<SparePartPurchaseLine[]> {
+async function loadRecentLines(id: string, scope: string[] | "all"): Promise<SparePartPurchaseLine[]> {
   const orderLines = await db
     .select({
       requestItemId: purchaseRequestItems.id,
@@ -816,6 +821,7 @@ async function loadRecentLines(id: string): Promise<SparePartPurchaseLine[]> {
     .where(and(
       isNull(purchaseOrders.deletedAt),
       or(eq(purchaseOrderItems.productId, id), eq(purchaseRequestItems.productId, id)),
+      worksiteScopeSqlFor(scope, purchaseOrders.worksiteId),
     ))
     .orderBy(desc(orderDateIso))
     .limit(RECENT_LINES_LIMIT)
@@ -841,6 +847,7 @@ async function loadRecentLines(id: string): Promise<SparePartPurchaseLine[]> {
       eq(purchaseRequestItems.productId, id),
       notInArray(purchaseRequests.status, DEAD_REQUEST_STATUSES),
       notInArray(purchaseRequestItems.status, DEAD_REQUEST_STATUSES),
+      worksiteScopeSqlFor(scope, purchaseRequests.worksiteId),
     ))
     .orderBy(desc(purchaseRequestItems.createdAt))
     .limit(RECENT_LINES_LIMIT * 2)

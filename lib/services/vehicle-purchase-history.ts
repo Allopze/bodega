@@ -13,6 +13,7 @@
  */
 
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm"
+import { worksiteScopeSqlFor } from "@/lib/auth/scope"
 import { db } from "@/db"
 import {
   mantWorkOrders,
@@ -70,6 +71,8 @@ export interface VehiclePurchaseRecord {
 export async function getVehiclePurchaseHistory(
   vehicleId: string,
   limit = 50,
+  /** Faenas de quien mira: lo que otra faena compró para el equipo no se muestra. */
+  scope: string[] | "all" = "all",
 ): Promise<VehiclePurchaseRecord[]> {
   const rows = await db
     .select({
@@ -125,7 +128,7 @@ export async function getVehiclePurchaseHistory(
       ${purchaseRequestItems.productId},
       case when ${purchaseOrders.id} is not null then ${purchaseOrderItems.productId} end
     )`))
-    .where(eq(purchaseRequestItems.vehicleId, vehicleId))
+    .where(and(eq(purchaseRequestItems.vehicleId, vehicleId), worksiteScopeSqlFor(scope, purchaseRequests.worksiteId)))
     .orderBy(desc(purchaseRequestItems.createdAt), desc(purchaseRequestItems.id))
     .limit(limit)
 

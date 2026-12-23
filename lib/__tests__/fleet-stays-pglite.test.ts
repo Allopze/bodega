@@ -79,7 +79,7 @@ describe("listVehicleStays", () => {
       await tx.update(schema.fuelVehicles).set({ worksiteId: "ws-b" }).where(sql`${schema.fuelVehicles.id} = ${id}`)
     })
 
-    const stays = await listVehicleStays(id)
+    const stays = await listVehicleStays("all", id)
     expect(stays).toHaveLength(2)
     expect(stays[0]).toMatchObject({ worksiteId: "ws-a", worksiteName: "Faena A", startedOn: null, endedOn: "2026-11-14", source: "alta", transfer: null })
     expect(stays[1]).toMatchObject({
@@ -89,6 +89,12 @@ describe("listVehicleStays", () => {
         createdByName: "Ana Pérez", voided: false,
       },
     })
+
+    // Quien sólo administra la faena B ve que antes estuvo en otra, sin saber cuál; quien sólo administra la A no ve el traslado.
+    const fromB = await listVehicleStays(["ws-b"], id)
+    expect(fromB[0]).toMatchObject({ worksiteId: null, worksiteName: "Otra faena", endedOn: "2026-11-14", evidence: null, transfer: null })
+    expect(fromB[1]).toMatchObject({ worksiteId: "ws-b", transfer: { folio: "TR-0001" } })
+    expect((await listVehicleStays(["ws-a"], id))[1]).toMatchObject({ worksiteId: null, worksiteName: "Otra faena", transfer: null })
   })
 
   it("marca el traslado anulado", async () => {
@@ -102,7 +108,7 @@ describe("listVehicleStays", () => {
     await testDb.update(schema.fuelVehicleWorksiteIntervals)
       .set({ source: "traslado", transferId: "tr-q2" })
       .where(sql`${schema.fuelVehicleWorksiteIntervals.vehicleId} = ${id} AND ${schema.fuelVehicleWorksiteIntervals.startedOn} = '2026-11-16'`)
-    const stays = await listVehicleStays(id)
+    const stays = await listVehicleStays("all", id)
     expect(stays[1]?.transfer?.voided).toBe(true)
   })
 })

@@ -8,10 +8,14 @@ import {
   type FleetStaySource,
 } from "@/db/schema"
 
+/** Cómo se nombra una faena que quien mira no administra. */
+export const OTHER_WORKSITE_LABEL = "Otra faena"
+
 /** Una estadía del equipo en una faena, con el traslado que la abrió (si fue uno). */
 export interface VehicleStay {
   id: string
-  worksiteId: string
+  /** Nulo cuando la faena está fuera del alcance de quien mira. */
+  worksiteId: string | null
   worksiteName: string
   /** Fecha civil `YYYY-MM-DD`; nulo = «desde siempre» (la primera estadía). */
   startedOn: string | null
@@ -33,8 +37,11 @@ export interface VehicleStay {
 /**
  * Recorrido de un equipo por las faenas, de la más antigua a la actual. La
  * primera estadía no tiene inicio, por eso `NULLS FIRST`.
+ *
+ * `scope` son las faenas de quien mira. Una estadía en otra faena conserva sus fechas (el recorrido no queda con huecos), pero no
+ * dice cuál era ni quién la autorizó, igual que `listVehicleTransferHistory`.
  */
-export async function listVehicleStays(vehicleId: string): Promise<VehicleStay[]> {
+export async function listVehicleStays(scope: string[] | "all", vehicleId: string): Promise<VehicleStay[]> {
   const rows = await db.select({
     id: stays.id,
     worksiteId: stays.worksiteId,
@@ -57,7 +64,16 @@ export async function listVehicleStays(vehicleId: string): Promise<VehicleStay[]
     .where(eq(stays.vehicleId, vehicleId))
     .orderBy(sql`${stays.startedOn} ASC NULLS FIRST`, asc(stays.createdAt))
 
-  return rows.map((row) => ({
+  return rows.map((row) => scope !== "all" && !scope.includes(row.worksiteId) ? {
+    id: row.id,
+    worksiteId: null,
+    worksiteName: OTHER_WORKSITE_LABEL,
+    startedOn: row.startedOn,
+    endedOn: row.endedOn,
+    source: row.source,
+    evidence: null,
+    transfer: null,
+  } : ({
     id: row.id,
     worksiteId: row.worksiteId,
     worksiteName: row.worksiteName,

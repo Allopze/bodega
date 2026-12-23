@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
+import { setVehicleWorksiteForTest } from "@/lib/testing/fleet-stays"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 
 /**
@@ -135,5 +136,35 @@ describe("listPersonalUsePeriods / loadPersonalUseIndex", () => {
     expect(index.get("v-1")).toHaveLength(2)
     expect(index.get("v-2")).toHaveLength(1)
     expect((await loadPersonalUseIndex([])).size).toBe(0)
+  })
+})
+
+describe("los días tienen que ser de las faenas de quien escribe", () => {
+  const LOCAL = { ...ACTOR, scope: ["ws-b"] }
+
+  beforeAll(async () => {
+    const now = new Date().toISOString()
+    await testDb.insert(schema.worksites).values({ id: "ws-b", name: "Teno", code: "FN-B", isActive: true, createdAt: now, updatedAt: now })
+    await testDb.insert(schema.fuelVehicles).values({ id: "v-3", plate: "PU-3", code: "KA-3", type: "Camión", equipmentTypeId: "fet-t", worksiteId: "ws-a", isActive: true })
+    // En Santa Fe hasta el 14 de noviembre; en Teno desde el 15.
+    await setVehicleWorksiteForTest(testDb, "v-3", "ws-b", "2026-11-15")
+  })
+
+  it("no marca, mueve ni quita días en que el equipo estaba en otra faena, y sí los propios", async () => {
+    const foreign = { ok: false, message: "En esas fechas el equipo estaba en una faena que no administras." }
+    expect(await createPersonalUsePeriod(LOCAL, { vehicleId: "v-3", startedOn: "2026-11-10", endedOn: "2026-11-16", note: null })).toEqual(foreign)
+    const own = await createPersonalUsePeriod(LOCAL, { vehicleId: "v-3", startedOn: "2026-11-15", endedOn: "2026-11-16", note: null })
+    if (!own.ok) throw new Error(own.message)
+    expect(await updatePersonalUsePeriod(LOCAL, own.id, { startedOn: "2026-11-14", endedOn: "2026-11-16", note: null })).toEqual(foreign)
+    expect((await updatePersonalUsePeriod(LOCAL, own.id, { startedOn: "2026-11-15", endedOn: "2026-11-20", note: null })).ok).toBe(true)
+    expect((await deletePersonalUsePeriod(LOCAL, own.id)).ok).toBe(true)
+  })
+
+  it("un período que empezó en la otra faena se cierra o anota, pero no se quita", async () => {
+    const created = await createPersonalUsePeriod(ACTOR, { vehicleId: "v-3", startedOn: "2026-11-10", endedOn: null, note: null })
+    if (!created.ok) throw new Error(created.message)
+    expect((await updatePersonalUsePeriod(LOCAL, created.id, { startedOn: "2026-11-10", endedOn: "2026-11-20", note: "Volvió" })).ok).toBe(true)
+    expect((await updatePersonalUsePeriod(LOCAL, created.id, { startedOn: "2026-11-10", endedOn: "2026-11-12", note: null })).ok).toBe(false)
+    expect((await deletePersonalUsePeriod(LOCAL, created.id)).ok).toBe(false)
   })
 })
