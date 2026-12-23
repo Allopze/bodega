@@ -15,4 +15,4 @@ export class ErrorEgresoBloqueado extends Error {
 }
 
 /** Cierre común de los errores por una cuenta mal escrita. Nunca se repite el dato guardado. */
-export const CORREGIR_CUENTA = "Corrígelo en Configuración de Peajes."
+export const CORREGIR_CUENTA = "Corrígelo en Peajes › Portales."

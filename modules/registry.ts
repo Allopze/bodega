@@ -26,6 +26,7 @@ import { ppaModule }         from "@/modules/ppa/manifest"
 import { feedbackModule }    from "@/modules/feedback/manifest"
 import { combustiblesModule } from "@/modules/combustibles/manifest"
 import { flotaModule }         from "@/modules/flota/manifest"
+import { peajesModule }        from "@/modules/peajes/manifest"
 import { mantencionEquiposModule } from "@/modules/mantencion-equipos/manifest"
 import { preventionModule }    from "@/modules/prevention/manifest"
 import { operationsModule }    from "@/modules/operations/manifest"
@@ -66,6 +67,7 @@ export const registry = [
   // repuestos», grupo Mantención) se coloca junto a Notas de pedido (`PLACED_NEXT_TO`
   // en nav-items.ts); el registro sólo decide su lugar por defecto, no su interruptor.
   repuestosModule,
+  peajesModule,
   // ── Prevención ampliada: IPER, incidentes, capacitaciones ────────────────
   preventionModule,
   // ── TI ───────────────────────────────────────────────────────────────────

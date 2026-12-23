@@ -1,6 +1,6 @@
 /**
  * Accesos a los portales de las concesionarias, el buzón que recibe sus códigos y el interruptor de
- * la consulta automática. Se administran en Peajes › Configuración y se guardan cifrados con el
+ * la consulta automática. Se administran en Peajes › Portales y Peajes › Configuración, y se guardan cifrados con el
  * llavero de la aplicación; no hay respaldo en el `.env`.
  */
 import { inArray } from "drizzle-orm"
@@ -18,7 +18,7 @@ import {
 import { operators } from "./options"
 import type { ConfigCorreoImap } from "./portales/correo/codigo"
 
-type Field = "auto" | "mailHost" | "mailPort" | "mailUser" | "mailPassword" | `account:${string}`
+type Field = "auto" | "day" | "hour" | "paused" | "mailHost" | "mailPort" | "mailUser" | "mailPassword" | `account:${string}`
 
 const accountField = (account: string): Field => `account:${account}`
 
@@ -28,6 +28,10 @@ export const TOLL_SETTINGS = defineSettingsGroup<Field>({
   entityId: "peajes",
   fields: {
     auto: { key: "flota.peajes.auto", secret: false },
+    day: { key: "flota.peajes.dia", secret: false },
+    hour: { key: "flota.peajes.hora", secret: false },
+    // Cuentas separadas por coma.
+    paused: { key: "flota.peajes.pausadas", secret: false },
     mailHost: { key: "flota.peajes.buzon.host", secret: false },
     mailPort: { key: "flota.peajes.buzon.puerto", secret: false },
     mailUser: { key: "flota.peajes.buzon.usuario", secret: false },
@@ -45,8 +49,28 @@ export const TOLL_SETTINGS = defineSettingsGroup<Field>({
 const credentialSchema = z.object({ usuario: z.string().min(1), clave: z.string().min(1) })
 export type TollCredential = z.infer<typeof credentialSchema>
 
-export interface TollAccess {
+/** Cuándo parte la consulta mensual: desde este día y hora de Chile se pide el mes anterior. */
+export interface TollSchedule {
   auto: boolean
+  day: number
+  hour: number
+}
+export const DEFAULT_SCHEDULE = { day: 2, hour: 7 }
+
+const inRange = (raw: string | null | undefined, min: number, max: number, fallback: number) => {
+  const n = Number(raw || NaN)
+  return Number.isInteger(n) && n >= min && n <= max ? n : fallback
+}
+const schedule = (raw: { auto?: string | null; day?: string | null; hour?: string | null }): TollSchedule => ({
+  auto: raw.auto === "true",
+  day: inRange(raw.day, 1, 28, DEFAULT_SCHEDULE.day),
+  hour: inRange(raw.hour, 0, 23, DEFAULT_SCHEDULE.hour),
+})
+const pausedAccounts = (raw: string | null | undefined) => (raw ?? "").split(",").filter((key) => key in operators)
+
+export interface TollAccess extends TollSchedule {
+  /** Cuentas que nadie quiere consultar por ahora: ni solas ni al pedir lo que falta. */
+  paused: Set<string>
   credentials: Map<string, TollCredential>
   mailbox: ConfigCorreoImap | null
 }
@@ -61,7 +85,8 @@ export async function readTollAccess(): Promise<TollAccess> {
   }
   const { mailHost, mailUser, mailPassword } = values
   return {
-    auto: values.auto === "true",
+    ...schedule(values),
+    paused: new Set(pausedAccounts(values.paused)),
     credentials,
     mailbox:
       mailHost && mailUser && mailPassword
@@ -75,7 +100,8 @@ export async function tollSettingsStatus() {
   const { fields, canStoreSecrets } = await readSettingsAdminStatus(TOLL_SETTINGS, {})
   return {
     canStoreSecrets,
-    auto: fields.auto.value === "true",
+    ...schedule({ auto: fields.auto.value, day: fields.day.value, hour: fields.hour.value }),
+    paused: pausedAccounts(fields.paused.value),
     accounts: Object.keys(operators).filter((account) => fields[accountField(account)]!.configured),
     mailbox: {
       host: fields.mailHost.value ?? "",
@@ -120,5 +146,16 @@ export const saveTollMailbox = (
     actor,
   )
 
-export const saveTollAuto = (auto: boolean, actor: SettingsActor) =>
-  saveSettingsGroup(TOLL_SETTINGS, { set: { auto: String(auto) } }, actor)
+export const saveTollSchedule = ({ auto, day, hour }: TollSchedule, actor: SettingsActor) =>
+  saveSettingsGroup(TOLL_SETTINGS, { set: { auto: String(auto), day: String(day), hour: String(hour) } }, actor)
+
+export async function saveTollPause(account: string, paused: boolean, actor: SettingsActor) {
+  const current = new Set((await tollSettingsStatus()).paused)
+  if (paused) current.add(account)
+  else current.delete(account)
+  await saveSettingsGroup(
+    TOLL_SETTINGS,
+    current.size ? { set: { paused: [...current].sort().join(",") } } : { clear: ["paused"] },
+    actor,
+  )
+}

@@ -1,6 +1,7 @@
 import { between, desc, inArray, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { tollCharges as charges, tollImports } from "@/db/schema"
+import { todayInChile } from "@/lib/utils"
 
 type Lot = typeof tollImports.$inferSelect
 
@@ -88,10 +89,27 @@ export async function reception(year: string, withTotals: boolean) {
   return cells
 }
 
-/** Último lote recibido y último mes con cobros, para orientar a quien abre un período todavía vacío. */
-export async function latestReception() {
+/** Último lote recibido y último mes ya terminado con cobros: el que conviene abrir cuando nadie pidió otro. */
+export async function latestReception(today = todayInChile()) {
   const [row] = await db
-    .select({ at: sql<string | null>`max(${tollImports.createdAt})`, month: sql<string | null>`max(${tollImports.month})` })
+    .select({
+      at: sql<string | null>`max(${tollImports.createdAt})`,
+      month: sql<string | null>`coalesce(max(${tollImports.month}) filter (where ${tollImports.month} < ${today.slice(0, 7)}), max(${tollImports.month}))`,
+      first: sql<string | null>`min(${tollImports.month})`,
+    })
     .from(tollImports)
-  return { at: row?.at ?? null, month: row?.month ?? null }
+  return { at: row?.at ?? null, month: row?.month ?? null, first: row?.first ?? null }
+}
+
+/** Último mes recibido completo de cada cuenta. */
+export async function lastMonths(): Promise<Map<string, string>> {
+  const lots = await db
+    .selectDistinct({ month: tollImports.month, coverage: tollImports.coverage })
+    .from(tollImports)
+    .orderBy(tollImports.month)
+  const months = new Map<string, string>()
+  for (const { month, coverage } of lots)
+    for (const [account, state] of Object.entries(coverage))
+      if (state !== "fallida" && state !== "incompleta") months.set(account, month)
+  return months
 }

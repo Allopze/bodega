@@ -4,8 +4,6 @@ export const flotaModule = {
   id: "flota",
   permissions: [
     "flota:view",
-    "flota:view_tolls",
-    "flota:manage_tolls",
     "flota:manage_documents",
     "flota:manage_gps",
     "flota:view_gps_history",
@@ -22,8 +20,6 @@ export const flotaModule = {
   ] as const,
 
   permissionMeta: {
-    "flota:view_tolls": { id: "p-flot-view-tolls", description: "Ver costos de peajes por faena" },
-    "flota:manage_tolls": { id: "p-flot-manage-tolls", description: "Administrar tarifas, perfiles y cobros de peajes" },
     // TRV-8: con `flota:view` basta para que Monitoreo GPS dispare, vía `POST /api/flota/monitoreo/refresco`,
     // consultas en vivo a OnWay y Wialon. Es intencional (la pantalla se refresca sola cada 10 s para
     // cualquier lector) y su costo lo acotan las separaciones de cada proveedor, no el número de
@@ -104,13 +100,6 @@ export const flotaModule = {
           group:    "Flota",
         },
         {
-          label:    "Peajes",
-          href:     "/flota/peajes",
-          iconName: "Truck",
-          permissions: ["flota:view_tolls"],
-          group:    "Flota",
-        },
-        {
           label:    "Indicadores GPS",
           href:     "/flota/indicadores",
           iconName: "ChartBar",
@@ -122,8 +111,6 @@ export const flotaModule = {
   ],
 
   defaultGrants: [
-    { roleSlug: "administrador", permission: "flota:view_tolls" },
-    { roleSlug: "administrador", permission: "flota:manage_tolls" },
     { roleSlug: "administrador", permission: "flota:view" },
     { roleSlug: "administrador", permission: "flota:manage_licenses" },
     { roleSlug: "jefa_chome", permission: "flota:manage_licenses" },

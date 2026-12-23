@@ -624,7 +624,8 @@ siguen con su propio tope (§ Gráficos › Movimiento).
 
 ### Prohibido
 
-- Bucles decorativos y pulsos infinitos (el halo de la campana se retiró por esto, UX-17).
+- Bucles decorativos y pulsos infinitos (el halo de la campana se retiró por esto, UX-17). La única
+  excepción es el tránsito del Panel de peajes (más abajo).
 - Entradas escalonadas de listas, tarjetas o KPI.
 - Tarjetas que se elevan o crecen al pasar el puntero.
 - Contadores que animan su cifra.
@@ -665,6 +666,21 @@ se dibuja al cargar (`--duration-hero`) y, en error, el marco se sacude 4 px
 (`auth-frame-shake`). Está acotado a `.auth-hero-*` en `app/globals.css` y sólo
 existe dentro de `@media (prefers-reduced-motion: no-preference)`: bajo `reduce`,
 sus tres estados (pendiente, error, éxito) se comunican por color y opacidad.
+
+### Excepción del Panel de peajes (`/peajes`)
+
+El Panel abre con una portada: un mapa de caminos que van de cada autopista a cada faena, con vehículos
+que avanzan (`app/(app)/peajes/_panel/road-map.tsx`). Es el único movimiento continuo de la plataforma y
+se admite porque es dato, no adorno: el ancho del camino es el gasto y cada vehículo, un número fijo de
+pasadas que el texto declara. Condiciones para mantenerlo:
+
+- se detiene con el botón «Detener el tránsito», al salir de la vista (`IntersectionObserver`) y con
+  `prefers-reduced-motion`, que deja los vehículos quietos en su lugar;
+- va en un `<canvas>` con `aria-hidden`; las cifras están en texto y las faenas son botones;
+- no se copia a otros tableros ni se usa para indicar carga.
+
+La portada usa fondo `--color-primary` y el bloque de tarifas usa `--color-rule`, las dos únicas
+superficies oscuras grandes dentro del pozo. El resto del Panel sigue las reglas de los tableros.
 
 ---
 

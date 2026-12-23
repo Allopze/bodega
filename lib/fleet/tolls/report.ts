@@ -1,11 +1,10 @@
-import { and, between, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, between, desc, eq, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import {
   fuelVehicles as vehicles,
   worksites,
   tollPassages as gps,
-  tollCharges as charges,
   tollProfiles,
 } from "@/db/schema"
 import { worksiteScopeSqlFor } from "@/lib/auth/scope"
@@ -14,7 +13,7 @@ import { notPersonalUseOnDaySql } from "@/lib/fleet/personal-use-sql"
 import { nameKey } from "@/lib/mantencion/normalize"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { operators } from "./catalog"
-import { activeLots } from "./lots"
+import { chargeRows } from "./charges"
 import { localTime, price } from "./engine"
 import { currentCatalog } from "./sync"
 
@@ -121,7 +120,7 @@ export function summary(lines: Line[], by: "site" | "plate" | "operator") {
   >()
   const cents = (a: number, b: number) => (Math.round(a * 100) + Math.round(b * 100)) / 100
   for (const line of lines) {
-    const name = line[by] || "Sin asignar"
+    const name = line[by] || "Sin faena"
     const g = groups.get(name) ?? {
       name,
       passes: 0,
@@ -143,7 +142,6 @@ export function summary(lines: Line[], by: "site" | "plate" | "operator") {
 
 export async function report(scope: "all" | string[], f: Filters) {
   const { catalog } = await currentCatalog()
-  const active = await activeLots(f.from.slice(0, 7), f.to.slice(0, 7))
   const profiles = await db
     .select()
     .from(tollProfiles)
@@ -192,34 +190,16 @@ export async function report(scope: "all" | string[], f: Filters) {
       official: false,
     }
   })
-  const chargedSite = stayWorksiteOnDaySql(vehicles.id, sql`${charges.day}`)
-  // Avoid attributing a charge twice if different spellings of the same plate coexist.
-  const uniqueVehicle = sql`(select min(v.id) from fuel_vehicles v where regexp_replace(upper(v.plate),'[^A-Z0-9]','','g')=${charges.plate} having count(*)=1)`
-  const rows = active.size
-    ? await db
-        .select({ b: charges, site: worksites.name, id: vehicles.id, plate: vehicles.plate })
-        .from(charges)
-        .leftJoin(vehicles, eq(vehicles.id, uniqueVehicle))
-        .leftJoin(worksites, eq(worksites.id, chargedSite))
-        .where(
-          and(
-            between(charges.day, f.from, f.to),
-            inArray(charges.revision, [...new Set([...active.values()].map((l) => l.revision))]),
-            worksiteScopeSqlFor(scope, worksites.id, f.faena || undefined),
-            notPersonalUseOnDaySql(vehicles.id, sql`${charges.day}`),
-          ),
-        )
-    : []
-  const bills: Line[] = rows.flatMap(({ b, site, id, plate }) => {
-    const lot = active.get(b.day.slice(0, 7) + b.account)
-    if (!lot || lot.revision !== b.revision) return []
+  const { active, rows } = await chargeRows(scope, f.from, f.to, f.faena)
+  const bills: Line[] = rows.flatMap(({ charge: b, site, vehicleId, plate, personal, official }) => {
+    if (personal) return []
     const time = (b.timeKnown ?? !b.local.endsWith("T00:00:00")) ? b.local.slice(11) : ""
     return [
       {
         day: b.day,
         time,
         chargeTime: time,
-        vehicleId: id ?? "",
+        vehicleId: vehicleId ?? "",
         site: site ?? "",
         plate: plate ?? b.plate,
         operator: operators[b.account]![0],
@@ -237,7 +217,7 @@ export async function report(scope: "all" | string[], f: Filters) {
         charge: b.amount,
         status: site && time ? "Solo concesionaria" : "Pendiente",
         revision: b.revision,
-        official: lot.official,
+        official,
       },
     ]
   })

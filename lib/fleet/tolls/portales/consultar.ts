@@ -14,7 +14,7 @@ import { cubrePeriodo, type CobroRepetido, type ControlCobertura, type FuentePea
 import { mensajeError, motivoLegible } from "./dominio/errores"
 import { fechaEnChile, rangoDeMes } from "./dominio/formatos"
 import { folioComparable, type Dte } from "./dte"
-import { abrirContextoCuenta, guardarStorageState, prepararPerfil } from "./navegador/lanzador"
+import { abrirContextoCuenta, borrarPerfil, guardarStorageState, prepararPerfil } from "./navegador/lanzador"
 
 /** Tiempo que se espera el correo con el código de ingreso. */
 const ESPERA_CODIGO_MS = 120_000
@@ -30,6 +30,12 @@ export interface OpcionesConsulta {
   /** Carpeta única de esta consulta, para descargas y evidencia. */
   id: string
   log: (mensaje: string) => void
+  /** Sólo comprueba que el usuario y la clave sirven: ingresa desde cero y no lee cobros. */
+  soloIngreso?: boolean
+  /** Al abortarla se cierra el navegador y la consulta termina enseguida. */
+  detener?: AbortSignal
+  /** Recibe cómo se veía el portal cuando la consulta falló. */
+  guardarCaptura?: (jpeg: Buffer) => Promise<void>
 }
 
 export interface ResultadoConsulta {
@@ -68,10 +74,16 @@ export async function consultarCuenta(op: OpcionesConsulta): Promise<ResultadoCo
   let page: Page | null = null
   let ingreso = false
 
+  const cerrar = () => void context?.close().catch(() => {})
+  op.detener?.addEventListener("abort", cerrar, { once: true })
+
   try {
+    // Con la sesión anterior abierta el portal no pediría la clave, y la prueba no probaría nada.
+    if (op.soloIngreso) borrarPerfil(cuentaId)
     prepararPerfil(cuentaId, op.credenciales.usuario, op.credenciales.clave)
     const abierto = await abrirContextoCuenta(cuentaId, { concesionaria: portal.clave, dirDescargas })
     context = abierto.context
+    op.detener?.throwIfAborted()
     log(`Navegador abierto (${abierto.motor}).`)
     page = context.pages()[0] ?? (await context.newPage())
     const { buzon } = op
@@ -102,6 +114,11 @@ export async function consultarCuenta(op: OpcionesConsulta): Promise<ResultadoCo
     ingreso = true
     await guardarStorageState(context, cuentaId).catch(() => {})
     log(`Ingreso: sesión ${leerMetodoLogin(ctx) === "reutilizada" ? "reutilizada" : "nueva"}.`)
+
+    if (op.soloIngreso) {
+      const vacio: IntentoCuenta = { cuentaId, consultadaEl, cobertura: "incompleta", fuentes, avisos, transitos: [], cobrosRepetidos }
+      return { intento: vacio, error: null, sinIngreso: false }
+    }
 
     consultadaEl = fechaEnChile()
     const crudos = await adapter.obtenerTransitos(ctx, desde, hasta)
@@ -145,8 +162,11 @@ export async function consultarCuenta(op: OpcionesConsulta): Promise<ResultadoCo
     log(`${transitos.length} pasadas leídas (${cobertura}).`)
     return { intento: { cuentaId, consultadaEl, cobertura, fuentes, avisos, transitos, cobrosRepetidos }, error: null, sinIngreso: false }
   } catch (err) {
-    log(`Error: ${mensajeError(err)}`)
-    await guardarEvidencia(page, dirDescargas, "error")
+    if (!op.detener?.aborted) {
+      log(`Error: ${mensajeError(err)}`)
+      await guardarEvidencia(page, dirDescargas, "error")
+      await capturar(page, op.guardarCaptura)
+    }
     const transitos = armarLote(unirFuentes(filasPorFuente).unicos, destino, (m) => avisos.push(m), log, true)
     return {
       intento: { cuentaId, consultadaEl, cobertura: "fallida", fuentes, avisos, transitos, cobrosRepetidos: [] },
@@ -154,8 +174,18 @@ export async function consultarCuenta(op: OpcionesConsulta): Promise<ResultadoCo
       sinIngreso: !ingreso || err instanceof ErrorEgresoBloqueado || err instanceof IngresoPendienteError,
     }
   } finally {
+    op.detener?.removeEventListener("abort", cerrar)
     await context?.close().catch(() => {})
   }
+}
+
+/** Sólo lo que se ve en la ventana: alcanza para entender la falla y pesa poco. */
+async function capturar(page: Page | null, guardar: OpcionesConsulta["guardarCaptura"]): Promise<void> {
+  if (!guardar || !page || page.isClosed()) return
+  await page
+    .screenshot({ type: "jpeg", quality: 60, timeout: 10_000 })
+    .then(guardar)
+    .catch(() => {})
 }
 
 async function guardarEvidencia(page: Page | null, dir: string, etiqueta: string): Promise<string | null> {

@@ -17,16 +17,26 @@ vi.mock("@/db", () => ({
   },
 }))
 vi.mock("server-only", () => ({}))
+const notify = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/services/notification-create", () => ({ createNotifications: notify }))
+vi.mock("@/lib/services/notification-targeting", () => ({
+  getTechAlertRecipientIds: async () => ["ti"],
+  getGlobalUserIdsWithPermission: async () => ["admin"],
+}))
 vi.stubEnv("DTE_SETTINGS_KEYRING", JSON.stringify({ prueba: Buffer.alloc(32, 7).toString("base64url") }))
 vi.stubEnv("DTE_SETTINGS_ACTIVE_KEY_ID", "prueba")
 const { syncTolls } = await import("./sync")
 const { report, summary } = await import("./report")
 const { receiveBatch } = await import("./import")
-const { reception } = await import("./lots")
+const { lastMonths, reception } = await import("./lots")
+const { monthCosts } = await import("./costs")
 const { suggestProfiles } = await import("./suggestions")
 const { storeResult } = await import("./store")
 const settings = await import("./settings")
 const queries = await import("./queries")
+const options = await import("./options")
+const board = await import("./board")
+const { alertTolls } = await import("./alerts")
 const f = { from: "2026-12-01", to: "2026-12-31", faena: "", estado: "", cuenta: "", patente: "" }
 const account = "valles_biobio_chome"
 const batch = {
@@ -290,6 +300,19 @@ it("un cierre leído del portal manda sobre lo parcial y sobre un archivo cargad
   expect(await cell()).toMatchObject({ official: true, total: 9000 })
 }, 30000)
 
+it("el costo del mes sale de los cobros, respeta el alcance de faena y avisa lo que falta", async () => {
+  const { data, notes } = await monthCosts("all", "2026-08")
+  expect(data.vehicles).toHaveLength(1)
+  expect(data.rows.reduce((sum, row) => sum + row.at(-1)!, 0)).toBe(6000)
+  expect(notes[0]).toMatchObject({ title: "Faltan cobros por recibir", href: "/peajes/portales" })
+  expect(notes[0]!.body).toContain("Con datos parciales: Survías.")
+  expect((await monthCosts([IDS.wsA], "2026-08")).data.rows).toHaveLength(0)
+  // El vehículo cobrado en diciembre estaba marcado como uso personal.
+  const december = await monthCosts("all", "2026-12")
+  expect(december.data.rows).toHaveLength(0)
+  expect(december.notes.map((n) => n.title)).toContain("El uso personal no se suma")
+}, 30000)
+
 describe("cola de consultas", () => {
   const actor = { userId: IDS.user }
   const [a, b] = ["ruta_sur_chome", "ruta_maipo_chome"]
@@ -338,7 +361,9 @@ describe("cola de consultas", () => {
   it("pide solo el mes anterior, una vez al día, y se detiene tras tres fallas seguidas", async () => {
     const at = (day: number, hour = 12) => new Date(Date.UTC(2026, 11, day, hour))
     expect(await queries.enqueueAutomatic(at(5))).toBe(0)
-    await settings.saveTollAuto(true, actor)
+    await settings.saveTollSchedule({ auto: true, day: 6, hour: 7 }, actor)
+    expect(await queries.enqueueAutomatic(at(5))).toBe(0)
+    await settings.saveTollSchedule({ auto: true, day: 2, hour: 7 }, actor)
     expect(await queries.enqueueAutomatic(at(1))).toBe(0)
     expect(await queries.enqueueAutomatic(at(5, 9))).toBe(0)
     expect(await queries.enqueueAutomatic(at(5))).toBe(2)
@@ -377,5 +402,94 @@ describe("cola de consultas", () => {
     expect(missing).not.toContainEqual({ account: a, month: "2026-12" })
     expect(missing).toContainEqual({ account: a, month: "2026-10" })
     expect(missing.some((m) => m.account === "survias_chome")).toBe(false)
+  })
+
+  it("un rango pide sólo lo que falta, salvo que se quiera leer de nuevo, y nunca un mes futuro", async () => {
+    const range = (over = {}) =>
+      queries.rangeMonths({ accounts: [a!, "survias_chome"], from: "2026-05", to: "2026-07", again: false, ...over }, "2026-12-23")
+    // Junio está cerrado; Survías no tiene clave guardada.
+    expect(await range()).toEqual([{ account: a, month: "2026-07" }, { account: a, month: "2026-05" }])
+    expect((await range({ again: true })).map((m) => m.month)).toEqual(["2026-07", "2026-06", "2026-05"])
+    expect((await range({ from: "2026-12", to: "2027-02" })).map((m) => m.month)).toEqual(["2026-12"])
+    expect((await lastMonths()).get(a!)).toBe("2026-11")
+  })
+
+  it("una cuenta en pausa sale de lo automático y de lo que falta, y vuelve al reanudarla", async () => {
+    const at = new Date("2027-01-05T15:00:00Z")
+    await settings.saveTollPause(a!, true, actor)
+    expect((await settings.tollSettingsStatus()).paused).toEqual([a])
+    expect((await queries.missingMonths("2026", "2026-12-23")).some((m) => m.account === a)).toBe(false)
+    expect(await queries.enqueueAutomatic(at)).toBe(1)
+    await settings.saveTollPause(a!, false, actor)
+    expect(await queries.enqueueAutomatic(at)).toBe(1)
+    expect((await rows()).map((q) => q.month)).toEqual(["2026-12", "2026-12"])
+  })
+
+  it("prueba un ingreso sin mes, aparte de las consultas de esa cuenta", async () => {
+    const probe = { account: a!, month: null }
+    expect(await queries.enqueueQueries([probe, { account: a!, month: "2026-10" }], IDS.user)).toBe(2)
+    expect(await queries.enqueueQueries([probe], IDS.user)).toBe(0)
+    const claimed = await queries.claimQuery()
+    await queries.finishQuery(claimed!.id, { ...queries.NOTHING, coverage: options.LOGIN_ONLY })
+    expect((await board.lastLogins()).get(a!)).toMatchObject({ ok: true })
+    const next = await queries.claimQuery()
+    await queries.finishQuery(next!.id, { ...queries.NOTHING, coverage: options.NO_LOGIN, error: "Clave rechazada." })
+    expect((await board.lastLogins()).get(a!)).toMatchObject({ ok: false, error: "Clave rechazada." })
+    // El tablero del año sólo lleva meses; el historial, todo.
+    expect((await board.yearQueries("2026")).every((q) => q.month !== null)).toBe(true)
+    expect((await board.recentQueries()).some((q) => q.month === null)).toBe(true)
+  })
+
+  it("cancela en el acto lo que espera y avisa al servicio de lo que corre", async () => {
+    await queries.enqueueQueries([{ account: a!, month: "2026-10" }, { account: b!, month: "2026-10" }], IDS.user)
+    const running = await queries.claimQuery()
+    const waiting = (await rows()).find((q) => q.status === "pending")!
+    expect(await queries.cancelQuery(waiting.id)).toBe("cancelled")
+    expect(await queries.beat(running!.id)).toEqual({ cancelled: false })
+    expect(await queries.cancelQuery(running!.id)).toBe("stopping")
+    expect((await board.recentQueries())[0]).toMatchObject({ id: running!.id, stopping: true })
+    expect(await queries.beat(running!.id)).toEqual({ cancelled: true })
+    // Un deploy justo entonces no la devuelve a la cola.
+    await queries.releaseQuery(running!.id)
+    expect((await rows()).map((q) => q.status)).toEqual(["cancelled", "cancelled"])
+    expect(await queries.cancelQuery(running!.id)).toBeNull()
+  })
+
+  it("guarda los pasos y la captura, y se la lleva al borrar la consulta", async () => {
+    await queries.enqueueQueries([{ account: a!, month: "2026-10" }], IDS.user)
+    const { id } = (await queries.claimQuery())!
+    await queries.addStep(id, "Navegador abierto.")
+    await queries.addStep(id, "Ingreso: sesión nueva.")
+    await queries.saveShot(id, Buffer.from("foto"))
+    const detail = await board.queryDetail(id)
+    expect(detail).toMatchObject({ hasShot: true, row: { lastStep: "Ingreso: sesión nueva.", status: "running" } })
+    expect(detail!.steps.map((s) => s.text)).toEqual(["Navegador abierto.", "Ingreso: sesión nueva."])
+    expect((await queries.readShot(id))!.toString()).toBe("foto")
+    await testDb.update(schema.tollQueryShots).set({ createdAt: "2026-01-01T00:00:00Z" })
+    await queries.pruneShots()
+    expect(await queries.readShot(id)).toBeNull()
+  })
+
+  it("avisa a TI si el servicio calla y a la administración cuando termina la tanda", async () => {
+    await queries.enqueueQueries([{ account: a!, month: "2026-11" }, { account: b!, month: "2026-11" }], null)
+    await queries.beat()
+    notify.mockClear()
+    expect(await alertTolls()).toEqual({ workerDown: false, portals: 0 })
+
+    const old = "2026-01-01T00:00:00Z"
+    await testDb.update(schema.systemSettings).set({ value: old }).where(eq(schema.systemSettings.key, queries.workerKey))
+    expect((await alertTolls(new Date(Date.now() + 20 * 60_000))).workerDown).toBe(true)
+    expect(notify).toHaveBeenLastCalledWith(["ti"], expect.objectContaining({ entityHref: "/ti/integraciones" }))
+
+    const first = await queries.claimQuery()
+    await queries.finishQuery(first!.id, { ...queries.NOTHING, coverage: options.NO_LOGIN, error: "Clave rechazada." })
+    const second = await queries.claimQuery()
+    await queries.finishQuery(second!.id, done)
+    notify.mockClear()
+    expect(await alertTolls()).toEqual({ workerDown: false, portals: 1 })
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      ["admin"],
+      expect.objectContaining({ title: "Peajes no pudo entrar a un portal", body: expect.stringContaining("Ruta") }),
+    )
   })
 })

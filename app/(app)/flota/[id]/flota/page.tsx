@@ -121,8 +121,8 @@ export default async function FlotaVehiclePage({
               </>
             ) : null}
             <Fact label="Responsable" value={vehicle.responsibleUser?.name ?? vehicle.responsibleUser?.email ?? "—"} />
-            {can(session,"flota:view_tolls") && can(session,"flota:manage_tolls") && isGlobalRole(session) && await isRouteOperational("/flota/peajes") && (
-              <Fact label="Peajes" value={<Link className="underline" href={"/flota/peajes?vista=configuracion&equipo="+encodeURIComponent(vehicle.id)}>Perfil tarifario</Link>} />
+            {can(session, "peajes:manage") && isGlobalRole(session) && await isRouteOperational("/peajes/configuracion") && (
+              <Fact label="Peajes" value={<Link className="underline" href={`/peajes/configuracion?equipo=${encodeURIComponent(vehicle.id)}`}>Perfil tarifario</Link>} />
             )}
             <Fact label="Notas" value={vehicle.notes ?? "—"} />
           </CardContent>

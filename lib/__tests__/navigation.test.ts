@@ -295,7 +295,7 @@ describe("sidebar navigation", () => {
     expect(isHrefActive("/combustibles/cuadratura", "/combustibles/cuadratura/sellos")).toBe(true)
   })
 
-  it("groups Control operacional as Seguimiento, then Flota, then Mantención, then Combustible", () => {
+  it("groups Control operacional as Seguimiento, Flota, Mantención, Combustible and Peajes", () => {
     const area = AREA_TREE.find((candidate) => candidate.id === "control-operacional")
     expect(area?.items.map((item) => [item.group ?? null, item.label])).toEqual([
       ["Seguimiento", "Panel operacional"],
@@ -304,7 +304,6 @@ describe("sidebar navigation", () => {
       ["Flota", "Turnos y ralentí"],
       ["Flota", "Conductores"],
       ["Flota", "Monitoreo GPS"],
-      ["Flota", "Peajes"],
       // GPS tiene su pantalla de Indicadores; en Mantención y Combustible los gráficos son el Panel.
       ["Flota", "Indicadores GPS"],
       ["Mantención", "Panel de mantención"],
@@ -331,6 +330,11 @@ describe("sidebar navigation", () => {
       ["Combustible", "Consumo"],
       ["Combustible", "Facturas y pagos"],
       ["Combustible", "Configuración"],
+      // Grupo propio desde el 2026-12-23: es un costo de las autopistas, no parte de la ficha de los vehículos.
+      ["Peajes", "Panel de peajes"],
+      ["Peajes", "Conciliación"],
+      ["Peajes", "Portales"],
+      ["Peajes", "Configuración"],
     ])
   })
 

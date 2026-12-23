@@ -29,7 +29,7 @@ Se reprocesaron sin conexión los archivos locales de Valles y Nahuelbuta. Al co
 
 ## Puesta en servicio
 
-Aplicar la migración 0435 y actualizar Chome antes del extractor. Volver a consultar después del cierre las cuentas que carecen de evidencia de fecha o cobertura. Usar el Excel de Chome para rectificar las faenas y revisar cualquier discrepancia antes de cerrar. En particular, el cruce histórico de KCH-129 y KCH-131 sigue pendiente de reconfirmación. Entregar los definitivos en orden al mismo destino. Para la operación detallada ver [peajes por faena](../../docs/flota/peajes.md).
+Aplicar la migración 0435 y actualizar Chome antes del extractor. Volver a consultar después del cierre las cuentas que carecen de evidencia de fecha o cobertura. Usar el Excel de Chome para rectificar las faenas y revisar cualquier discrepancia antes de cerrar. En particular, el cruce histórico de KCH-129 y KCH-131 sigue pendiente de reconfirmación. Entregar los definitivos en orden al mismo destino. Para la operación detallada ver [peajes por faena](../../docs/peajes.md).
 
 ## Fallas del CI corregidas · 22 de diciembre de 2026
 

@@ -46,10 +46,12 @@ export const NAV_GROUP_ORDER: string[] = [
   "Servicios",
   // Control operacional — el panel abre el área bajo "Seguimiento"; después los equipos
   // y lo que se hace con ellos, la mantención y el combustible. Diez ítems planos
-  // de tres módulos mezclaban flota, mantención y cinco vistas de combustible.
+  // de tres módulos mezclaban flota, mantención y cinco vistas de combustible. Peajes cierra el área: es el
+  // otro costo de uso de los equipos y tiene grupo propio desde el 2026-12-23.
   "Flota",
   "Mantención",
   "Combustible",
+  "Peajes",
 ]
 
 export const AREAS: AreaDef[] = [

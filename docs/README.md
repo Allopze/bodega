@@ -31,6 +31,7 @@ planes, ADR, manuales y referencias por dominio— vive aquí.
 | `deploy/` | Runbook, respaldos/restauración, baseline de migraciones, despliegue |
 | `facturacion/` | Arquitectura, integraciones DTE, operación y rollback de facturación |
 | `flota/` | Referencias de flota y equipos (`flota/referencias/`) |
+| `peajes.md` | Peajes por faena: pantallas, consulta a los portales, servicio y tarifas |
 | `investigacion/` | Investigaciones puntuales (por ejemplo VisionLink) |
 | `mantencion/` | Especificación, planes, ADR, matrices 2026-12 y referencias del módulo |
 | `manual-prevencion/` | Manual y guía de facilitación para usuarios |

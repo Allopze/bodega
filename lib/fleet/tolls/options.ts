@@ -25,3 +25,7 @@ export const categories = [
   "Maquinaria",
   "Camión con remolque",
 ] as const
+
+/** Coberturas de una consulta que no vienen del lote: el portal no dejó entrar, o sólo se probó el ingreso y funcionó. */
+export const NO_LOGIN = "sin_ingreso"
+export const LOGIN_ONLY = "solo_ingreso"

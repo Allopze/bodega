@@ -17,8 +17,10 @@ export interface RouteOwnerRule {
  * autorización y los endpoints/jobs tampoco deberían depender de él.
  */
 export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
-  { moduleId: "flota", submoduleHref: "/flota/peajes", prefix: "/api/flota/peajes" },
-  { moduleId: "flota", submoduleHref: "/flota/peajes", prefix: "/api/cron/fleet-tolls" },
+  // Peajes: el cron calcula las pasadas y pide la consulta mensual para todas sus pantallas, así que sólo lo corta
+  // el interruptor del módulo; lo mismo sus rutas de API.
+  { moduleId: "peajes", prefix: "/api/peajes" },
+  { moduleId: "peajes", prefix: "/api/cron/fleet-tolls" },
   // Administración no declara navegación en su manifest; toda su superficie
   // comparte un único toggle, salvo la puerta de recuperación exacta.
   { moduleId: "admin", submoduleHref: "/admin", prefix: "/admin" },
@@ -285,6 +287,9 @@ export const PERMISSION_TARGET_OVERRIDES: Array<{ test: (permission: string) => 
   // catálogo cerraría también el pedido y la aprobación de repuestos, que viven en Solicitudes.
   // Sólo `repuestos:catalog` pertenece al submódulo; el resto sigue gobernado por el módulo.
   { test: (permission) => permission.startsWith("repuestos:") && permission !== "repuestos:catalog", href: "/solicitudes" },
+  // Peajes: `peajes:manage` sólo aparece en el menú en «Configuración», pero también consulta los portales desde
+  // «Portales». Apunta a la API del módulo, que no tiene submódulo: apagar una pantalla no corta la otra.
+  { test: (permission) => permission === "peajes:manage", href: "/api/peajes" },
   // Crear, asignar, ejecutar, recibir y dar conformidad no están en el menú;
   // apagar el submódulo de OT también los apaga.
   { test: (permission) => permission.startsWith("mant:ot:"), href: "/mantencion/ot" },
