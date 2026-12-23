@@ -44,6 +44,18 @@ export const SHARED_KEYRING_SECRET_KEYS = [
   // Lector de letra de Reportes de turno (lib/services/inspection-forms/paper-reader-settings.ts)
   "mantencion.paper_reader.anthropic_api_key",
   "mantencion.paper_reader.commandcode_api_key",
+  // Portales de peaje y el buzón de sus códigos (lib/fleet/tolls/settings.ts)
+  "flota.peajes.cuenta.valles_biobio_chome",
+  "flota.peajes.cuenta.ruta_nahuelbuta_chome",
+  "flota.peajes.cuenta.costa_arauco_chome",
+  "flota.peajes.cuenta.puente_industrial_chome",
+  "flota.peajes.cuenta.ruta_maipo_chome",
+  "flota.peajes.cuenta.ruta_sur_chome",
+  "flota.peajes.cuenta.costanera_norte_chome",
+  "flota.peajes.cuenta.vespucio_sur_chome",
+  "flota.peajes.cuenta.vespucio_norte_chome",
+  "flota.peajes.cuenta.survias_chome",
+  "flota.peajes.buzon.clave",
 ] as const
 
 export type SharedKeyringSecretKey = typeof SHARED_KEYRING_SECRET_KEYS[number]

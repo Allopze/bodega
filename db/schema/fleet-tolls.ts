@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm"
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { fuelVehicles } from "./fuel-vehicles"
 
@@ -72,7 +73,42 @@ export const tollCharges = pgTable(
     timeKnown: boolean("time_known"),
     point: text("point").notNull(),
     direction: text("direction"),
+    // Categoría con que cobró la concesionaria, tal como la escribe su portal. No todas la informan.
+    category: text("category"),
     amount: integer("amount").notNull(),
   },
   (t) => [uniqueIndex("toll_charge_once").on(t.revision, t.key), index("toll_charge_day").on(t.day, t.plate)],
+)
+
+/**
+ * Cola de consultas a los portales de las concesionarias. La llena la página de Peajes o el cron y
+ * la vacía el servicio `peajes` (scripts/peajes-worker.ts), que es el único con navegador.
+ */
+export const tollQueries = pgTable(
+  "fleet_toll_queries",
+  {
+    id: text("id").primaryKey(),
+    account: text("account").notNull(),
+    month: text("month").notNull(),
+    status: text("status").$type<"pending" | "running" | "done" | "failed">().notNull().default("pending"),
+    /** Quién la pidió; `null` si la encoló el cron. */
+    author: text("author"),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "string" }),
+    /** El servicio la renueva mientras trabaja. Sin latido reciente, otra vuelta la recupera. */
+    heartbeatAt: timestamp("heartbeat_at", { withTimezone: true, mode: "string" }),
+    finishedAt: timestamp("finished_at", { withTimezone: true, mode: "string" }),
+    coverage: text("coverage"),
+    passes: integer("passes"),
+    /** Motivo por el que no terminó. */
+    error: text("error"),
+    /** Avisos que dejaron la consulta incompleta. */
+    notices: jsonb("notices").$type<string[]>().notNull().default([]),
+    /** Cobros que una misma factura trae más de una vez. No suman al total: son por reclamar. */
+    repeated: jsonb("repeated").$type<{ plate: string; at: string; point: string; amount: number; invoice: string }[]>().notNull().default([]),
+    createdAt: created(),
+  },
+  (t) => [
+    uniqueIndex("toll_query_active").on(t.account, t.month).where(sql`${t.status} in ('pending', 'running')`),
+    index("toll_query_month").on(t.month, t.account, t.createdAt),
+  ],
 )

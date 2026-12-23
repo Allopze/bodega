@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Los selectores de los portales de peaje (`[wire\:click^=…]`) parecen clases y generaban CSS inválido. */
+@source not "../lib/fleet/tolls/portales";
+
 /* Tablero compacto (Paneles de Control operacional, 2026-12-02). El contenedor del tablero lleva
    `data-board-density="compact"` (`COMPACT_BOARD` de `components/dashboard/compact-board.ts`) y las
    piezas compartidas (`ChartFrame`, `ChartContainer`, `BarRow`, el esqueleto de `lazyChart`) se achican

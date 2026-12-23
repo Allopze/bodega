@@ -1,12 +1,13 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
-import { beforeAll, expect, it, vi } from "vitest"
+import { eq } from "drizzle-orm"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { IDS, seedControlFixtures } from "@/lib/combustibles/control/queries/test-fixtures"
-import { operators } from "./catalog"
+import type { IntentoCuenta } from "./portales/dominio/cobertura"
 
 const pg = new PGlite()
 const testDb = drizzle(pg, { schema }) as unknown as DB
@@ -16,9 +17,16 @@ vi.mock("@/db", () => ({
   },
 }))
 vi.mock("server-only", () => ({}))
+vi.stubEnv("DTE_SETTINGS_KEYRING", JSON.stringify({ prueba: Buffer.alloc(32, 7).toString("base64url") }))
+vi.stubEnv("DTE_SETTINGS_ACTIVE_KEY_ID", "prueba")
 const { syncTolls } = await import("./sync")
 const { report, summary } = await import("./report")
 const { receiveBatch } = await import("./import")
+const { reception } = await import("./lots")
+const { suggestProfiles } = await import("./suggestions")
+const { storeResult } = await import("./store")
+const settings = await import("./settings")
+const queries = await import("./queries")
 const f = { from: "2026-12-01", to: "2026-12-31", faena: "", estado: "", cuenta: "", patente: "" }
 const account = "valles_biobio_chome"
 const batch = {
@@ -27,10 +35,8 @@ const batch = {
   estado: "preliminar",
   revision: "20261221-abcd",
   revisionAnterior: null,
-  motivos: ["parcial"],
   periodoDesde: f.from,
   periodoHasta: f.to,
-  cuentasEsperadas: Object.keys(operators),
   totalMonto: 3800,
   totalFilas: 1,
   totalTransacciones: 1,
@@ -92,63 +98,14 @@ it("replays positions and batches once, reconciles only within the historical sc
   expect((await report("all", f)).lines).toHaveLength(0)
 }, 30000)
 
-it("distingue revisiones, cobertura e integridad del envío HTTPS", async () => {
-  const { createHash } = await import("node:crypto")
-  const closed = {
-    ...batch,
-    periodoDesde: "2025-11-01",
-    periodoHasta: "2025-11-30",
-    revision: "20251215-abc123",
-    estado: "definitivo",
-    motivos: [],
-    cuentas: Object.keys(operators).map((cuentaId) => ({
-      cuentaId,
-      origen: "automatico",
-      consultadaEl: "2025-12-01",
-      cobertura: "sin_movimientos_confirmado",
-      filas: 0,
-      monto: 0,
-    })),
-    transitos: [],
-    totalFilas: 0,
-    totalTransacciones: 0,
-    totalMonto: 0,
-  }
-  const raw = JSON.stringify(closed)
-  const headers = new Headers({
-    "idempotency-key": closed.revision,
-    "x-content-sha256": createHash("sha256").update(raw).digest("hex"),
-  })
-  await expect(receiveBatch(raw, IDS.user, new Headers())).rejects.toThrow()
-  await expect(receiveBatch(raw, IDS.user)).rejects.toThrow()
+it("acepta a mano sólo archivos preliminares y no admite dos contenidos con la misma revisión", async () => {
+  const other = { ...batch, revision: "20261221-manual", periodoDesde: "2026-07-01", periodoHasta: "2026-07-31" }
+  const transitos = [{ ...batch.transitos[0], fechaHora: "2026-07-20T12:00:06" }]
+  await expect(receiveBatch(JSON.stringify({ ...other, transitos, estado: "definitivo" }), IDS.user)).rejects.toThrow("cierre definitivo")
+  expect(await receiveBatch(JSON.stringify({ ...other, transitos }), IDS.user)).toEqual({ duplicate: false })
   await expect(
-    receiveBatch(JSON.stringify({ ...closed, cuentas: closed.cuentas.slice(1) }), IDS.user, headers),
-  ).rejects.toThrow()
-  expect(await receiveBatch(raw, "peajes-scrapper", headers)).toEqual({ duplicate: false })
-  expect(await receiveBatch(raw, "peajes-scrapper", headers)).toEqual({ duplicate: true })
-  const send = (previous: string, day: string) => {
-    const revision = "20251218-oficial"
-    const body = JSON.stringify({
-      ...closed,
-      revision,
-      revisionAnterior: previous,
-      cuentas: closed.cuentas.map((a) => ({ ...a, consultadaEl: day })),
-    })
-    return receiveBatch(
-      body,
-      "peajes-scrapper",
-      new Headers({
-        "idempotency-key": revision,
-        "x-content-sha256": createHash("sha256").update(body).digest("hex"),
-      }),
-    )
-  }
-  await expect(send(closed.revision, "2025-11-30")).rejects.toThrow("Cobertura")
-  await expect(send("20251216-preliminar", "2025-12-01")).rejects.toThrow("posterior")
-  expect(await send(closed.revision, "2025-12-01")).toEqual({ duplicate: false })
-  await expect(
-    receiveBatch(JSON.stringify({ ...closed, revision: "20251219-xyz", estado: "preliminar" }), IDS.user),
-  ).rejects.toThrow()
+    receiveBatch(JSON.stringify({ ...other, transitos: [{ ...transitos[0], clave: "b" }] }), IDS.user),
+  ).rejects.toThrow("otro contenido")
 })
 
 it("Puentes Negros admite siete minutos y evita reutilizar un cobro ambiguo", async () => {
@@ -221,10 +178,6 @@ it("mantiene la mejor cobertura por cuenta y distingue medianoche de hora descon
     expect(result.lines).toMatchObject([
       { charge: 3800, chargeTime: "00:00:00", revision: original.revision },
     ])
-    const { tollAssignments } = await import("./report")
-    expect(tollAssignments(result.lines)).toEqual([
-      ["AA-0001", "2026-09-20", "2026-09-20", "Faena A", expect.stringContaining(original.revision)],
-    ])
   }
   const unknown = {
     ...original,
@@ -246,4 +199,183 @@ it("mantiene la mejor cobertura por cuenta y distingue medianoche de hora descon
   empty.cuentas[0]!.cobertura = "sin_movimientos_confirmado"
   await receiveBatch(JSON.stringify(empty), IDS.user)
   expect((await report("all", month)).lines).toHaveLength(0)
+})
+
+it("guarda la categoría cobrada y la usa para proponer el perfil", async () => {
+  const transitos = Array.from({ length: 6 }, (_, i) => ({
+    clave: "s" + i,
+    patente: "BB0002",
+    cuentaId: "survias_chome",
+    puntoCobro: "RIO CLARO",
+    fechaHora: `2026-08-1${i}T12:00:00`,
+    monto: 1000,
+    categoria: "AUTOMÓVILES Y CAMIONETAS",
+  }))
+  await receiveBatch(
+    JSON.stringify({
+      ...batch,
+      periodoDesde: "2026-08-01",
+      periodoHasta: "2026-08-31",
+      revision: "20261223-survias",
+      cuentas: [{ cuentaId: "survias_chome", origen: "automatico", cobertura: "incompleta", filas: 6, monto: 6000 }],
+      transitos,
+      totalFilas: 6,
+      totalTransacciones: 6,
+      totalMonto: 6000,
+    }),
+    IDS.user,
+  )
+  expect((await reception("2026", true))["2026-08survias_chome"]).toEqual({
+    state: "incompleta",
+    official: false,
+    passes: 6,
+    total: 6000,
+  })
+  expect((await reception("2026", false))["2026-08survias_chome"]?.total).toBeNull()
+  expect(await suggestProfiles("2026-12-23")).toMatchObject([
+    { vehicleId: IDS.vB, plate: "BB-0002", category: "Liviano", total: 6, since: "2026-08-10", clear: true },
+  ])
+  const lines = (await report("all", { ...f, from: "2026-08-01", to: "2026-08-31" })).lines
+  expect(lines[0]).toMatchObject({ billedCategory: "AUTOMÓVILES Y CAMIONETAS", charge: 1000 })
+}, 30000)
+
+const intento = (over: Partial<IntentoCuenta> = {}): IntentoCuenta => ({
+  cuentaId: "ruta_sur_chome",
+  consultadaEl: "2026-07-05",
+  cobertura: "completa",
+  fuentes: [],
+  avisos: [],
+  cobrosRepetidos: [],
+  transitos: [
+    {
+      concesionaria: "ruta_sur",
+      cuentaId: "ruta_sur_chome",
+      patente: "AA0001",
+      fechaHora: "2026-06-10T08:00:00",
+      puntoCobro: "Santa Clara",
+      monto: 4000,
+      raw: {},
+    },
+  ],
+  ...over,
+})
+
+it("un cierre leído del portal manda sobre lo parcial y sobre un archivo cargado después", async () => {
+  const cell = async () => (await reception("2026", true))["2026-06ruta_sur_chome"]
+  const [pass] = intento().transitos
+  // Consultado antes de que termine el mes: queda parcial aunque el portal cuadre.
+  expect(await storeResult(intento({ consultadaEl: "2026-06-20" }), "2026-06", IDS.user)).toBe("stored")
+  expect(await cell()).toEqual({ state: "incompleta", official: false, passes: 1, total: 4000 })
+  expect(await storeResult(intento({ cobertura: "fallida" }), "2026-06", IDS.user)).toBe("skipped")
+  expect(await storeResult(intento({ cobertura: "incompleta", transitos: [] }), "2026-06", IDS.user)).toBe("skipped")
+
+  const closed = intento({ transitos: [pass!, { ...pass!, fechaHora: "2026-06-28T08:00:00", monto: 5000 }] })
+  expect(await storeResult(closed, "2026-06", IDS.user)).toBe("stored")
+  expect(await cell()).toEqual({ state: "completa", official: true, passes: 2, total: 9000 })
+  // Repetir la consulta con el mismo resultado no duplica lotes; una parcial posterior no lo reemplaza.
+  expect(await storeResult({ ...closed, consultadaEl: "2026-07-09" }, "2026-06", IDS.user)).toBe("same")
+  expect(await storeResult(intento({ cobertura: "incompleta" }), "2026-06", IDS.user)).toBe("skipped")
+
+  await receiveBatch(
+    JSON.stringify({
+      ...batch,
+      revision: "20261222-archivo",
+      periodoDesde: "2026-06-01",
+      periodoHasta: "2026-06-30",
+      cuentas: [{ cuentaId: "ruta_sur_chome", origen: "automatico", cobertura: "completa", filas: 1, monto: 3800 }],
+      transitos: [{ ...batch.transitos[0], cuentaId: "ruta_sur_chome", fechaHora: "2026-06-20T12:00:06" }],
+    }),
+    IDS.user,
+  )
+  expect(await cell()).toMatchObject({ official: true, total: 9000 })
+}, 30000)
+
+describe("cola de consultas", () => {
+  const actor = { userId: IDS.user }
+  const [a, b] = ["ruta_sur_chome", "ruta_maipo_chome"]
+  const done = { coverage: "completa", passes: 1, error: null, notices: [], repeated: [] }
+  const rows = () => testDb.select().from(schema.tollQueries).orderBy(schema.tollQueries.account, schema.tollQueries.month)
+
+  beforeEach(async () => {
+    await testDb.delete(schema.tollQueries)
+  })
+
+  it("guarda los accesos cifrados y la pantalla sólo sabe cuáles están", async () => {
+    await settings.saveTollAccount(a!, { usuario: "76.000.000-0", clave: "secreta-1" }, actor)
+    await settings.saveTollAccount(b!, { usuario: "76.000.000-0", clave: "secreta-2" }, actor)
+    const stored = JSON.stringify(await testDb.select().from(schema.systemSettings))
+    const audited = JSON.stringify(await testDb.select().from(schema.auditLog))
+    expect(stored + audited).not.toContain("secreta")
+    const status = await settings.tollSettingsStatus()
+    expect(status.accounts.sort()).toEqual([b, a])
+    expect(JSON.stringify(status)).not.toContain("76.000")
+    expect((await settings.readTollAccess()).credentials.get(a!)).toEqual({ usuario: "76.000.000-0", clave: "secreta-1" })
+  })
+
+  it("atiende de a una, no repite la que está activa y recupera la que quedó huérfana", async () => {
+    expect(await queries.enqueueQueries([{ account: a!, month: "2026-10" }], null)).toBe(1)
+    expect(await queries.enqueueQueries([{ account: a!, month: "2026-10" }, { account: b!, month: "2026-10" }], IDS.user)).toBe(1)
+    const first = await queries.claimQuery()
+    // Lo pedido por una persona pasa antes que lo automático.
+    expect(first).toMatchObject({ account: b, status: "running" })
+    expect(await queries.claimQuery()).toBeNull()
+
+    await queries.releaseQuery(first!.id)
+    const again = await queries.claimQuery()
+    expect(again!.id).toBe(first!.id)
+    await testDb.update(schema.tollQueries).set({ heartbeatAt: "2026-01-01T00:00:00Z" }).where(eq(schema.tollQueries.id, again!.id))
+    const second = await queries.claimQuery()
+    expect(second!.account).toBe(a)
+    expect((await rows()).find((q) => q.id === again!.id)).toMatchObject({ status: "failed", error: expect.stringContaining("interrumpió") })
+
+    await queries.finishQuery(second!.id, done)
+    // Terminada, el mismo mes se puede volver a pedir.
+    expect(await queries.enqueueQueries([{ account: a!, month: "2026-10" }], IDS.user)).toBe(1)
+    await queries.dropPending(a!, "Sin ingreso.")
+    expect((await rows()).filter((q) => q.status === "pending")).toHaveLength(0)
+  })
+
+  it("pide solo el mes anterior, una vez al día, y se detiene tras tres fallas seguidas", async () => {
+    const at = (day: number, hour = 12) => new Date(Date.UTC(2026, 11, day, hour))
+    expect(await queries.enqueueAutomatic(at(5))).toBe(0)
+    await settings.saveTollAuto(true, actor)
+    expect(await queries.enqueueAutomatic(at(1))).toBe(0)
+    expect(await queries.enqueueAutomatic(at(5, 9))).toBe(0)
+    expect(await queries.enqueueAutomatic(at(5))).toBe(2)
+    expect((await rows()).every((q) => q.month === "2026-11" && q.author === null)).toBe(true)
+    // La cola guarda la hora real; se corre al día simulado para probar los siguientes.
+    const settle = (day: number, error: string | null) =>
+      testDb
+        .update(schema.tollQueries)
+        .set({ status: error ? "failed" : "done", error, createdAt: at(day).toISOString(), finishedAt: at(day).toISOString() })
+        .where(eq(schema.tollQueries.status, "pending"))
+    await testDb.update(schema.systemSettings).set({ updatedAt: "2026-12-01T00:00:00Z" })
+    for (const day of [5, 6, 7]) {
+      if (day > 5) expect(await queries.enqueueAutomatic(at(day))).toBe(2)
+      await settle(day, "No ingresó.")
+      expect(await queries.enqueueAutomatic(at(day, 20))).toBe(0)
+    }
+    expect(await queries.enqueueAutomatic(at(8))).toBe(0)
+    // Una clave nueva vuelve a habilitar sólo esa cuenta.
+    await testDb
+      .update(schema.systemSettings)
+      .set({ updatedAt: at(8).toISOString() })
+      .where(eq(schema.systemSettings.key, "flota.peajes.cuenta." + a))
+    expect(await queries.enqueueAutomatic(at(9))).toBe(1)
+    await settle(9, null)
+    await storeResult(
+      intento({ consultadaEl: "2026-12-09", transitos: [{ ...intento().transitos[0]!, fechaHora: "2026-11-10T08:00:00" }] }),
+      "2026-11",
+      "automático",
+    )
+    expect(await queries.enqueueAutomatic(at(10))).toBe(0)
+  })
+
+  it("lo que falta de un año son los meses cerrados sin cobros completos, de cuentas con acceso", async () => {
+    const missing = await queries.missingMonths("2026", "2026-12-23")
+    expect(missing).not.toContainEqual({ account: a, month: "2026-06" })
+    expect(missing).not.toContainEqual({ account: a, month: "2026-12" })
+    expect(missing).toContainEqual({ account: a, month: "2026-10" })
+    expect(missing.some((m) => m.account === "survias_chome")).toBe(false)
+  })
 })

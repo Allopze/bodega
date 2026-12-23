@@ -126,7 +126,6 @@ services:
       # Compose `.env` is used for interpolation; these explicit mappings are
       # what actually put the values into the running app container.
       - CRON_SECRET=${CRON_SECRET:-}
-      - PEAJES_TOKEN=${PEAJES_TOKEN:-}
       - CRON_ALLOWED_SOURCES=${CRON_ALLOWED_SOURCES:-}
       - FLEET_GPS_CRON_INTERNAL_SECRET=${FLEET_GPS_CRON_INTERNAL_SECRET:-}
       - FUEL_CRON_INTERNAL_SECRET=${FUEL_CRON_INTERNAL_SECRET:-}
@@ -316,7 +315,6 @@ services:
       - FLEET_GPS_CRON_INTERNAL_SECRET=${FLEET_GPS_CRON_INTERNAL_SECRET:-}
       - FUEL_CRON_INTERNAL_SECRET=${FUEL_CRON_INTERNAL_SECRET:-}
       - FUEL_VARIATION_SCAN_FROM=${FUEL_VARIATION_SCAN_FROM:-}
-      - PEAJES_TOKEN=${PEAJES_TOKEN:-}
       - PDTP_EVIDENCE_GC_DELETE=${PDTP_EVIDENCE_GC_DELETE:-}
       - COPEC_USERNAME=${COPEC_USERNAME:-}
       - COPEC_PASSWORD=${COPEC_PASSWORD:-}
@@ -1554,6 +1552,44 @@ services:
     volumes:
       - bodega-paper-reader-models:/models
 
+  # Servicio de Peajes: atiende la cola de consultas a los portales de las
+  # concesionarias (Flota › Peajes). Usa una imagen propia (etapa `peajes` del
+  # Dockerfile) con Chrome, Firefox y los resolvers de CAPTCHA, que corren acá
+  # mismo: ni el audio ni las imágenes salen del servidor. Las claves de los
+  # portales se guardan cifradas desde la pantalla, no en el .env.
+  #
+  # Lo arma y levanta `deploy:prod` al final (deploy_peajes en
+  # scripts/deploy-prod.sh); el primer arranque baja ≈1,7 GB de modelos. Bajo el
+  # perfil `peajes` para que ningún otro `up` lo cree sin mirar la memoria.
+  peajes:
+    profiles: ["peajes"]
+    image: ghcr.io/${GITHUB_REPOSITORY:-chome/bodega}:${IMAGE_TAG:-latest}-peajes
+    restart: unless-stopped
+    # Recoge los procesos que dejan los navegadores y pasa la señal de apagado.
+    init: true
+    stop_grace_period: 20s
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgres://${POSTGRES_USER:-bodega}:${POSTGRES_PASSWORD:?err}@db:5432/${POSTGRES_DB:-bodega}}
+      # Llavero de las claves guardadas y portal DTE, de donde salen las facturas.
+      - DTE_SETTINGS_KEYRING=${DTE_SETTINGS_KEYRING:-}
+      - DTE_SETTINGS_ACTIVE_KEY_ID=${DTE_SETTINGS_ACTIVE_KEY_ID:-}
+      - DTE_SETTINGS_MODE=${DTE_SETTINGS_MODE:-compat}
+      - DTE_PORTAL_BASE_URL=${DTE_PORTAL_BASE_URL:-https://clientes.dtefacturaenlinea.cl/facturaenlinea}
+      - DTE_PORTAL_RUT_USR=${DTE_PORTAL_RUT_USR:-}
+      - DTE_PORTAL_RUT_EMP=${DTE_PORTAL_RUT_EMP:-}
+      - DTE_PORTAL_CLAVE=${DTE_PORTAL_CLAVE:-}
+      - DTE_PORTAL_CODEMP=${DTE_PORTAL_CODEMP:-}
+    volumes:
+      - bodega-peajes:/data/peajes
+    # Chrome guarda ahí sus páginas; con los 64 MB de Docker se cae.
+    shm_size: 1gb
+    mem_limit: ${PEAJES_MEM_LIMIT:-5g}
+    # Trabajo de fondo: la app va primero.
+    cpu_shares: 512
+
   # One-shot de sólo lectura: qué sesión de Auth0 tiene guardada el scraper de
   # OnWay y desde cuándo. Perderla obliga a resolver el primer CAPTCHA otra vez,
   # así que se consulta antes de cualquier rotación manual.
@@ -1609,3 +1645,7 @@ volumes:
   # Modelo GGUF del lector de letra manuscrita (Qwen3-VL-2B, Apache-2.0). Se
   # llena con `docker compose run --rm install-paper-reader-model`.
   bodega-paper-reader-models:
+  # Sesiones de los portales de peaje, evidencia de cada consulta y modelos de los
+  # resolvers. Fuera de los respaldos a propósito: son cookies de terceros y todo
+  # se puede volver a crear.
+  bodega-peajes:

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { logger } from "@/lib/logger"
+import { enqueueAutomatic } from "@/lib/fleet/tolls/queries"
 import { checkRateSources } from "@/lib/fleet/tolls/watch"
 import { syncTolls } from "@/lib/fleet/tolls/sync"
 import { onwayCronContractFor, type OnwayCronOutcome } from "@/lib/integrations/onway/onway-cron-contract"
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
     const result = await withCronLock("fleet-tolls", async () => {
       const result = await syncTolls()
       await checkRateSources()
-      return result
+      return { ...result, queries: await enqueueAutomatic() }
     })
     if ("skipped" in result) return respond("conflict", { source })
     logger.info("[cron/fleet-tolls] completed", result)

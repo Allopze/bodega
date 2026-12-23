@@ -1,0 +1,12 @@
+{
+  "name": "servicio-peajes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Navegadores del servicio de Peajes. Las versiones deben ser las del package.json de la raíz (lo vigila lib/__tests__/peajes-service.test.ts).",
+  "type": "module",
+  "dependencies": {
+    "camoufox": "0.5.9",
+    "patchright": "1.64.3",
+    "playwright-core": "1.62.1"
+  }
+}

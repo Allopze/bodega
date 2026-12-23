@@ -7,7 +7,6 @@ import {
   tollPassages as gps,
   tollCharges as charges,
   tollProfiles,
-  tollImports,
 } from "@/db/schema"
 import { worksiteScopeSqlFor } from "@/lib/auth/scope"
 import { stayWorksiteOnDaySql } from "@/lib/fleet/stays-sql"
@@ -15,6 +14,7 @@ import { notPersonalUseOnDaySql } from "@/lib/fleet/personal-use-sql"
 import { nameKey } from "@/lib/mantencion/normalize"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { operators } from "./catalog"
+import { activeLots } from "./lots"
 import { localTime, price } from "./engine"
 import { currentCatalog } from "./sync"
 
@@ -41,6 +41,8 @@ export type Line = {
   point: string
   direction: string
   category: string
+  /** Categoría con que cobró la concesionaria, si su portal la informa. */
+  billedCategory?: string
   confidence: string
   provider: string
   rule: string
@@ -91,6 +93,7 @@ export function reconcile(events: Line[], bills: Line[]) {
     return {
       ...e,
       charge: b.charge,
+      billedCategory: b.billedCategory,
       chargeTime: b.time,
       revision: b.revision,
       official: b.official,
@@ -138,54 +141,9 @@ export function summary(lines: Line[], by: "site" | "plate" | "operator") {
   return [...groups.values()].sort((a, b) => (b.estimate ?? 0) - (a.estimate ?? 0))
 }
 
-/** Respaldo por día de cobro, limitado al alcance y los filtros del informe. */
-export function tollAssignments(lines: Line[]) {
-  const assignments = new Map<string, string[]>()
-  for (const l of lines) {
-    if (l.charge === null || !l.vehicleId || !l.site || !l.revision) continue
-    const key = l.plate + "/" + l.day
-    assignments.set(key, [l.plate, l.day, l.day, l.site, "Estadía Chome · " + l.day + " · " + l.revision])
-  }
-  return [...assignments.values()]
-}
-
 export async function report(scope: "all" | string[], f: Filters) {
   const { catalog } = await currentCatalog()
-  const imports = await db
-    .select()
-    .from(tollImports)
-    .where(between(tollImports.month, f.from.slice(0, 7), f.to.slice(0, 7)))
-    .orderBy(desc(tollImports.createdAt))
-  // Una consulta parcial vacía no equivale a una declaración de cero movimientos.
-  const partial = imports.filter((lot) => Object.values(lot.coverage).includes("incompleta"))
-  const nonempty = new Set(
-    partial.length
-      ? (
-          await db
-            .selectDistinct({ revision: charges.revision, account: charges.account })
-            .from(charges)
-            .where(
-              inArray(
-                charges.revision,
-                partial.map((lot) => lot.revision),
-              ),
-            )
-        ).map((row) => row.revision + "/" + row.account)
-      : [],
-  )
-  const active = new Map<string, (typeof imports)[number]>()
-  for (const lot of imports)
-    for (const [account, coverage] of Object.entries(lot.coverage)) {
-      const k = lot.month + account
-      if (
-        coverage === "fallida" ||
-        (coverage === "incompleta" && !nonempty.has(lot.revision + "/" + account))
-      )
-        continue
-      const current = active.get(k)
-      if (!current || (current.coverage[account] === "incompleta" && coverage !== "incompleta"))
-        active.set(k, lot)
-    }
+  const active = await activeLots(f.from.slice(0, 7), f.to.slice(0, 7))
   const profiles = await db
     .select()
     .from(tollProfiles)
@@ -270,6 +228,7 @@ export async function report(scope: "all" | string[], f: Filters) {
         direction: b.direction ?? "",
         aliases: [],
         category: "",
+        billedCategory: b.category ?? "",
         provider: "",
         confidence: "",
         source: "",

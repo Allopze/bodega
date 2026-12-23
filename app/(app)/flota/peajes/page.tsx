@@ -24,8 +24,17 @@ import { todayInChile, formatDateTime } from "@/lib/utils"
 import { filterSchema, report, summary } from "@/lib/fleet/tolls/report"
 import { operators, tariffUrl } from "@/lib/fleet/tolls/catalog"
 import { rateWatchKey } from "@/lib/fleet/tolls/watch"
+import { latestReception, reception } from "@/lib/fleet/tolls/lots"
+import { suggestProfiles } from "@/lib/fleet/tolls/suggestions"
+import { monthFullLabel } from "@/lib/combustibles/control/view-helpers"
+import { monthRange } from "@/lib/fleet/tolls/months"
 import { currentCatalog } from "@/lib/fleet/tolls/sync"
+import Link from "next/link"
+import { missingMonths, queryBoard } from "@/lib/fleet/tolls/queries"
+import { tollSettingsStatus } from "@/lib/fleet/tolls/settings"
 import { exportTolls } from "./actions"
+import { QueryControls, QueryTable } from "./queries"
+import { ReceptionTable, YearLinks } from "./reception"
 import { TollFilters, TollTable, Settings } from "./views"
 
 export const metadata = { title: "Peajes" }
@@ -53,8 +62,10 @@ export default async function Peajes({
   const mode = read("vista")
   const by = mode === "vehiculos" ? "plate" : mode === "concesionarias" ? "operator" : "site"
   const detail = mode === "pasadas" || mode === "conciliacion"
-  const [data, sites, [marker], [watch]] = await Promise.all([
-    report(serviceWorksiteScope(session), filters),
+  const scope = serviceWorksiteScope(session)
+  const [data, latest, sites, [marker], [watch]] = await Promise.all([
+    report(scope, filters),
+    latestReception(),
     listVisibleWorksites(resolveWorksiteScope(session)),
     db.select().from(systemSettings).where(eq(systemSettings.key, "fleet.tolls.processed")),
     db.select().from(systemSettings).where(eq(systemSettings.key, rateWatchKey)),
@@ -62,6 +73,8 @@ export default async function Peajes({
   const preliminary = data.coverage.some((c) => !c.official && (!filters.cuenta || c.account === filters.cuenta))
   const pendingPrices = data.lines.filter((l) => l.provider && l.estimate === null).length
   const config = manage && mode === "configuracion"
+  const receiving = mode === "recepcion"
+  const year = /^20\d\d$/.test(read("anio")) ? read("anio") : filters.from.slice(0, 4)
   const showMap =
     detail && can(session, "flota:view_gps_history") && (await isRouteOperational("/flota/monitoreo"))
   const selected = showMap && read("cruce") ? data.lines.find((l) => l.passageId === read("cruce")) : null
@@ -77,7 +90,9 @@ export default async function Peajes({
         }
         description="Compara los cruces estimados por GPS con los cobros recibidos. La diferencia considera solo pasadas conciliadas."
         actions={
-          !config && (
+          receiving ? (
+            <YearLinks year={year} current={today.slice(0, 4)} account={filters.cuenta} />
+          ) : !config && (
             <div className="flex flex-wrap gap-2">
               <PeriodControl
                 mode="range"
@@ -90,6 +105,7 @@ export default async function Peajes({
           )
         }
       />
+      <div className="space-y-4">
       <TollFilters filters={filters} sites={sites} plates={data.plates} manage={manage} mode={mode} />
       {!result.success && <p role="alert">Período inválido o mayor a 366 días. Se muestra el mes actual.</p>}
       {manage && watch?.value && <p role="status">{watch.value}</p>}
@@ -98,8 +114,25 @@ export default async function Peajes({
           Revisar vigencia de tarifas en los próximos 30 días · {data.expiring.join(", ")}
         </p>
       )}
+      {!config && !receiving && !data.coverage.length && latest.month && latest.month < filters.from && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Todavía no se reciben cobros de este período.{" "}
+          <Link className="underline" href={periodHref(params, latest.month)}>
+            Ver {monthFullLabel(latest.month)}, el último mes con cobros
+          </Link>
+        </p>
+      )}
       {config ? (
         <Configuration today={today} vehicleId={read("equipo")} />
+      ) : receiving ? (
+        <Reception
+          year={year}
+          today={today}
+          account={filters.cuenta}
+          withTotals={scope === "all"}
+          receivedAt={latest.at}
+          manage={manage}
+        />
       ) : (
         <>
           <details className="rounded-lg border bg-card px-4 py-3 text-sm">
@@ -114,30 +147,19 @@ export default async function Peajes({
               pendiente.
             </p>
             <p className="text-muted-foreground">{data.gates.join(" · ")}</p>
-            <ul className="mt-3 space-y-1">
+            <p className="mt-3">
+              Tarifarios del MOP ·{" "}
               {Object.entries(operators)
                 .filter(([key]) => !filters.cuenta || key === filters.cuenta)
-                .map(([key, [name]]) => (
-                  <li key={key}>
+                .map(([key, [name]], i) => (
+                  <span key={key}>
+                    {i > 0 && " · "}
                     <a href={tariffUrl(key)} target="_blank" rel="noreferrer" className="underline">
                       {name}
-                    </a>{" "}
-                    ·{" "}
-                    {data.coverage
-                      .filter((c) => c.account === key)
-                      .map(
-                        (c) =>
-                          c.month +
-                          " " +
-                          (c.official ? "definitivo" : "preliminar") +
-                          " (" +
-                          c.state.replaceAll("_", " ") +
-                          ")",
-                      )
-                      .join(", ") || "Sin lote disponible"}
-                  </li>
+                    </a>
+                  </span>
                 ))}
-            </ul>
+            </p>
           </details>
           {selected?.passageId && (
             <Crossing
@@ -154,9 +176,66 @@ export default async function Peajes({
           />
         </>
       )}
+      </div>
     </PageContainer>
   )
 }
+/** Conserva la vista y los filtros; sólo cambia el período al mes pedido. */
+function periodHref(params: Record<string, string | string[] | undefined>, month: string) {
+  const { from, to } = monthRange(month)
+  const next = new URLSearchParams({ desde: from, hasta: to })
+  for (const key of ["vista", "faena", "cuenta", "patente", "estado"])
+    if (typeof params[key] === "string" && params[key]) next.set(key, params[key])
+  return "/flota/peajes?" + next
+}
+
+async function Reception({
+  year,
+  today,
+  account,
+  withTotals,
+  receivedAt,
+  manage,
+}: {
+  year: string
+  today: string
+  account: string
+  withTotals: boolean
+  receivedAt: string | null
+  manage: boolean
+}) {
+  const table = { year, today, account, receivedAt, cells: await reception(year, withTotals) }
+  if (!manage) return <ReceptionTable {...table} />
+  const [{ queries, workerAlive }, { accounts }, missing] = await Promise.all([
+    queryBoard(year),
+    tollSettingsStatus(),
+    missingMonths(year, today),
+  ])
+  const shown = queries.filter((q) => !account || q.account === account)
+  const busy = new Set(queries.filter((q) => q.status === "pending" || q.status === "running").map((q) => q.month + q.account))
+  return (
+    <div className="space-y-6">
+      <ReceptionTable {...table} queries={shown} access={accounts}>
+        <QueryControls
+          year={year}
+          missing={missing.filter((m) => !busy.has(m.month + m.account)).length}
+          queries={queries}
+          workerAlive={workerAlive}
+        />
+        {accounts.length === 0 && (
+          <Link
+            href="/flota/peajes?vista=configuracion"
+            className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-2 sm:min-h-9"
+          >
+            Registrar el acceso a los portales
+          </Link>
+        )}
+      </ReceptionTable>
+      <QueryTable queries={shown} />
+    </div>
+  )
+}
+
 async function Configuration({ today, vehicleId }: { today: string; vehicleId: string }) {
   const vehicles = await db
     .select({ id: fuelVehicles.id, plate: fuelVehicles.plate })
@@ -166,9 +245,15 @@ async function Configuration({ today, vehicleId }: { today: string; vehicleId: s
     .select()
     .from(tollProfiles)
     .orderBy(desc(tollProfiles.since), desc(tollProfiles.createdAt))
-  const { id, catalog } = await currentCatalog()
+  const [{ id, catalog }, suggestions, access] = await Promise.all([
+    currentCatalog(),
+    suggestProfiles(today),
+    tollSettingsStatus(),
+  ])
   return (
     <Settings
+      access={access}
+      suggestions={suggestions}
       today={today}
       selected={vehicleId}
       version={id}

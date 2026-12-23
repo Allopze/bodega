@@ -4,7 +4,16 @@ import { useState } from "react"
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { OptionSelect } from "@/components/ui/option-select"
 import { DataTable } from "@/components/ui/data-table"
-import { TableCell, TableCellNum, TableRow } from "@/components/ui/table"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableCellNum,
+  TableHead,
+  TableHeader,
+  TableRoot,
+  TableRow,
+} from "@/components/ui/table"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
@@ -13,6 +22,9 @@ import { useFormAction } from "@/lib/hooks/use-form-action"
 import { formatDate, formatCLP } from "@/lib/utils"
 import { categories, operators } from "@/lib/fleet/tolls/options"
 import type { Filters, Line, summary } from "@/lib/fleet/tolls/report"
+import type { ProfileSuggestion } from "@/lib/fleet/tolls/suggestions"
+import type { TollSettingsStatus } from "@/lib/fleet/tolls/settings"
+import { PortalAccess } from "./access"
 import { configureTolls } from "./actions"
 
 const views = [
@@ -21,6 +33,7 @@ const views = [
   ["concesionarias", "Por concesionaria"],
   ["pasadas", "Pasadas GPS"],
   ["conciliacion", "Conciliación"],
+  ["recepcion", "Cobros recibidos"],
   ["configuracion", "Configuración"],
 ] as const
 const options = (items: readonly string[]) => items.map((value) => ({ label: value, value }))
@@ -72,22 +85,24 @@ export function TollFilters({
       </nav>
       {mode !== "configuracion" && (
         <div className="flex flex-wrap gap-2">
-          {select(
-            "faena",
-            "Todas las faenas",
-            sites.map((s) => ({ label: s.name, value: s.id })),
-          )}
+          {mode !== "recepcion" &&
+            select(
+              "faena",
+              "Todas las faenas",
+              sites.map((s) => ({ label: s.name, value: s.id })),
+            )}
           {select(
             "cuenta",
             "Todas las concesionarias",
             Object.entries(operators).map(([value, [label]]) => ({ value, label })),
           )}
-          {select("patente", "Todas las patentes", options(plates))}
-          {select(
-            "estado",
-            "Todos los estados",
-            options(["Coincide", "Diferencia", "Solo GPS", "Solo concesionaria", "Pendiente"]),
-          )}
+          {mode !== "recepcion" && select("patente", "Todas las patentes", options(plates))}
+          {mode !== "recepcion" &&
+            select(
+              "estado",
+              "Todos los estados",
+              options(["Coincide", "Diferencia", "Solo GPS", "Solo concesionaria", "Pendiente"]),
+            )}
         </div>
       )}
     </div>
@@ -202,6 +217,7 @@ export function TollTable({
                 </button>
               )}
               {r.chargeTime && <p>Hora del cobro · {r.chargeTime}</p>}
+              {r.billedCategory && <p>Cobrado como {r.billedCategory.toLowerCase()}</p>}
               {r.revision && <p>Revisión {r.revision}</p>}
             </details>
           </TableCell>
@@ -234,29 +250,104 @@ function Upload({ catalog, version }: { catalog?: string; version: string }) {
         </details>
       )}
       <Field
-        label={catalog ? "Catálogo de puntos y tarifas" : "Lote preliminar de peajes"}
+        label={catalog ? "Catálogo de puntos y tarifas" : "Archivos de cobros anteriores"}
         htmlFor={kind}
         helper={
           catalog
             ? "La publicación reemplaza el catálogo completo y recalcula los cruces disponibles. Verifica ubicaciones y vigencias antes de publicar."
-            : "Archivo JSON v2 del extractor. Los cierres definitivos llegan por la integración HTTPS."
+            : "Para meses que ya se leyeron fuera de la plataforma; puedes elegir varios a la vez. Lo que entregue un portal siempre pesa más."
         }
         error={!state.ok ? state.message : undefined}
       >
-        <Input id={kind} name="file" type="file" accept=".json" required />
+        <Input id={kind} name="file" type="file" accept=".json" multiple={!catalog} required />
       </Field>
       <SubmitButton label={catalog ? "Publicar catálogo" : "Importar cobros"} pending={pending} done={done} />
     </form>
   )
 }
 
+function Suggestions({ items }: { items: ProfileSuggestion[] }) {
+  const [state, action, pending, , done] = useFormAction(configureTolls)
+  const clear = items.filter((s) => s.clear)
+  const mixed = items.filter((s) => !s.clear)
+  if (!items.length && !done) return null
+  return (
+    <section className="space-y-3 border-b pb-4">
+      <h2 className="font-semibold">Perfiles según los cobros recibidos</h2>
+      {clear.length > 0 && (
+        <>
+          <p className="text-sm text-muted-foreground">
+            {clear.length === 1 ? "Un equipo sin perfil fue cobrado" : clear.length + " equipos sin perfil fueron cobrados"}{" "}
+            casi siempre en la misma categoría. Quedan con TAG desde su primer cobro.
+          </p>
+          <TableRoot className="max-h-80">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Patente</TableHead>
+                  <TableHead>Categoría</TableHead>
+                  <TableHead className="text-right">Cobros que coinciden</TableHead>
+                  <TableHead>Desde</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {clear.map((s) => (
+                  <TableRow key={s.vehicleId}>
+                    <TableCell nowrap className="font-mono">{s.plate}</TableCell>
+                    <TableCell>{s.category}</TableCell>
+                    <TableCellNum>
+                      {s.matches} de {s.total}
+                    </TableCellNum>
+                    <TableCell nowrap>{formatDate(s.since)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableRoot>
+        </>
+      )}
+      <form action={action}>
+        <input name="kind" type="hidden" value="suggested" />
+        {!state.ok && state.message && <p role="alert">{state.message}</p>}
+        {(clear.length > 0 || done) && (
+          <SubmitButton
+            label={clear.length === 1 ? "Registrar 1 perfil" : "Registrar " + clear.length + " perfiles"}
+            pending={pending}
+            done={done}
+          />
+        )}
+      </form>
+      {mixed.length > 0 && (
+        <details className="text-sm">
+          <summary className="min-h-11 cursor-pointer py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-0 sm:py-0">
+            {mixed.length === 1 ? "1 equipo por definir a mano" : mixed.length + " equipos por definir a mano"}: pocos cobros o
+            categorías mezcladas
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {mixed.map((s) => (
+              <li key={s.vehicleId}>
+                <span className="font-mono">{s.plate}</span> ·{" "}
+                {s.breakdown.map((b) => b.category + " (" + b.count + ")").join(", ")}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  )
+}
+
 export function Settings({
+  suggestions,
   vehicles,
   today,
   selected,
   version,
   catalog,
+  access,
 }: {
+  access: TollSettingsStatus
+  suggestions: ProfileSuggestion[]
   vehicles: { id: string; plate: string; profiles: { since: string; category: string; payment: string }[] }[]
   today: string
   selected: string
@@ -268,6 +359,8 @@ export function Settings({
   const vehicle = vehicles.find((v) => v.id === id)
   return (
     <div className="max-w-4xl space-y-4">
+      <PortalAccess status={access} />
+      <Suggestions items={suggestions} />
       <form action={action} className="space-y-3">
         <input name="kind" type="hidden" value="profile" />
         <h2 className="font-semibold">Perfil tarifario del equipo</h2>

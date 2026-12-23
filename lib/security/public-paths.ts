@@ -56,5 +56,5 @@ export function matchesRoutePrefix(pathname: string, prefix: string) {
 }
 
 export function isPublicPath(pathname: string): boolean {
-  return pathname === "/api/flota/peajes/lotes" || PUBLIC_PATHS.some((prefix) => matchesRoutePrefix(pathname, prefix))
+  return PUBLIC_PATHS.some((prefix) => matchesRoutePrefix(pathname, prefix))
 }

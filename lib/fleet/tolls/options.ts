@@ -8,6 +8,8 @@ export const operators: Record<string, [string, string]> = {
   costanera_norte_chome: ["Costanera Norte", "07/COSTANERA-NORTE"],
   vespucio_sur_chome: ["Vespucio Sur", "01/VESPUCIO-SUR"],
   vespucio_norte_chome: ["Vespucio Norte", "01/VESPUCIO-NORTE"],
+  // Sólo cobros: sus pórticos todavía no están en el catálogo, así que no genera estimación GPS.
+  survias_chome: ["Survías", "01/TALCA-CHILLAN"],
 }
 export const tariffUrl = (account: string) =>
   "https://concesiones.mop.gob.cl/uploads/sites/4/2026/" + operators[account]![1] + ".pdf"
