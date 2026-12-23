@@ -153,6 +153,8 @@ const MENU_DEL_AREA: ReadonlyArray<{ grupo: string; destinos: readonly DestinoDe
       { href: "/flota/turnos", nombre: "Turnos y ralentí" },
       { href: "/flota/conductores", nombre: "Conductores" },
       { href: "/flota/monitoreo", nombre: "Monitoreo GPS" },
+      // Peajes (2026-12-21): `flota:view_tolls`, que el administrador del seed tiene.
+      { href: "/flota/peajes", nombre: "Peajes" },
       { href: "/flota/indicadores", nombre: "Indicadores GPS" },
     ],
   },

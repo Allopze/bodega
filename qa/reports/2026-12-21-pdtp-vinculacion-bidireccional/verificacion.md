@@ -125,7 +125,7 @@ Se fusionó sobre `1e9be07e9`, que traía `0434_fleet_tolls` y `0435_fleet_toll_
 | Unitarias y PGlite de PDTP, prevención, flota, peajes, navegación y las que recorren todo el código | En verde, salvo las 6 que ya fallan en `main` |
 | E2E de PDTP, flota y menú de Control operacional | 68 de 70. Una falla ya está en `main`. La otra era de la prueba y se corrigió: repetida con las que corrían a la vez, 23 de 23 |
 
-**Lo que ya fallaba en `main`** (CI del commit de peajes, `1e9be07e9`); esta fusión no lo cambia:
+**Lo que ya fallaba en `main`** (CI del commit de peajes, `1e9be07e9`). Se corrigió justo después de fusionar; el detalle está en `../2026-12-21-correcciones-peajes.md`:
 
 - `summary-tactil.test.ts`: 3 desplegables de Peajes sin alto táctil.
 - `architecture-doc-rbac.test.ts`: `ARCHITECTURE.md` no cuenta los 2 permisos nuevos (2 pruebas).

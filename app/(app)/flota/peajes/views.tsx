@@ -178,7 +178,7 @@ export function TollTable({
           <TableCell>{r.site || "Sin asignar"}</TableCell>
           <TableCell>
             <details>
-              <summary className="cursor-pointer">{r.point}</summary>
+              <summary className="min-h-11 cursor-pointer py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-0 sm:py-0">{r.point}</summary>
               <p>
                 {r.operator} · {r.direction || "Sin sentido informado"}
               </p>
@@ -228,7 +228,7 @@ function Upload({ catalog, version }: { catalog?: string; version: string }) {
       <input type="hidden" name="version" value={version} />
       {catalog && (
         <details>
-          <summary className="cursor-pointer">Ver catálogo vigente y reglas por punto</summary>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-0 sm:py-0">Ver catálogo vigente y reglas por punto</summary>
           <p className="text-sm">Orden de importes por categoría · {categories.join(" · ")}</p>
           <pre className="max-h-80 overflow-auto text-xs">{catalog}</pre>
         </details>

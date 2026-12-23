@@ -303,6 +303,9 @@ ENV_WHITELIST=(
   RETENTION_DAYS
   CRON_SECRET CRON_ALLOWED_SOURCES FLEET_GPS_CRON_INTERNAL_SECRET FUEL_CRON_INTERNAL_SECRET
   FUEL_VARIATION_SCAN_FROM
+  # Peajes: secreto que comparten el servidor y el extractor de cobros. Sin él, un
+  # restore rechaza los lotes hasta reconfigurar los dos lados.
+  PEAJES_TOKEN
   # W5-GC (D13): si el borrado real del GC de evidencia estaba encendido, un
   # restore debe dejarlo igual (y no volver en silencio al modo de prueba).
   PDTP_EVIDENCE_GC_DELETE

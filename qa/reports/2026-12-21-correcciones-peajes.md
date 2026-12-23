@@ -30,3 +30,13 @@ Se reprocesaron sin conexión los archivos locales de Valles y Nahuelbuta. Al co
 ## Puesta en servicio
 
 Aplicar la migración 0435 y actualizar Chome antes del extractor. Volver a consultar después del cierre las cuentas que carecen de evidencia de fecha o cobertura. Usar el Excel de Chome para rectificar las faenas y revisar cualquier discrepancia antes de cerrar. En particular, el cruce histórico de KCH-129 y KCH-131 sigue pendiente de reconfirmación. Entregar los definitivos en orden al mismo destino. Para la operación detallada ver [peajes por faena](../../docs/flota/peajes.md).
+
+## Fallas del CI corregidas · 22 de diciembre de 2026
+
+- **El cálculo no se habría ejecutado nunca en producción.** La línea de `fleet-tolls` en el crontab de `docker-compose.yml` tenía cuatro campos de horario en vez de cinco, y `crond` descarta una línea así sin detener el arranque. Ahora corre cada 15 minutos, y una prueba exige los cinco campos en todas las líneas.
+- `PEAJES_TOKEN` entra en el respaldo de configuración: lista del script, botón «Respaldar ahora» y servicio `backup-scheduler`.
+- Los tres desplegables de Peajes miden al menos 44 px de alto en el teléfono. Medido a 390 y 1366 px con un cruce sembrado, sin desborde ni errores de consola.
+- `ARCHITECTURE.md` cuenta los dos permisos nuevos (320 en total, 15 de Flota).
+- La prueba del menú de Control operacional incluye Peajes.
+
+En navegador pasaron 46 de 46 pruebas de menú, flota y navegación por rol. El cron no se probó dentro de un contenedor: conviene revisar la primera ejecución de `fleet-tolls` después del despliegue.

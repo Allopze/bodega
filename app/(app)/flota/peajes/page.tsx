@@ -103,7 +103,7 @@ export default async function Peajes({
       ) : (
         <>
           <details className="rounded-lg border bg-card px-4 py-3 text-sm">
-            <summary className="cursor-pointer font-medium">
+            <summary className="min-h-11 cursor-pointer py-3 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-0 sm:py-0">
               Cobertura parcial · {data.gates.length} puntos activos ·{" "}
               {preliminary ? "Cobros preliminares · " : ""}
               {pendingPrices > 0 ? pendingPrices + " sin valorizar · " : ""}
