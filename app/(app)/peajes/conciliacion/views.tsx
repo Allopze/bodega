@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/ui/data-table"
 import { OptionSelect } from "@/components/ui/option-select"
 import { TableCell, TableCellNum, TableRow } from "@/components/ui/table"
-import { plazaName } from "@/lib/fleet/tolls/cost-view"
+import { plateParts, plazaName } from "@/lib/fleet/tolls/cost-view"
 import { operators } from "@/lib/fleet/tolls/options"
 import type { Filters, Line, summary } from "@/lib/fleet/tolls/report"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -141,6 +141,7 @@ export function TollTable({
                 </a>
               )}
               {r.chargeTime && <p>Hora del cobro · {r.chargeTime}</p>}
+              {r.misreadPlate && <p>La concesionaria leyó mal la patente: cobró {plateParts(r.misreadPlate)?.join("-") ?? r.misreadPlate}</p>}
               {r.billedCategory && <p>Cobrado como {r.billedCategory.toLowerCase()}</p>}
               {r.revision && <p>Revisión {r.revision}</p>}
               {showMap && r.passageId && (

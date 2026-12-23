@@ -313,6 +313,30 @@ it("el costo del mes sale de los cobros, respeta el alcance de faena y avisa lo 
   expect(december.notes.map((n) => n.title)).toContain("El uso personal no se suma")
 }, 30000)
 
+it("un cobro con la patente mal leída va al vehículo que pasó y conserva la que se cobró", async () => {
+  const february = { ...f, from: "2026-02-01", to: "2026-02-28" }
+  await receiveBatch(
+    JSON.stringify({
+      ...batch,
+      revision: "20261223-malleida",
+      periodoDesde: february.from,
+      periodoHasta: february.to,
+      totalMonto: 7600,
+      totalFilas: 2,
+      totalTransacciones: 2,
+      cuentas: [{ ...batch.cuentas[0], filas: 2, monto: 7600 }],
+      transitos: ["FZFS28", "FZFS29"].map((patente, i) => ({ ...batch.transitos[0], clave: "m" + i, patente, fechaHora: `2026-02-1${i}T12:00:00` })),
+    }),
+    IDS.user,
+  )
+  const plates = async () => (await report("all", february)).lines.map((l) => [l.plate, l.misreadPlate, Boolean(l.vehicleId)])
+  expect(await plates()).toEqual([["FZFS29", undefined, false], ["FZFS28", undefined, false]])
+  await testDb.insert(schema.fuelVehicles).values({ ...(await testDb.select().from(schema.fuelVehicles).where(eq(schema.fuelVehicles.id, IDS.vA)))[0]!, id: "real", plate: "FZFS-26", code: "KCH-119" })
+  expect(await plates()).toEqual([["FZFS29", undefined, false], ["FZFS-26", "FZFS28", true]])
+  const { notes } = await monthCosts("all", "2026-02")
+  expect(notes.find((n) => n.title.includes("no está en la flota"))?.body).toContain("FZFS-29")
+}, 30000)
+
 describe("cola de consultas", () => {
   const actor = { userId: IDS.user }
   const [a, b] = ["ruta_sur_chome", "ruta_maipo_chome"]

@@ -4,6 +4,7 @@ import { fuelVehicles, tollCharges as charges, tollProfiles } from "@/db/schema"
 import { nameKey } from "@/lib/mantencion/normalize"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { activeLots } from "./lots"
+import { misreadPlates } from "./misread-plates"
 import type { categories } from "./options"
 
 type Category = (typeof categories)[number]
@@ -106,7 +107,7 @@ export async function suggestProfiles(today = todayInChile()): Promise<ProfileSu
   const byPlate = Map.groupBy(vehicles, (v) => v.plate.toUpperCase().replace(/[^A-Z0-9]/g, ""))
   return suggestFrom(
     rows.flatMap((r) => {
-      const [vehicle, ...others] = byPlate.get(r.plate) ?? []
+      const [vehicle, ...others] = byPlate.get(r.plate) ?? byPlate.get(misreadPlates[r.plate] ?? "") ?? []
       if (!vehicle || others.length || known.has(vehicle.id) || !lots.has(r.revision + "/" + r.account)) return []
       return [{ vehicleId: vehicle.id, plate: vehicle.plate, label: r.label, count: r.count, since: r.since }]
     }),

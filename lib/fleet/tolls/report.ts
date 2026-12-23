@@ -15,6 +15,7 @@ import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { operators } from "./catalog"
 import { chargeRows } from "./charges"
 import { localTime, price } from "./engine"
+import { misreadPlates } from "./misread-plates"
 import { currentCatalog } from "./sync"
 
 export const filterSchema = z
@@ -42,6 +43,8 @@ export type Line = {
   category: string
   /** Categoría con que cobró la concesionaria, si su portal la informa. */
   billedCategory?: string
+  /** Patente que cobró la concesionaria, si leyó mal la del vehículo. */
+  misreadPlate?: string
   confidence: string
   provider: string
   rule: string
@@ -93,6 +96,7 @@ export function reconcile(events: Line[], bills: Line[]) {
       ...e,
       charge: b.charge,
       billedCategory: b.billedCategory,
+      misreadPlate: b.misreadPlate,
       chargeTime: b.time,
       revision: b.revision,
       official: b.official,
@@ -209,6 +213,7 @@ export async function report(scope: "all" | string[], f: Filters) {
         aliases: [],
         category: "",
         billedCategory: b.category ?? "",
+        misreadPlate: vehicleId && b.plate in misreadPlates ? b.plate : undefined,
         provider: "",
         confidence: "",
         source: "",

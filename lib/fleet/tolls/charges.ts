@@ -1,10 +1,11 @@
-import { and, between, eq, inArray, sql } from "drizzle-orm"
+import { and, between, eq, inArray, sql, type SQLWrapper } from "drizzle-orm"
 import { db } from "@/db"
 import { fuelEquipmentTypes, fuelVehicles as vehicles, tollCharges as charges, worksites } from "@/db/schema"
 import { worksiteScopeSqlFor } from "@/lib/auth/scope"
 import { notPersonalUseOnDaySql } from "@/lib/fleet/personal-use-sql"
 import { stayWorksiteOnDaySql } from "@/lib/fleet/stays-sql"
 import { activeLots } from "./lots"
+import { misreadPlates } from "./misread-plates"
 
 /**
  * Cobros vigentes de un período, cada uno con su vehículo y la faena donde estaba ese día. Los de un
@@ -15,7 +16,10 @@ export async function chargeRows(scope: "all" | string[], from: string, to: stri
   if (!active.size) return { active, rows: [] }
   const site = stayWorksiteOnDaySql(vehicles.id, sql`${charges.day}`)
   // Avoid attributing a charge twice if different spellings of the same plate coexist.
-  const uniqueVehicle = sql`(select min(v.id) from fuel_vehicles v where regexp_replace(upper(v.plate),'[^A-Z0-9]','','g')=${charges.plate} having count(*)=1)`
+  const vehicleWith = (plate: SQLWrapper) =>
+    sql`(select min(v.id) from fuel_vehicles v where regexp_replace(upper(v.plate),'[^A-Z0-9]','','g')=${plate} having count(*)=1)`
+  const realPlate = sql`(${JSON.stringify(misreadPlates)}::jsonb ->> ${charges.plate})`
+  const vehicle = sql`coalesce(${vehicleWith(charges.plate)}, ${vehicleWith(realPlate)})`
   const found = await db
     .select({
       charge: charges,
@@ -30,7 +34,7 @@ export async function chargeRows(scope: "all" | string[], from: string, to: stri
       personal: sql<boolean>`not coalesce(${notPersonalUseOnDaySql(vehicles.id, sql`${charges.day}`)}, true)`,
     })
     .from(charges)
-    .leftJoin(vehicles, eq(vehicles.id, uniqueVehicle))
+    .leftJoin(vehicles, eq(vehicles.id, vehicle))
     .leftJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, vehicles.equipmentTypeId))
     .leftJoin(worksites, eq(worksites.id, site))
     .where(
