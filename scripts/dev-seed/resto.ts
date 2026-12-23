@@ -17,7 +17,7 @@ import * as schema from "../../db/schema"
 import { seedMantencion, type MantSeedData } from "@/lib/services/mantencion/seed"
 import type { SeedContext, SeedResult } from "./shared"
 
-const INTEGRATION = /^(talana_|dte_|visionlink_|fleet_gps_|fuel_provider_|fuel_telemetry_|fuel_control_|fuel_import_|fuel_consumption_|billing_sync_|billing_bank_|billing_external_|backup_|drizzle)/
+const INTEGRATION = /^(talana_|dte_|visionlink_|fleet_gps_|fleet_toll_|fleet_vehicle_toll_|fuel_provider_|fuel_telemetry_|fuel_control_|fuel_import_|fuel_consumption_|billing_sync_|billing_bank_|billing_external_|backup_|drizzle)/
 const LOG_LIKE = /(_history|_events|_audit|_log|_runs|_batches|_rows|_rejections|_snapshots|_reminders|_deliveries|_transitions|_followups|_evidence_|_voids|_correctives|_observations|_milestones|_padron_changes|_assignees|_exclusions|_params|_overrides|_slots|_answers)$/
 const SKIP = new Set([
   "code_sequences",
@@ -38,6 +38,12 @@ const SKIP = new Set([
   "prevention_health_clinical_payloads",
   "prevention_incident_person_sensitive_payloads",
 ])
+
+/**
+ * Tablas que el relleno genérico puede llenar. Peajes queda fuera: un catálogo inventado reemplaza al que trae el código
+ * y tumba sus pantallas, y una consulta inventada la toma el servicio que entra a los portales.
+ */
+export const isFillable = (name: string) => !INTEGRATION.test(name) && !LOG_LIKE.test(name) && !SKIP.has(name)
 
 /** Catálogo y fichas de mantención a partir de los vehículos sintéticos. */
 export async function seedMantencionSintetica(context: SeedContext): Promise<SeedResult> {
@@ -345,7 +351,7 @@ export async function seedRestoGenerico(context: SeedContext): Promise<SeedResul
   `
   const target = empty
     .map((row) => row.relname)
-    .filter((name) => !INTEGRATION.test(name) && !LOG_LIKE.test(name) && !SKIP.has(name))
+    .filter(isFillable)
     .filter((name) => tables.some((table) => table.table_name === name))
 
   const columns = await sql<ColumnInfo[]>`
