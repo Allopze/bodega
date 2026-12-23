@@ -17,7 +17,7 @@ import { EppStockConfirmationError, EPP_STOCK_CONFIRMATION_MAX_LENGTH } from "@/
 import { RequestSubmissionKeyConflictError } from "@/lib/services/requests-draft-create"
 import { notifyWarehouseDeliveryRequest, type WarehouseDeliveryRequestOutcome } from "@/lib/services/stock-delivery-request-notify"
 import { WAREHOUSE_ASK_PARAM, warehouseAskFlashFor, type WarehouseAskFlash } from "../warehouse-ask-flash"
-import { persistDraftCore } from "./draft-core"
+import { persistDraftCore, readQuotationFiles, rejectedQuotationsText } from "./draft-core"
 import { parseRequestForm } from "./parse-request-form"
 import { revalidateOperationalViews } from "@/lib/services/operational-cache"
 import { safeActionMessage } from "@/lib/action-error"
@@ -107,9 +107,19 @@ export async function submitRequest(_prev: ActionState, formData: FormData): Pro
       return await createAndSubmit(session, data, submission.submission)
     }
 
+    // Una cotización que no se puede cargar frena el envío con su causa, antes de guardar: si se siguiera de largo, la
+    // regla de cotizaciones diría que falta adjuntar una que la persona ya adjuntó, y cada reintento abriría otro borrador.
+    const { rejected } = await readQuotationFiles(formData)
+    if (rejected.length > 0) {
+      return { ok: false, message: `No se envió la solicitud. Revisa la cotización ${rejectedQuotationsText(rejected)}` }
+    }
+
     if (requestId) formData.set("id", requestId)
     const saved = await persistDraftCore(session, formData)
     if (!saved.ok) return saved
+    if (Array.isArray(saved.data?.failedFiles) && saved.data.failedFiles.length > 0) {
+      return { ok: false, message: `No se envió la solicitud. ${saved.message} Abre el borrador desde Solicitudes para adjuntarla de nuevo.` }
+    }
     requestId = saved.requestId ?? requestId
   }
 

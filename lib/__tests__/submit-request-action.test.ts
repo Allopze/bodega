@@ -21,6 +21,7 @@ const mockCreateSubmitted = vi.hoisted(() => vi.fn())
 const mockSubmitRepuesto = vi.hoisted(() => vi.fn())
 const mockSubmitService = vi.hoisted(() => vi.fn())
 const mockPersistRepuestoDraft = vi.hoisted(() => vi.fn())
+const mockAddQuotation = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/auth/auth", () => ({ auth: mockAuthFn }))
 vi.mock("@/db", () => ({
@@ -45,7 +46,7 @@ vi.mock("@/lib/services/stock-delivery-request-notify", () => ({ notifyWarehouse
 vi.mock("@/lib/services/repuestos", () => ({
   submitRepuestoRequest: mockSubmitRepuesto,
   persistRepuestoDraft: mockPersistRepuestoDraft,
-  addQuotation: vi.fn(),
+  addQuotation: mockAddQuotation,
 }))
 vi.mock("@/lib/services/servicios", () => ({
   submitServiceRequest: mockSubmitService,
@@ -292,6 +293,35 @@ describe("submitRequest — creación directa (EPP/otro)", () => {
     expect(mockCreateSubmitted).not.toHaveBeenCalled()
     expect(mockPersistRepuestoDraft).toHaveBeenCalled()
     expect(mockSubmitRepuesto).toHaveBeenCalledWith(expect.objectContaining({ requestId: "req-repuesto" }))
+  })
+
+  function withQuotation(meta: Record<string, string>): FormData {
+    const fd = makeCreateFormData({ requestType: "repuestos" })
+    fd.set("cotizacion_c1", new File(["%PDF-1.4 cotización"], "transagro.pdf", { type: "application/pdf" }))
+    fd.set("cotizacion_meta_c1", JSON.stringify(meta))
+    return fd
+  }
+
+  it.each([
+    ["sin proveedor", { totalAmount: "350000", supplierId: "", supplierNameFree: "" }, "Indica el proveedor de la cotización"],
+    ["sin monto", { totalAmount: "", supplierId: "", supplierNameFree: "Transagro" }, "El monto de la cotización debe ser mayor que cero"],
+  ])("una cotización adjunta %s dice qué le falta y no guarda ni envía nada", async (_case, meta, reason) => {
+    mockAuthFn.mockResolvedValueOnce(makeSession({ permissions: ["repuestos:create", "repuestos:submit"] }))
+    expect(await submitRequest(prevState, withQuotation(meta))).toEqual({
+      ok: false, message: `No se envió la solicitud. Revisa la cotización «transagro.pdf»: ${reason}.`,
+    })
+    expect(mockPersistRepuestoDraft).not.toHaveBeenCalled()
+    expect(mockSubmitRepuesto).not.toHaveBeenCalled()
+  })
+
+  it("si la cotización no se pudo guardar, no envía la solicitud y lo dice", async () => {
+    mockAuthFn.mockResolvedValueOnce(makeSession({ permissions: ["repuestos:create", "repuestos:submit"] }))
+    mockPersistRepuestoDraft.mockResolvedValueOnce("req-repuesto")
+    mockAddQuotation.mockRejectedValueOnce(new Error("disco lleno"))
+    const result = await submitRequest(prevState, withQuotation({ totalAmount: "350000", supplierId: "", supplierNameFree: "Transagro" }))
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain("«transagro.pdf»: No se pudo guardar el archivo.")
+    expect(mockSubmitRepuesto).not.toHaveBeenCalled()
   })
 
   // UX-5: antes de este fix, cualquier tipo notificaba a "approvals:approve"

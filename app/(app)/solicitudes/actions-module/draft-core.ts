@@ -10,6 +10,83 @@ import { logger } from "@/lib/logger"
 import { safeActionMessage } from "@/lib/action-error"
 import { parseRequestForm } from "./parse-request-form"
 
+export interface RejectedQuotationFile {
+  fileName: string
+  /** Por qué no se puede cargar, en la voz de quien la adjunta. */
+  reason: string
+}
+
+interface ReadyQuotationFile {
+  file: File
+  buffer: Buffer
+  totalAmount: number
+  supplierId: string | null
+  supplierNameFree: string | null
+}
+
+/** «cot.pdf»: Indica el proveedor de la cotización. */
+export function rejectedQuotationsText(rejected: readonly RejectedQuotationFile[]): string {
+  return rejected.map((file) => `«${file.fileName}»: ${file.reason}.`).join(" ")
+}
+
+/**
+ * Lee las cotizaciones del formulario y separa las que se pueden cargar de las que no, con su motivo. No escribe nada:
+ * el borrador guarda lo que sirve y avisa del resto; el envío las revisa ANTES de guardar, para decir la causa real
+ * (antes respondía «falta una cotización adjunta» con el archivo adjunto y sin proveedor).
+ */
+export async function readQuotationFiles(formData: FormData): Promise<{ ready: ReadyQuotationFile[]; rejected: RejectedQuotationFile[] }> {
+  const ready: ReadyQuotationFile[] = []
+  const rejected: RejectedQuotationFile[] = []
+  const reject = (file: File, reason: string) => {
+    logger.warn(`[solicitudes] cotización ${file.name} rechazada: ${reason}`)
+    rejected.push({ fileName: file.name, reason })
+  }
+  const maxSizeMb = await getPdfMaxSizeMb()
+  for (const [key, value] of formData.entries()) {
+    if (!key.startsWith("cotizacion_") || key.startsWith("cotizacion_meta_") || !(value instanceof File)) continue
+    if (value.size === 0) continue
+    if (value.size > maxSizeMb * 1024 * 1024) {
+      reject(value, `El archivo supera el máximo de ${maxSizeMb} MB`)
+      continue
+    }
+
+    const metaRaw = formData.get(`cotizacion_meta_${key.slice("cotizacion_".length)}`)
+    let meta: { totalAmount?: string; supplierId?: string; supplierNameFree?: string } = {}
+    try { meta = metaRaw ? JSON.parse(String(metaRaw)) : {} } catch { /* deja meta vacía, se rechaza abajo */ }
+
+    // COT-003: la misma regla que el Server Action del panel. Eran dos
+    // puertas con exigencias distintas y la de atrás era la permisiva.
+    const totalAmount = Number(meta.totalAmount)
+    const problems = quotationCompletenessProblems({
+      totalAmount,
+      supplierId: meta.supplierId ?? null,
+      supplierNameFree: meta.supplierNameFree ?? null,
+    })
+    if (problems.length > 0) {
+      reject(value, problems.join("; "))
+      continue
+    }
+
+    // Mismo camino de validación que el upload en vivo del panel — sin
+    // esto, cualquier archivo (aunque no fuera un PDF/imagen real) pasaba
+    // igual (LOG-9).
+    const bytes = new Uint8Array(await value.arrayBuffer())
+    const validation = validateFileBuffer(bytes, value.size, MimeType.QUOTATION)
+    if (validation.error) {
+      reject(value, validation.error.replace(/\.$/, ""))
+      continue
+    }
+    ready.push({
+      file: value,
+      buffer: Buffer.from(bytes),
+      totalAmount,
+      supplierId: meta.supplierId || null,
+      supplierNameFree: meta.supplierNameFree?.trim() || null,
+    })
+  }
+  return { ready, rejected }
+}
+
 /**
  * Núcleo del borrador de solicitud, **sin** `"use server"` (UIUX-42).
  *
@@ -68,68 +145,30 @@ export async function persistDraftCore(
   try {
     const reqId = await factory(session, requestInput)
 
-    const maxSizeMb = await getPdfMaxSizeMb()
+    const { ready, rejected } = await readQuotationFiles(formData)
     const addFn = d.requestType === "repuestos" ? addQuotation : addServiceQuotation
-    const failedFiles: string[] = []
-    for (const [key, value] of formData.entries()) {
-      if (!key.startsWith("cotizacion_") || key.startsWith("cotizacion_meta_") || !(value instanceof File)) continue
-      if (value.size === 0) continue
-      if (value.size > maxSizeMb * 1024 * 1024) {
-        logger.warn(`[persistDraft] cotización ${value.name} excede tamaño máximo (${maxSizeMb}MB)`)
-        failedFiles.push(value.name)
-        continue
-      }
-
-      const cotId = key.slice("cotizacion_".length)
-      const metaRaw = formData.get(`cotizacion_meta_${cotId}`)
-      let meta: { totalAmount?: string; supplierId?: string; supplierNameFree?: string } = {}
-      try { meta = metaRaw ? JSON.parse(String(metaRaw)) : {} } catch { /* deja meta vacía, se rechaza abajo */ }
-
-      // COT-003: la misma regla que el Server Action del panel. Eran dos
-      // puertas con exigencias distintas y la de atrás era la permisiva.
-      const totalAmount = Number(meta.totalAmount)
-      const problems = quotationCompletenessProblems({
-        totalAmount,
-        supplierId: meta.supplierId ?? null,
-        supplierNameFree: meta.supplierNameFree ?? null,
-      })
-      if (problems.length > 0) {
-        logger.warn(`[persistDraft] cotización ${value.name}: ${problems.join("; ")}`)
-        failedFiles.push(value.name)
-        continue
-      }
-
-      // Mismo camino de validación que el upload en vivo del panel — sin
-      // esto, cualquier archivo (aunque no fuera un PDF/imagen real) pasaba
-      // igual (LOG-9).
-      const fileBuf = new Uint8Array(await value.arrayBuffer())
-      const validation = validateFileBuffer(fileBuf, value.size, MimeType.QUOTATION)
-      if (validation.error) {
-        logger.warn(`[persistDraft] cotización ${value.name} rechazada: ${validation.error}`)
-        failedFiles.push(value.name)
-        continue
-      }
-
+    const failed: RejectedQuotationFile[] = [...rejected]
+    for (const { file, buffer, totalAmount, supplierId, supplierNameFree } of ready) {
       try {
         await addFn({
           requestId: reqId,
           totalAmount,
-          supplierId: meta.supplierId || null,
-          supplierNameFree: meta.supplierNameFree?.trim() || null,
+          supplierId,
+          supplierNameFree,
           notes: null,
-          fileName: value.name,
-          fileSize: value.size,
-          mimeType: value.type,
-          fileBuffer: Buffer.from(fileBuf),
+          fileName: file.name,
+          fileSize: file.size,
+          mimeType: file.type,
+          fileBuffer: buffer,
           uploadedBy: session.user.id,
         })
       } catch (e) {
-        logger.error(`[persistDraft] Error subiendo cotización ${value.name}`, e)
-        failedFiles.push(value.name)
+        logger.error(`[persistDraft] Error subiendo cotización ${file.name}`, e)
+        failed.push({ fileName: file.name, reason: "No se pudo guardar el archivo" })
       }
     }
 
-    if (failedFiles.length > 0) {
+    if (failed.length > 0) {
       // `failedFiles` viaja aparte para que el cliente pueda conservar esas
       // cotizaciones en el formulario (antes las vaciaba todas y los archivos
       // rechazados desaparecían sin dejar rastro) y avisar con un toast de
@@ -137,8 +176,8 @@ export async function persistDraftCore(
       return {
         ok: true,
         requestId: reqId,
-        message: `Borrador guardado, pero ${failedFiles.length} archivo(s) no se subieron: ${failedFiles.join(", ")}`,
-        data: { failedFiles },
+        message: `Borrador guardado, pero no se ${failed.length === 1 ? "subió una cotización" : `subieron ${failed.length} cotizaciones`}. ${rejectedQuotationsText(failed)}`,
+        data: { failedFiles: failed.map((file) => file.fileName) },
       }
     }
 

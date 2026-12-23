@@ -407,6 +407,20 @@ describe("ItemEditor — equipo de flota en repuestos y servicios", () => {
     expect(screen.queryByRole("combobox")).toBeNull()
   })
 
+  it("«Escribir nombre...» abre el campo del proveedor aunque no se haya elegido otro antes", async () => {
+    renderQuotation("repuestos", { cotizaciones: [{ ...pendingCotizacion(), supplierNameFree: "" }] })
+    const select = screen.getByRole("combobox", { name: /^Proveedor$/ })
+    expect(select).toHaveTextContent("Seleccionar...")
+    fireEvent.keyDown(select, { key: "Enter" })
+    fireEvent.click(await screen.findByRole("option", { name: "Escribir nombre..." }))
+    expect(await screen.findByPlaceholderText("Nombre del proveedor")).toBeInTheDocument()
+  })
+
+  it("una cotización con el proveedor ya escrito lo muestra en el campo de texto", () => {
+    renderQuotation("repuestos", { cotizaciones: [pendingCotizacion()] })
+    expect(screen.getByPlaceholderText("Nombre del proveedor")).toHaveValue("Proveedor X")
+  })
+
   it("las cotizaciones explican la regla y avisan lo que falta sólo si ya hay archivos", () => {
     const rule = "Bajo $500.000 basta una cotización o el precio unitario estimado de cada ítem."
     renderQuotation("repuestos", {}, { quotationRule: rule, quotationNotice: "Sobre $500.000 se requieren 3 cotizaciones." })

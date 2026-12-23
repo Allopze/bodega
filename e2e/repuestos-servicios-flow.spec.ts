@@ -34,6 +34,35 @@ test("repuestos: crea borrador y envia solicitud a aprobacion", async ({ page })
   await expect(page.getByText("Filtro hidraulico E2E").first()).toBeVisible()
 })
 
+/**
+ * El proveedor de una cotización parte sin elegir y la pantalla lo dice. Antes «Escribir nombre...» venía marcado sin su campo:
+ * la persona enviaba, el archivo se rechazaba por falta de proveedor y cada reintento dejaba otro borrador.
+ */
+test("repuestos: una cotización sin proveedor se ve sin elegir y no deja borradores al enviar", async ({ page }) => {
+  await login(page)
+  await page.goto("/solicitudes/nueva?tipo=repuestos")
+  await selectRadixById(page, "worksiteId", "Faena E2E")
+  await pickCurrentMonthDate(page, "Seleccionar fecha")
+  await page.getByPlaceholder("Describe el ítem requerido...").fill("Sello sin proveedor E2E")
+  await page.getByPlaceholder("OEM o fabricante").fill("OEM-E2E-SP")
+  await page.getByPlaceholder("Ej: Retroexcavadora, Camión grúa...").fill("Excavadora E2E")
+  await page.getByPlaceholder("Ej: ABCD-12").fill("SP-E2E")
+  await page.locator('input[type="file"][id^="cot-"]').first().setInputFiles({
+    name: "sin-proveedor.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n"),
+  })
+  await expect(page.locator('[id^="cot-sup-"]').last()).toContainText("Seleccionar")
+  await page.locator('[id^="cot-amt-"]').last().fill("150000")
+  await page.getByPlaceholder("Observaciones, contexto de la solicitud...").fill("E2E: menos de 3 cotizaciones, justificado en la prueba")
+
+  await page.getByRole("button", { name: /Enviar a aprobación/ }).click()
+  await expect(page.getByText(/proveedor/i).filter({ hasText: /falta|indica|sin-proveedor\.pdf|necesita/i }).first()).toBeVisible()
+  await expect(page).toHaveURL(/\/solicitudes\/nueva/)
+
+  await page.goto("/solicitudes?q=Sello+sin+proveedor+E2E")
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await expect(page.getByText("Sello sin proveedor E2E")).toHaveCount(0)
+})
+
 test("servicios: crea borrador y envia solicitud a aprobacion", async ({ page }) => {
   await login(page)
   await page.goto("/solicitudes/nueva")

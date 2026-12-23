@@ -115,7 +115,7 @@ export function ItemEditorCotizaciones({ item, requestType, maxFileSizeMb, readO
       {item.cotizaciones?.length > 0 && (
         <ul ref={listRef} className="space-y-2">
           {item.cotizaciones.map((cot) => {
-            const showFreeText = suppliers.length === 0 || freeTextIds.has(cot._id)
+            const showFreeText = suppliers.length === 0 || freeTextIds.has(cot._id) || cot.supplierNameFree !== ""
             return (
               <li
                 key={cot._id}
@@ -140,7 +140,9 @@ export function ItemEditorCotizaciones({ item, requestType, maxFileSizeMb, readO
                   <Field label="Proveedor" htmlFor={`cot-sup-${cot._id}`}>
                     {!showFreeText ? (
                       <Select
-                        value={cot.supplierId || "__free__"}
+                        // Sin elegir va vacío (muestra «Seleccionar...»): con «Escribir nombre...» ya marcado, elegirlo
+                        // no cambiaba el valor y el campo para escribir el proveedor no aparecía nunca.
+                        value={cot.supplierId}
                         onValueChange={(v) => {
                           if (v === "__free__") {
                             setFreeTextIds((prev) => new Set(prev).add(cot._id))
@@ -197,11 +199,4 @@ export function ItemEditorCotizaciones({ item, requestType, maxFileSizeMb, readO
       )}
     </div>
   )
-}
-
-/** Una cotización pendiente cuenta como completa cuando tiene proveedor y monto (LOG-9/UX-3). */
-export function isCotizacionComplete(cot: PendingCotizacion): boolean {
-  const hasSupplier = !!cot.supplierId || cot.supplierNameFree.trim().length > 0
-  const amount = Number(cot.totalAmount)
-  return hasSupplier && Number.isFinite(amount) && amount > 0
 }
