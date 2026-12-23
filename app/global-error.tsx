@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect } from "react"
-import { reportBoundaryError } from "@/lib/observability/sentry-client"
 
 const BODY_STYLE = {
   display: "flex",
@@ -24,9 +23,9 @@ const BUTTON_STYLE = {
   fontSize: "0.875rem",
 } as const
 
-// Un error de servidor (con `digest`) ya lo reportó `onRequestError`; aquí sólo
-// se envían los que nacieron en el navegador, y pasan por el mismo `beforeSend`
-// que enmascara RUT, correos y secretos (lib/security/telemetry-scrub.ts).
+// Un error de servidor (con `digest`) ya lo registró `onRequestError`. El que
+// nació en el navegador queda sólo en su consola: nunca se envía al servidor un
+// mensaje o stack que pueda cargar datos personales.
 export default function GlobalError({
   error,
   reset,
@@ -35,7 +34,7 @@ export default function GlobalError({
   reset: () => void
 }) {
   useEffect(() => {
-    reportBoundaryError(error)
+    console.error(error)
   }, [error])
 
   return (

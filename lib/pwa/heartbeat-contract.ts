@@ -23,8 +23,8 @@ export const HEARTBEAT_LIMITS = {
 /**
  * Fecha mínima aceptada en cualquier marca de tiempo. Zod deja pasar
  * `0000-01-01T00:00:00Z`, que Postgres rechaza al insertar («date/time field
- * value out of range») y la ruta, pública, respondía 500 y mandaba un evento a
- * Sentry por cada petición. Ningún teléfono con estas apps existía antes.
+ * value out of range») y la ruta, pública, respondía 500 y dejaba un error en
+ * el log por cada petición. Ningún teléfono con estas apps existía antes.
  */
 export const HEARTBEAT_MIN_DATE = "2020-01-01T00:00:00.000Z"
 export const HEARTBEAT_MIN_MS = Date.parse(HEARTBEAT_MIN_DATE)

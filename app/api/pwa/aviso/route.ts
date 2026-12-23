@@ -15,7 +15,7 @@
  *
  * Un dato que Postgres rechaza (SQLSTATE clase 22: fecha fuera de rango, byte
  * nulo…) es un 400 del llamador, no un fallo nuestro: se registra como aviso y
- * sin el `Error`, para que no genere un evento de Sentry por petición.
+ * sin el `Error`, para que no llene el log con un stack por petición.
  */
 import { pwaHeartbeatSchema, HEARTBEAT_LIMITS } from "@/lib/pwa/heartbeat-contract"
 import { logger } from "@/lib/logger"
@@ -121,7 +121,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const dataErrorCode = postgresDataErrorCode(error)
     if (dataErrorCode) {
-      // Sin el `Error`: lo manda a Sentry y esto lo provoca cualquiera con un POST.
+      // Sin el `Error`: es un stack en el log, y esto lo provoca cualquiera con un POST.
       logger.warn(`[pwa:aviso] Aviso con un dato que la base rechaza (SQLSTATE ${dataErrorCode})`)
       return empty(400)
     }

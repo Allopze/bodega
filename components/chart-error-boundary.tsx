@@ -3,7 +3,6 @@
 import React from "react"
 import { ChartLineUp } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
-import { reportBoundaryError } from "@/lib/observability/sentry-client"
 
 interface Props {
   children: React.ReactNode
@@ -33,10 +32,6 @@ export class ChartErrorBoundary extends React.Component<Props, State> {
 
   static getDerivedStateFromError(error: Error): State {
     return { hasError: true, error }
-  }
-
-  componentDidCatch(error: Error) {
-    reportBoundaryError(error)
   }
 
   private retry = () => {

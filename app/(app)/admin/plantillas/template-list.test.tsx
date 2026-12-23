@@ -19,7 +19,6 @@ vi.mock("./actions", () => ({
   resetTemplateAction,
 }))
 vi.mock("@/lib/toast", () => ({ toast }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { TemplateList } from "./template-list"
 

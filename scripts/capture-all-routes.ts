@@ -7185,7 +7185,7 @@ async function captureRoute(context: BrowserContext, viewport: string, route: Ro
       if (msg.type() !== "error") return
       const text = msg.text()
       if (/favicon|Failed to load resource|net::ERR_|Connection closed|WebSocket/i.test(text)) return
-      if (/sentry\.io|Content Security Policy/i.test(text)) return
+      if (/Content Security Policy/i.test(text)) return
       pageErrors.push(`[console] ${text}`)
     })
 

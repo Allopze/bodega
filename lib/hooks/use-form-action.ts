@@ -2,7 +2,6 @@
 
 import * as React from "react"
 import { unstable_rethrow } from "next/navigation"
-import { reportBoundaryError } from "@/lib/observability/sentry-client"
 import type { ActionState } from "@/lib/validation/masters"
 import { withKeptValues } from "@/lib/validation/action-values"
 import { SUCCESS_HOLD_MS } from "@/lib/motion"
@@ -47,7 +46,7 @@ const GENERIC_FAILURE_MESSAGE = "No se pudo completar la acción. Inténtalo de 
  * `redirect()` y `notFound()` no son fallos: Next rechaza la promesa de la acción
  * con su error de control y navega. Se relanzan para que los maneje su boundary,
  * como con `useActionState` a secas; atraparlos pintaba «No se pudo completar la
- * acción» sobre un guardado que sí ocurrió (y mandaba un evento falso a Sentry).
+ * acción» sobre un guardado que sí ocurrió.
  *
  * Sirve para quien no quiere el hook. Ojo: la acción envuelta es una función de
  * cliente, así que el `<form>` ya no se envía sin JS ni antes de hidratar. Es un
@@ -70,10 +69,9 @@ export async function runFormAction<State extends FormActionState>(
     const offline = isOfflineFailure(error)
     // Un fallo de red tiene su propio aviso; cualquier otra excepción es un
     // defecto o un error del servidor y no puede perderse en silencio: antes
-    // llegaba al error boundary, que la registraba en consola y en Sentry.
+    // llegaba al error boundary, que la registraba en consola.
     if (!offline) {
       console.error(error)
-      reportBoundaryError(error instanceof Error ? error : new Error(String(error)))
     }
     result = { ok: false, offline, message: offline ? OFFLINE_MESSAGE : GENERIC_FAILURE_MESSAGE } as State
   }

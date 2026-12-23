@@ -251,7 +251,7 @@ describe("deploy workflow", () => {
     // no vuelve a correr `tsc` dentro de `next build` (ver el ARG del Dockerfile).
     expect(deployScript).toContain("run_timed \"Chequeo de tipos (previo a construir la imagen)\" env BODEGA_TSC_CHECKERS=\"${BODEGA_TSC_CHECKERS:-2}\" npm run typecheck")
     expect(deployScript).toContain("--build-arg BODEGA_BUILD_SKIP_TYPECHECK=1")
-    for (const arg of ["NEXT_PUBLIC_SENTRY_DSN", "NEXT_PUBLIC_MAP_STYLE_URL", "BODEGA_BUILD_SHA"]) {
+    for (const arg of ["NEXT_PUBLIC_MAP_STYLE_URL", "BODEGA_BUILD_SHA"]) {
       expect(deployScript).toContain(`--build-arg ${arg}=`)
     }
     const code = deployScript.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n")

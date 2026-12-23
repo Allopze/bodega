@@ -11,7 +11,6 @@ vi.mock("./actions", () => ({
   triggerDteSyncAction: vi.fn(async () => ({ ok: true, message: "ok" })),
   forceDteSyncPeriodAction: vi.fn(async () => ({ ok: true, message: "ok" })),
 }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { DteForceSyncControl, DteSyncActions } from "./dte-sync-actions"
 

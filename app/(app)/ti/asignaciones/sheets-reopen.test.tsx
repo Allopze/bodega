@@ -19,7 +19,6 @@ const actions = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }) }))
 vi.mock("./actions", () => actions)
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { AcceptanceSheet } from "./acceptance-sheet"
 import { AssignmentSheet } from "./assignment-sheet"

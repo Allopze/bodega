@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
 
 /**
- * Un gráfico que revienta no puede desaparecer en silencio: el fallo se reporta, el usuario
+ * Un gráfico que revienta no puede desaparecer en silencio: el fallo queda en la consola, el usuario
  * recibe una causa con «Reintentar» y el mensaje no promete una tabla que tal vez no exista.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { ChartErrorBoundary } from "@/components/chart-error-boundary"
-
-const report = vi.hoisted(() => ({ reportBoundaryError: vi.fn() }))
-vi.mock("@/lib/observability/sentry-client", () => report)
 
 let shouldThrow = true
 
@@ -22,7 +19,6 @@ let consoleError: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   shouldThrow = true
-  report.reportBoundaryError.mockReset()
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
 })
 
@@ -32,15 +28,16 @@ afterEach(() => {
 })
 
 describe("ChartErrorBoundary", () => {
-  it("reporta el error que atrapó y anuncia el fallo con role=alert", () => {
+  it("deja en la consola el error que atrapó y anuncia el fallo con role=alert", () => {
     render(
       <ChartErrorBoundary chartName="la tendencia operativa">
         <Broken />
       </ChartErrorBoundary>,
     )
 
-    expect(report.reportBoundaryError).toHaveBeenCalledTimes(1)
-    expect(report.reportBoundaryError.mock.calls[0]![0]).toBeInstanceOf(Error)
+    expect(consoleError.mock.calls.flat()).toContainEqual(
+      expect.objectContaining({ message: "datos con forma inesperada" }),
+    )
     const alert = screen.getByRole("alert")
     expect(alert.textContent).toContain("No se pudo dibujar la tendencia operativa.")
   })

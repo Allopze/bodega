@@ -13,7 +13,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 const actions = vi.hoisted(() => ({ createMaintenanceAction: vi.fn(), updateMaintenanceAction: vi.fn() }))
 vi.mock("./actions", () => actions)
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { MaintenanceSheet } from "./maintenance-sheet"
 

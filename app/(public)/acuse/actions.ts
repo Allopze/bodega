@@ -68,7 +68,7 @@ async function runAck({ kind, targetId, token }: { kind: string; targetId: strin
   // convertirlo en error. Antes, si la telemetría del limitador lanzaba, el
   // `catch` de `submitPublicAcknowledgement` respondía «No fue posible
   // registrar el acuse» y la persona lo repetía sobre uno ya registrado. Se
-  // registra en el log (y Sentry) y se responde el éxito.
+  // registra en el log y se responde el éxito.
   try {
     await recordSuccessForTelemetry(limitKey)
   } catch (error) {

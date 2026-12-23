@@ -16,7 +16,6 @@ vi.mock("./actions", () => ({
   clearRateLimitKeyAction: vi.fn(async () => ({ ok: true })),
   pruneRateLimitLocksAction: vi.fn(async () => ({ ok: true })),
 }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { RateLimitList, type RateLimitRow } from "./rate-limit-list"
 

@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 
 const submit = vi.hoisted(() => vi.fn())
 vi.mock("../../../actions", () => ({ submitPublicAcknowledgement: submit }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { ACK_DONE_TEXT, ACK_RETRY_INTERVAL_MS, PublicAcknowledgementForm } from "./ack-form"
 

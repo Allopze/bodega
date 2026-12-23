@@ -116,15 +116,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Sin DSN explícito el runner no define NEXT_PUBLIC_SENTRY_DSN, pero
-      # fijarlo a "" hace explícito el caso "sin definir" y protege el paso de
-      # un futuro entorno CI que sí lo inyecte (ver job `unit-env-dsn`).
       # Emite un blob de cobertura por shard; el umbral se aplica sobre la
       # combinación de todos, en el job `coverage` (H-12,
       # AUDITORIA_BUGS_2026-08-05.md).
       - name: Unit tests (coverage blob, shard ${{ matrix.shard }}/4)
-        env:
-          NEXT_PUBLIC_SENTRY_DSN: ""
         run: npm run test:coverage:unit:shard
 
       - name: Upload coverage blob
@@ -133,40 +128,6 @@ jobs:
           name: coverage-blob-unit-${{ matrix.shard }}
           path: .vitest-reports/unit-${{ matrix.shard }}.json
           retention-days: 1
-
-  unit-env-dsn:
-    # Regresión de tests dependientes del entorno: en desarrollo local
-    # .env.local define NEXT_PUBLIC_SENTRY_DSN, y cuando ese origen de ingest
-    # se intercala en connect-src (lib/security/csp.ts) hubo una aserción que
-    # solo fallaba con el DSN presente (lib/__tests__/csp.test.ts, 2026-08-04).
-    # Este job repite la suite rápida (no-PGlite) con un DSN sintético (el
-    # mismo fixture del test) para que una regresión así no vuelva a colarse
-    # en verde. Equivale a correr localmente `npm run test:env-dsn`.
-    #
-    # Duplica la suite entera, así que vive en su propio job: en paralelo no
-    # cuesta reloj de pared, sólo minutos de runner.
-    name: Unit tests con NEXT_PUBLIC_SENTRY_DSN definido
-    # En cada PR esta suite repite la suite rápida completa (~22 min de runner)
-    # sólo para cubrir un caso de entorno. Se conserva en los push a main, que
-    # es donde una regresión de DSN puede llegar a producción; en PR se omite.
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-
-      - name: Setup Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Unit tests (regresión de entorno)
-        run: npm run test:env-dsn
 
   pglite:
     # 336 suites de integración con PGlite (Postgres WASM in-memory). Corren

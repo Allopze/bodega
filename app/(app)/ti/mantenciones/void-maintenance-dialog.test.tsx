@@ -11,7 +11,6 @@ const actions = vi.hoisted(() => ({ voidMaintenanceAction: vi.fn() }))
 vi.mock("./actions", () => actions)
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: vi.fn() }))
 
 import { VoidMaintenanceDialog } from "./void-maintenance-dialog"
 

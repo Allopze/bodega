@@ -772,12 +772,9 @@ FROM build-base AS build
 # ~1 GB al pico de memoria y ~32 s. Por defecto viene vacío: un `docker build`
 # a mano sigue verificando tipos, como antes.
 ARG BODEGA_BUILD_SKIP_TYPECHECK=
-# DSN de Sentry del navegador: Next lo inlinea en los chunks de cliente y en la
-# CSP (connect-src) durante el build, así que tiene que llegar aquí y no en
-# runtime. Vacío = imagen sin telemetría de cliente. Lo pasa deploy-prod.sh.
-ARG NEXT_PUBLIC_SENTRY_DSN=
-# El estilo del mapa GPS también se inlinea en el bundle cliente durante el
-# build. La URL es pública; sólo usar claves públicas restringidas por dominio.
+# El estilo del mapa GPS se inlinea en el bundle cliente durante el build, así
+# que tiene que llegar aquí y no en runtime (lo pasa deploy-prod.sh). La URL es
+# pública; sólo usar claves públicas restringidas por dominio.
 ARG NEXT_PUBLIC_MAP_STYLE_URL=
 # Sha corto del commit que se despliega (lo pasa deploy-prod.sh). next.config.ts
 # lo incrusta como versión del build en el servidor y en las apps del teléfono
@@ -795,7 +792,6 @@ RUN --mount=type=cache,id=chome-next,target=/app/.next/cache,sharing=locked \
     BODEGA_BUILD_SKIP_TYPECHECK="$BODEGA_BUILD_SKIP_TYPECHECK" \
     BODEGA_BUILD_SHA="$BODEGA_BUILD_SHA" \
     BODEGA_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN" \
     NEXT_PUBLIC_MAP_STYLE_URL="$NEXT_PUBLIC_MAP_STYLE_URL" \
     DATABASE_URL=postgres://build:build@localhost:5432/build npm run build
 

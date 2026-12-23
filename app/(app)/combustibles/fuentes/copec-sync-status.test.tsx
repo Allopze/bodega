@@ -10,13 +10,11 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastWarning: vi.fn(),
   toastSuccess: vi.fn(),
-  reportError: vi.fn(),
   refresh: vi.fn(),
 }))
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }))
 vi.mock("@/lib/toast", () => ({ toast: { error: mocks.toastError, warning: mocks.toastWarning, success: mocks.toastSuccess } }))
-vi.mock("@/lib/observability/sentry-client", () => ({ reportBoundaryError: mocks.reportError }))
 vi.mock("./copec-sync-action", () => ({
   startCopecSyncAction: mocks.start,
   getCopecSyncProgressAction: mocks.progress,
@@ -227,23 +225,27 @@ describe("sincronización Copec en segundo plano", () => {
   })
 
   it("advierte que podría estar en curso si se pierde la respuesta del inicio, sin romper la pantalla", async () => {
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {})
     mocks.start.mockRejectedValue(new Error("Failed to fetch"))
     renderPanel()
     await clickSyncAndAdvance(1)
     expect(mocks.toastError).toHaveBeenCalledWith(expect.stringMatching(/Podría estar en curso/i))
-    expect(mocks.reportError).toHaveBeenCalledWith(expect.objectContaining({ message: "Failed to fetch" }))
+    expect(consola).toHaveBeenCalledWith(expect.objectContaining({ message: "Failed to fetch" }))
+    consola.mockRestore()
     expect(screen.queryByText("Error al cargar combustibles")).not.toBeInTheDocument()
     expect(mocks.progress).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name: "Actualizar ahora" })).toBeEnabled()
   })
 
   it("una consulta de avance perdida no corta la espera", async () => {
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {})
     mocks.progress
       .mockRejectedValueOnce(new Error("Failed to fetch"))
       .mockResolvedValueOnce({ ok: true, running: false, outcome: "success", detail: null, runs: [octoberDone] })
     renderPanel()
     await clickSyncAndAdvance(8_002)
-    expect(mocks.reportError).toHaveBeenCalledWith(expect.objectContaining({ message: "Failed to fetch" }))
+    expect(consola).toHaveBeenCalledWith(expect.objectContaining({ message: "Failed to fetch" }))
+    consola.mockRestore()
     expect(screen.getByText(/Meses sincronizados: octubre de 2026/)).toBeInTheDocument()
   })
 
