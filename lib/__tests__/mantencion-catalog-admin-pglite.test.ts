@@ -25,7 +25,7 @@ vi.mock("@/db", () => ({
 }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 
-const { createCatalogEntry, renameCatalogEntry, setCatalogEntryActive, listCatalogAdminRows, updateWorkshopEntry } = await import("@/lib/services/mantencion/catalog-admin")
+const { createCatalogEntry, renameCatalogEntry, setCatalogEntryActive, listCatalogAdminRows, updateWorkshopEntry, workshopScopeError } = await import("@/lib/services/mantencion/catalog-admin")
 const { listMantCatalogs, listOwnWorkshops, MANT_CATALOG_KEYS } = await import("@/lib/services/mantencion/catalogs")
 const { catalogVersion } = await import("@/lib/services/mantencion/sync-catalog-version")
 
@@ -569,5 +569,20 @@ describe("talleres · edición (nombre, faena y tipo en una transacción)", () =
     await new Promise((resolve) => setTimeout(resolve, 5))
     await updateWorkshopEntry({ id, name: "Taller Edit Huella", worksiteId: "ws-cat-2", actor })
     expect(await catalogVersion(viewer, "todos")).not.toBe(v0)
+  })
+})
+
+describe("alcance de los talleres propios", () => {
+  it("cierra el taller de otra faena, por id o por nombre, y el destino ajeno; sueltos y externos son comunes", async () => {
+    const own = await createWorkshop("Taller Alcance Propio", "interno", "ws-cat")
+    const foreign = await createWorkshop("Taller Alcance Ajeno", "interno", "ws-cat-2")
+    const external = await createWorkshop("Maestranza Alcance", "externo")
+    const scope = ["ws-cat"]
+    expect(await workshopScopeError(scope, { id: own })).toBeNull()
+    expect(await workshopScopeError(scope, { id: external })).toBeNull()
+    expect(await workshopScopeError(scope, { id: foreign })).toMatchObject({ ok: false })
+    expect(await workshopScopeError(scope, { name: "taller  alcance ajeno", worksiteId: "ws-cat" })).toMatchObject({ ok: false })
+    expect(await workshopScopeError(scope, { id: own, worksiteId: "ws-cat-2" })).toMatchObject({ ok: false, field: "worksiteId" })
+    expect(await workshopScopeError("all", { id: foreign, worksiteId: "ws-cat-2" })).toBeNull()
   })
 })

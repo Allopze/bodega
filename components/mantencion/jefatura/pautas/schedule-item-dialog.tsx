@@ -25,7 +25,7 @@ const toggled = (current: readonly string[], feature: MantEquipmentFeature, on: 
 /**
  * «Editar detalle y condición» de un punto de la pauta (matrices de pautas, 2026-12). El detalle es texto que el mecánico ve bajo el
  * nombre; la condición dice qué características debe tener el equipo para que el punto aplique (cualquiera de ellas; vacía = siempre).
- * Los dos cambios van al borrador: los publica jefatura con «Publicar versión». Sólo se envía lo que cambió.
+ * Los dos cambios van al borrador: salen con «Publicar versión». Sólo se envía lo que cambió.
  */
 export function ScheduleItemDialog({ scheduleId, item, onClose }: { scheduleId: string; item: EditorItem; onClose: () => void }) {
   const { pending, edit } = useScheduleEdit()
@@ -63,7 +63,7 @@ export function ScheduleItemDialog({ scheduleId, item, onClose }: { scheduleId: 
         <form onSubmit={save} noValidate aria-label={`Detalle y condición de ${item.name}`}>
           <DialogHeader>
             <DialogTitle>{`Editar «${item.name}»`}</DialogTitle>
-            <DialogDescription>Los cambios quedan en el borrador. Jefatura los publica con la versión nueva de la pauta.</DialogDescription>
+            <DialogDescription>Los cambios quedan en el borrador hasta que publiques la versión nueva de la pauta.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-5">
             <Field label="Detalle" htmlFor={`item-detail-${item.id}`} helper={`Lo ve el mecánico bajo el nombre del punto. ${detail.length} de ${MAX_DETAIL} caracteres.`}>

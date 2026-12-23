@@ -91,6 +91,11 @@ export function ScheduleEditor({ model, candidates, canExport }: { model: Schedu
             Mientras no tenga ninguno, el mecánico no puede registrar una mantención preventiva con ella. Agrega los ítems en la matriz.
           </Callout>
         )}
+        {model.equipmentElsewhere > 0 && (
+          <Callout tone="info" title={`También la ${model.equipmentElsewhere === 1 ? "usa" : "usan"} ${plural(model.equipmentElsewhere, "equipo", "equipos")} de otras faenas`}>
+            Lo que publiques también les cambia la pauta. Si el cambio es sólo para tus equipos, crea una copia en «Nueva pauta» y asígnasela.
+          </Callout>
+        )}
         {dirty && <ScheduleDraftBar version={model.version} changes={model.draft.changes} pending={pending} onDiscard={() => setDiscardOpen(true)} onHeightChange={setBarHeight} />}
         <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
           <ScheduleNameCard scheduleId={model.id} name={model.name} origin={model.origin} />

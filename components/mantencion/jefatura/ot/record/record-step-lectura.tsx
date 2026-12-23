@@ -65,7 +65,7 @@ function PautaPanel({ draft, dispatch, row, analysis, canAdjustMilestone }: { dr
   if (!schedule || schedule.intervals.length === 0) {
     return (
       <Callout tone="warning" title="Intervalo que toca">
-        Este equipo no tiene pauta asignada: no se puede registrar una preventiva. Registra una correctiva o pide a la jefatura que le asigne una pauta.
+        Este equipo no tiene pauta asignada: no se puede registrar una preventiva. Registra una correctiva o pide al administrador de contrato que le asigne una pauta.
         {draft.errors.schedule && <p role="alert" className="mt-1 font-semibold">{draft.errors.schedule}</p>}
       </Callout>
     )

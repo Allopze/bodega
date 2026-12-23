@@ -166,6 +166,16 @@ export const flotaModule = {
     // Los mismos roles que trasladan equipos (decisión del usuario 2026-11-20).
     { roleSlug: "administrador", permission: "flota:personal_use" },
     { roleSlug: "jefe_mantencion", permission: "flota:personal_use" },
+    // Jefatura de mantención en sus faenas (decisión del 2026-12-23): todo lo del jefe de mantención salvo `flota:manage_gps`,
+    // que guarda las credenciales de los proveedores GPS de toda la empresa. Réplica en `GRANT_ADDITIONS`.
+    { roleSlug: "admin_contrato", permission: "flota:view" },
+    { roleSlug: "admin_contrato", permission: "flota:manage_documents" },
+    { roleSlug: "admin_contrato", permission: "flota:view_gps_history" },
+    { roleSlug: "admin_contrato", permission: "flota:view_gps_driver" },
+    { roleSlug: "admin_contrato", permission: "flota:export" },
+    { roleSlug: "admin_contrato", permission: "flota:transfer" },
+    { roleSlug: "admin_contrato", permission: "flota:decommission" },
+    { roleSlug: "admin_contrato", permission: "flota:personal_use" },
     { roleSlug: "jefa_chome", permission: "flota:personal_use" },
   ],
 } as const satisfies ModuleManifest

@@ -4,10 +4,10 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import type { Session } from "next-auth"
 import { guardPermission } from "@/lib/auth/can"
-import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
+import { canEditMantCatalogs, equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { MANT_CATALOG_KEYS } from "@/lib/services/mantencion/catalogs"
 import {
-  createCatalogEntry, renameCatalogEntry, setCatalogEntryActive, updateWorkshopEntry,
+  createCatalogEntry, renameCatalogEntry, setCatalogEntryActive, updateWorkshopEntry, workshopScopeError,
   type CreateCatalogEntryResult, type UpdateWorkshopResult,
 } from "@/lib/services/mantencion/catalog-admin"
 import { OT_WORKSHOP_KINDS } from "@/lib/mantencion/work-order-states"
@@ -30,12 +30,14 @@ const kindSchema = z.enum(OT_WORKSHOP_KINDS)
 const worksiteIdSchema = idSchema.nullable()
 
 /**
- * Los catálogos son comunes a todas las faenas: editarlos exige ver todas, igual
- * que crear una marca al importar o incorporar (revisión final 2026-11-11). Un
- * encargado de una faena los ve, pero no los cambia.
+ * Los catálogos son comunes a todas las faenas: los cambian quienes administran las pautas
+ * (`canEditMantCatalogs`: el administrador de contrato y los roles globales). La supervisión los ve, pero no
+ * los cambia. Un taller propio es de su faena: fuera de las de quien edita, no se toca.
  */
-const GLOBAL_ONLY: MantActionResult<never> = { ok: false, message: "Los catálogos son comunes a todas las faenas: sólo la jefatura que ve todas puede cambiarlos." }
-const canEditCatalogs = (session: Session) => equipmentScope(viewerFromSession(session)) === "all"
+const NOT_EDITOR: MantActionResult<never> = { ok: false, message: "Los catálogos son comunes a todas las faenas: los cambia el administrador de contrato." }
+const canEditCatalogs = (session: Session) => canEditMantCatalogs(viewerFromSession(session))
+const workshopError = (session: Session, target: Parameters<typeof workshopScopeError>[1]) =>
+  workshopScopeError(equipmentScope(viewerFromSession(session)), target)
 
 const INVALID: MantActionResult<never> = { ok: false, message: "Los datos del formulario no son válidos. Recarga la página e inténtalo de nuevo." }
 
@@ -48,11 +50,15 @@ export async function createCatalogEntryAction(
 ): Promise<MantActionResult<CreateCatalogEntryResult>> {
   const guard = await guardPermission(PERMISSION, PATH)
   if (guard.error) return guard.error
-  if (!canEditCatalogs(guard.session)) return GLOBAL_ONLY
+  if (!canEditCatalogs(guard.session)) return NOT_EDITOR
   const parsed = z.object({
     catalog: catalogSchema, name: nameSchema, kind: kindSchema.optional(), worksiteId: worksiteIdSchema.optional(),
   }).safeParse(input)
   if (!parsed.success) return INVALID
+  if (parsed.data.catalog === "workshops") {
+    const denied = await workshopError(guard.session, { name: parsed.data.name, worksiteId: parsed.data.worksiteId })
+    if (denied) return denied
+  }
   const result = await createCatalogEntry({
     catalog: parsed.data.catalog,
     name: parsed.data.name,
@@ -67,9 +73,13 @@ export async function createCatalogEntryAction(
 export async function renameCatalogEntryAction(input: { catalog: string; id: string; name: string }): Promise<MantActionResult<{ id: string; name: string }>> {
   const guard = await guardPermission(PERMISSION, PATH)
   if (guard.error) return guard.error
-  if (!canEditCatalogs(guard.session)) return GLOBAL_ONLY
+  if (!canEditCatalogs(guard.session)) return NOT_EDITOR
   const parsed = z.object({ catalog: catalogSchema, id: idSchema, name: nameSchema }).safeParse(input)
   if (!parsed.success) return INVALID
+  if (parsed.data.catalog === "workshops") {
+    const denied = await workshopError(guard.session, { id: parsed.data.id })
+    if (denied) return denied
+  }
   const result = await renameCatalogEntry({
     catalog: parsed.data.catalog,
     id: parsed.data.id,
@@ -90,9 +100,13 @@ export async function renameCatalogEntryAction(input: { catalog: string; id: str
 export async function setCatalogEntryActiveAction(input: { catalog: string; id: string; active: boolean }): Promise<MantActionResult<{ id: string; isActive: boolean }>> {
   const guard = await guardPermission(PERMISSION, PATH)
   if (guard.error) return guard.error
-  if (!canEditCatalogs(guard.session)) return GLOBAL_ONLY
+  if (!canEditCatalogs(guard.session)) return NOT_EDITOR
   const parsed = z.object({ catalog: catalogSchema, id: idSchema, active: z.boolean() }).safeParse(input)
   if (!parsed.success) return INVALID
+  if (parsed.data.catalog === "workshops") {
+    const denied = await workshopError(guard.session, { id: parsed.data.id })
+    if (denied) return denied
+  }
   const result = await setCatalogEntryActive({
     catalog: parsed.data.catalog,
     id: parsed.data.id,
@@ -112,11 +126,13 @@ export async function updateWorkshopAction(
 ): Promise<MantActionResult<UpdateWorkshopResult>> {
   const guard = await guardPermission(PERMISSION, PATH)
   if (guard.error) return guard.error
-  if (!canEditCatalogs(guard.session)) return GLOBAL_ONLY
+  if (!canEditCatalogs(guard.session)) return NOT_EDITOR
   const parsed = z.object({
     id: idSchema, name: nameSchema, kind: kindSchema.optional(), worksiteId: worksiteIdSchema.optional(),
   }).safeParse(input)
   if (!parsed.success) return INVALID
+  const denied = await workshopError(guard.session, { id: parsed.data.id, worksiteId: parsed.data.worksiteId })
+  if (denied) return denied
   const result = await updateWorkshopEntry({
     id: parsed.data.id,
     name: parsed.data.name,

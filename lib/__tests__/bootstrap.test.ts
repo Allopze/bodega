@@ -331,8 +331,26 @@ describe("auth bootstrap service", () => {
     await ensureSystemRbac()
     const after = await held()
     expect(after).toEqual(expect.arrayContaining(granted))
-    // Los `view_all` abren todas las faenas, las pautas son comunes a todas.
-    for (const forbidden of ["p-mant-records-all", "p-mant-ot-view-all", "p-mant-schedules-manage"]) expect(after).not.toContain(forbidden)
+    // Los `view_all` abren todas las faenas.
+    for (const forbidden of ["p-mant-records-all", "p-mant-ot-view-all"]) expect(after).not.toContain(forbidden)
+  })
+
+  // Decisión del 2026-12-23: todo lo que hacía el jefe de mantención lo hace el administrador de contrato en sus faenas.
+  it("el administrador de contrato tiene todo lo del jefe de mantención salvo lo que abre todas las faenas o las credenciales GPS", async () => {
+    const byRole = (roleId: string) => SYSTEM_ROLE_PERMISSIONS.filter((row) => row.roleId === roleId).map((row) => row.permissionId)
+    const contract = new Set(byRole("rol-admin-contrato"))
+    expect(byRole("rol-jefe-mant").filter((id) => !contract.has(id)).sort()).toEqual(["p-flot-manage-gps", "p-mant-ot-view-all", "p-mant-records-all"])
+
+    // Producción antes del deploy: el rol y los permisos existen, sin los grants ni sus marcas.
+    const additions = GRANT_ADDITIONS.filter((row) => row.key.startsWith("2026-12-23-rol-admin-contrato-"))
+    const ids = additions.map((row) => row.permissionId)
+    expect(ids).toHaveLength(21)
+    await ensureSystemRbac()
+    await inMemoryDb.delete(schema.rolePermissions).where(and(eq(schema.rolePermissions.roleId, "rol-admin-contrato"), inArray(schema.rolePermissions.permissionId, ids)))
+    await inMemoryDb.delete(schema.systemSettings).where(inArray(schema.systemSettings.key, additions.map((row) => `rbac:grant-addition:${row.key}`)))
+    await ensureSystemRbac()
+    const held = (await inMemoryDb.select().from(schema.rolePermissions).where(eq(schema.rolePermissions.roleId, "rol-admin-contrato"))).map((row) => row.permissionId)
+    expect(held).toEqual(expect.arrayContaining(ids))
   })
 
   // Oleada 1 de fricciones (2026-12-13): los tres roles ya existen en producción, así que el manifiesto no basta.

@@ -245,9 +245,12 @@ describe("UI-PAU-4: eliminar la pauta suelta a todos sus equipos, y el diálogo 
     const scoped = (await loadScheduleEditor(P3, [WS.arauco]))!
     expect(scoped.equipment.total).toBe(1)
     expect(scoped.assignedEquipment).toBe(3)
+    // El de la otra faena (activo) sí se cuenta aparte: publicar le cambia la pauta; la baja no.
+    expect(scoped.equipmentElsewhere).toBe(1)
     const all = (await loadScheduleEditor(P3, "all"))!
     expect(all.equipment.total).toBe(2)
     expect(all.assignedEquipment).toBe(3)
+    expect(all.equipmentElsewhere).toBe(0)
 
     const released = ok(await deleteSchedule(jefe, P3))
     expect(released.data.released).toBe(all.assignedEquipment)

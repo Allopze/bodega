@@ -324,14 +324,14 @@ describe("talleres: el diálogo «Nuevo taller»", () => {
   })
 
   it("un error sin campo (sin permiso, sin conexión) se muestra bajo el nombre", async () => {
-    actions.createCatalogEntryAction.mockResolvedValue({ ok: false, message: "Los catálogos son comunes a todas las faenas: sólo la jefatura que ve todas puede cambiarlos." })
+    actions.createCatalogEntryAction.mockResolvedValue({ ok: false, message: "Los catálogos son comunes a todas las faenas: los cambia el administrador de contrato." })
     renderWorkshops()
     fireEvent.click(screen.getByRole("button", { name: "Nuevo taller" }))
     const dialog = await screen.findByRole("dialog")
     choose(dialog, "Tipo", "Externo")
     fireEvent.change(within(dialog).getByLabelText(/Nombre del taller/), { target: { value: "Salfa" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Agregar" }))
-    expect((await within(dialog).findByText(/sólo la jefatura que ve todas/)).id).toBe("catalog-entry-name-error")
+    expect((await within(dialog).findByText(/los cambia el administrador de contrato/)).id).toBe("catalog-entry-name-error")
   })
 })
 

@@ -162,6 +162,9 @@ export const combustiblesModule = {
     { roleSlug: "jefe_mantencion", permission: "combustibles:export" },
     { roleSlug: "jefe_mantencion", permission: "combustibles:manage_vehicles" },
     { roleSlug: "jefe_mantencion", permission: "combustibles:register_load" },
+    // Jefatura de mantención en sus faenas (decisión del 2026-12-23). Réplica en `GRANT_ADDITIONS`.
+    { roleSlug: "admin_contrato", permission: "combustibles:create" },
+    { roleSlug: "admin_contrato", permission: "combustibles:export" },
     { roleSlug: "solicitante_faena", permission: "combustibles:view" },
     { roleSlug: "solicitante_faena", permission: "combustibles:manage_vehicles" },
     { roleSlug: "prevencionista_faena", permission: "combustibles:view" },

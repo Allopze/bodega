@@ -383,6 +383,7 @@ describe("ScheduleEditor: eliminar la pauta dice cuántos equipos suelta y que n
     brandRules: { brands: [], rows: [] },
     equipment: { total: 2, byWorksite: [{ worksiteId: "w1", worksiteName: "Arauco", count: 2 }] },
     assignedEquipment: 4,
+    equipmentElsewhere: 0,
   }
 
   it("cuenta todos los equipos que la eliminación suelta, no sólo los activos de la faena, y lo dice", async () => {

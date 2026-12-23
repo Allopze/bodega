@@ -3,7 +3,7 @@ import { redirect } from "next/navigation"
 import { PageContainer } from "@/components/ui/page-container"
 import { CatalogsWorkbench, type CatalogCounts } from "@/components/mantencion/jefatura/catalogos/catalogs-workbench"
 import { requirePermission } from "@/lib/auth/can"
-import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
+import { canEditMantCatalogs, equipmentScope, isWorksiteInScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { catalogFromSlug } from "@/lib/mantencion/catalog-labels"
 import { listCatalogAdminRows } from "@/lib/services/mantencion/catalog-admin"
 import { listMantCatalogs, listOwnWorkshops } from "@/lib/services/mantencion/catalogs"
@@ -19,8 +19,10 @@ export default async function CatalogsPage({ searchParams }: { searchParams: Pro
   } catch {
     redirect("/forbidden")
   }
-  // Son comunes a todas las faenas: sólo quien ve todas los edita (las acciones lo vuelven a exigir).
-  const canEdit = equipmentScope(viewerFromSession(session)) === "all"
+  // Son comunes a todas las faenas; un taller propio, de la suya (las acciones lo vuelven a exigir).
+  const viewer = viewerFromSession(session)
+  const canEdit = canEditMantCatalogs(viewer)
+  const scope = equipmentScope(viewer)
   const raw = (await searchParams).catalogo
   const catalog = catalogFromSlug(Array.isArray(raw) ? raw[0] : raw)
 
@@ -47,7 +49,8 @@ export default async function CatalogsPage({ searchParams }: { searchParams: Pro
         rows={rows}
         counts={counts}
         canEdit={canEdit}
-        worksites={worksites.map((site) => ({ id: site.id, name: site.name }))}
+        lockedIds={rows.filter((row) => row.worksiteId && !isWorksiteInScope(scope, row.worksiteId)).map((row) => row.id)}
+        worksites={worksites.filter((site) => isWorksiteInScope(scope, site.id)).map((site) => ({ id: site.id, name: site.name }))}
       />
     </PageContainer>
   )

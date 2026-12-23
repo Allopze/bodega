@@ -144,6 +144,16 @@ export function equipmentScope(viewer: MantViewer): MantWorksiteScope {
   return []
 }
 
+/**
+ * Quién cambia los catálogos de Mantención (marcas, talleres, conductores, tipos de trabajo, aceites), que son comunes a
+ * todas las faenas: quien ve todas o quien administra las pautas, que también son comunes (el administrador de contrato
+ * desde el 2026-12-23). Los talleres propios además se acotan por su faena (`workshopScopeError`).
+ */
+export function canEditMantCatalogs(viewer: MantViewer): boolean {
+  return hasMantPermission(viewer, "mant:equipment:manage")
+    && (equipmentScope(viewer) === "all" || hasMantPermission(viewer, "mant:schedules:manage"))
+}
+
 /** ¿La faena cae dentro del alcance de equipos? Un arreglo vacío no incluye ninguna. */
 export function isWorksiteInScope(scope: MantWorksiteScope, worksiteId: string | null | undefined): boolean {
   return scope === "all" || (!!worksiteId && scope.includes(worksiteId))

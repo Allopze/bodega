@@ -124,6 +124,11 @@ Esta revisión **revierte** D22 en lo que permitía notas sin OT (alta desde la 
     - La nota que pide quien puede aprobarla (`canApproveNote`: permiso y faena, no el nombre del rol) nace `aceptada` en la misma transacción del alta, con los eventos `creada` y `transicion` a su nombre. Tras el commit, sus líneas salen a Compras por `sendPartsNoteLinesToPurchase` (D30/D31). Vale para la web y para el teléfono (`parts-notes/own-note.ts`).
     - No se envían las líneas de una OT que el stock libre de la faena ya cubre: quedan pendientes para reservarlas o comprarlas.
     - Si el envío falla, la nota queda aceptada con sus líneas pendientes y la pantalla lo dice. Lo que piden el mecánico y el supervisor sigue esperando aprobación.
+42. **D42** (2026-12-23). **El administrador de contrato hace todo lo que hacía el jefe de mantención, en sus faenas.** Completa D40: recibe también las pautas y sus hitos (`mant:schedules:manage`), la flota (ver, documentos, traslados, bajas, uso personal, recorridos GPS), el combustible, el stock, las OC de sus faenas, los reportes y los catálogos de repuestos, flota y equipos de servicio.
+    - No recibe `mant:records:view_all` ni `mant:ot:view_all`, que abren todas las faenas, ni `flota:manage_gps`, que guarda las credenciales de los proveedores de GPS de toda la empresa.
+    - Los catálogos de Mantención (marcas, conductores, tipos de trabajo, aceites y talleres) también los cambia (`canEditMantCatalogs`); un taller propio, sólo si es de una de sus faenas.
+    - Las pautas y los catálogos son comunes: el editor de la pauta avisa cuántos equipos de otras faenas la usan. Los documentos DTE no tienen faena y sólo los ve un rol global (`canViewDteDocuments`).
+    - Flor del Laja es el lugar donde se dejan equipos para despiece o mantención, no una faena sin administrador.
 
 **Despliegue.** Migración 0408 (`ALTER` + backfill + CHECK) → `npm run db:sync-rbac` (permiso `mant:np:approve` y rol `aprobador_np`) → asignar `aprobador_np` a Alexis a mano, en `/admin/roles` → servidor y luego PWA (D29). Las notas que ya estaban en `enviada` no cambian de estado.
 

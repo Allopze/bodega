@@ -33,5 +33,7 @@ export const analyticsModule = {
     { roleSlug: "secretaria",      permission: "analytics:export" },
     { roleSlug: "prevencionista",  permission: "analytics:view" },
     { roleSlug: "jefe_mantencion", permission: "analytics:view" },
+    // Jefatura de mantención en sus faenas (decisión del 2026-12-23). Réplica en `GRANT_ADDITIONS`.
+    { roleSlug: "admin_contrato", permission: "analytics:view" },
   ],
 } as const satisfies ModuleManifest

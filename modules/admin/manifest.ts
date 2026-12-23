@@ -202,6 +202,11 @@ export const adminModule = {
     // Quien manda a mantener y calibrar los instrumentos es quien los da de alta.
     { roleSlug: "jefe_mantencion", permission: "admin:service_equipment" },
     { roleSlug: "jefe_mantencion", permission: "admin:worksite_inventory_service" },
+    // Jefatura de mantención en sus faenas (2026-12-23): equipos de servicio y estanques acotados a sus faenas; tipos,
+    // productos y propietarios son comunes a la empresa.
+    { roleSlug: "admin_contrato", permission: "admin:fleet_catalog" },
+    { roleSlug: "admin_contrato", permission: "admin:service_equipment" },
+    { roleSlug: "admin_contrato", permission: "admin:worksite_inventory_service" },
     // Prevencionista faena — solo trabajadores (para EPP tracking)
     { roleSlug: "solicitante_faena", permission: "admin:workers" },
     { roleSlug: "prevencionista_faena", permission: "admin:workers" },

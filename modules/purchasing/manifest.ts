@@ -62,6 +62,9 @@ export const purchasingModule = {
     { roleSlug: "secretaria",     permission: "purchasing:manage_suppliers" },
     { roleSlug: "secretaria",     permission: "purchasing:delete_order" },
     { roleSlug: "jefe_mantencion", permission: "purchasing:view" },
+    // Jefatura de mantención en sus faenas (2026-12-23): ve las OC de sus faenas; los DTE sin faena piden rol global
+    // (`canViewDteDocuments`).
+    { roleSlug: "admin_contrato", permission: "purchasing:view" },
     { roleSlug: "administrador",  permission: "purchasing:export" },
     { roleSlug: "jefa_chome",     permission: "purchasing:export" },
   ],

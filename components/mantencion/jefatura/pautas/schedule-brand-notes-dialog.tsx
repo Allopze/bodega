@@ -55,7 +55,7 @@ export function ScheduleBrandNotesDialog({ scheduleId, item, brands, notes, onCl
         <form onSubmit={save} noValidate aria-label={`Notas por marca de ${item.name}`}>
           <DialogHeader>
             <DialogTitle>{`Notas por marca · «${item.name}»`}</DialogTitle>
-            <DialogDescription>Cada marca ve su nota bajo el punto. Quedan en el borrador hasta que jefatura publique la versión.</DialogDescription>
+            <DialogDescription>Cada marca ve su nota bajo el punto. Quedan en el borrador hasta que publiques la versión.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
             {brands.map((brand) => (

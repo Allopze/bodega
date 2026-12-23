@@ -136,6 +136,11 @@ export interface ScheduleEditorModel {
    * (UI-PAU-4). No depende del alcance de quien mira.
    */
   assignedEquipment: number
+  /**
+   * Equipos activos con esta pauta en faenas fuera del alcance de quien mira. La pauta es una sola: publicar una versión también
+   * se la cambia a ellos, y el editor lo avisa (la editan los administradores de contrato, 2026-12-23).
+   */
+  equipmentElsewhere: number
 }
 
 /**
@@ -227,6 +232,7 @@ export async function loadScheduleEditor(scheduleId: string, scope: MantWorksite
     },
     equipment: { total: equipmentRows.reduce((sum, row) => sum + row.count, 0), byWorksite: equipmentRows },
     assignedEquipment: assignedRows[0]?.n ?? 0,
+    equipmentElsewhere: equipment.filter((row) => !isWorksiteInScope(scope, row.worksiteId)).reduce((sum, row) => sum + row.n, 0),
   }
 }
 

@@ -124,6 +124,9 @@ export const warehouseModule = {
     { roleSlug: "prevencionista_faena", permission: "warehouse:register_movement" },
     { roleSlug: "jefe_mantencion", permission: "warehouse:view_stock" },
     { roleSlug: "jefe_mantencion", permission: "warehouse:view_traceability" },
+    // Jefatura de mantención en sus faenas (decisión del 2026-12-23). Réplica en `GRANT_ADDITIONS`.
+    { roleSlug: "admin_contrato", permission: "warehouse:view_stock" },
+    { roleSlug: "admin_contrato", permission: "warehouse:view_traceability" },
     // Sólo administración y jefatura: el permiso es nuevo y no se siembra desde `view_stock`.
     { roleSlug: "administrador",  permission: "warehouse:export" },
     { roleSlug: "jefa_chome",     permission: "warehouse:export" },

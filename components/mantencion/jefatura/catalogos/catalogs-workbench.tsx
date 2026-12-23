@@ -69,12 +69,14 @@ function UsageText({ row }: { row: Row }) {
  * Catálogos de la mantención: una pestaña por catálogo (la elegida viaja en la URL) y una sola
  * tabla, cuya búsqueda es la de la barra superior. «Nuevo …» vive en la cabecera de la página.
  */
-export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true, worksites = [] }: {
+export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true, lockedIds = [], worksites = [] }: {
   catalog: MantCatalogKey
   rows: CatalogAdminRow[]
   counts: CatalogCounts
-  /** Los catálogos son comunes a todas las faenas: sólo quien ve todas los edita. */
+  /** Los catálogos son comunes a todas las faenas: los edita el administrador de contrato, no la supervisión. */
   canEdit?: boolean
+  /** Talleres propios de una faena que quien mira no administra: se ven, sin acciones. */
+  lockedIds?: readonly string[]
   /** Faenas activas: el taller propio se asigna a una de ellas (sólo las pide el diálogo de talleres). */
   worksites?: WorksiteChoice[]
 }) {
@@ -110,7 +112,7 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true, works
     usage: row.usage ?? 0,
   })
 
-  const rowActions = (row: Row) => !canEdit ? null : (
+  const rowActions = (row: Row) => !canEdit || lockedIds.includes(row.id) ? null : (
     <div className="flex justify-end gap-1">
       {isWorkshops ? (
         <Button variant="ghost" size="sm" onClick={() => editWorkshop(row)} aria-label={`Editar «${row.name}»`}>
@@ -150,7 +152,7 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true, works
         </React.Suspense>
         {!canEdit && (
           <Callout tone="info" title="Sólo lectura">
-            Son comunes a todas las faenas y los cambia sólo la jefatura que ve todas. Si falta una entrada, pídesela.
+            Son comunes a todas las faenas y los cambia el administrador de contrato. Si falta una entrada, pídesela.
           </Callout>
         )}
 

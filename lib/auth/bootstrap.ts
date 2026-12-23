@@ -52,12 +52,20 @@ const RETIRED_PERMISSION_NAMES = [
 export const GRANT_ADDITIONS = [
   // La jefatura de mantención pasa a cada administrador de contrato, en sus faenas (decisión del usuario del 2026-12-22:
   // el puesto de jefe de mantención ya no existe). Réplica de `modules/mantencion-equipos/manifest.ts`, que explica por
-  // qué quedan fuera los `view_all` y las pautas.
+  // qué quedan fuera los `view_all`.
   ...([
     "p-mant-app-use", "p-mant-records-own", "p-mant-records-observe", "p-mant-records-review", "p-mant-records-void",
     "p-mant-equipment-manage", "p-mant-devices-manage", "p-mant-ot-manage", "p-mant-ot-execute", "p-mant-np-create", "p-mant-np-reopen",
     "p-mant-np-approve",
   ] as const).map((permissionId) => ({ key: `2026-12-22-rol-admin-contrato-${permissionId}`, roleId: "rol-admin-contrato" as const, permissionId })),
+  // El resto de lo que tenía el jefe de mantención, fuera del módulo Mantención, más las pautas (decisión del usuario del
+  // 2026-12-23: «todo lo que hacía»). Sólo queda fuera `flota:manage_gps`, que guarda credenciales de toda la empresa.
+  ...([
+    "p-flot-view", "p-flot-manage-documents", "p-flot-view-gps-history", "p-flot-view-gps-driver", "p-flot-export",
+    "p-flot-transfer", "p-flot-decommission", "p-flot-personal-use", "p-fuel-create", "p-fuel-export", "p-wh-stock",
+    "p-wh-trace-view", "p-rep-view", "p-ana-view", "p-pur-view", "p-rep-all", "p-rep-catalog", "p-adm-fleet",
+    "p-adm-equip", "p-adm-wsinvsrv", "p-mant-schedules-manage",
+  ] as const).map((permissionId) => ({ key: `2026-12-23-rol-admin-contrato-${permissionId}`, roleId: "rol-admin-contrato" as const, permissionId })),
   // «Mis pendientes» para los seis roles que ejecutan trabajo del PDTP y no podían abrir la bandeja (decisión del
   // 2026-12-22). El manifiesto de Operaciones se lo da desde el 2026-09-14 (PEND-002), pero sin alta puntual nunca
   // llegó a producción, donde el permiso y los roles ya existían.

@@ -81,6 +81,9 @@ export const repuestosModule = {
     { roleSlug: "secretaria", permission: "repuestos:catalog" },
     { roleSlug: "jefa_chome", permission: "repuestos:catalog" },
     { roleSlug: "jefe_mantencion", permission: "repuestos:catalog" },
+    // Jefatura de mantención en sus faenas (2026-12-23): `view_all` llega acotado a sus faenas; el catálogo es común.
+    { roleSlug: "admin_contrato", permission: "repuestos:view_all" },
+    { roleSlug: "admin_contrato", permission: "repuestos:catalog" },
     // Faena: crea y ve sus propias solicitudes
     { roleSlug: "solicitante_faena", permission: "repuestos:create" },
     { roleSlug: "solicitante_faena", permission: "repuestos:view_own" },

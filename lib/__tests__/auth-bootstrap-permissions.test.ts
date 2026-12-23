@@ -112,17 +112,15 @@ describe("system-rbac → manifest parity", () => {
   })
 
   it("mantención solicita repuestos pero no los aprueba", () => {
-    // jefe_mantencion ve todas las solicitudes; supervisor_mantencion y
-    // admin_contrato sólo las propias. La aprobación sigue en jefa_chome y
+    // jefe_mantencion ve todas las solicitudes; admin_contrato, las de sus faenas (2026-12-23);
+    // supervisor_mantencion sólo las propias. La aprobación sigue en jefa_chome y
     // administrador; el mecánico no solicita.
     expect(rolePermissions("rol-jefe-mant")).toEqual(expect.arrayContaining([
       "repuestos:create", "repuestos:view_own", "repuestos:view_all", "repuestos:submit",
     ]))
-    for (const roleId of ["rol-sup-mantencion", "rol-admin-contrato"]) {
-      const perms = rolePermissions(roleId)
-      expect(perms, roleId).toEqual(expect.arrayContaining(["repuestos:create", "repuestos:view_own", "repuestos:submit"]))
-      expect(perms, roleId).not.toContain("repuestos:view_all")
-    }
+    expect(rolePermissions("rol-admin-contrato")).toEqual(expect.arrayContaining(["repuestos:create", "repuestos:view_all", "repuestos:submit"]))
+    expect(rolePermissions("rol-sup-mantencion")).toEqual(expect.arrayContaining(["repuestos:create", "repuestos:view_own", "repuestos:submit"]))
+    expect(rolePermissions("rol-sup-mantencion")).not.toContain("repuestos:view_all")
     for (const roleId of ["rol-jefe-mant", "rol-sup-mantencion", "rol-admin-contrato", "rol-mecanico"]) {
       expect(rolePermissions(roleId), roleId).not.toContain("repuestos:approve")
     }
@@ -131,11 +129,11 @@ describe("system-rbac → manifest parity", () => {
     expect(rolePermissions("rol-admin")).toContain("repuestos:approve")
   })
 
-  it("el catálogo de repuestos lo gestionan administración, secretaría, jefatura y jefe de mantención", () => {
+  it("el catálogo de repuestos lo gestionan administración, secretaría, jefatura, jefe de mantención y administradores de contrato", () => {
     const withCatalog = SYSTEM_ROLES
       .map((role) => role.id)
       .filter((roleId) => rolePermissions(roleId).includes("repuestos:catalog"))
-    expect(new Set(withCatalog)).toEqual(new Set(["rol-admin", "rol-sec", "rol-jefa", "rol-jefe-mant"]))
+    expect(new Set(withCatalog)).toEqual(new Set(["rol-admin", "rol-sec", "rol-jefa", "rol-jefe-mant", "rol-admin-contrato"]))
   })
 
   it("grants jefe_mantencion the fleet catalog", () => {

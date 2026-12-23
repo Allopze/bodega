@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const guard = vi.hoisted(() => vi.fn())
 const revalidatePath = vi.hoisted(() => vi.fn())
-const service = vi.hoisted(() => ({ createCatalogEntry: vi.fn(), renameCatalogEntry: vi.fn(), setCatalogEntryActive: vi.fn(), updateWorkshopEntry: vi.fn() }))
+const service = vi.hoisted(() => ({ createCatalogEntry: vi.fn(), renameCatalogEntry: vi.fn(), setCatalogEntryActive: vi.fn(), updateWorkshopEntry: vi.fn(), workshopScopeError: vi.fn() }))
 
 vi.mock("@/db", () => ({ db: {} }))
 vi.mock("next/cache", () => ({ revalidatePath }))
@@ -45,7 +45,7 @@ describe("acciones de Catálogos", () => {
     expect(revalidatePath).not.toHaveBeenCalled()
   })
 
-  it("quien no ve todas las faenas no cambia catálogos comunes (revisión final)", async () => {
+  it("la supervisión de una faena no cambia catálogos comunes (revisión final)", async () => {
     guard.mockResolvedValue({ session: SCOPED, error: null })
     expect(await createCatalogEntryAction({ catalog: "brands", name: "Kia" })).toMatchObject({ ok: false, message: expect.stringContaining("comunes a todas las faenas") })
     expect(await renameCatalogEntryAction({ catalog: "brands", id: "b1", name: "Kia" })).toMatchObject({ ok: false })
@@ -53,6 +53,26 @@ describe("acciones de Catálogos", () => {
     expect(service.createCatalogEntry).not.toHaveBeenCalled()
     expect(service.renameCatalogEntry).not.toHaveBeenCalled()
     expect(service.setCatalogEntryActive).not.toHaveBeenCalled()
+  })
+
+  it("el administrador de contrato los cambia; el taller de otra faena no llega al servicio", async () => {
+    const user = { ...SCOPED.user, permissions: [...SCOPED.user.permissions, "mant:schedules:manage"] }
+    guard.mockResolvedValue({ session: { user }, error: null })
+    service.createCatalogEntry.mockResolvedValue({ ok: true, data: { id: "b1", name: "Kia", reactivated: false } })
+    expect(await createCatalogEntryAction({ catalog: "brands", name: "Kia" })).toMatchObject({ ok: true })
+    expect(service.workshopScopeError).not.toHaveBeenCalled()
+
+    service.createCatalogEntry.mockClear()
+    service.workshopScopeError.mockResolvedValue({ ok: false, message: "ajeno" })
+    for (const result of [
+      await createCatalogEntryAction({ catalog: "workshops", name: "Taller", kind: "interno", worksiteId: "ws-otra" }),
+      await renameCatalogEntryAction({ catalog: "workshops", id: "w1", name: "Taller" }),
+      await setCatalogEntryActiveAction({ catalog: "workshops", id: "w1", active: false }),
+      await updateWorkshopAction({ id: "w1", name: "Taller", worksiteId: "ws-otra" }),
+    ]) expect(result).toEqual({ ok: false, message: "ajeno" })
+    expect(service.workshopScopeError).toHaveBeenLastCalledWith(["ws-bio"], { id: "w1", worksiteId: "ws-otra" })
+    for (const call of [service.createCatalogEntry, service.renameCatalogEntry, service.setCatalogEntryActive, service.updateWorkshopEntry]) expect(call).not.toHaveBeenCalled()
+    service.workshopScopeError.mockReset()
   })
 
   it("rechazan un catálogo desconocido, un id vacío y un estado que no es booleano", async () => {

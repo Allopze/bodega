@@ -9,6 +9,7 @@ import { cleanName, nameKey } from "@/lib/mantencion/normalize"
 import { OT_WORKSHOP_KINDS, type OtWorkshopKind } from "@/lib/mantencion/work-order-states"
 import { UNASSIGNED_OWN_WORKSHOP_NAME, WORKSHOP_KIND_LABELS } from "@/lib/mantencion/workshops"
 import { catalogTable, ensureCatalogEntry, type MantCatalogKey } from "./catalogs"
+import type { MantWorksiteScope } from "./fleet"
 import type { MantActionResult } from "./result"
 
 /**
@@ -258,6 +259,24 @@ async function checkOwnWorksite(tx: Pick<Tx, "select">, worksiteId: string): Pro
     return { ok: false, field: "worksiteId", message: `La faena «${site.name}» está inactiva: elige una faena activa o deja el taller sin faena.` }
   }
   return { ok: true, name: site.name }
+}
+
+/**
+ * Alcance de un taller propio: quien no ve todas las faenas no crea, edita, mueve ni activa el taller de una ajena. Los
+ * sueltos y los externos son comunes. `null` = puede seguir. El nombre cuenta porque un alta reactiva (y mueve) al que ya existía.
+ */
+export async function workshopScopeError(
+  scope: MantWorksiteScope,
+  target: { id?: string; name?: string; worksiteId?: string | null },
+): Promise<MantActionResult<never> | null> {
+  if (scope === "all") return null
+  if (target.worksiteId && !scope.includes(target.worksiteId)) return { ok: false, field: "worksiteId", message: "No administras esa faena." }
+  const lookup = target.id ? eq(mantWorkshops.id, target.id) : target.name ? eq(mantWorkshops.nameKey, nameKey(cleanName(target.name))) : null
+  if (!lookup) return null
+  const [current] = await db.select({ worksiteId: mantWorkshops.worksiteId }).from(mantWorkshops).where(lookup).limit(1)
+  return current?.worksiteId && !scope.includes(current.worksiteId)
+    ? { ok: false, message: "Ese taller es de una faena que no administras." }
+    : null
 }
 
 /** Cuántas OT y registros referencian al taller (las mismas fuentes de «En uso»). */

@@ -32,6 +32,8 @@ export const reportsModule = {
     { roleSlug: "prevencionista", permission: "reports:view" },
     { roleSlug: "prevencionista_faena", permission: "reports:view" },
     { roleSlug: "jefe_mantencion", permission: "reports:view" },
+    // Jefatura de mantención en sus faenas (decisión del 2026-12-23). Réplica en `GRANT_ADDITIONS`.
+    { roleSlug: "admin_contrato", permission: "reports:view" },
     { roleSlug: "administrador",  permission: "reports:export" },
     { roleSlug: "jefa_chome",     permission: "reports:export" },
   ],

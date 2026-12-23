@@ -233,9 +233,8 @@ export const mantencionEquiposModule = {
     { roleSlug: "admin_contrato", permission: "mant:export" },
     // Decisión del usuario del 2026-12-22: el puesto de jefe de mantención ya no existe y su trabajo lo hace cada
     // administrador de contrato EN SUS FAENAS. Aquí van sólo los permisos que el servidor acota por faena para un rol no
-    // global. Quedan fuera a propósito los que abren todas las faenas (`mant:records:view_all`, `mant:ot:view_all`) y las
-    // pautas (`mant:schedules:manage`: son comunes a todas). Aprueba las notas de sus faenas (`mant:np:approve`) y la que
-    // pide él mismo no espera aprobación: la compra se decide al hacer la OC (ADR 0001, D41). En producción lo aplica
+    // global. Quedan fuera a propósito los que abren todas las faenas (`mant:records:view_all`, `mant:ot:view_all`).
+    // Aprueba las notas de sus faenas (`mant:np:approve`) y la que pide él mismo no espera aprobación: la compra se decide al hacer la OC (ADR 0001, D41). En producción lo aplica
     // `GRANT_ADDITIONS`.
     { roleSlug: "admin_contrato", permission: "mant:app:use" },
     { roleSlug: "admin_contrato", permission: "mant:records:view_own" },
@@ -249,6 +248,8 @@ export const mantencionEquiposModule = {
     { roleSlug: "admin_contrato", permission: "mant:np:create" },
     { roleSlug: "admin_contrato", permission: "mant:np:reopen" },
     { roleSlug: "admin_contrato", permission: "mant:np:approve" },
+    // Las pautas son comunes a todas las faenas (2026-12-23): el editor avisa cuando otras faenas también la usan.
+    { roleSlug: "admin_contrato", permission: "mant:schedules:manage" },
     // Jefatura de mantención (rol global; sin titular desde 2026-12-22): recibe el aviso, asigna y gestiona. No da la
     // conformidad: sería aprobar su propio trabajo.
     { roleSlug: "jefe_mantencion", permission: "mant:ot:view_worksite" },
