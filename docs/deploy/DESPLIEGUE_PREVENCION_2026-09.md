@@ -442,7 +442,8 @@ DATABASE_URL=<usuario de solo lectura> npm run pdtp:report-unverified-approvals
 ## 7. Qué no hacer, y el año 2027
 
 - **El programa 2027 ya se puede crear** (tanda T5). `createAnnualPdtpProgram` parte de una
-  copia de la versión vigente del año anterior, no de la Base 2026. El modo `next_year` copia la
+  copia de la versión vigente del año anterior, no de la Base 2026. Si ese año nunca se activó,
+  el formulario ofrece copiar su último borrador y lo advierte (2026-12-23). El modo `next_year` copia la
   cabecera y la leyenda de roles, pone el título y el período del año nuevo y re-ancla la
   programación, sin actividades retiradas, overrides ni padrón. Orden recomendado:
   1. crear y revisar el borrador 2027 en diciembre;

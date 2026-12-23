@@ -13,6 +13,7 @@ import {
   users as schemaUsers,
   workers as schemaWorkers,
 } from "@/db/schema"
+import { isUnactivatedPdtpStatus } from "@/lib/prevention/pdtp/new-program-year"
 import { countOf } from "@/lib/utils"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isUniqueViolation, pdtpProgramId, type WorksiteScope } from "./helpers"
 import { ensureDefaultPdtpApprovalSteps } from "./approval-flow"
@@ -59,11 +60,10 @@ type ProgramRow = typeof pdtpPrograms.$inferSelect
 type QueryClient = Tx | typeof db
 
 /**
- * PREV-C03.1 (D20): la versión VIGENTE de un año, que es la única que se puede
- * copiar al año siguiente. Vigente es la activa o, con el año cerrado
- * formalmente, la última versión cerrada. Una v1 reemplazada por una v2 del
- * mismo año también está `closed`, pero su contenido ya fue superado: no se
- * ofrece.
+ * PREV-C03.1 (D20): la versión VIGENTE de un año, la que se copia al año
+ * siguiente. Vigente es la activa o, con el año cerrado formalmente, la última
+ * versión cerrada. Una v1 reemplazada por una v2 del mismo año también está
+ * `closed`, pero su contenido ya fue superado: no se ofrece.
  */
 function currentVersionOfYear(versions: ProgramRow[]): ProgramRow | null {
   const active = versions.find((version) => version.status === "active")
@@ -75,9 +75,23 @@ function currentVersionOfYear(versions: ProgramRow[]): ProgramRow | null {
 }
 
 /**
+ * La versión de un año que se puede copiar: la vigente o, si el año no tiene
+ * ninguna, su última versión sin activar (decisión 2026-12-23). El PDTP 2026 de
+ * producción nunca se activó: sin esto, el 2027 sólo podía nacer de la Base y
+ * perdía todo lo configurado durante el año.
+ */
+function copyableVersionOfYear(versions: ProgramRow[]): { program: ProgramRow; isCurrent: boolean } | null {
+  const current = currentVersionOfYear(versions)
+  if (current) return { program: current, isCurrent: true }
+  const latest = [...versions].sort((left, right) => right.version - left.version)[0]
+  return latest && isUnactivatedPdtpStatus(latest.status) ? { program: latest, isCurrent: false } : null
+}
+
+/**
  * El origen por omisión para crear `targetYear`: la versión vigente del año
- * elegible más reciente anterior al destino. `null` si no hay ninguno (queda la
- * Base preventiva 2026).
+ * elegible más reciente anterior al destino, o `null` si no hay ninguna (queda la
+ * Base preventiva 2026). Un programa sin activar nunca se elige solo: hay que
+ * pedirlo con `source`, porque su contenido no está aprobado.
  */
 export async function resolvePdtpCopySourceCandidate(targetYear: number, client: QueryClient = db): Promise<ProgramRow | null> {
   const programs = await client.select().from(pdtpPrograms)
@@ -92,49 +106,53 @@ export async function resolvePdtpCopySourceCandidate(targetYear: number, client:
 }
 
 /**
- * Una versión vigente por año, para ofrecer "Copiar el programa <año>" en la
- * creación. La pantalla elige la del año anterior más reciente al destino que
- * escriba el usuario, así que se entregan todas.
+ * Una versión copiable por año, para ofrecer "Copiar el programa <año>" en la
+ * creación. La pantalla elige según el año destino que escriba el usuario, así
+ * que se entregan todas; `isCurrent: false` marca la que nunca se activó.
  */
 export async function listPdtpCopySourceCandidates(): Promise<Array<{
   year: number
   programId: string
   version: number
   status: string
+  isCurrent: boolean
   activityCount: number
 }>> {
   const programs = await db.select().from(pdtpPrograms).orderBy(desc(pdtpPrograms.year), desc(pdtpPrograms.version))
   const candidates = [...new Set(programs.map((program) => program.year))]
-    .map((year) => currentVersionOfYear(programs.filter((program) => program.year === year)))
-    .filter((program): program is ProgramRow => program !== null)
+    .map((year) => copyableVersionOfYear(programs.filter((program) => program.year === year)))
+    .filter((candidate) => candidate !== null)
   if (candidates.length === 0) return []
   const counts = await db.select({ programId: pdtpActivities.programId, total: sql<number>`count(*)::int` })
     .from(pdtpActivities)
-    .where(and(inArray(pdtpActivities.programId, candidates.map((program) => program.id)), eq(pdtpActivities.status, "active")))
+    .where(and(inArray(pdtpActivities.programId, candidates.map(({ program }) => program.id)), eq(pdtpActivities.status, "active")))
     .groupBy(pdtpActivities.programId)
   const countById = new Map(counts.map((row) => [row.programId, Number(row.total)]))
-  return candidates.map((program) => ({
+  return candidates.map(({ program, isCurrent }) => ({
     year: program.year,
     programId: program.id,
     version: program.version,
     status: program.status,
+    isCurrent,
     activityCount: countById.get(program.id) ?? 0,
   }))
 }
 
-async function assertCopyableSource(sourceProgramId: string, targetYear: number, client: QueryClient): Promise<ProgramRow> {
-  const [source] = await client.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, sourceProgramId)).limit(1)
+async function assertCopyableSource(sourceProgramId: string, targetYear: number, tx: Tx): Promise<{ program: ProgramRow; isCurrent: boolean }> {
+  // FOR SHARE: un borrador, a diferencia de la versión vigente, todavía se puede
+  // borrar o enviar a revisión. Con el lock no cambia de estado a media copia.
+  const [source] = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.id, sourceProgramId)).limit(1).for("share")
   if (!source) throw new Error("El programa de origen ya no existe.")
   if (source.year >= targetYear) throw new Error(`El programa de origen debe ser de un año anterior a ${targetYear}.`)
-  const sameYear = await client.select().from(pdtpPrograms).where(eq(pdtpPrograms.year, source.year))
-  const current = currentVersionOfYear(sameYear)
-  if (!current || current.id !== source.id) {
+  const sameYear = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.year, source.year))
+  const copyable = copyableVersionOfYear(sameYear)
+  if (!copyable || copyable.program.id !== source.id) {
     throw new Error(
       `Solo se puede copiar la versión vigente de ${source.year} (la activa o, con el año cerrado, la última versión cerrada)`
-      + `${current ? `: v${current.version}` : ""}.`,
+      + ` o, si ese año no tiene ninguna, su último borrador${copyable ? `: v${copyable.program.version}` : ""}.`,
     )
   }
-  return source
+  return { program: source, isCurrent: copyable.isCurrent }
 }
 
 export type CreateAnnualPdtpProgramResult = {
@@ -152,7 +170,8 @@ export async function createAnnualPdtpProgram(input: {
   userId: string
   /**
    * De dónde sale el contenido. Por omisión (D20): la versión vigente del año
-   * elegible más reciente; sin ninguno, la Base preventiva 2026.
+   * elegible más reciente o, sin ninguna, la Base preventiva 2026. Un programa
+   * sin activar sólo se copia si se pide aquí.
    */
   source?: PdtpAnnualProgramSource
   /**
@@ -196,7 +215,7 @@ export async function createAnnualPdtpProgram(input: {
     const programId = pdtpProgramId(input.year, 1)
 
     if (source.kind === "previous_program") {
-      const sourceProgram = await assertCopyableSource(source.programId, input.year, tx)
+      const { program: sourceProgram, isCurrent: sourceIsCurrent } = await assertCopyableSource(source.programId, input.year, tx)
       const [program] = await tx.insert(pdtpPrograms).values({
         id: programId,
         year: input.year,
@@ -233,6 +252,9 @@ export async function createAnnualPdtpProgram(input: {
             programId: sourceProgram.id,
             year: sourceProgram.year,
             version: sourceProgram.version,
+            // Copiar un programa sin activar es legítimo, pero quien audite el
+            // nuevo debe poder saber que su origen no estaba aprobado.
+            status: sourceProgram.status,
             contentVersion: sourceProgram.contentVersion,
             contentDigest: sourceProgram.contentDigest,
           },
@@ -260,7 +282,7 @@ export async function createAnnualPdtpProgram(input: {
         "lifecycle",
         null,
         { status: "draft", copiedFromProgramId: sourceProgram.id, copyReport },
-        `Programa anual creado copiando ${sourceProgram.year} v${sourceProgram.version}: ${describePdtpCopyReport(copyReport)}`,
+        `Programa anual creado copiando ${sourceProgram.year} v${sourceProgram.version}${sourceIsCurrent ? "" : " (sin activar)"}: ${describePdtpCopyReport(copyReport)}`,
         tx,
       )
       await applyChosenWorksites(tx, program.id)

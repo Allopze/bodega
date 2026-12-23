@@ -58,7 +58,7 @@ const LEGAL = "user-copy-legal"
 const WS_ID = "ws-copy"
 const WS_OLD = "ws-copy-old"
 
-const { createAnnualPdtpProgram, createLegacyPdtpProgramForTests } = await import("@/lib/services/pdtp/programs")
+const { createAnnualPdtpProgram, createLegacyPdtpProgramForTests, listPdtpCopySourceCandidates } = await import("@/lib/services/pdtp/programs")
 const { addPdtpActivity } = await import("@/lib/services/prevention-pdtp")
 const lifecycle = await import("@/lib/services/pdtp/lifecycle")
 
@@ -308,7 +308,47 @@ describe("createAnnualPdtpProgram — copia del año anterior (D20)", () => {
     expect(right.programId).toBe(left.programId)
   })
 
-  it("rechaza copiar un borrador, una versión superada o un año que no es anterior", async () => {
+  it("copia el borrador del año anterior si ese año nunca tuvo un programa vigente, y deja dicho que no estaba activo", async () => {
+    const { source, configuredId, retiredId } = await seedSourceProgram()
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "draft", activatedAt: null }).where(eq(schema.pdtpPrograms.id, source.id))
+    expect(await listPdtpCopySourceCandidates()).toEqual([
+      expect.objectContaining({ programId: source.id, status: "draft", isCurrent: false, activityCount: 1 }),
+    ])
+
+    const result = await createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID, source: { kind: "previous_program", programId: source.id } })
+    expect(result.program).toMatchObject({ status: "draft", creationMode: "program_copy", sourceProgramId: source.id })
+    expect(result.program.sourceMetadataJson).toMatchObject({ copiedFrom: { programId: source.id, status: "draft" } })
+
+    // Lo configurado en el borrador llega: la retirada no vuelve y la editada conserva su ajuste.
+    const sourceRows = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.programId, source.id))
+    const copies = await inMemoryDb.select().from(schema.pdtpActivities).where(eq(schema.pdtpActivities.programId, result.programId))
+    expect(copies.map((row) => row.n)).toEqual([sourceRows.find((row) => row.id === configuredId)!.n])
+    expect(result.copyReport?.skippedRetiredActivityNumbers).toEqual([sourceRows.find((row) => row.id === retiredId)!.n])
+    expect(copies[0]).toMatchObject({ manualEvidencePolicy: "declaration_allowed", dueHours: 48, scheduleClassificationStatus: "confirmed" })
+
+    const [log] = await inMemoryDb.select().from(schema.pdtpChangeLog).where(eq(schema.pdtpChangeLog.programId, result.programId))
+    expect(log?.note).toContain(`copiando ${SOURCE_YEAR} v1 (sin activar)`)
+    // El origen sigue siendo un borrador editable, sin tocar.
+    const [untouched] = await inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.id, source.id))
+    expect(untouched?.status).toBe("draft")
+  })
+
+  it("por omisión nunca elige un borrador: usa una versión vigente más antigua o, sin ninguna, la Base (D20)", async () => {
+    const { source } = await seedSourceProgram()
+    const now = new Date().toISOString()
+    await inMemoryDb.insert(schema.pdtpPrograms).values({
+      id: `pdtp-${TARGET_YEAR}-v1`, year: TARGET_YEAR, version: 1, status: "draft", title: "borrador",
+      elaboratedByName: "P", elaboratedByTitle: "P", appliesToAllWorksites: true, createdAt: now, updatedAt: now,
+    })
+    const result = await createAnnualPdtpProgram({ year: TARGET_YEAR + 1, userId: USER_ID })
+    expect(result.program.sourceProgramId).toBe(source.id)
+
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "draft", activatedAt: null }).where(eq(schema.pdtpPrograms.id, source.id))
+    // Sin ninguna vigente cae a la Base (aquí sin publicar), aunque haya borradores copiables.
+    await expect(createAnnualPdtpProgram({ year: TARGET_YEAR + 2, userId: USER_ID })).rejects.toThrow(/Base preventiva 2026 aún no está publicada/)
+  })
+
+  it("rechaza copiar un borrador cuyo año tiene versión vigente, una versión superada o un año que no es anterior", async () => {
     const { source } = await seedSourceProgram()
     await expect(createAnnualPdtpProgram({ year: SOURCE_YEAR - 1, userId: USER_ID, source: { kind: "previous_program", programId: source.id } }))
       .rejects.toThrow(/año anterior/)
@@ -323,7 +363,9 @@ describe("createAnnualPdtpProgram — copia del año anterior (D20)", () => {
     await expect(createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID, source: { kind: "previous_program", programId: source.id } }))
       .rejects.toThrow(/versión vigente de 2076.*v2/)
 
+    // La v1 sigue activa y la v2 es una revisión en borrador: manda la vigente.
     await inMemoryDb.update(schema.pdtpPrograms).set({ status: "draft" }).where(eq(schema.pdtpPrograms.id, `pdtp-${SOURCE_YEAR}-v2`))
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "active" }).where(eq(schema.pdtpPrograms.id, source.id))
     await expect(createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID, source: { kind: "previous_program", programId: `pdtp-${SOURCE_YEAR}-v2` } }))
       .rejects.toThrow(/versión vigente/)
   })

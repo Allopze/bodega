@@ -73,7 +73,7 @@ export function PdtpNoActiveProgramState({
           ? `${purpose}Crea el programa anual para habilitar esta pantalla.`
           : `${purpose}Pide a quien administra el programa de trabajo preventivo que cree el de ${year}.`}
         action={canManage
-          ? <Button asChild size="sm"><Link href="/prevencion/pdtp/nuevo">Crear programa</Link></Button>
+          ? <Button asChild size="sm"><Link href={`/prevencion/pdtp/nuevo?anio=${year}`}>Crear programa</Link></Button>
           : undefined}
         secondaryAction={
           <Button asChild size="sm" variant="secondary"><Link href="/prevencion/pdtp/programas">Ver programas</Link></Button>

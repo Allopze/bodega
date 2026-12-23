@@ -21,7 +21,8 @@ const BASE = {
   contentDigest: "sha256:base-2026",
 }
 
-const CANDIDATE_2026 = { year: 2026, programId: "pdtp-2026-v2", version: 2, status: "active", activityCount: 85 }
+const CANDIDATE_2026 = { year: 2026, programId: "pdtp-2026-v2", version: 2, status: "active", isCurrent: true, activityCount: 85 }
+const DRAFT_2026 = { year: 2026, programId: "pdtp-2026-v1", version: 1, status: "draft", isCurrent: false, activityCount: 82 }
 
 function hiddenValue(form: HTMLElement, name: string) {
   return (form.querySelector(`input[type="hidden"][name="${name}"]`) as HTMLInputElement | null)?.value
@@ -56,11 +57,57 @@ describe("PdtpCreateProgramForm", () => {
     render(<PdtpCreateProgramForm
       suggestedYear={2027}
       existingPrograms={[]}
-      copyCandidates={[CANDIDATE_2026, { year: 2025, programId: "pdtp-2025-v1", version: 1, status: "closed", activityCount: 80 }]}
+      copyCandidates={[CANDIDATE_2026, { year: 2025, programId: "pdtp-2025-v1", version: 1, status: "closed", isCurrent: true, activityCount: 80 }]}
       baseRevision={BASE}
     />)
     fireEvent.change(screen.getByLabelText("Año del programa"), { target: { value: "2026" } })
     expect(screen.getByRole("radio", { name: /Copiar el programa 2025 \(v1\)/ })).toHaveAttribute("aria-checked", "true")
+  })
+  it("sin versión vigente anterior preselecciona el borrador del año anterior y avisa que nunca se activó", () => {
+    const { container } = render(<PdtpCreateProgramForm suggestedYear={2027} existingPrograms={[]} copyCandidates={[DRAFT_2026]} baseRevision={BASE} />)
+    expect(screen.getByRole("radio", { name: /Copiar el programa 2026 \(v1\), en borrador/ })).toHaveAttribute("aria-checked", "true")
+    expect(hiddenValue(container, "origin")).toBe("previous_program")
+    expect(hiddenValue(container, "sourceProgramId")).toBe("pdtp-2026-v1")
+    expect(screen.getByRole("status")).toHaveTextContent("El programa 2026 nunca se activó")
+    expect(screen.getByRole("status")).toHaveTextContent("Lo que se cambie después en 2026 no pasa al 2027.")
+
+    fireEvent.click(screen.getByRole("radio", { name: /Base preventiva 2026/ }))
+    expect(hiddenValue(container, "origin")).toBe("base")
+    expect(screen.queryByText("El programa 2026 nunca se activó")).toBeNull()
+  })
+  it("con una versión vigente más antigua y un borrador más reciente ofrece las dos y recomienda la vigente (D20)", () => {
+    const { container } = render(<PdtpCreateProgramForm
+      suggestedYear={2028}
+      existingPrograms={[]}
+      copyCandidates={[{ ...DRAFT_2026, year: 2027, programId: "pdtp-2027-v1" }, CANDIDATE_2026]}
+      baseRevision={BASE}
+    />)
+    expect(screen.getByRole("radio", { name: /Copiar el programa 2026 \(v2\)/ })).toHaveAttribute("aria-checked", "true")
+    expect(hiddenValue(container, "sourceProgramId")).toBe("pdtp-2026-v2")
+    fireEvent.click(screen.getByRole("radio", { name: /Copiar el programa 2027 \(v1\), en borrador/ }))
+    expect(hiddenValue(container, "sourceProgramId")).toBe("pdtp-2027-v1")
+  })
+  it("un borrador más antiguo que la versión vigente no se ofrece", () => {
+    render(<PdtpCreateProgramForm suggestedYear={2027} existingPrograms={[]} copyCandidates={[CANDIDATE_2026, { ...DRAFT_2026, year: 2025, programId: "pdtp-2025-v1" }]} baseRevision={BASE} />)
+    expect(screen.queryByRole("radio", { name: /en borrador/ })).toBeNull()
+  })
+  it("si el año tiene un borrador ofrece continuarlo, nombra los demás sin activar y no ofrece crear encima", () => {
+    const draft = (year: number, status = "draft") => ({ year, id: `pdtp-${year}-v1`, version: 1, status, creationMode: "base_2026" })
+    render(<PdtpCreateProgramForm
+      suggestedYear={2026}
+      currentYear={2026}
+      existingPrograms={[draft(2028, "in_review"), draft(2027), draft(2026)]}
+      copyCandidates={[DRAFT_2026]}
+      baseRevision={BASE}
+      currentMiper={[{ worksiteId: "ws-1", worksiteName: "Faena Uno", matrixId: null, matrixLabel: "Sin MIPER vigente", validFrom: null }]}
+    />)
+    expect(screen.getByText("El programa 2026 ya existe y aún no se activa")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Continuar el borrador 2026" })).toHaveAttribute("href", "/prevencion/pdtp/pdtp-2026-v1/editar")
+    expect(screen.getByRole("link", { name: "Continuar el borrador 2027" })).toHaveAttribute("href", "/prevencion/pdtp/pdtp-2027-v1/editar")
+    expect(screen.getByRole("link", { name: "Abrir el programa 2028 (v1)" })).toHaveAttribute("href", "/prevencion/pdtp/pdtp-2028-v1")
+    expect(screen.getByRole("button", { name: "Crear el programa 2029" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Crear programa anual" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "MIPER vigente de cada faena" })).toBeNull()
   })
   it("si el año ya existe, lo dice, enlaza al existente y no ofrece crear otro", () => {
     render(<PdtpCreateProgramForm
@@ -97,6 +144,8 @@ describe("PdtpCreateProgramForm", () => {
     expect(region).toHaveTextContent("MIPER 2026 v2 · vigente desde 30-11-2026")
     expect(region).toHaveTextContent("Faena Dos")
     expect(region).toHaveTextContent("Sin MIPER vigente")
+    expect(region).toHaveTextContent("Puedes crear el borrador aunque falten MIPER.")
+    expect(screen.getByRole("button", { name: "Crear programa anual" })).toBeEnabled()
     expect(screen.getByRole("link", { name: "Crear la MIPER" })).toHaveAttribute("href", "/prevencion/miper")
   })
   it("PRG-16: con alcance global ofrece elegir las faenas del programa y envía las marcadas", () => {
@@ -150,5 +199,9 @@ describe("PdtpCreateProgramForm", () => {
   it("muestra el aviso de la página bajo el año", () => {
     render(<PdtpCreateProgramForm suggestedYear={2028} yearNotice="El año 2027 ya tiene programa. Se propone 2028." existingPrograms={[]} copyCandidates={[]} baseRevision={BASE} />)
     expect(screen.getByText("El año 2027 ya tiene programa. Se propone 2028.")).toBeInTheDocument()
+    // Explica el año propuesto; con otro año escrito ya no corresponde.
+    fireEvent.change(screen.getByLabelText("Año del programa"), { target: { value: "2030" } })
+    expect(screen.queryByText(/Se propone 2028/)).toBeNull()
+    expect(screen.getByText("El 2030 aún no tiene programa.")).toBeInTheDocument()
   })
 })

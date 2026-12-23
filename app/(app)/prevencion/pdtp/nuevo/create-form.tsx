@@ -11,6 +11,7 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SelectableCard, SelectableCardDescription, SelectableCardTitle } from "@/components/ui/selectable-card"
 import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
+import { listUnactivatedPdtpPrograms, nextFreePdtpYear, pdtpProgramOfYear } from "@/lib/prevention/pdtp/new-program-year"
 import { cn, countOf, formatDate } from "@/lib/utils"
 import { createPdtpProgramAction } from "../actions"
 import type { EvaluationImprovementsOffer } from "./evaluation-improvements"
@@ -20,6 +21,8 @@ export type PdtpCopyCandidate = {
   programId: string
   version: number
   status: string
+  /** `false`: ese año nunca tuvo un programa vigente y se ofrece el que está sin activar. */
+  isCurrent: boolean
   activityCount: number
 }
 
@@ -42,7 +45,8 @@ export type PdtpCurrentMiper = {
 
 type BaseRevision = { version: number; activityCount: number; contentDigest: string } | null
 
-type Origin = "previous_program" | "base"
+/** Las tres procedencias posibles; las dos copias viajan como `origin=previous_program`. */
+type Source = "current" | "unactivated" | "base"
 
 const CREATION_MODE_LABEL: Record<string, string> = {
   program_copy: "copiando el programa del año anterior",
@@ -52,10 +56,31 @@ const CREATION_MODE_LABEL: Record<string, string> = {
   blank: "creado en blanco",
 }
 
-export function PdtpCreateProgramForm(props: {
+/** «Continuar el borrador 2027» lleva al editor; lo que está en revisión no se edita, se abre. */
+function existingProgramLink(program: PdtpExistingProgram): { href: string; label: string } {
+  if (program.status === "draft") return { href: `/prevencion/pdtp/${program.id}/editar`, label: `Continuar el borrador ${program.year}` }
+  return {
+    href: `/prevencion/pdtp/${program.id}`,
+    label: program.status === "active" ? `Abrir el programa ${program.year}` : `Abrir el programa ${program.year} (v${program.version})`,
+  }
+}
+
+/** Qué lleva una copia al año nuevo; vale igual para la versión vigente y para la que no se activó. */
+function copyScope(year: number): string {
+  return `Copia sus fechas (llevadas a ${year}), cómo se comprueba cada actividad, la evidencia que pide, los recordatorios, quién la registra y las faenas excluidas. `
+    + "No copia las retiradas, los ajustes por faena ni las cantidades esperadas en cada una."
+}
+
+const UNACTIVATED_PHRASE: Record<string, string> = { draft: "en borrador", in_review: "en revisión" }
+
+const TEXT_ACTION = "inline-flex min-h-11 items-center font-medium text-[var(--color-primary-ink)] hover:underline sm:min-h-0"
+
+type PdtpCreateProgramFormProps = {
   suggestedYear: number
   /** Por qué se propone ese año y no el pedido. */
   yearNotice?: string | null
+  /** Año en curso: desde ahí se listan los programas que quedaron sin activar. */
+  currentYear?: number
   existingPrograms: PdtpExistingProgram[]
   copyCandidates: PdtpCopyCandidate[]
   baseRevision: BaseRevision
@@ -66,7 +91,9 @@ export function PdtpCreateProgramForm(props: {
   improvementsOffer?: EvaluationImprovementsOffer | null
   /** Acción que además crea como objetivos las medidas confirmadas (se pasa desde la página). */
   createFromEvaluationAction?: typeof createPdtpProgramAction
-}) {
+}
+
+export function PdtpCreateProgramForm(props: PdtpCreateProgramFormProps) {
   // El formulario conserva la edición local del año; al cambiar la sugerencia
   // desde el servidor se remonta con una clave nueva, sin mostrar un valor viejo.
   return <PdtpCreateProgramFields key={props.suggestedYear} {...props} />
@@ -75,6 +102,7 @@ export function PdtpCreateProgramForm(props: {
 function PdtpCreateProgramFields({
   suggestedYear,
   yearNotice = null,
+  currentYear = suggestedYear,
   existingPrograms,
   copyCandidates,
   baseRevision,
@@ -82,49 +110,45 @@ function PdtpCreateProgramFields({
   canChooseWorksites = false,
   improvementsOffer = null,
   createFromEvaluationAction,
-}: {
-  suggestedYear: number
-  yearNotice?: string | null
-  existingPrograms: PdtpExistingProgram[]
-  copyCandidates: PdtpCopyCandidate[]
-  baseRevision: BaseRevision
-  currentMiper?: PdtpCurrentMiper[]
-  canChooseWorksites?: boolean
-  improvementsOffer?: EvaluationImprovementsOffer | null
-  createFromEvaluationAction?: typeof createPdtpProgramAction
-}) {
+}: PdtpCreateProgramFormProps) {
   const [state, formAction] = useActionState(improvementsOffer && createFromEvaluationAction ? createFromEvaluationAction : createPdtpProgramAction, null)
   // Se guarda el texto: un campo recién borrado es «sin año», no el año 0.
   const [yearText, setYearText] = React.useState(() => String(suggestedYear))
   const year = yearText === "" ? null : Number(yearText)
   // `null` = sin elección explícita: vale la recomendada (D20, copiar el año anterior).
-  const [chosenOrigin, setChosenOrigin] = React.useState<Origin | null>(null)
-  const existing = existingPrograms
-    .filter((program) => program.year === year)
-    .sort((left, right) => right.version - left.version)[0]
-  // D20: la versión vigente del año elegible más reciente, ANTERIOR al destino.
-  const candidate = copyCandidates
+  const [chosenSource, setChosenSource] = React.useState<Source | null>(null)
+  const existing = year === null ? null : pdtpProgramOfYear(existingPrograms, year)
+  // Los demás que quedaron a medias: se nombran juntos para no crear otro año encima.
+  const otherUnactivated = existing
+    ? listUnactivatedPdtpPrograms(existingPrograms, currentYear).filter((program) => program.year !== existing.year)
+    : []
+  const previous = copyCandidates
     .filter((item) => year !== null && item.year < year)
-    .sort((left, right) => right.year - left.year)[0]
-  const origin: Origin = chosenOrigin === "base" && baseRevision
-    ? "base"
-    : chosenOrigin === "previous_program" && candidate
-      ? "previous_program"
-      : candidate ? "previous_program" : "base"
+    .sort((left, right) => right.year - left.year)
+  // D20: la versión vigente más reciente ANTERIOR al destino es la recomendada. El
+  // programa sin activar se ofrece sólo si es el del año anterior más próximo.
+  const copies: Record<Exclude<Source, "base">, PdtpCopyCandidate | undefined> = {
+    current: previous.find((item) => item.isCurrent),
+    unactivated: previous[0]?.isCurrent === false ? previous[0] : undefined,
+  }
+  const defaultSource: Source = copies.current ? "current" : copies.unactivated ? "unactivated" : "base"
+  const isAvailable = (source: Source) => source === "base" ? Boolean(baseRevision) : Boolean(copies[source])
+  const source = chosenSource && isAvailable(chosenSource) ? chosenSource : defaultSource
+  const copied = source === "base" ? undefined : copies[source]
   // PRG-16: el siguiente año sin programa, para salir de un año ya ocupado.
-  const nextFreeYear = (() => {
-    let candidateYear = Math.max(year ?? 0, suggestedYear) + 1
-    while (existingPrograms.some((program) => program.year === candidateYear)) candidateYear++
-    return candidateYear
-  })()
-  const canCreate = year !== null && !existing && (origin === "previous_program" ? Boolean(candidate) : Boolean(baseRevision))
+  const nextFreeYear = nextFreePdtpYear(existingPrograms, Math.max((year ?? 0) + 1, suggestedYear))
+  // El aviso del servidor explica el año propuesto: al escribir otro deja de valer.
+  const yearHelper = yearNotice && year === suggestedYear
+    ? yearNotice
+    : year !== null && year >= 2024 && !existing ? `El ${year} aún no tiene programa.` : undefined
+  const canCreate = year !== null && !existing && isAvailable(source)
   return (
     <form action={formAction} className={cn(cardSurface("floating"), "space-y-6 p-5 sm:p-6")}>
       <Field
         className="w-40"
         label="Año del programa"
         htmlFor="pdtp-year"
-        helper={yearNotice ?? "Se sugiere el siguiente año sin programa."}
+        helper={yearHelper}
         error={year === null ? "Escribe el año del programa." : undefined}
       >
         <Input
@@ -141,10 +165,14 @@ function PdtpCreateProgramFields({
       </Field>
 
       {currentMiper.length > 0 && (
-        <section aria-labelledby="miper-heading" className="border-t border-[var(--color-border)] pt-4">
+        // `hidden` y no desmontar: al pasar por un año ocupado no se pierden las faenas ya marcadas.
+        <section aria-labelledby="miper-heading" hidden={Boolean(existing)} className="border-t border-[var(--color-border)] pt-4">
           <h2 id="miper-heading" className="text-sm font-semibold text-[var(--color-text)]">MIPER vigente de cada faena</h2>
+          <p className="mt-1 text-sm text-[var(--color-text)]">
+            Puedes crear el borrador aunque falten MIPER. Se piden al enviarlo a revisión: ahí cada faena del programa debe tener la suya vigente.
+          </p>
           <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-            El programa se elabora o actualiza a partir de la MIPER, dentro de los 30 días corridos desde su confección o actualización (art. 8 del DS 44). Para enviarlo a revisión, cada faena debe tener su MIPER vigente.
+            El programa se elabora o actualiza a partir de la MIPER, dentro de los 30 días corridos desde su confección o actualización (art. 8 del DS 44).
           </p>
           {canChooseWorksites && (
             <p className="mt-1 text-xs text-[var(--color-text-muted)]">
@@ -168,7 +196,7 @@ function PdtpCreateProgramFields({
                     {item.validFrom ? ` · vigente desde ${formatDate(item.validFrom)}` : ""}
                   </span>
                 ) : (
-                  <span className="text-[var(--color-warning-ink)]">
+                  <span className="text-[var(--color-text-muted)]">
                     Sin MIPER vigente ·{" "}
                     <Link className="font-medium underline" href="/prevencion/miper">Crear la MIPER</Link>
                   </span>
@@ -218,61 +246,84 @@ function PdtpCreateProgramFields({
             {CREATION_MODE_LABEL[existing.creationMode] ?? "creado anteriormente"}. No se crea otro para el mismo año: lo que falta se resuelve dentro de ese programa.
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-            <Link className="inline-flex min-h-11 items-center font-medium text-[var(--color-primary-ink)] hover:underline sm:min-h-0" href={`/prevencion/pdtp/${existing.id}`}>
-              {existing.status === "active" ? `Abrir el programa ${year}` : `Abrir el programa ${year} (v${existing.version})`}
-            </Link>
-            <button
-              type="button"
-              className="inline-flex min-h-11 items-center font-medium text-[var(--color-primary-ink)] hover:underline sm:min-h-0"
-              onClick={() => setYearText(String(nextFreeYear))}
-            >
+            <Link className={TEXT_ACTION} href={existingProgramLink(existing).href}>{existingProgramLink(existing).label}</Link>
+            <button type="button" className={TEXT_ACTION} onClick={() => setYearText(String(nextFreeYear))}>
               Crear el programa {nextFreeYear}
             </button>
           </div>
+          {otherUnactivated.length > 0 && (
+            <div className="mt-3 border-t border-[var(--color-info-line)] pt-2">
+              <p>También {otherUnactivated.length === 1 ? "quedó sin activar" : "quedaron sin activar"}:</p>
+              <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                {otherUnactivated.map((program) => (
+                  <li key={program.id}>
+                    <Link className={TEXT_ACTION} href={existingProgramLink(program).href}>{existingProgramLink(program).label}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Callout>
       ) : year === null ? null : (
         <section aria-labelledby="origin-heading" className="border-t border-[var(--color-border)] pt-4">
           <h2 id="origin-heading" className="text-sm font-semibold text-[var(--color-text)]">¿Desde dónde se crea el programa {year}?</h2>
-          <input type="hidden" name="origin" value={origin} />
-          <input type="hidden" name="sourceProgramId" value={origin === "previous_program" && candidate ? candidate.programId : ""} />
-          {candidate || baseRevision ? (
+          <input type="hidden" name="origin" value={source === "base" ? "base" : "previous_program"} />
+          <input type="hidden" name="sourceProgramId" value={copied?.programId ?? ""} />
+          {copies.current || copies.unactivated || baseRevision ? (
             <div role="radiogroup" aria-labelledby="origin-heading" className="mt-3 grid gap-2">
-              {candidate && (
+              {copies.current && (
                 <SelectableCard
-                  selected={origin === "previous_program"}
-                  onClick={() => setChosenOrigin("previous_program")}
+                  selected={source === "current"}
+                  onClick={() => setChosenSource("current")}
                   icon={<CopySimple size={14} aria-hidden />}
                 >
-                  <SelectableCardTitle>Copiar el programa {candidate.year} (v{candidate.version})</SelectableCardTitle>
+                  <SelectableCardTitle>Copiar el programa {copies.current.year} (v{copies.current.version})</SelectableCardTitle>
                   <SelectableCardDescription>
-                    Recomendado. Versión vigente de {candidate.year} ({pdtpProgramStatusLabel(candidate.status).toLowerCase()}) ·{" "}
-                    {countOf(candidate.activityCount, "actividad", "actividades")}. Copia sus fechas (llevadas a {year}), cómo se
-                    comprueba cada actividad, la evidencia que pide, los recordatorios, quién la registra y las faenas excluidas.
-                    No copia las retiradas, los ajustes por faena ni las cantidades esperadas en cada una. Las personas asignadas por nombre
+                    Recomendado. Versión vigente de {copies.current.year} ({pdtpProgramStatusLabel(copies.current.status).toLowerCase()}) ·{" "}
+                    {countOf(copies.current.activityCount, "actividad", "actividades")}. {copyScope(year)} Las personas asignadas por nombre
                     pasan al activar.
+                  </SelectableCardDescription>
+                </SelectableCard>
+              )}
+              {copies.unactivated && (
+                <SelectableCard
+                  selected={source === "unactivated"}
+                  onClick={() => setChosenSource("unactivated")}
+                  icon={<CopySimple size={14} aria-hidden />}
+                >
+                  <SelectableCardTitle>
+                    Copiar el programa {copies.unactivated.year} (v{copies.unactivated.version}), {UNACTIVATED_PHRASE[copies.unactivated.status] ?? "sin activar"}
+                  </SelectableCardTitle>
+                  <SelectableCardDescription>
+                    {countOf(copies.unactivated.activityCount, "actividad", "actividades")}, con lo que se haya configurado hasta hoy. {copyScope(year)}
                   </SelectableCardDescription>
                 </SelectableCard>
               )}
               {baseRevision && (
                 <SelectableCard
-                  selected={origin === "base"}
-                  onClick={() => setChosenOrigin("base")}
+                  selected={source === "base"}
+                  onClick={() => setChosenSource("base")}
                   icon={<FileXls size={14} aria-hidden />}
                 >
                   <SelectableCardTitle>Base preventiva 2026</SelectableCardTitle>
                   <SelectableCardDescription>
                     Revisión {baseRevision.version} · {countOf(baseRevision.activityCount, "actividad", "actividades")} ·{" "}
                     <span title={baseRevision.contentDigest}>contenido firmado</span>. Parte del documento oficial 2026:
-                    lo configurado después en el programa vigente habrá que volver a hacerlo.
+                    lo configurado después en {copies.current ? "el programa vigente" : "otro programa"} habrá que volver a hacerlo.
                   </SelectableCardDescription>
                 </SelectableCard>
               )}
             </div>
           ) : (
             <Callout tone="warning" role="alert" title={`No hay desde dónde crear el programa ${year}`} className="mt-3">
-              No existe un programa vigente de un año anterior para copiar ni la Base preventiva 2026 publicada. Quien
+              No existe un programa de un año anterior para copiar ni la Base preventiva 2026 publicada. Quien
               administre el catálogo PDTP (Jefatura de Prevención u otro con el permiso correspondiente) debe publicar
               la Base antes de crear programas anuales.
+            </Callout>
+          )}
+          {source === "unactivated" && copied && (
+            <Callout tone="warning" title={`El programa ${copied.year} nunca se activó`} className="mt-3">
+              Su contenido no está aprobado: revísalo antes de copiarlo. Lo que se cambie después en {copied.year} no pasa al {year}.
             </Callout>
           )}
           <p className="mt-3 text-xs text-[var(--color-text-muted)]">

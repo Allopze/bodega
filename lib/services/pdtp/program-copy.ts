@@ -12,7 +12,8 @@
  * - `revision` (v+1, mismo año): copia todo —historia documental, leyenda,
  *   faenas, planificación, overrides, padrón— salvo ejecuciones, firmas y
  *   decisiones de aprobación.
- * - `next_year` (D20): parte de la versión vigente del año anterior y la lleva
+ * - `next_year` (D20): parte de la versión vigente del año anterior —o, si ese
+ *   año nunca tuvo una y se pide a propósito, de su último borrador— y la lleva
  *   al año destino. No copia actividades retiradas (re-anclar su retiro las
  *   dejaría vigentes parte del año nuevo), ni overrides por faena (son ajustes
  *   del año), ni el padrón (`expectedSubjectCount`, un hecho del mundo, no un
