@@ -11,11 +11,14 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { can, requirePermission } from "@/lib/auth/can"
 import { lastLogins, recentQueries, workerState } from "@/lib/fleet/tolls/board"
-import { operators } from "@/lib/fleet/tolls/options"
+import { operators, tariffUrl } from "@/lib/fleet/tolls/options"
 import { tollSettingsStatus } from "@/lib/fleet/tolls/settings"
 import { currentCatalog } from "@/lib/fleet/tolls/sync"
+import { LAYOUTS } from "@/lib/fleet/tolls/tariffs"
+import { tariffProblems, tariffState } from "@/lib/fleet/tolls/watch"
+import { todayInChile } from "@/lib/utils"
 import { AccessTable } from "./accounts"
-import { CatalogUpload, MailboxForm, ScheduleForm } from "./forms"
+import { CatalogUpload, MailboxForm, ScheduleForm, TariffTable } from "./forms"
 
 export const dynamic = "force-dynamic"
 export const metadata: Metadata = { title: "Portales de peajes" }
@@ -28,12 +31,13 @@ export const metadata: Metadata = { title: "Portales de peajes" }
 export default async function TollSettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await requirePermission("admin:toll_settings").catch(() => redirect("/forbidden"))
   const { cuenta } = await searchParams
-  const [status, logins, queries, worker, { id: version, catalog }] = await Promise.all([
+  const [status, logins, queries, worker, { id: version, catalog }, tariffs] = await Promise.all([
     tollSettingsStatus(),
     lastLogins(),
     recentQueries(),
     workerState(),
     currentCatalog(),
+    tariffState(),
   ])
   const testing = new Set(queries.filter((q) => isActive(q) && !q.month).map((q) => q.account))
   const accounts = Object.entries(operators).map(([key, [name]]) => ({
@@ -43,6 +47,17 @@ export default async function TollSettingsPage({ searchParams }: { searchParams:
     login: logins.get(key) ?? null,
     testing: testing.has(key),
   }))
+  const today = todayInChile()
+  const tariffRows = Object.keys(LAYOUTS).map((account) => {
+    // La plaza que se queda antes sin tarifa manda: así no se ve al día una concesionaria a medio cargar.
+    const until = catalog.points
+      .filter((point) => point.account === account && point.rates.length)
+      .map((point) => point.rates.map((rate) => rate.to).sort().at(-1)!)
+      .sort()[0]!
+    return { name: operators[account]![0], url: tariffs.accounts[account]?.url ?? tariffUrl(account), until, expired: until < today }
+  })
+  const byHand = catalog.points.filter((point) => !(point.account in LAYOUTS) && point.rates.length)
+  const byHandNames = [...new Set(byHand.map((point) => operators[point.account]![0]))]
   return (
     <PageContainer>
       <PageHeader
@@ -82,8 +97,25 @@ export default async function TollSettingsPage({ searchParams }: { searchParams:
           <Section id="buzon" title="Buzón de códigos" detail="Puente Industrial manda un código por correo en cada ingreso. La plataforma lo lee de este buzón.">
             <MailboxForm status={status} />
           </Section>
-          <Section id="tarifas" title="Puntos de cobro y tarifas" detail="Ubicación de cada pórtico o plaza, y sus tarifas con vigencia. Con esto se estima cada pasada del GPS.">
-            <CatalogUpload version={version} catalog={JSON.stringify(catalog, null, 2)} />
+          <Section
+            id="tarifas"
+            title="Tarifas y puntos de cobro"
+            detail="La plataforma revisa cada día los tarifarios del MOP y carga sola los precios nuevos. Los feriados se calculan según la ley. Con esto se estima cada pasada del GPS."
+          >
+            <TariffTable rows={tariffRows} problems={tariffProblems(tariffs)} checkedAt={tariffs.checkedAt} failedSince={tariffs.failedSince} />
+            <details className="mt-4 border-t border-[var(--color-border)] pt-4">
+              <summary className="min-h-11 cursor-pointer py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] sm:min-h-0 sm:py-0">
+                Cargar tarifas o puntos a mano
+              </summary>
+              <div className="mt-3 space-y-4">
+                <p className="text-sm text-[var(--color-text-muted)]">
+                  Para un punto nuevo, un tarifario que no se pudo leer o un feriado de un solo año.
+                  {byHandNames.length > 0 &&
+                    ` ${new Intl.ListFormat("es-CL").format(byHandNames)} cobran por horario y sus tarifas sólo se cargan aquí${byHand.some((point) => point.reviewed) ? "" : "; hoy no se usan para estimar"}.`}
+                </p>
+                <CatalogUpload version={version} catalog={JSON.stringify(catalog, null, 2)} />
+              </div>
+            </details>
           </Section>
         </div>
       </div>

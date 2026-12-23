@@ -1,3 +1,4 @@
+import { chileHolidays } from "@/lib/prevention/miper/business-days"
 import { todayInChile } from "@/lib/utils"
 import { categories, type Catalog, type Gate } from "./catalog"
 
@@ -114,7 +115,7 @@ export function price(c: Catalog, p: Gate, h: Crossing, profile?: { category: st
   if (!p.reviewed || h.confidence === "Baja") return pending("Cruce por revisar")
   if (!profile || category < 0) return pending("Sin perfil")
   const weekday = new Date(h.day + "T12:00Z").getUTCDay()
-  const holiday = c.holidays.includes(h.day)
+  const holiday = c.holidays.includes(h.day) || chileHolidays(Number(h.day.slice(0, 4))).includes(h.day)
   const rules = p.rates.filter(
     (r) =>
       r.from <= h.day &&
@@ -123,8 +124,6 @@ export function price(c: Catalog, p: Gate, h: Crossing, profile?: { category: st
       (r.payment === "Ambos" || r.payment === profile.payment),
   )
   if (!rules.length) return pending("Sin tarifa vigente")
-  if (rules.some((r) => new Set(r.days).size < 8) && !c.calendarYears.includes(Number(h.day.slice(0, 4))))
-    return pending("Falta calendario")
   const values = new Set<number>()
   let label = "",
     source = ""

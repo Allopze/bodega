@@ -2,12 +2,15 @@ import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { eq } from "drizzle-orm"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { IDS, seedControlFixtures } from "@/lib/combustibles/control/queries/test-fixtures"
+import documents from "./__fixtures__/mop-tariffs.json"
+import { crearPdfConPosiciones } from "./portales/__tests__/pdf"
 import type { IntentoCuenta } from "./portales/dominio/cobertura"
+import type { TextItem } from "./tariffs"
 
 const pg = new PGlite()
 const testDb = drizzle(pg, { schema }) as unknown as DB
@@ -25,7 +28,7 @@ vi.mock("@/lib/services/notification-targeting", () => ({
 }))
 vi.stubEnv("DTE_SETTINGS_KEYRING", JSON.stringify({ prueba: Buffer.alloc(32, 7).toString("base64url") }))
 vi.stubEnv("DTE_SETTINGS_ACTIVE_KEY_ID", "prueba")
-const { syncTolls } = await import("./sync")
+const { currentCatalog, syncTolls } = await import("./sync")
 const { report, summary } = await import("./report")
 const { receiveBatch } = await import("./import")
 const { lastMonths, reception } = await import("./lots")
@@ -37,6 +40,7 @@ const queries = await import("./queries")
 const options = await import("./options")
 const board = await import("./board")
 const { alertTolls } = await import("./alerts")
+const watch = await import("./watch")
 const f = { from: "2026-12-01", to: "2026-12-31", faena: "", estado: "", cuenta: "", patente: "" }
 const account = "valles_biobio_chome"
 const batch = {
@@ -498,7 +502,7 @@ describe("cola de consultas", () => {
     await queries.enqueueQueries([{ account: a!, month: "2026-11" }, { account: b!, month: "2026-11" }], null)
     await queries.beat()
     notify.mockClear()
-    expect(await alertTolls()).toEqual({ workerDown: false, portals: 0 })
+    expect(await alertTolls()).toEqual({ workerDown: false, portals: 0, tariffs: 0 })
 
     const old = "2026-01-01T00:00:00Z"
     await testDb.update(schema.systemSettings).set({ value: old }).where(eq(schema.systemSettings.key, queries.workerKey))
@@ -510,10 +514,105 @@ describe("cola de consultas", () => {
     const second = await queries.claimQuery()
     await queries.finishQuery(second!.id, done)
     notify.mockClear()
-    expect(await alertTolls()).toEqual({ workerDown: false, portals: 1 })
+    expect(await alertTolls()).toEqual({ workerDown: false, portals: 1, tariffs: 0 })
     expect(notify).toHaveBeenCalledExactlyOnceWith(
       ["admin"],
       expect.objectContaining({ title: "Peajes no pudo entrar a un portal", body: expect.stringContaining("Ruta") }),
     )
+  })
+})
+
+describe("tarifas del MOP", () => {
+  const files: Record<string, string> = {
+    valles_biobio_chome: "CONCE-CABRERO",
+    ruta_nahuelbuta_chome: "NAHUELBUTA",
+    costa_arauco_chome: "RUTA-160",
+    puente_industrial_chome: "PUENTE-INDUSTRIAL-1",
+    ruta_maipo_chome: "SANTIAGO-TALCA",
+    ruta_sur_chome: "CHILLAN-COLLIPULLI",
+  }
+  const base = "https://concesiones.mop.gob.cl/uploads/sites/4/"
+  type Edit = (text: string, account: string) => string
+  const raise: Edit = (text) =>
+    text.startsWith("$") ? "$" + (Math.round((Number(text.replace(/\D/g, "")) * 1.05) / 50) * 50).toLocaleString("es-CL", { useGrouping: "always" as never }) : text.replace("TARIFAS 2026", "TARIFAS 2027")
+  /** El sitio del MOP con los documentos reales de 2026, retocados por `edit`. `down` son rutas que no responden. */
+  const publish = (folder: string, edit: Edit = (text) => text, down: string[] = []) => {
+    const site = vi.fn(async (url: string) => {
+      if (down.some((part) => url.includes(part))) return new Response("", { status: 503 })
+      if (url.endsWith("/")) return new Response(Object.values(files).map((file) => `<a href="${base}${folder}/${file}.pdf">PDF</a>`).join(""))
+      const account = Object.keys(files).find((key) => url === `${base}${folder}/${files[key]}.pdf`)!
+      const items = (documents as unknown as Record<string, TextItem[]>)[`2026/${account}`]!
+      return new Response(new Uint8Array(crearPdfConPosiciones(items.map(([x, y, text]) => [x, y, edit(text, account)] as const))))
+    })
+    vi.stubGlobal("fetch", site)
+    return site
+  }
+  const catalogs = () => testDb.select().from(schema.tollCatalogs)
+  const lastRate = async (id: string) => (await currentCatalog()).catalog.points.find((p) => p.id === id)!.rates.at(-1)!
+
+  beforeEach(async () => {
+    await testDb.delete(schema.tollCatalogs)
+    await testDb.delete(schema.systemSettings).where(eq(schema.systemSettings.key, watch.tariffKey))
+    notify.mockClear()
+  })
+  afterAll(async () => {
+    vi.unstubAllGlobals()
+    await testDb.delete(schema.tollCatalogs)
+  })
+
+  it("carga el año nuevo en cuanto el MOP lo publica y revisa una sola vez al día", async () => {
+    let site = publish("2026/01")
+    const { state, loaded } = await watch.checkTariffs(new Date("2026-12-23T12:00:00Z"))
+    expect(loaded).toEqual([])
+    expect(await catalogs()).toEqual([])
+    expect(Object.values(state.accounts).map((entry) => [Boolean(entry.sha), entry.problem])).toEqual(Object.keys(files).map(() => [true, undefined]))
+    await watch.checkTariffs(new Date("2026-12-23T18:00:00Z"))
+    expect(site).toHaveBeenCalledTimes(7)
+
+    site = publish("2027/01", raise)
+    expect((await watch.checkTariffs(new Date("2027-01-04T12:00:00Z"))).loaded).toEqual(Object.keys(files))
+    expect(await catalogs()).toMatchObject([{ author: watch.TARIFF_AUTHOR }])
+    expect(await lastRate("INT_280")).toMatchObject({ from: "2027-01-01", to: "2027-12-31", source: `${base}2027/01/CONCE-CABRERO.pdf`, amounts: [1200, 4100, 4100, 7350, 12250, 13000, 20350, 12250, 12250, null] })
+    // Los urbanos no se cargan solos.
+    expect((await lastRate("DGC17_187")).to).toBe("2026-12-31")
+    expect((await watch.checkTariffs(new Date("2027-01-05T12:00:00Z"))).loaded).toEqual([])
+    expect(await catalogs()).toHaveLength(1)
+  })
+
+  it("lo que no se puede leer no se publica: avisa una vez y se resuelve cargándolo a mano", async () => {
+    publish("2026/01")
+    await watch.checkTariffs(new Date("2026-12-23T12:00:00Z"))
+    const now = new Date("2027-01-04T12:00:00Z")
+    publish("2027/01", (text, account) => (account === "ruta_nahuelbuta_chome" && text === "Buses 2 ejes" ? "Vehículos nuevos" : raise(text, account)))
+    const { state, loaded } = await watch.checkTariffs(now)
+    expect(loaded).toHaveLength(5)
+    expect(watch.tariffProblems(state)).toEqual([expect.stringContaining("Ruta Nahuelbuta: ")])
+    expect((await lastRate("COIHUE")).to).toBe("2026-12-31")
+    expect((await alertTolls(now)).tariffs).toBe(1)
+    expect(notify).toHaveBeenCalledWith(["admin"], expect.objectContaining({ entityHref: "/admin/peajes#tarifas", body: expect.stringContaining("Ruta Nahuelbuta") }))
+
+    const { catalog } = await currentCatalog()
+    const fixed = structuredClone(catalog)
+    const coihue = fixed.points.find((p) => p.id === "COIHUE")!
+    coihue.rates.push({ ...coihue.rates[0]!, from: "2027-01-01", to: "2027-12-31" })
+    await watch.settleTariffs(catalog, fixed)
+    expect(watch.tariffProblems(await watch.tariffState())).toEqual([])
+    // El mismo documento ilegible no vuelve a molestar.
+    expect(watch.tariffProblems((await watch.checkTariffs(new Date("2027-01-05T12:00:00Z"))).state)).toEqual([])
+  })
+
+  it("si el sitio falla deja todo como estaba y avisa sólo a la semana", async () => {
+    publish("2026/01")
+    const before = (await watch.checkTariffs(new Date("2026-12-23T12:00:00Z"))).state
+    publish("2026/01", undefined, ["NAHUELBUTA"])
+    const partial = (await watch.checkTariffs(new Date("2026-12-24T12:00:00Z"))).state
+    expect(partial).toMatchObject({ accounts: before.accounts, failedSince: "2026-12-24T12:00:00.000Z" })
+    publish("2026/01", undefined, ["mop.gob.cl"])
+    const down = (await watch.checkTariffs(new Date("2026-12-25T12:00:00Z"))).state
+    expect(down).toMatchObject({ accounts: before.accounts, failedSince: "2026-12-24T12:00:00.000Z" })
+    expect((await alertTolls(new Date("2026-12-26T12:00:00Z"))).tariffs).toBe(0)
+    expect((await alertTolls(new Date("2027-01-02T12:00:00Z"))).tariffs).toBe(1)
+    publish("2026/01")
+    expect((await watch.checkTariffs(new Date("2027-01-02T12:00:00Z"))).state.failedSince).toBeUndefined()
   })
 })

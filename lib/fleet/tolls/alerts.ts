@@ -4,6 +4,8 @@
  * - El servicio que consulta los portales no responde y hay consultas esperando: a TI, una vez al día.
  * - La consulta mensual no pudo entrar a un portal o no cerró un mes: a quienes administran Peajes. Se
  *   avisa cuando el problema aparece o cambia, no en cada intento diario con el mismo resultado.
+ * - Un tarifario del MOP no se pudo leer, o el sitio lleva una semana con fallas: a quienes administran la
+ *   configuración de Peajes. Mientras tanto se estima con las tarifas anteriores, o sin tarifa si vencieron.
  *
  * Nada de esto puede tumbar la corrida que lo invoca: cada función atrapa y registra sus errores.
  */
@@ -17,6 +19,7 @@ import { MONTH_NAMES, todayInChile } from "@/lib/utils"
 import { workerState } from "./board"
 import { NO_LOGIN, operators } from "./options"
 import { SILENT_MS } from "./queries"
+import { tariffProblems, tariffState } from "./watch"
 
 const names = (accounts: string[]) => accounts.map((account) => operators[account]?.[0] ?? account).join(", ")
 
@@ -77,11 +80,31 @@ async function alertPortals(now: Date): Promise<number> {
   return rejected.length + open.length
 }
 
-export async function alertTolls(now = new Date()): Promise<{ workerDown: boolean; portals: number }> {
-  const result = { workerDown: false, portals: 0 }
+async function alertTariffs(now: Date): Promise<number> {
+  const state = await tariffState()
+  const problems = tariffProblems(state)
+  const silent = state.failedSince && now.getTime() - Date.parse(state.failedSince) > 7 * 86_400_000
+  if (!problems.length && !silent) return 0
+  await createNotifications(await getGlobalUserIdsWithPermission("admin:toll_settings"), {
+    type: "system_alert",
+    title: silent ? "No se pueden revisar las tarifas de peaje" : "Hay tarifas de peaje por revisar",
+    body: silent
+      ? "El sitio de tarifarios del MOP lleva una semana con fallas. Las tarifas siguen como estaban."
+      : `${problems.join(" ")} Las tarifas siguen como estaban; se pueden cargar a mano.`,
+    entityType: "fleet_toll_tariffs",
+    entityId: "mop",
+    entityHref: "/admin/peajes#tarifas",
+    dedupeKey: `peajes-tarifas:${silent ? state.failedSince : problems.join("|")}`,
+  })
+  return silent ? 1 : problems.length
+}
+
+export async function alertTolls(now = new Date()): Promise<{ workerDown: boolean; portals: number; tariffs: number }> {
+  const result = { workerDown: false, portals: 0, tariffs: 0 }
   try {
     result.workerDown = await alertWorkerDown(now)
     result.portals = await alertPortals(now)
+    result.tariffs = await alertTariffs(now)
   } catch (error) {
     logger.error("[peajes/alerta] no se pudo avisar", error)
   }

@@ -1,19 +1,23 @@
 "use client"
 
 import * as React from "react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
 import { Field } from "@/components/ui/field"
 import { FileInput } from "@/components/ui/file-input"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Switch } from "@/components/ui/switch"
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { categories } from "@/lib/fleet/tolls/options"
 import type { TollSchedule, TollSettingsStatus } from "@/lib/fleet/tolls/settings"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { formatDate, formatDateTime } from "@/lib/utils"
 import { keptValues } from "@/lib/validation/action-values"
-import { publishCatalog, saveMailbox, scheduleTolls } from "./actions"
+import { publishCatalog, refreshTariffs, saveMailbox, scheduleTolls } from "./actions"
 
 const range = (from: number, to: number, label: (n: number) => string) =>
   Array.from({ length: to - from + 1 }, (_, i) => ({ value: String(from + i), label: label(from + i) }))
@@ -88,6 +92,56 @@ export function MailboxForm({ status }: { status: TollSettingsStatus }) {
 }
 
 /** Dónde están los puntos de cobro y cuánto cuestan: con esto se estima por GPS. */
+export type TariffRow = { name: string; url: string; until: string; expired: boolean }
+
+/** Hasta cuándo hay tarifas de cada concesionaria y qué documento del MOP no se pudo leer. */
+export function TariffTable({ rows, problems, checkedAt, failedSince }: { rows: TariffRow[]; problems: string[]; checkedAt?: string; failedSince?: string }) {
+  const op = useOperation({ feedback: "toast" })
+  return (
+    <div className="space-y-3">
+      {problems.length > 0 && (
+        <Callout title={problems.length === 1 ? "Un tarifario no se pudo cargar" : `${problems.length} tarifarios no se pudieron cargar`}>
+          {problems.map((problem) => <p key={problem}>{problem}</p>)}
+        </Callout>
+      )}
+      <TableRoot scrollHint framed={false}>
+        <Table>
+          <TableCaption className="sr-only">Tarifas vigentes por concesionaria</TableCaption>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Concesionaria</TableHead>
+              <TableHead>Tarifas hasta</TableHead>
+              <TableHead>Documento</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={row.name}>
+                <TableCell className="font-medium">{row.name}</TableCell>
+                <TableCell nowrap>{row.expired ? <Badge size="sm" variant="warning">Vencidas</Badge> : formatDate(row.until)}</TableCell>
+                <TableCell nowrap>
+                  <a href={row.url} target="_blank" rel="noreferrer" aria-label={`Ver el tarifario de ${row.name} en el MOP`} className="text-[var(--color-primary-ink)] hover:underline">
+                    Ver PDF
+                  </a>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableRoot>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-[var(--color-text-muted)]">
+          {checkedAt ? `Última revisión: ${formatDateTime(checkedAt)}.` : "Todavía no se revisan."}
+          {failedSince && ` El sitio del MOP falla desde el ${formatDate(failedSince)}.`}
+        </p>
+        <Button type="button" size="sm" variant="secondary" loading={op.pending} onClick={() => op.run(refreshTariffs)}>
+          Revisar ahora
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function CatalogUpload({ catalog, version }: { catalog: string; version: string }) {
   const [state, action, pending, , done] = useFormAction(publishCatalog)
   return (
