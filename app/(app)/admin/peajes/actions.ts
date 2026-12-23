@@ -17,6 +17,7 @@ import {
   tollSettingsStatus,
 } from "@/lib/fleet/tolls/settings"
 import { currentCatalog } from "@/lib/fleet/tolls/sync"
+import { checkTariffs, settleTariffs, tariffProblems } from "@/lib/fleet/tolls/watch"
 import { nanoid } from "@/lib/id"
 import { EncryptedSettingsError } from "@/lib/services/encrypted-settings"
 import { isRouteOperational } from "@/lib/services/module-toggles"
@@ -134,9 +135,28 @@ export async function publishCatalog(_: ActionState, data: FormData): Promise<Ac
     if (previous.id !== data.get("version") || dropped)
       return { ok: false, message: "Actualiza la página y conserva los identificadores históricos." }
     await db.insert(tollCatalogs).values({ id: nanoid(), author: session.user.id, catalog: catalog.data })
+    await settleTariffs(previous.catalog, catalog.data)
   } catch (e) {
     return failed(e)
   }
   refresh()
   return { ok: true }
+}
+
+/** Revisa en el acto los tarifarios del MOP; el cron lo hace una vez al día. */
+export async function refreshTariffs(): Promise<ActionState> {
+  const { error } = await guardPermission("admin:toll_settings", PAGE)
+  if (error) return error
+  let result: Awaited<ReturnType<typeof checkTariffs>>
+  try {
+    result = await checkTariffs(new Date(), true)
+  } catch (e) {
+    return failed(e)
+  }
+  refresh()
+  const { state, loaded } = result
+  if (loaded.length) return { ok: true, message: `Tarifas nuevas de ${loaded.map((account) => operators[account]![0]).join(", ")}` }
+  if (state.failedSince) return { ok: false, message: "El sitio del MOP no respondió. Las tarifas siguen como estaban." }
+  const problems = tariffProblems(state).length
+  return { ok: true, unchanged: true, message: problems ? `${problems === 1 ? "Un tarifario no se pudo" : `${problems} tarifarios no se pudieron`} leer` : "No hay tarifas nuevas" }
 }

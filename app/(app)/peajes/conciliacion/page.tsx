@@ -1,7 +1,7 @@
 import type { Session } from "next-auth"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { eq, inArray, sql } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import { FleetGpsMap } from "@/app/(app)/flota/monitoreo/fleet-gps-map"
 import { Callout } from "@/components/ui/callout"
 import { ExportButton } from "@/components/ui/export-button"
@@ -19,7 +19,7 @@ import { latestReception } from "@/lib/fleet/tolls/lots"
 import { monthRange } from "@/lib/fleet/tolls/months"
 import { filterSchema, report, summary } from "@/lib/fleet/tolls/report"
 import { currentCatalog } from "@/lib/fleet/tolls/sync"
-import { rateWatchKey } from "@/lib/fleet/tolls/watch"
+import { tariffProblems, tariffState } from "@/lib/fleet/tolls/watch"
 import { getFleetGpsHistory } from "@/lib/services/fleet-gps"
 import { isRouteOperational } from "@/lib/services/module-toggles"
 import { listVisibleWorksites } from "@/lib/services/prevention-indicadores"
@@ -64,15 +64,15 @@ export default async function TollReconciliationPage({
   const manage = can(session, "peajes:manage") && isGlobalRole(session)
   const asked = read("vista")
   const grouped = asked in GROUPS ? (asked as Grouped) : null
-  const settings = ["fleet.tolls.processed", rateWatchKey]
-  const [data, sites, rows, showMap] = await Promise.all([
+  const [data, sites, [processed], tariffs, showMap] = await Promise.all([
     report(serviceWorksiteScope(session), filters),
     listVisibleWorksites(resolveWorksiteScope(session)),
-    db.select().from(systemSettings).where(inArray(systemSettings.key, settings)),
+    db.select().from(systemSettings).where(eq(systemSettings.key, "fleet.tolls.processed")),
+    tariffState(),
     !grouped && can(session, "flota:view_gps_history") && isRouteOperational("/flota/monitoreo"),
   ])
-  const [processed, watch] = settings.map((key) => rows.find((row) => row.key === key)?.value)
-  const last = Number(processed?.split("|")[1])
+  const problems = tariffProblems(tariffs)
+  const last = Number(processed?.value.split("|")[1])
   const preliminary = data.coverage.some((c) => !c.official && (!filters.cuenta || c.account === filters.cuenta))
   const pendingPrices = data.lines.filter((l) => l.provider && l.estimate === null).length
   const selected = showMap && read("cruce") ? data.lines.find((l) => l.passageId === read("cruce")) : null
@@ -113,10 +113,15 @@ export default async function TollReconciliationPage({
         {!result.success && (
           <Callout role="alert">El período no sirve o supera los 366 días. Se muestra {monthFullLabel(month)}.</Callout>
         )}
-        {manage && watch && <Callout>{watch}</Callout>}
+        {manage && problems.length > 0 && (
+          <Callout title="Hay tarifas que no se pudieron cargar">
+            {problems.join(" ")}{" "}
+            {can(session, "admin:toll_settings") && <Link className="underline" href="/admin/peajes#tarifas">Revisar tarifas</Link>}
+          </Callout>
+        )}
         {data.expiring.length > 0 && (
           <p className="text-sm text-[var(--color-text-muted)]">
-            Tarifas que vencen en los próximos 30 días: {data.expiring.join(", ")}.
+            Puntos sin tarifa dentro de 30 días: {data.expiring.join(", ")}. Las nuevas se cargan solas cuando el MOP las publique.
           </p>
         )}
         {!data.coverage.length && latest.month && latest.month < filters.from && (
@@ -145,7 +150,7 @@ export default async function TollReconciliationPage({
               .map(([key, [name]], i) => (
                 <span key={key}>
                   {i > 0 && " · "}
-                  <a href={tariffUrl(key)} target="_blank" rel="noreferrer" className="underline">
+                  <a href={tariffs.accounts[key]?.url ?? tariffUrl(key)} target="_blank" rel="noreferrer" className="underline">
                     {name}
                   </a>
                 </span>

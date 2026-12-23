@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   cancelPending: vi.fn(),
   enqueueLogin: vi.fn(),
   currentCatalog: vi.fn(),
+  checkTariffs: vi.fn(),
+  settleTariffs: vi.fn(),
 }))
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
@@ -20,6 +22,11 @@ vi.mock("@/lib/auth/can", () => ({ guardPermission: mocks.guardPermission }))
 vi.mock("@/lib/services/module-toggles", () => ({ isRouteOperational: mocks.isRouteOperational }))
 vi.mock("@/lib/fleet/tolls/queries", () => ({ cancelPending: mocks.cancelPending, enqueueLogin: mocks.enqueueLogin }))
 vi.mock("@/lib/fleet/tolls/sync", () => ({ currentCatalog: mocks.currentCatalog }))
+vi.mock("@/lib/fleet/tolls/watch", () => ({
+  checkTariffs: mocks.checkTariffs,
+  settleTariffs: mocks.settleTariffs,
+  tariffProblems: (state: { problems?: string[] }) => state.problems ?? [],
+}))
 vi.mock("@/lib/fleet/tolls/settings", () => ({
   saveTollAccount: mocks.saveTollAccount,
   clearTollAccount: mocks.clearTollAccount,
@@ -64,12 +71,13 @@ it("sin `admin:toll_settings` ninguna acción toca nada", async () => {
     actions.scheduleTolls({ auto: true, day: 2, hour: 7 }),
     actions.saveMailbox(NOTHING, mailbox("x")),
     actions.publishCatalog(NOTHING, catalog(initialCatalog)),
+    actions.refreshTariffs(),
   ])
   // Una acción nueva en este archivo tiene que sumarse a la lista de arriba.
   expect(results).toHaveLength(Object.keys(actions).length)
   for (const result of results) expect(result).toEqual(denied)
   for (const call of mocks.guardPermission.mock.calls) expect(call).toEqual(["admin:toll_settings", "/admin/peajes"])
-  for (const write of [mocks.saveTollAccount, mocks.clearTollAccount, mocks.cancelPending, mocks.enqueueLogin, mocks.saveTollSchedule, mocks.saveTollMailbox, mocks.insert])
+  for (const write of [mocks.saveTollAccount, mocks.clearTollAccount, mocks.cancelPending, mocks.enqueueLogin, mocks.saveTollSchedule, mocks.saveTollMailbox, mocks.insert, mocks.checkTariffs])
     expect(write).not.toHaveBeenCalled()
 })
 
@@ -114,6 +122,19 @@ describe("catálogo de puntos", () => {
   it("publica uno completo sobre la versión que se está viendo", async () => {
     expect(await actions.publishCatalog(NOTHING, catalog(initialCatalog))).toEqual({ ok: true })
     expect(mocks.insert).toHaveBeenCalledTimes(1)
+    expect(mocks.settleTariffs).toHaveBeenCalledWith(initialCatalog, initialCatalog)
+  })
+
+  it("revisa el MOP en el acto y cuenta qué pasó", async () => {
+    mocks.checkTariffs.mockResolvedValue({ state: {}, loaded: [ACCOUNT] })
+    expect(await actions.refreshTariffs()).toEqual({ ok: true, message: "Tarifas nuevas de Ruta del Maipo" })
+    expect(mocks.checkTariffs).toHaveBeenCalledWith(expect.any(Date), true)
+    mocks.checkTariffs.mockResolvedValue({ state: { problems: ["x"] }, loaded: [] })
+    expect(await actions.refreshTariffs()).toMatchObject({ ok: true, unchanged: true, message: "Un tarifario no se pudo leer" })
+    mocks.checkTariffs.mockResolvedValue({ state: { failedSince: "2027-01-01" }, loaded: [] })
+    expect(await actions.refreshTariffs()).toMatchObject({ ok: false, message: expect.stringContaining("no respondió") })
+    mocks.checkTariffs.mockRejectedValue(new Error("base caída"))
+    expect(await actions.refreshTariffs()).toMatchObject({ ok: false })
   })
 
   it("rechaza uno vacío, uno que pierde puntos y una versión vieja", async () => {

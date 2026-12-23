@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { logger } from "@/lib/logger"
 import { alertTolls } from "@/lib/fleet/tolls/alerts"
 import { enqueueAutomatic } from "@/lib/fleet/tolls/queries"
-import { checkRateSources } from "@/lib/fleet/tolls/watch"
 import { syncTolls } from "@/lib/fleet/tolls/sync"
+import { checkTariffs } from "@/lib/fleet/tolls/watch"
 import { onwayCronContractFor, type OnwayCronOutcome } from "@/lib/integrations/onway/onway-cron-contract"
 import {
   cronRequestSource,
@@ -45,9 +45,14 @@ export async function GET(request: NextRequest) {
   })
   try {
     const result = await withCronLock("fleet-tolls", async () => {
+      // Primero las tarifas: si cambian, esta misma corrida recalcula los cruces con ellas.
+      // Una falla ahí no detiene la detección.
+      const { loaded } = await checkTariffs().catch((error) => {
+        logger.error("[cron/fleet-tolls] falló la revisión de tarifas", error)
+        return { loaded: null }
+      })
       const result = await syncTolls()
-      await checkRateSources()
-      return { ...result, queries: await enqueueAutomatic(), alerts: await alertTolls() }
+      return { ...result, tariffs: loaded, queries: await enqueueAutomatic(), alerts: await alertTolls() }
     })
     if ("skipped" in result) return respond("conflict", { source })
     logger.info("[cron/fleet-tolls] completed", result)

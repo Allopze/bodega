@@ -1,5 +1,4 @@
 import { z } from "zod"
-import { chileHolidays } from "@/lib/prevention/miper/business-days"
 import { urbanPoints } from "./urban"
 import mop from "./mop.json"
 
@@ -31,8 +30,8 @@ const rateSchema = z
   .refine((r) => r.from <= r.to && r.start < r.end)
 export const catalogSchema = z
   .object({
-    holidays: z.array(z.iso.date()),
-    calendarYears: z.array(z.number().int()),
+    /** Feriados que una ley dicte para un año en particular; los demás los calcula `chileHolidays`. */
+    holidays: z.array(z.iso.date()).default([]),
     points: z
       .array(
         z
@@ -72,8 +71,6 @@ const fixed: Record<string, (number | null)[]> = {
   INT_254: [600, 600, 600, 2300, 7850, 2300, 13100, 7850, 7850, null],
 }
 export const initialCatalog = catalogSchema.parse({
-  holidays: chileHolidays(2026),
-  calendarYears: [2026],
   points: [
     ...urbanPoints(tariffUrl),
     ...mop.map(([id, account, name, lat, lon, sense, kind]) => {

@@ -34,15 +34,31 @@ describe("días hábiles chilenos", () => {
     expect(chileHolidays(2026)).toContain("2026-04-03")
   })
 
-  it("mueve al lunes los feriados trasladables (Ley 19.973)", () => {
+  it("mueve al lunes los feriados trasladables (Ley 19.668)", () => {
     // 2027-10-12 es martes: el feriado se celebra el lunes 11.
     expect(chileHolidays(2027)).toContain("2027-10-11")
     expect(chileHolidays(2027)).not.toContain("2027-10-12")
     expect(isBusinessDay("2027-10-11")).toBe(false)
     // 2027-06-29 es martes: se celebra el lunes 28.
     expect(chileHolidays(2027)).toContain("2027-06-28")
-    // 2030-10-31 cae jueves: se celebra el lunes 28 de ese mes.
-    expect(chileHolidays(2030)).toContain("2030-10-28")
+  })
+
+  it("mueve al viernes el 31 de octubre sólo si cae martes o miércoles (Ley 20.299)", () => {
+    // 2023: cayó martes y fue feriado el viernes 27.
+    expect(chileHolidays(2023)).toContain("2023-10-27")
+    expect(chileHolidays(2023)).not.toContain("2023-10-31")
+    expect(chileHolidays(2029)).toContain("2029-11-02")
+    // 2030: cae jueves y no se mueve.
+    expect(chileHolidays(2030)).toContain("2030-10-31")
+    expect(chileHolidays(2030)).not.toContain("2030-10-28")
+  })
+
+  it("suma los puentes de Fiestas Patrias y de Año Nuevo", () => {
+    for (const day of ["2018-09-17", "2019-09-20", "2021-09-17", "2024-09-20", "2027-09-17", "2017-01-02", "2023-01-02"])
+      expect(chileHolidays(Number(day.slice(0, 4))), day).toContain(day)
+    for (const year of [2025, 2026]) expect(chileHolidays(year).filter((day) => /-09-(17|20)|-01-02/.test(day))).toEqual([])
+    // El calendario de 2027 tiene 17 feriados nacionales.
+    expect(chileHolidays(2027)).toHaveLength(17)
   })
 
   it("cuenta el intervalo cerrado [from, to] y no cuenta los días no hábiles", () => {
