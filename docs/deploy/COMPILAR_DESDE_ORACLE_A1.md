@@ -70,7 +70,7 @@ Tres chequeos cortan antes de que algo llegue mal a producción:
 - El builder persistente `chome-prod` (`docker-container`), que lista
   `linux/amd64` entre sus plataformas.
 - Node 24 del sistema (`/usr/bin/node`), el mismo con que se desarrolla en el
-  servidor. Node 22.13 (el de la imagen y el CI, según `.nvmrc`) no está
+  servidor. Node 22.24 (el de la imagen y el CI, según `.nvmrc`) no está
   instalado: hace falta sólo para reproducir el CI, con nvm.
 - El repositorio en `~/dev/chome/bodega`, con `origin` en GitHub.
 - `.env.local` y `.env.dev.local` propios: secretos generados en la instancia

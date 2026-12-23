@@ -21,18 +21,17 @@ permissions:
   pull-requests: read
 
 env:
-  # El mismo runtime que la imagen de producción (`node:22.13-alpine`) y que
+  # El mismo runtime que la imagen de producción (`node:22.24-alpine`) y que
   # exige `engines`. CI corría en 20: se validaba sobre un runtime que no es
   # el que se despliega, justo el punto que dejó al fallback OCR de PDF sin
   # cobertura confiable (auditoría OCR 2026-07-30).
-  NODE_VERSION: "22.13"
-  # Sólo para los trabajos que corren vitest (`unit`, `pglite`, `coverage`, `db`). Node 22.13 deja
-  # de leer a un proceso hijo si los 4 bytes de longitud de un mensaje quedan partidos entre dos
-  # lecturas (nodejs/node#56106, corregido en 22.14). vitest manda por ese canal la cobertura y,
-  # pegado, el aviso de término: según el tamaño de la cobertura el archivo quedaba «colgado» con
-  # sus pruebas ya terminadas, sin timeout ni error, hasta el límite del trabajo (2026-12-22,
-  # PGlite 1/4). Cuando la imagen de producción pase a 22.14 o posterior, vuelve a ser una sola.
-  VITEST_NODE_VERSION: "22.24"
+  #
+  # No bajar de 22.14: antes, Node deja de leer a un proceso hijo si los 4 bytes
+  # de longitud de un mensaje quedan partidos entre dos lecturas
+  # (nodejs/node#56106). vitest manda por ese canal la cobertura y, pegado, el
+  # aviso de término: el archivo quedaba «colgado» con sus pruebas ya terminadas,
+  # sin timeout ni error, hasta el límite del trabajo (2026-12-22, PGlite 1/4).
+  NODE_VERSION: "22.24"
   # El runner corre en UTC. `lib/sst/date.ts` entiende "local" como la hora del
   # sistema y `lib/utils.ts` formatea fijando America/Santiago: sólo coinciden
   # si el sistema ES Chile. En UTC, `parseLocalDate("2026-08-06")` es medianoche
@@ -117,7 +116,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: ${{ env.VITEST_NODE_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
@@ -173,7 +172,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: ${{ env.VITEST_NODE_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
@@ -204,7 +203,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: ${{ env.VITEST_NODE_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
@@ -258,7 +257,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: ${{ env.VITEST_NODE_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies

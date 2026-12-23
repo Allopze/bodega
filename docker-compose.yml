@@ -54,7 +54,7 @@ services:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     environment:
       - NODE_ENV=production
-      # node:22.13-alpine corre en UTC. `lib/sst/date.ts` construye fechas con la
+      # node:22.24-alpine corre en UTC. `lib/sst/date.ts` construye fechas con la
       # hora del sistema y `lib/utils.ts` las formatea fijando America/Santiago:
       # en UTC, la medianoche que produce `parseLocalDate` todavía es el día
       # anterior en Chile y la fecha se renderiza corrida un día — de forma

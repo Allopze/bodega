@@ -65,6 +65,16 @@ describe("build-image-artifacts", () => {
     }
   })
 
+  it("la imagen, .nvmrc, engines y el CI usan la misma versión de Node", () => {
+    const read = (file: string) => readFileSync(path.join(repoRoot, file), "utf8")
+    const version = read(".nvmrc").trim()
+
+    expect(version).toMatch(/^\d+\.\d+$/)
+    expect([...new Set([...dockerfile.matchAll(/^FROM .*node:(\S+)/gm)].map((match) => match[1]))]).toEqual([`${version}-alpine`])
+    expect(JSON.parse(read("package.json")).engines.node).toMatch(new RegExp(`^>=${version.replace(".", "\\.")}\\.0 `))
+    expect(/^ {2}NODE_VERSION: "(.+)"$/m.exec(read(".github/workflows/ci.yml"))?.[1]).toBe(version)
+  })
+
   describe("RUN de las etapas del Dockerfile real", () => {
     it("bundles: los esbuild y el armado de /out, sin los RUN de build-base", () => {
       const { runs } = stageInstructions(dockerfile, "bundles")
