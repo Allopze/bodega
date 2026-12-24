@@ -4,13 +4,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { pdtpPrograms } from "@/db/schema"
 import { MetadataTab } from "./builder-tabs"
 
-const { mockUpdate, mockDelete, mockRefresh } = vi.hoisted(() => ({
+const { mockUpdate, mockDelete, mockRefresh, mockReplace } = vi.hoisted(() => ({
   mockUpdate: vi.fn(),
   mockDelete: vi.fn(),
   mockRefresh: vi.fn(),
+  mockReplace: vi.fn(),
 }))
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mockRefresh, push: vi.fn() }) }))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mockRefresh, push: vi.fn(), replace: mockReplace }) }))
 vi.mock("../../actions", () => ({
   updatePdtpProgramAction: mockUpdate,
   deletePdtpProgramAction: mockDelete,
@@ -103,8 +104,9 @@ describe("MetadataTab delete", () => {
     fireEvent.click(screen.getByRole("button", { name: "Eliminar programa" }))
     expect(mockDelete).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar definitivamente" }))
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Eliminar definitivamente" })) })
     expect(mockDelete).toHaveBeenCalledTimes(1)
+    expect(mockReplace).toHaveBeenCalledWith("/prevencion/pdtp/programas")
     const [, formData] = mockDelete.mock.calls[0]!
     expect(formData.get("programId")).toBe("program-1")
   })

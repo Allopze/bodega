@@ -377,6 +377,9 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             )}
             <ProgramMoreMenu
               importExcel={canManageProgram && program.status === "active" ? { programId, visibleWorksites: worksites } : undefined}
+              deleteDraft={canManageProgram && program.status === "draft"
+                ? { id: programId, title: program.title, version: program.version, activityCount: programCounters.total }
+                : undefined}
             >
               {selectedWorksiteId && (
                 <DropdownMenuItem asChild className="xl:hidden">

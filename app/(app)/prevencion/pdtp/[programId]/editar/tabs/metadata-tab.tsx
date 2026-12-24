@@ -6,13 +6,12 @@ import { useActionState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
-import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { SubmitButton } from "@/components/ui/submit-button"
-import { updatePdtpProgramAction, deletePdtpProgramAction } from "../../../actions"
+import { updatePdtpProgramAction } from "../../../actions"
 import { setPdtpProgramWorksitesAction } from "../../../actions/worksites-actions"
-import { countOf } from "@/lib/utils"
+import { DeleteProgramDialog } from "../../delete-program-dialog"
 
 import type { pdtpPrograms } from "@/db/schema"
 
@@ -36,7 +35,6 @@ export function MetadataTab({ program, canDelete, activities = [] }: {
 }) {
   const router = useRouter()
   const [updateState, updateAction, updatePending] = useActionState(updatePdtpProgramAction, null)
-  const [deleteState, deleteAction, deletePending] = useActionState(deletePdtpProgramAction, null)
 
   const [title, setTitle] = React.useState(program.title)
   const [compliancePercent, setCompliancePercent] = React.useState(toPercent(program.complianceTarget))
@@ -63,13 +61,6 @@ export function MetadataTab({ program, canDelete, activities = [] }: {
       router.refresh()
     }
   }, [updateState, router])
-
-  React.useEffect(() => {
-    if (deleteState?.ok) router.push("/prevencion/pdtp")
-    // El error se muestra en la tarjeta, no en el diálogo: hay que cerrarlo
-    // para que no lo tape.
-    else if (deleteState) setConfirmDelete(false)
-  }, [deleteState, router])
 
   // Autoguardado: reenvía la misma acción de servidor ya usada por el botón
   // "Guardar cambios" tras una pausa de tecleo, sin bloquear al usuario con
@@ -205,32 +196,17 @@ export function MetadataTab({ program, canDelete, activities = [] }: {
               type="button"
               variant="destructive"
               size="sm"
-              disabled={deletePending}
               onClick={() => setConfirmDelete(true)}
             >
-              {deletePending ? "Eliminando..." : "Eliminar programa"}
+              Eliminar programa
             </Button>
-            {deleteState?.message && !deleteState.ok && (
-              <p className="mt-2 rounded-[var(--radius)] border border-[var(--color-danger-line)] bg-[var(--color-danger-tint)] px-3 py-2 text-sm text-[var(--color-danger)]">
-                {deleteState.message}
-              </p>
-            )}
           </CardContent>
           {/* Antes era un submit directo: un clic borraba el programa entero
               sin confirmar, mientras borrar UNA actividad sí la pedía. */}
-          <ConfirmDialog
+          <DeleteProgramDialog
+            program={{ id: program.id, title: program.title, version: program.version, activityCount: activities.length }}
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
-            title="Eliminar el programa completo"
-            description={`Se borrarán «${program.title}», sus ${countOf(activities.length, "actividad", "actividades")} y todas las hojas asociadas. Esta acción no se puede deshacer.`}
-            confirmLabel="Eliminar definitivamente"
-            variant="destructive"
-            loading={deletePending}
-            onConfirm={() => {
-              const formData = new FormData()
-              formData.set("programId", program.id)
-              React.startTransition(() => deleteAction(formData))
-            }}
           />
         </Card>
       )}
