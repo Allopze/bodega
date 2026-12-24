@@ -526,22 +526,22 @@ describe("cola de consultas", () => {
 describe("salidas de respaldo", () => {
   const actor = { userId: IDS.user }
   const account = "costa_arauco_chome"
-  const vps = (name: string) => ({ name, host: `${name}.test`, port: 22, user: "chome", cloudflare: false })
+  const vps = (name: string) => ({ kind: "ssh" as const, name, host: `${name}.test`, port: 22, user: "chome", cloudflare: false })
   const names = async (now?: number) => (await exits.exitRoute(account, now)).map((exit) => exit?.name ?? "servidor")
   const ids = async () => Object.fromEntries((await exits.exitsStatus()).exits.map((exit) => [exit.name, exit.id]))
 
   it("crea la llave con la primera, guarda cifrada la privada y sólo muestra la pública", async () => {
     expect(await exits.exitsStatus()).toEqual({ authorize: null, exits: [] })
     expect(await names()).toEqual(["servidor"])
-    await exits.saveExit(vps("debian"), null, actor)
+    await exits.saveExit(vps("debian"), "", null, actor)
     const { authorize, exits: rows } = await exits.exitsStatus()
     expect(authorize).toMatch(/'restrict,port-forwarding,permitopen="\*:443",command="\/bin\/false" ssh-ed25519 \S+ plataforma-peajes'/)
     expect(rows).toMatchObject([{ name: "debian", testing: false, at: null, error: null }])
     const visible = JSON.stringify([rows, await testDb.select().from(schema.systemSettings), await testDb.select().from(schema.auditLog)])
     expect(visible).not.toContain("PRIVATE KEY")
-    expect((await exits.exitRoute(account))[1]!.privateKey).toContain("BEGIN OPENSSH PRIVATE KEY")
+    expect((await exits.exitRoute(account))[1]).toMatchObject({ privateKey: expect.stringContaining("BEGIN OPENSSH PRIVATE KEY") })
 
-    await exits.saveExit(vps("oracle"), null, actor)
+    await exits.saveExit(vps("oracle"), "", null, actor)
     expect((await exits.exitsStatus()).authorize).toBe(authorize)
     expect(await names()).toEqual(["servidor", "debian", "oracle"])
   })
@@ -559,7 +559,7 @@ describe("salidas de respaldo", () => {
     expect((await exits.exitRoute(account))[2]).toMatchObject({ name: "debian", hostKey: "huella-1" })
     expect((await exits.exitsStatus()).exits[1]).toMatchObject({ testing: false, at: expect.any(String), error: "No se pudo conectar con el equipo." })
 
-    await exits.saveExit({ ...vps("debian"), host: "otro.test" }, debian!, actor)
+    await exits.saveExit({ ...vps("debian"), host: "otro.test" }, "", debian!, actor)
     expect((await exits.exitRoute(account))[2]).toMatchObject({ host: "otro.test", hostKey: undefined })
     expect((await exits.exitsStatus()).exits[1]).toMatchObject({ at: null, error: null })
   })
@@ -581,6 +581,52 @@ describe("salidas de respaldo", () => {
     expect(await exits.exitsStatus()).toEqual({ authorize: null, exits: [] })
     const keys = (await testDb.select().from(schema.systemSettings)).map((row) => row.key)
     expect(keys.filter((key) => key.startsWith("flota.peajes.salidas"))).toEqual([])
+  })
+
+  describe("por proxy", () => {
+    const webshare = (name: string) => ({ kind: "proxy" as const, name, host: "45.38.107.97", port: 6014, user: "abcd-cl-1" })
+    const stored = async () => (await testDb.select().from(schema.systemSettings)).filter((row) => row.key.startsWith("flota.peajes.salidas"))
+    const passwords = async () => (await exits.exitRoute(account)).flatMap((exit) => (exit?.kind === "proxy" ? [[exit.name, exit.password]] : []))
+
+    it("guarda cifrada la clave, no la muestra y no crea la llave de los equipos", async () => {
+      await exits.saveExit(webshare("uno"), "secreta-1", null, actor)
+      await exits.saveExit(webshare("dos"), "secreta-2", null, actor)
+      const status = await exits.exitsStatus()
+      expect(status).toMatchObject({ authorize: null, exits: [{ name: "uno", kind: "proxy" }, { name: "dos" }] })
+      expect(await passwords()).toEqual([["uno", "secreta-1"], ["dos", "secreta-2"]])
+      expect((await stored()).map((row) => row.key).sort()).toEqual(["flota.peajes.salidas", "flota.peajes.salidas.claves"])
+      expect(JSON.stringify([status, await stored(), await testDb.select().from(schema.auditLog)])).not.toContain("secreta")
+    })
+
+    it("al editar conserva la clave o la cambia, sin tocar la del otro", async () => {
+      await exits.saveExit({ ...webshare("uno"), port: 7000 }, "", (await ids()).uno!, actor)
+      expect((await exits.exitRoute(account))[1]).toMatchObject({ name: "uno", port: 7000, password: "secreta-1" })
+      await exits.saveExit(webshare("uno"), "nueva", (await ids()).uno!, actor)
+      await exits.raiseExit((await ids()).dos!, actor)
+      expect(await passwords()).toEqual([["dos", "secreta-2"], ["uno", "nueva"]])
+    })
+
+    it("convive con un equipo: cada tipo borra lo suyo al quitar el último", async () => {
+      await exits.saveExit(vps("debian"), "", null, actor)
+      expect((await exits.exitsStatus()).authorize).toContain("ssh-ed25519")
+      await exits.removeExit((await ids()).debian!, actor)
+      expect((await exits.exitsStatus()).authorize).toBeNull()
+      expect(await passwords()).toHaveLength(2)
+
+      await exits.saveExit(vps("debian"), "", null, actor)
+      for (const name of ["uno", "dos"]) await exits.removeExit((await ids())[name]!, actor)
+      expect((await stored()).map((row) => row.key)).not.toContain("flota.peajes.salidas.claves")
+      expect(await names()).toEqual(["servidor", "debian"])
+    })
+
+    it("lee como equipos las salidas guardadas antes de que hubiera proxies", async () => {
+      const [row] = (await stored()).filter(({ key }) => key === "flota.peajes.salidas")
+      const old = (JSON.parse(row!.value) as Record<string, unknown>[]).map(({ kind: _, ...exit }) => exit)
+      await testDb.update(schema.systemSettings).set({ value: JSON.stringify(old) }).where(eq(schema.systemSettings.key, row!.key))
+      expect((await exits.exitRoute(account))[1]).toMatchObject({ kind: "ssh", name: "debian", privateKey: expect.any(String) })
+      await exits.removeExit((await ids()).debian!, actor)
+      expect(await stored()).toEqual([])
+    })
   })
 })
 

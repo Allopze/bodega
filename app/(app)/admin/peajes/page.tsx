@@ -98,7 +98,7 @@ export default async function TollSettingsPage({ searchParams }: { searchParams:
             title="Salidas de respaldo"
             detail={
               <>
-                Si un portal no le abre al servidor, la consulta se repite por estos equipos, en este orden.
+                Si un portal no le abre al servidor, la consulta se repite por estas salidas, en este orden.
                 {testingExit && !worker.alive && " El servicio que entra a los portales no responde: la prueba queda esperando."}
               </>
             }

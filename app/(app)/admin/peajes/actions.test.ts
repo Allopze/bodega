@@ -63,7 +63,8 @@ function form(fields: Record<string, string | File>): FormData {
 }
 const access = () => form({ account: ACCOUNT, user: " 11.111.111-1 ", password: "clave" })
 const mailbox = (password: string) => form({ host: "imap.test.cl", port: "993", user: "codigos@test.cl", password })
-const exit = (fields: Record<string, string> = {}) => form({ id: "", name: "Debian", host: "vps.test", port: "22", user: "chome", ...fields })
+const exit = (fields: Record<string, string> = {}) => form({ id: "", kind: "ssh", name: "Debian", host: "vps.test", port: "22", user: "chome", ...fields })
+const proxy = (fields: Record<string, string> = {}) => exit({ kind: "proxy", name: "Webshare", host: "45.38.107.97", port: "6014", user: "abcd-cl-1", ...fields })
 const catalog = (content: unknown, version = "v1") => form({ version, file: new File([JSON.stringify(content)], "catalogo.json") })
 
 beforeEach(() => {
@@ -72,7 +73,7 @@ beforeEach(() => {
   mocks.isRouteOperational.mockResolvedValue(true)
   mocks.tollSettingsStatus.mockResolvedValue({ mailbox: { password: false } })
   mocks.currentCatalog.mockResolvedValue({ id: "v1", catalog: initialCatalog })
-  mocks.exitsStatus.mockResolvedValue({ authorize: null, exits: [{ id: "e1", name: "Oracle" }] })
+  mocks.exitsStatus.mockResolvedValue({ authorize: null, exits: [{ id: "e1", kind: "ssh", name: "Oracle" }, { id: "p1", kind: "proxy", name: "Proxy" }] })
   mocks.insert.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) })
 })
 
@@ -140,10 +141,26 @@ it("el buzón exige clave sólo si no hay una guardada", async () => {
 describe("salidas de respaldo", () => {
   it("agrega una y cambia otra a nombre de quien actúa", async () => {
     expect(await actions.saveTollExit(NOTHING, exit({ cloudflare: "on" }))).toEqual({ ok: true })
-    const saved = { name: "Debian", host: "vps.test", port: 22, user: "chome", cloudflare: true }
-    expect(mocks.saveExit).toHaveBeenLastCalledWith(saved, null, actor)
+    const saved = { kind: "ssh", name: "Debian", host: "vps.test", port: 22, user: "chome", cloudflare: true }
+    expect(mocks.saveExit).toHaveBeenLastCalledWith(saved, "", null, actor)
     expect(await actions.saveTollExit(NOTHING, exit({ id: "e1", name: "Oracle" }))).toEqual({ ok: true })
-    expect(mocks.saveExit).toHaveBeenLastCalledWith({ ...saved, name: "Oracle", cloudflare: false }, "e1", actor)
+    expect(mocks.saveExit).toHaveBeenLastCalledWith({ ...saved, name: "Oracle", cloudflare: false }, "", "e1", actor)
+  })
+
+  it("un proxy pide clave, salvo al editar uno que ya la tiene", async () => {
+    const saved = { kind: "proxy", name: "Webshare", host: "45.38.107.97", port: 6014, user: "abcd-cl-1" }
+    expect(await actions.saveTollExit(NOTHING, proxy({ password: "clave" }))).toEqual({ ok: true })
+    expect(mocks.saveExit).toHaveBeenLastCalledWith(saved, "clave", null, actor)
+    expect(await actions.saveTollExit(NOTHING, proxy({ id: "p1", password: "" }))).toEqual({ ok: true })
+    expect(mocks.saveExit).toHaveBeenLastCalledWith(saved, "", "p1", actor)
+    for (const id of ["", "e1"]) expect(await actions.saveTollExit(NOTHING, proxy({ id, password: "" }))).toMatchObject({ ok: false, fieldErrors: { password: [expect.any(String)] } })
+    expect(await actions.saveTollExit(NOTHING, proxy({ kind: "otro" }))).toMatchObject({ ok: false })
+    expect(mocks.saveExit).toHaveBeenCalledTimes(2)
+  })
+
+  it("sin llavero, quitar una lo dice en vez de caerse", async () => {
+    mocks.removeExit.mockRejectedValue(new EncryptedSettingsError("SETTINGS_KEYRING_REQUIRED"))
+    expect(await actions.removeTollExit("p1")).toMatchObject({ ok: false, message: expect.stringContaining("llavero") })
   })
 
   it("marca lo que no sirve, no repite nombres ni guarda sobre una que ya cambió", async () => {

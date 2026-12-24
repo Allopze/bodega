@@ -121,19 +121,23 @@ export async function saveMailbox(_: ActionState, data: FormData): Promise<Actio
   return { ok: true }
 }
 
-/** Agrega o cambia una salida de respaldo. La primera crea la llave con la que entra la plataforma. */
+/** Agrega o cambia una salida de respaldo. El primer equipo con SSH crea la llave con la que entra la plataforma. */
 export async function saveTollExit(_: ActionState, data: FormData): Promise<ActionState> {
   const { session, error } = await guardPermission("admin:toll_settings", PAGE)
   if (error) return error
-  const parsed = exitSchema.omit({ id: true }).safeParse({ ...Object.fromEntries(data), cloudflare: data.has("cloudflare") })
+  const parsed = exitSchema.safeParse({ ...Object.fromEntries(data), cloudflare: data.has("cloudflare") })
   if (!parsed.success) return { ok: false, message: "Revisa los campos marcados.", fieldErrors: z.flattenError(parsed.error).fieldErrors }
   const replaces = String(data.get("id") ?? "") || null
+  const password = String(data.get("password") ?? "")
   try {
     const { exits } = await exitsStatus()
     if (replaces && !exits.some((exit) => exit.id === replaces)) return { ok: false, message: "Esa salida cambió. Cierra y vuelve a intentarlo." }
     if (exits.some((exit) => exit.id !== replaces && exit.name.toLowerCase() === parsed.data.name.toLowerCase()))
       return { ok: false, message: "Revisa los campos marcados.", fieldErrors: { name: ["Ya hay una salida con ese nombre."] } }
-    await saveExit(parsed.data, replaces, actorOf(session))
+    // Al editar un proxy, la clave vacía conserva la guardada.
+    if (parsed.data.kind === "proxy" && !password && !exits.some((exit) => exit.id === replaces && exit.kind === "proxy"))
+      return { ok: false, message: "Revisa los campos marcados.", fieldErrors: { password: ["Escribe la clave del proxy."] } }
+    await saveExit(parsed.data, password, replaces, actorOf(session))
   } catch (e) {
     return failed(e)
   }
@@ -148,7 +152,11 @@ export async function removeTollExit(id: string): Promise<ActionState> {
   if (error) return error
   const parsed = exitId.safeParse(id)
   if (!parsed.success) return { ok: false, message: "Selecciona la salida." }
-  await removeExit(parsed.data, actorOf(session))
+  try {
+    await removeExit(parsed.data, actorOf(session))
+  } catch (e) {
+    return failed(e)
+  }
   refresh()
   return { ok: true, message: "Salida quitada" }
 }
@@ -164,7 +172,7 @@ export async function raiseTollExit(id: string): Promise<ActionState> {
   return { ok: true, message: "Orden cambiado" }
 }
 
-/** Pide al servicio que entre al equipo y abra un portal por ahí. */
+/** Pide al servicio que abra un portal por ahí. */
 export async function testTollExit(id: string): Promise<ActionState> {
   const { error } = await guardPermission("admin:toll_settings", PAGE)
   if (error) return error

@@ -24,7 +24,7 @@ describe("motivo de una salida que no conecta", () => {
 })
 
 it("servidor y usuario no pueden colar opciones ni comandos de ssh", () => {
-  const salida = { id: "a", name: "a", host: "vps.test", port: "22", user: "ubuntu", cloudflare: false }
+  const salida = { kind: "ssh", name: "a", host: "vps.test", port: "22", user: "ubuntu", cloudflare: false }
   expect(exitSchema.parse(salida)).toMatchObject({ host: "vps.test", port: 22 })
   for (const host of ["-oProxyCommand=id", "vps.test;id", "$(id)", "a b", "https://vps.test", ""]) expect(exitSchema.safeParse({ ...salida, host }).success, host).toBe(false)
   for (const user of ["-l", "a;id", "a b", ""]) expect(exitSchema.safeParse({ ...salida, user }).success, user).toBe(false)
@@ -42,7 +42,7 @@ describe.skipIf(!existsSync(SSHD) || process.env.CI)("túnel contra un sshd de v
   let puertoWeb = 0
   let puertoSsh = 0
   const salida = (privateKey = llave.privateKey, hostKey?: string) => ({
-    id: "a", name: "prueba", host: "127.0.0.1", port: puertoSsh, user: userInfo().username, cloudflare: false, privateKey, hostKey,
+    kind: "ssh" as const, id: "a", name: "prueba", host: "127.0.0.1", port: puertoSsh, user: userInfo().username, cloudflare: false, privateKey, hostKey,
   })
   const pedir = (proxy: string, puerto: number) =>
     new Promise<string>((listo) => execFile("curl", ["-sS", "-m", "5", "--noproxy", "", "--proxy", proxy, `http://127.0.0.1:${puerto}/`], (_, texto) => listo(texto)))

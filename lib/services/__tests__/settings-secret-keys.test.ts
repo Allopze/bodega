@@ -34,6 +34,7 @@ describe("SHARED_KEYRING_SECRET_KEYS", () => {
       PAPER_READER_SETTINGS.fields.anthropicApiKey.key,
       PAPER_READER_SETTINGS.fields.commandcodeApiKey.key,
       EXIT_SETTINGS.fields.privateKey.key,
+      EXIT_SETTINGS.fields.passwords.key,
       ...Object.values(TOLL_SETTINGS.fields).filter((field) => field.secret).map((field) => field.key),
     ]) {
       expect(registered.has(key), key).toBe(true)

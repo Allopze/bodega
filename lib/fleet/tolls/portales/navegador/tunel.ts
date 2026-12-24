@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { connect, createServer, type AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { ExitAccess } from "../../exits"
+import type { ExitAccess, SshAccess } from "../../exits"
+import { abrirProxy } from "./proxy"
 
 /** Conectar y autenticarse toma un par de segundos; por Cloudflare, algo más. */
 const ESPERA_MS = 30_000
@@ -13,8 +14,8 @@ const PORTAL_DE_PRUEBA = "https://ov.costarauco.cl/"
 export interface Tunel {
   /** Dirección del proxy local para el navegador. */
   proxy: string
-  /** Identidad del equipo, para exigir la misma la próxima vez. */
-  huella: string
+  /** Identidad del equipo, para exigir la misma la próxima vez. Un proxy no tiene. */
+  huella?: string
   cerrar: () => void
 }
 
@@ -54,7 +55,7 @@ export function motivoSsh(detalle: string): string {
  * Abre `ssh -D` hacia la salida y devuelve el proxy local cuando ya se puede usar: `ssh` sólo escucha en el puerto
  * después de autenticarse. No lee la configuración ni las llaves de la cuenta que corre el servicio.
  */
-export async function abrirTunel(salida: ExitAccess, detener?: AbortSignal): Promise<Tunel> {
+async function abrirSsh(salida: SshAccess, detener?: AbortSignal): Promise<Tunel> {
   detener?.throwIfAborted()
   const puerto = await puertoLibre()
   const dir = mkdtempSync(join(tmpdir(), "salida-"))
@@ -121,8 +122,12 @@ export async function abrirTunel(salida: ExitAccess, detener?: AbortSignal): Pro
   return { proxy: `socks5://127.0.0.1:${puerto}`, huella, cerrar }
 }
 
+/** Abre una salida y devuelve el proxy local por el que navegar. Lanza, con el motivo, si no se puede usar. */
+export const abrirTunel = (salida: ExitAccess, detener?: AbortSignal): Promise<Tunel> =>
+  salida.kind === "proxy" ? abrirProxy(salida, `${new URL(PORTAL_DE_PRUEBA).host}:443`, detener) : abrirSsh(salida, detener)
+
 /** Abre la salida, pide un portal por ella y la cierra. Lanza si no sirve; si sirve, devuelve la identidad del equipo. */
-export async function probarSalida(salida: ExitAccess): Promise<string> {
+export async function probarSalida(salida: ExitAccess): Promise<string | undefined> {
   const tunel = await abrirTunel(salida)
   try {
     const estado = await new Promise<number>((listo) =>

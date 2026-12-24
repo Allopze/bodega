@@ -91,6 +91,15 @@ describe("salidas de respaldo al consultar", () => {
   })
 })
 
+it("un proxy no tiene identidad que anotar", async () => {
+  mocks.exitRoute.mockResolvedValue([null, debian])
+  mocks.abrirTunel.mockResolvedValue({ proxy: "http://127.0.0.1:1", cerrar })
+  const ask = vi.fn().mockResolvedValueOnce(closed()).mockResolvedValueOnce(opened)
+  expect(await run(ask)).toBe(opened)
+  expect(ask).toHaveBeenLastCalledWith("http://127.0.0.1:1")
+  expect(mocks.recordExit).toHaveBeenCalledWith("d", { error: null, hostKey: undefined })
+})
+
 it("prueba las pedidas y anota el motivo de la que falla", async () => {
   mocks.exitsToCheck.mockResolvedValue([debian, oracle])
   mocks.probarSalida.mockResolvedValueOnce("huella").mockRejectedValueOnce(new Error("Falta autorizarla."))

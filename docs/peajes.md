@@ -48,15 +48,17 @@ La plataforma entra a cada portal, descarga el detalle y lo guarda. No depende d
 
 ### Salidas de respaldo
 
-Algunos portales, sobre todo Costa Arauco, bloquean direcciones. Google también puede bloquear al servidor mientras se resuelve un CAPTCHA. En esos casos la consulta se repite por otro equipo con SSH, configurado en **Administración › Portales de peajes › Salidas de respaldo**.
+Algunos portales, sobre todo Costa Arauco, bloquean direcciones. Google también puede bloquear al servidor mientras se resuelve un CAPTCHA. En esos casos la consulta se repite por otra salida, configurada en **Administración › Portales de peajes › Salidas de respaldo**. Puede ser un equipo propio con SSH o un proxy HTTP con usuario y clave, como los de Webshare.
 
 - **Cuándo cambia de salida.** Parte por el servidor. Si el portal no responde, rechaza la conexión (403, 429 o 451) o Google la bloquea antes de ingresar, sigue con las salidas en el orden de la lista. Una clave rechazada nunca se repite por otra salida, porque puede bloquear la cuenta. Si una concesionaria abrió por una salida, durante las 24 horas siguientes parte por ella.
-- **Llave.** La plataforma no usa llaves personales ni las del servidor. Crea una propia al agregar la primera salida y guarda la parte privada cifrada. La pantalla muestra el comando que la autoriza en cada equipo. Sólo permite conexiones al puerto 443: no da consola, archivos ni otros puertos. Para cambiarla, quitar todas las salidas y volver a agregarlas. Al dejar un equipo, borrar además su línea `plataforma-peajes` de `~/.ssh/authorized_keys`.
-- **Agregar una.** Escribir nombre, servidor, usuario y puerto. Si el equipo no publica su puerto SSH y se llega con `cloudflared access ssh`, marcar **Se llega por un túnel de Cloudflare**; no sirve si esa aplicación pide iniciar sesión en Cloudflare Access. Después, ejecutar el comando en el equipo y usar **Probar**, que entra y abre el portal de Costa Arauco por ahí.
+- **Llave de los equipos.** La plataforma no usa llaves personales ni las del servidor. Crea una propia al agregar el primer equipo con SSH y guarda la parte privada cifrada. La pantalla muestra el comando que la autoriza en cada equipo. Sólo permite conexiones al puerto 443: no da consola, archivos ni otros puertos. Para cambiarla, quitar todos los equipos con SSH y volver a agregarlos. Al dejar un equipo, borrar además su línea `plataforma-peajes` de `~/.ssh/authorized_keys`.
+- **Agregar un equipo.** Escribir nombre, servidor, usuario y puerto. Si el equipo no publica su puerto SSH y se llega con `cloudflared access ssh`, marcar **Se llega por un túnel de Cloudflare**; no sirve si esa aplicación pide iniciar sesión en Cloudflare Access. Después, ejecutar el comando en el equipo y usar **Probar**, que entra y abre el portal de Costa Arauco por ahí.
+- **Agregar un proxy.** Elegir **Proxy** y escribir nombre, servidor, puerto, usuario y clave. En Webshare están en [Proxy List](https://dashboard.webshare.io/proxy/list), con la conexión **Direct**; el usuario y la clave son los mismos para toda la lista. Cada proxy es una salida. No sirve la conexión **Rotating**, porque cambia de dirección a mitad del ingreso. Conviene uno de Chile: el plan gratuito de Webshare no deja elegir país. La clave se guarda cifrada y se borra al quitar la salida. Al editar, dejarla vacía conserva la guardada.
+- **Qué ve el dueño del proxy.** A qué portales se entra y cuánto tráfico pasa, pero no los datos: por la salida sólo pasan conexiones https. El navegador tampoco recibe la clave del proxy, porque el servicio se identifica por él.
 - **Identidad del equipo.** La primera conexión la anota y las siguientes exigen la misma. Si se reinstala el equipo, editar la salida y guardarla.
 - **Dónde se ve.** El detalle de cada consulta dice por dónde salió. El motivo completo de una falla queda en el registro del servicio.
 
-El túnel se abre sólo mientras dura la consulta (`lib/fleet/tolls/exit-chain.ts` y `portales/navegador/tunel.ts`). La imagen trae `ssh` y `cloudflared`, con la versión y la suma fijadas en el `Dockerfile`.
+El túnel se abre sólo mientras dura la consulta (`lib/fleet/tolls/exit-chain.ts`; `tunel.ts` y `proxy.ts` en `portales/navegador`). La imagen trae `ssh` y `cloudflared`, con la versión y la suma fijadas en el `Dockerfile`.
 
 ### Desplegar el servicio
 
