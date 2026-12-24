@@ -834,8 +834,14 @@ RUN --mount=type=cache,id=chome-npm,target=/root/.npm,sharing=locked \
 FROM node:22.24-trixie-slim AS peajes
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates curl ffmpeg python3 python3-venv xauth xvfb && \
+    apt-get install -y --no-install-recommends ca-certificates curl ffmpeg openssh-client python3 python3-venv xauth xvfb && \
     rm -rf /var/lib/apt/lists/*
+
+# Salidas de respaldo: `ssh` abre el túnel y cloudflared llega a los equipos que no
+# publican su puerto SSH. La suma es la del archivo publicado en GitHub.
+RUN curl -fsSL -o /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64 && \
+    echo "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2  /usr/local/bin/cloudflared" | sha256sum -c - && \
+    chmod 755 /usr/local/bin/cloudflared
 
 WORKDIR /srv/peajes
 

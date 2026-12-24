@@ -138,7 +138,8 @@ export function QuerySheet({ detail }: { detail: QueryDetail | null }) {
             </section>
           )}
           {q.repeated.length > 0 && <Repeated items={q.repeated} />}
-          {hasShot && (
+          {/* Si después abrió por otra salida, la falla anterior ya no importa. */}
+          {hasShot && q.error && (
             <section>
               <h3 className="font-semibold">Pantalla donde se detuvo</h3>
               <a href={`/api/peajes/consultas/${q.id}/captura`} target="_blank" rel="noreferrer" className="mt-1.5 block focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">

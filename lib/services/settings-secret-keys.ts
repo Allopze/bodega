@@ -56,6 +56,8 @@ export const SHARED_KEYRING_SECRET_KEYS = [
   "flota.peajes.cuenta.vespucio_norte_chome",
   "flota.peajes.cuenta.survias_chome",
   "flota.peajes.buzon.clave",
+  // Llave de las salidas de respaldo de Peajes (lib/fleet/tolls/exits.ts)
+  "flota.peajes.salidas.llave",
 ] as const
 
 export type SharedKeyringSecretKey = typeof SHARED_KEYRING_SECRET_KEYS[number]

@@ -39,6 +39,7 @@ const settings = await import("./settings")
 const queries = await import("./queries")
 const options = await import("./options")
 const board = await import("./board")
+const exits = await import("./exits")
 const { alertTolls } = await import("./alerts")
 const watch = await import("./watch")
 const f = { from: "2026-12-01", to: "2026-12-31", faena: "", estado: "", cuenta: "", patente: "" }
@@ -519,6 +520,67 @@ describe("cola de consultas", () => {
       ["admin"],
       expect.objectContaining({ title: "Peajes no pudo entrar a un portal", body: expect.stringContaining("Ruta") }),
     )
+  })
+})
+
+describe("salidas de respaldo", () => {
+  const actor = { userId: IDS.user }
+  const account = "costa_arauco_chome"
+  const vps = (name: string) => ({ name, host: `${name}.test`, port: 22, user: "chome", cloudflare: false })
+  const names = async (now?: number) => (await exits.exitRoute(account, now)).map((exit) => exit?.name ?? "servidor")
+  const ids = async () => Object.fromEntries((await exits.exitsStatus()).exits.map((exit) => [exit.name, exit.id]))
+
+  it("crea la llave con la primera, guarda cifrada la privada y sólo muestra la pública", async () => {
+    expect(await exits.exitsStatus()).toEqual({ authorize: null, exits: [] })
+    expect(await names()).toEqual(["servidor"])
+    await exits.saveExit(vps("debian"), null, actor)
+    const { authorize, exits: rows } = await exits.exitsStatus()
+    expect(authorize).toMatch(/'restrict,port-forwarding,permitopen="\*:443",command="\/bin\/false" ssh-ed25519 \S+ plataforma-peajes'/)
+    expect(rows).toMatchObject([{ name: "debian", testing: false, at: null, error: null }])
+    const visible = JSON.stringify([rows, await testDb.select().from(schema.systemSettings), await testDb.select().from(schema.auditLog)])
+    expect(visible).not.toContain("PRIVATE KEY")
+    expect((await exits.exitRoute(account))[1]!.privateKey).toContain("BEGIN OPENSSH PRIVATE KEY")
+
+    await exits.saveExit(vps("oracle"), null, actor)
+    expect((await exits.exitsStatus()).authorize).toBe(authorize)
+    expect(await names()).toEqual(["servidor", "debian", "oracle"])
+  })
+
+  it("respeta el orden y olvida la identidad del equipo al editarlo", async () => {
+    const { debian, oracle } = await ids()
+    await exits.raiseExit(oracle!, actor)
+    expect(await names()).toEqual(["servidor", "oracle", "debian"])
+
+    await exits.askExitCheck(debian!)
+    expect((await exits.exitsToCheck()).map((exit) => exit.name)).toEqual(["debian"])
+    await exits.recordExit(debian!, { error: null, hostKey: "huella-1" })
+    await exits.recordExit(debian!, { error: "No se pudo conectar con el equipo." })
+    expect(await exits.exitsToCheck()).toEqual([])
+    expect((await exits.exitRoute(account))[2]).toMatchObject({ name: "debian", hostKey: "huella-1" })
+    expect((await exits.exitsStatus()).exits[1]).toMatchObject({ testing: false, at: expect.any(String), error: "No se pudo conectar con el equipo." })
+
+    await exits.saveExit({ ...vps("debian"), host: "otro.test" }, debian!, actor)
+    expect((await exits.exitRoute(account))[2]).toMatchObject({ host: "otro.test", hostKey: undefined })
+    expect((await exits.exitsStatus()).exits[1]).toMatchObject({ at: null, error: null })
+  })
+
+  it("parte un día por la que abrió y después vuelve a probar con el servidor", async () => {
+    const now = Date.parse("2026-12-24T12:00:00Z")
+    const debian = (await exits.exitRoute(account)).find((exit) => exit?.name === "debian")!
+    await exits.rememberExit(account, debian, now)
+    expect(await names(now + 3_600_000)).toEqual(["debian", "servidor", "oracle"])
+    // Usarla de nuevo no corre la fecha: si no, nunca se volvería al servidor.
+    await exits.rememberExit(account, debian, now + 20 * 3_600_000)
+    expect(await names(now + 25 * 3_600_000)).toEqual(["servidor", "oracle", "debian"])
+    await exits.rememberExit(account, null, now)
+    expect(await names(now)).toEqual(["servidor", "oracle", "debian"])
+  })
+
+  it("al quitar la última borra la llave", async () => {
+    for (const id of Object.values(await ids())) await exits.removeExit(id, actor)
+    expect(await exits.exitsStatus()).toEqual({ authorize: null, exits: [] })
+    const keys = (await testDb.select().from(schema.systemSettings)).map((row) => row.key)
+    expect(keys.filter((key) => key.startsWith("flota.peajes.salidas"))).toEqual([])
   })
 })
 

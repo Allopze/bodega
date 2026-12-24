@@ -37,6 +37,11 @@ describe("imagen del servicio de Peajes", () => {
     expect(stage).toMatch(/^USER node$[\s\S]*^RUN .*worker\.mjs --comprobar/m)
   })
 
+  it("trae lo que piden las salidas de respaldo, con cloudflared verificado", () => {
+    expect(stage).toMatch(/apt-get install .*\bopenssh-client\b/)
+    expect(stage).toMatch(/cloudflared\/releases\/download\/[\d.]+\/cloudflared-linux-amd64 &&\s+echo "[0-9a-f]{64} {2}\S+cloudflared" \| sha256sum -c -/)
+  })
+
   it("no deja a `peajes` como la imagen que se arma por defecto", () => {
     expect([...dockerfile.matchAll(/^FROM .* AS (\S+)$/gm)].at(-1)?.[1]).toBe("prod")
   })

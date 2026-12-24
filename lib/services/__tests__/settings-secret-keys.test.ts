@@ -9,6 +9,7 @@ const { WIALON_SETTINGS } = await import("@/lib/integrations/wialon/wialon-setti
 const { CLOUDREVE_SETTING_KEYS } = await import("@/lib/services/cloudreve/setting-keys")
 const { PAPER_READER_SETTINGS } = await import("@/lib/services/inspection-forms/paper-reader-settings")
 const { TOLL_SETTINGS } = await import("@/lib/fleet/tolls/settings")
+const { EXIT_SETTINGS } = await import("@/lib/fleet/tolls/exits")
 const { RESEND_SETTINGS_GROUP } = await import("@/lib/services/resend-settings")
 const { BREVO_SETTINGS_GROUP } = await import("@/lib/services/email-delivery-settings")
 
@@ -32,6 +33,7 @@ describe("SHARED_KEYRING_SECRET_KEYS", () => {
       BREVO_SETTINGS_GROUP.fields.apiKey.key,
       PAPER_READER_SETTINGS.fields.anthropicApiKey.key,
       PAPER_READER_SETTINGS.fields.commandcodeApiKey.key,
+      EXIT_SETTINGS.fields.privateKey.key,
       ...Object.values(TOLL_SETTINGS.fields).filter((field) => field.secret).map((field) => field.key),
     ]) {
       expect(registered.has(key), key).toBe(true)

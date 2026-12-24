@@ -7,6 +7,7 @@ import { db } from "@/db"
 import { tollCatalogs } from "@/db/schema"
 import { guardPermission } from "@/lib/auth/can"
 import { accountId, catalogSchema } from "@/lib/fleet/tolls/catalog"
+import { askExitCheck, exitSchema, exitsStatus, raiseExit, removeExit, saveExit } from "@/lib/fleet/tolls/exits"
 import { operators } from "@/lib/fleet/tolls/options"
 import { cancelPending, enqueueLogin } from "@/lib/fleet/tolls/queries"
 import {
@@ -118,6 +119,61 @@ export async function saveMailbox(_: ActionState, data: FormData): Promise<Actio
   }
   refresh()
   return { ok: true }
+}
+
+/** Agrega o cambia una salida de respaldo. La primera crea la llave con la que entra la plataforma. */
+export async function saveTollExit(_: ActionState, data: FormData): Promise<ActionState> {
+  const { session, error } = await guardPermission("admin:toll_settings", PAGE)
+  if (error) return error
+  const parsed = exitSchema.omit({ id: true }).safeParse({ ...Object.fromEntries(data), cloudflare: data.has("cloudflare") })
+  if (!parsed.success) return { ok: false, message: "Revisa los campos marcados.", fieldErrors: z.flattenError(parsed.error).fieldErrors }
+  const replaces = String(data.get("id") ?? "") || null
+  try {
+    const { exits } = await exitsStatus()
+    if (replaces && !exits.some((exit) => exit.id === replaces)) return { ok: false, message: "Esa salida cambió. Cierra y vuelve a intentarlo." }
+    if (exits.some((exit) => exit.id !== replaces && exit.name.toLowerCase() === parsed.data.name.toLowerCase()))
+      return { ok: false, message: "Revisa los campos marcados.", fieldErrors: { name: ["Ya hay una salida con ese nombre."] } }
+    await saveExit(parsed.data, replaces, actorOf(session))
+  } catch (e) {
+    return failed(e)
+  }
+  refresh()
+  return { ok: true }
+}
+
+const exitId = z.string().min(1).max(40)
+
+export async function removeTollExit(id: string): Promise<ActionState> {
+  const { session, error } = await guardPermission("admin:toll_settings", PAGE)
+  if (error) return error
+  const parsed = exitId.safeParse(id)
+  if (!parsed.success) return { ok: false, message: "Selecciona la salida." }
+  await removeExit(parsed.data, actorOf(session))
+  refresh()
+  return { ok: true, message: "Salida quitada" }
+}
+
+/** La intenta antes que la que tiene arriba. */
+export async function raiseTollExit(id: string): Promise<ActionState> {
+  const { session, error } = await guardPermission("admin:toll_settings", PAGE)
+  if (error) return error
+  const parsed = exitId.safeParse(id)
+  if (!parsed.success) return { ok: false, message: "Selecciona la salida." }
+  await raiseExit(parsed.data, actorOf(session))
+  refresh()
+  return { ok: true, message: "Orden cambiado" }
+}
+
+/** Pide al servicio que entre al equipo y abra un portal por ahí. */
+export async function testTollExit(id: string): Promise<ActionState> {
+  const { error } = await guardPermission("admin:toll_settings", PAGE)
+  if (error) return error
+  if (!(await isRouteOperational("/peajes/portales"))) return { ok: false, message: "Peajes está desactivado: no se puede probar la salida." }
+  const parsed = exitId.safeParse(id)
+  if (!parsed.success || !(await exitsStatus()).exits.some((exit) => exit.id === parsed.data)) return { ok: false, message: "Esa salida ya no existe." }
+  await askExitCheck(parsed.data)
+  refresh()
+  return { ok: true, message: "Prueba pedida" }
 }
 
 const MAX_CATALOG = 20 * 1024 * 1024

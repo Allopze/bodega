@@ -9,7 +9,7 @@ Peajes es un grupo propio de Control operacional, con cuatro pantallas:
 | Portales | `/peajes/portales` | Estado de cada concesionaria, cola, meses recibidos e historial. Desde aquí se piden y se detienen las consultas, y se cargan cobros anteriores. |
 | Perfiles | `/peajes/perfiles` | Categoría y forma de pago con que se estima cada vehículo. |
 
-La configuración está en **Administración › Portales de peajes** (`/admin/peajes`): claves de las concesionarias, buzón de códigos, consulta mensual, y puntos de cobro y tarifas.
+La configuración está en **Administración › Portales de peajes** (`/admin/peajes`): claves de las concesionarias, salidas de respaldo, buzón de códigos, consulta mensual, y puntos de cobro y tarifas.
 
 Una celda vacía indica falta de datos. El período corresponde al día del tránsito en Chile. Los enlaces antiguos a `/flota/peajes` y `/peajes/configuracion` redirigen.
 
@@ -46,6 +46,18 @@ La plataforma entra a cada portal, descarga el detalle y lo guarda. No depende d
 - **Resultado.** Una consulta queda aceptada si cuadra con los totales del portal y se hizo después del fin del mes. Con cualquier aviso queda parcial y no reemplaza a una aceptada. Cuando un portal dice que no hay movimientos sin indicar el período, se contrasta con las facturas de compra del portal DTE. El detalle de cada consulta muestra los pasos, los avisos, los cobros repetidos que se pueden reclamar y, si falló, la pantalla donde se detuvo.
 - **Datos del servicio.** El volumen `bodega-peajes` guarda las sesiones de los portales, los modelos y la evidencia de cada consulta (`consultas/<id>`, captura y HTML de la falla, 60 días). La captura que se ve en la plataforma vive en la base y se borra a los 30 días. El volumen no entra en los respaldos: todo se puede volver a crear.
 
+### Salidas de respaldo
+
+Algunos portales, sobre todo Costa Arauco, bloquean direcciones. Google también puede bloquear al servidor mientras se resuelve un CAPTCHA. En esos casos la consulta se repite por otro equipo con SSH, configurado en **Administración › Portales de peajes › Salidas de respaldo**.
+
+- **Cuándo cambia de salida.** Parte por el servidor. Si el portal no responde, rechaza la conexión (403, 429 o 451) o Google la bloquea antes de ingresar, sigue con las salidas en el orden de la lista. Una clave rechazada nunca se repite por otra salida, porque puede bloquear la cuenta. Si una concesionaria abrió por una salida, durante las 24 horas siguientes parte por ella.
+- **Llave.** La plataforma no usa llaves personales ni las del servidor. Crea una propia al agregar la primera salida y guarda la parte privada cifrada. La pantalla muestra el comando que la autoriza en cada equipo. Sólo permite conexiones al puerto 443: no da consola, archivos ni otros puertos. Para cambiarla, quitar todas las salidas y volver a agregarlas. Al dejar un equipo, borrar además su línea `plataforma-peajes` de `~/.ssh/authorized_keys`.
+- **Agregar una.** Escribir nombre, servidor, usuario y puerto. Si el equipo no publica su puerto SSH y se llega con `cloudflared access ssh`, marcar **Se llega por un túnel de Cloudflare**; no sirve si esa aplicación pide iniciar sesión en Cloudflare Access. Después, ejecutar el comando en el equipo y usar **Probar**, que entra y abre el portal de Costa Arauco por ahí.
+- **Identidad del equipo.** La primera conexión la anota y las siguientes exigen la misma. Si se reinstala el equipo, editar la salida y guardarla.
+- **Dónde se ve.** El detalle de cada consulta dice por dónde salió. El motivo completo de una falla queda en el registro del servicio.
+
+El túnel se abre sólo mientras dura la consulta (`lib/fleet/tolls/exit-chain.ts` y `portales/navegador/tunel.ts`). La imagen trae `ssh` y `cloudflared`, con la versión y la suma fijadas en el `Dockerfile`.
+
 ### Desplegar el servicio
 
 `npm run deploy:prod` arma la imagen y levanta el servicio al final, sin revertir la release si falla. La primera vez instala los navegadores (varios minutos) y al arrancar baja ≈1,7 GB de modelos. Pide 4 GB de memoria disponible. `PEAJES_DEPLOY=0` lo omite. `deploy:dev` no lo levanta, salvo con `DEV_PEAJES=1`: usaría las mismas cuentas que producción.
@@ -67,7 +79,7 @@ npx patchright install chromium && npx camoufox fetch
 PEAJES_CANAL_CHROME=chromium npx tsx --env-file=.env.local scripts/peajes-worker.ts
 ```
 
-Para los CAPTCHA hacen falta `ffmpeg` y un Python con `services/peajes/requirements.txt`, indicado en `CAPTCHA_PYTHON`. Las pruebas de los portales que abren un navegador se omiten si no está instalado el de Patchright. Las que necesitan ventana corren con `PEAJES_PRUEBA_VENTANA=1`.
+Para los CAPTCHA hacen falta `ffmpeg` y un Python con `services/peajes/requirements.txt`, indicado en `CAPTCHA_PYTHON`. Las pruebas de los portales que abren un navegador se omiten si no está instalado el de Patchright. Las que necesitan ventana corren con `PEAJES_PRUEBA_VENTANA=1`. La del túnel usa el `sshd` del equipo y se omite en CI. Para probar una salida por Cloudflare hace falta `cloudflared`.
 
 ### Meses leídos antes
 

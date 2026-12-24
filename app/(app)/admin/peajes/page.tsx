@@ -10,6 +10,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { can, requirePermission } from "@/lib/auth/can"
 import { lastLogins, recentQueries, workerState } from "@/lib/fleet/tolls/board"
+import { exitsStatus } from "@/lib/fleet/tolls/exits"
 import { operators, tariffUrl } from "@/lib/fleet/tolls/options"
 import { tollSettingsStatus } from "@/lib/fleet/tolls/settings"
 import { currentCatalog } from "@/lib/fleet/tolls/sync"
@@ -17,6 +18,7 @@ import { LAYOUTS } from "@/lib/fleet/tolls/tariffs"
 import { tariffProblems, tariffState } from "@/lib/fleet/tolls/watch"
 import { todayInChile } from "@/lib/utils"
 import { AccessTable } from "./accounts"
+import { ExitTable } from "./exits"
 import { CatalogUpload, MailboxForm, ScheduleForm, TariffTable } from "./forms"
 
 export const dynamic = "force-dynamic"
@@ -30,13 +32,14 @@ export const metadata: Metadata = { title: "Portales de peajes" }
 export default async function TollSettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await requirePermission("admin:toll_settings").catch(() => redirect("/forbidden"))
   const { cuenta } = await searchParams
-  const [status, logins, queries, worker, { id: version, catalog }, tariffs] = await Promise.all([
+  const [status, logins, queries, worker, { id: version, catalog }, tariffs, { exits, authorize }] = await Promise.all([
     tollSettingsStatus(),
     lastLogins(),
     recentQueries(),
     workerState(),
     currentCatalog(),
     tariffState(),
+    exitsStatus(),
   ])
   const testing = new Set(queries.filter((q) => isActive(q) && !q.month).map((q) => q.account))
   const accounts = Object.entries(operators).map(([key, [name]]) => ({
@@ -46,6 +49,7 @@ export default async function TollSettingsPage({ searchParams }: { searchParams:
     login: logins.get(key) ?? null,
     testing: testing.has(key),
   }))
+  const testingExit = exits.some((exit) => exit.testing)
   const today = todayInChile()
   const tariffRows = Object.keys(LAYOUTS).map((account) => {
     // La plaza que se queda antes sin tarifa manda: así no se ve al día una concesionaria a medio cargar.
@@ -72,22 +76,36 @@ export default async function TollSettingsPage({ searchParams }: { searchParams:
           />
         }
       />
-      {testing.size > 0 && <LiveRefresh seconds={10} />}
+      {(testing.size > 0 || testingExit) && <LiveRefresh seconds={10} />}
       {!status.canStoreSecrets && <div className="mb-4"><SettingsKeyringCallout /></div>}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
-        <Section
-          id="accesos"
-          title="Accesos"
-          detail={
-            <>
-              Usuario y clave de cada concesionaria. Se guardan cifrados.
-              {can(session, "peajes:view") && <> Los meses se piden en <Link href="/peajes/portales" className="text-[var(--color-primary-ink)] hover:underline">Peajes › Portales</Link>.</>}
-              {testing.size > 0 && !worker.alive && " El servicio que entra a los portales no responde: la prueba espera en la cola."}
-            </>
-          }
-        >
-          <AccessTable rows={accounts} canStoreSecrets={status.canStoreSecrets} initial={typeof cuenta === "string" ? cuenta : undefined} />
-        </Section>
+        <div className="grid grid-cols-1 gap-4">
+          <Section
+            id="accesos"
+            title="Accesos"
+            detail={
+              <>
+                Usuario y clave de cada concesionaria. Se guardan cifrados.
+                {can(session, "peajes:view") && <> Los meses se piden en <Link href="/peajes/portales" className="text-[var(--color-primary-ink)] hover:underline">Peajes › Portales</Link>.</>}
+                {testing.size > 0 && !worker.alive && " El servicio que entra a los portales no responde: la prueba espera en la cola."}
+              </>
+            }
+          >
+            <AccessTable rows={accounts} canStoreSecrets={status.canStoreSecrets} initial={typeof cuenta === "string" ? cuenta : undefined} />
+          </Section>
+          <Section
+            id="salidas"
+            title="Salidas de respaldo"
+            detail={
+              <>
+                Si un portal no le abre al servidor, la consulta se repite por estos equipos, en este orden.
+                {testingExit && !worker.alive && " El servicio que entra a los portales no responde: la prueba queda esperando."}
+              </>
+            }
+          >
+            <ExitTable rows={exits} authorize={authorize} canStoreSecrets={status.canStoreSecrets} />
+          </Section>
+        </div>
         <div className="grid grid-cols-1 gap-4">
           <Section id="consulta-mensual" title="Consulta mensual" detail="Cuándo pide la plataforma sola los cobros del mes anterior.">
             <ScheduleForm schedule={{ auto: status.auto, day: status.day, hour: status.hour }} />

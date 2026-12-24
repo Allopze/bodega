@@ -14,6 +14,11 @@ const mocks = vi.hoisted(() => ({
   currentCatalog: vi.fn(),
   checkTariffs: vi.fn(),
   settleTariffs: vi.fn(),
+  exitsStatus: vi.fn(),
+  saveExit: vi.fn(),
+  removeExit: vi.fn(),
+  raiseExit: vi.fn(),
+  askExitCheck: vi.fn(),
 }))
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
@@ -21,6 +26,14 @@ vi.mock("@/db", () => ({ db: { insert: mocks.insert } }))
 vi.mock("@/lib/auth/can", () => ({ guardPermission: mocks.guardPermission }))
 vi.mock("@/lib/services/module-toggles", () => ({ isRouteOperational: mocks.isRouteOperational }))
 vi.mock("@/lib/fleet/tolls/queries", () => ({ cancelPending: mocks.cancelPending, enqueueLogin: mocks.enqueueLogin }))
+vi.mock("@/lib/fleet/tolls/exits", async (original) => ({
+  exitSchema: (await original<typeof import("@/lib/fleet/tolls/exits")>()).exitSchema,
+  exitsStatus: mocks.exitsStatus,
+  saveExit: mocks.saveExit,
+  removeExit: mocks.removeExit,
+  raiseExit: mocks.raiseExit,
+  askExitCheck: mocks.askExitCheck,
+}))
 vi.mock("@/lib/fleet/tolls/sync", () => ({ currentCatalog: mocks.currentCatalog }))
 vi.mock("@/lib/fleet/tolls/watch", () => ({
   checkTariffs: mocks.checkTariffs,
@@ -50,6 +63,7 @@ function form(fields: Record<string, string | File>): FormData {
 }
 const access = () => form({ account: ACCOUNT, user: " 11.111.111-1 ", password: "clave" })
 const mailbox = (password: string) => form({ host: "imap.test.cl", port: "993", user: "codigos@test.cl", password })
+const exit = (fields: Record<string, string> = {}) => form({ id: "", name: "Debian", host: "vps.test", port: "22", user: "chome", ...fields })
 const catalog = (content: unknown, version = "v1") => form({ version, file: new File([JSON.stringify(content)], "catalogo.json") })
 
 beforeEach(() => {
@@ -58,6 +72,7 @@ beforeEach(() => {
   mocks.isRouteOperational.mockResolvedValue(true)
   mocks.tollSettingsStatus.mockResolvedValue({ mailbox: { password: false } })
   mocks.currentCatalog.mockResolvedValue({ id: "v1", catalog: initialCatalog })
+  mocks.exitsStatus.mockResolvedValue({ authorize: null, exits: [{ id: "e1", name: "Oracle" }] })
   mocks.insert.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) })
 })
 
@@ -72,12 +87,16 @@ it("sin `admin:toll_settings` ninguna acción toca nada", async () => {
     actions.saveMailbox(NOTHING, mailbox("x")),
     actions.publishCatalog(NOTHING, catalog(initialCatalog)),
     actions.refreshTariffs(),
+    actions.saveTollExit(NOTHING, exit()),
+    actions.removeTollExit("e1"),
+    actions.raiseTollExit("e1"),
+    actions.testTollExit("e1"),
   ])
   // Una acción nueva en este archivo tiene que sumarse a la lista de arriba.
   expect(results).toHaveLength(Object.keys(actions).length)
   for (const result of results) expect(result).toEqual(denied)
   for (const call of mocks.guardPermission.mock.calls) expect(call).toEqual(["admin:toll_settings", "/admin/peajes"])
-  for (const write of [mocks.saveTollAccount, mocks.clearTollAccount, mocks.cancelPending, mocks.enqueueLogin, mocks.saveTollSchedule, mocks.saveTollMailbox, mocks.insert, mocks.checkTariffs])
+  for (const write of [mocks.saveTollAccount, mocks.clearTollAccount, mocks.cancelPending, mocks.enqueueLogin, mocks.saveTollSchedule, mocks.saveTollMailbox, mocks.insert, mocks.checkTariffs, mocks.saveExit, mocks.removeExit, mocks.raiseExit, mocks.askExitCheck])
     expect(write).not.toHaveBeenCalled()
 })
 
@@ -116,6 +135,33 @@ it("el buzón exige clave sólo si no hay una guardada", async () => {
   expect(mocks.saveTollMailbox).not.toHaveBeenCalled()
   mocks.tollSettingsStatus.mockResolvedValue({ mailbox: { password: true } })
   expect(await actions.saveMailbox(NOTHING, mailbox(""))).toEqual({ ok: true })
+})
+
+describe("salidas de respaldo", () => {
+  it("agrega una y cambia otra a nombre de quien actúa", async () => {
+    expect(await actions.saveTollExit(NOTHING, exit({ cloudflare: "on" }))).toEqual({ ok: true })
+    const saved = { name: "Debian", host: "vps.test", port: 22, user: "chome", cloudflare: true }
+    expect(mocks.saveExit).toHaveBeenLastCalledWith(saved, null, actor)
+    expect(await actions.saveTollExit(NOTHING, exit({ id: "e1", name: "Oracle" }))).toEqual({ ok: true })
+    expect(mocks.saveExit).toHaveBeenLastCalledWith({ ...saved, name: "Oracle", cloudflare: false }, "e1", actor)
+  })
+
+  it("marca lo que no sirve, no repite nombres ni guarda sobre una que ya cambió", async () => {
+    expect(await actions.saveTollExit(NOTHING, exit({ host: "-oProxyCommand=id" }))).toMatchObject({ ok: false, fieldErrors: { host: [expect.any(String)] } })
+    expect(await actions.saveTollExit(NOTHING, exit({ name: "oracle" }))).toMatchObject({ ok: false, fieldErrors: { name: [expect.any(String)] } })
+    expect(await actions.saveTollExit(NOTHING, exit({ id: "vieja" }))).toMatchObject({ ok: false, message: expect.stringContaining("cambió") })
+    mocks.saveExit.mockRejectedValue(new EncryptedSettingsError("SETTINGS_KEYRING_REQUIRED"))
+    expect(await actions.saveTollExit(NOTHING, exit())).toMatchObject({ ok: false, message: expect.stringContaining("llavero") })
+    expect(mocks.saveExit).toHaveBeenCalledTimes(1)
+  })
+
+  it("prueba sólo una que existe y con Peajes encendido", async () => {
+    expect(await actions.testTollExit("e1")).toMatchObject({ ok: true })
+    expect(await actions.testTollExit("otra")).toMatchObject({ ok: false })
+    mocks.isRouteOperational.mockResolvedValue(false)
+    expect(await actions.testTollExit("e1")).toMatchObject({ ok: false })
+    expect(mocks.askExitCheck.mock.calls).toEqual([["e1"]])
+  })
 })
 
 describe("catálogo de puntos", () => {

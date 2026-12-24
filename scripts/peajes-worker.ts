@@ -5,7 +5,7 @@
  * Python y varios minutos por cuenta. Atiende una consulta a la vez: cada portal ve a una persona.
  */
 import { execFileSync } from "node:child_process"
-import { existsSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { portalDeCuenta } from "@/lib/fleet/tolls/portales/adapters/registro"
 import { hayTranscriptor, pythonVision } from "@/lib/fleet/tolls/portales/captcha/config"
@@ -13,6 +13,8 @@ import { DIR_DATA } from "@/lib/fleet/tolls/portales/config"
 import { consultarCuenta } from "@/lib/fleet/tolls/portales/consultar"
 import { mensajeError, motivoLegible } from "@/lib/fleet/tolls/portales/dominio/errores"
 import { abrirContextoCuenta } from "@/lib/fleet/tolls/portales/navegador/lanzador"
+import { askThroughExits, checkExits } from "@/lib/fleet/tolls/exit-chain"
+import { createSshKey } from "@/lib/fleet/tolls/exits"
 import { readInvoices } from "@/lib/fleet/tolls/invoices"
 import { LOGIN_ONLY, NO_LOGIN } from "@/lib/fleet/tolls/options"
 import {
@@ -85,23 +87,27 @@ async function attend(query: TollQuery, stop: AbortSignal) {
 
   const { say, flush } = reporter(query, [credential.usuario, credential.clave])
   const month = query.month ?? todayInChile().slice(0, 7)
-  const { intento, error, sinIngreso } = await consultarCuenta({
-    portal,
-    periodo: month,
-    credenciales: credential,
-    buzon: mailbox,
-    leerFacturas: () => readInvoices(portal, month),
-    id: query.id,
-    log: say,
-    soloIngreso: query.month === null,
-    detener: stop,
-    guardarCaptura: (jpeg) => saveShot(query.id, jpeg),
-  })
-  if (stop.aborted) {
+  const result = await askThroughExits(query.account, { say, log, stop }, (proxy) =>
+    consultarCuenta({
+      portal,
+      periodo: month,
+      credenciales: credential,
+      buzon: mailbox,
+      leerFacturas: () => readInvoices(portal, month),
+      id: query.id,
+      log: say,
+      proxy,
+      soloIngreso: query.month === null,
+      detener: stop,
+      guardarCaptura: (jpeg) => saveShot(query.id, jpeg),
+    }),
+  )
+  if (stop.aborted || !result) {
     say("Detenida a pedido de una persona.")
     await flush()
     return closeCancelled(query.id)
   }
+  const { intento, error, sinIngreso } = result
   if (query.month === null && !error) {
     say("El usuario y la clave funcionan.")
     await flush()
@@ -149,6 +155,16 @@ async function selfCheck() {
   if (!hayTranscriptor()) throw new Error("Falta ffmpeg o el Python del resolver de audio.")
   execFileSync(pythonVision(), ["-c", "import onnxruntime, numpy, PIL"], { stdio: "inherit" })
   log("Resolvers de CAPTCHA: listos.")
+
+  const { privateKey, publicKey } = createSshKey()
+  const file = resolve(DIR_DATA, "comprobacion", "llave")
+  mkdirSync(resolve(DIR_DATA, "comprobacion"), { recursive: true })
+  writeFileSync(file, privateKey, { mode: 0o600 })
+  const read = execFileSync("ssh-keygen", ["-y", "-f", file], { encoding: "utf8" })
+  rmSync(file)
+  if (!read.startsWith(publicKey)) throw new Error("ssh no lee la llave de las salidas de respaldo.")
+  execFileSync("cloudflared", ["--version"], { stdio: "inherit" })
+  log("Salidas de respaldo: listas.")
 }
 
 async function main() {
@@ -158,6 +174,7 @@ async function main() {
     void beat(running?.query.id)
       .then(({ cancelled }) => cancelled && running?.stop.abort())
       .catch((error) => log(`Sin latido: ${mensajeError(error)}`))
+    void checkExits(log).catch((error) => log(`Salidas: ${mensajeError(error)}`))
   }, BEAT_MS)
   await beat().catch(() => {})
   while (!stopping) {
