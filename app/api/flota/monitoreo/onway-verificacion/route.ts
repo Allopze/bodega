@@ -38,6 +38,7 @@ const CLIENT_MESSAGE: Partial<Record<OnwayClientErrorCode, { status: number; mes
   ONWAY_CREDENTIALS_REQUIRED: { status: 409, message: "Configura las credenciales de OnWay antes de verificar." },
   ONWAY_CREDENTIALS_INVALID: { status: 422, message: "Las credenciales configuradas no son válidas." },
   ONWAY_AUTH_REJECTED: { status: 409, message: "OnWay rechazó el usuario o la contraseña." },
+  ONWAY_LOGIN_INCOMPLETE: { status: 502, message: "OnWay no completó el inicio de sesión. Inténtalo de nuevo; si se repite, revisa las credenciales." },
   ONWAY_INTERACTIVE_AUTH_REQUIRED: { status: 409, message: "OnWay volvió a pedir la verificación antes de mostrarla. Inténtalo de nuevo." },
   ONWAY_PORTAL_TIMEOUT: { status: 504, message: "OnWay no respondió dentro del tiempo esperado." },
   ONWAY_RESPONSE_INVALID: { status: 502, message: "OnWay respondió con un formato no reconocido." },

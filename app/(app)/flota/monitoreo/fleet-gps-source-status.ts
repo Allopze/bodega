@@ -43,6 +43,7 @@ const FAILURE_MESSAGE: Record<string, string> = {
   ONWAY_CREDENTIALS_REQUIRED: "Faltan las credenciales de OnWay.",
   ONWAY_CREDENTIALS_INVALID: "Las credenciales configuradas no son válidas.",
   ONWAY_AUTH_REJECTED: "OnWay rechazó el usuario o la contraseña.",
+  ONWAY_LOGIN_INCOMPLETE: "OnWay no completó el inicio de sesión.",
   ONWAY_INTERACTIVE_AUTH_REQUIRED: "OnWay pide una verificación en su portal. Puedes resolverla desde esta plataforma con «Resolver verificación».",
   ONWAY_PORTAL_TIMEOUT: "OnWay no respondió a tiempo.",
   ONWAY_RESPONSE_INVALID: "OnWay respondió con un formato que la plataforma no reconoce.",

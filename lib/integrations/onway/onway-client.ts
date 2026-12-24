@@ -22,6 +22,7 @@ import { killProcessGroupsAndWait, listChromiumProcesses, processGroups } from "
 import { restoreOnwayProfile, saveOnwayProfile } from "./onway-profile"
 import { onwayCaptchaSolverEnabled, solveOnwayCaptcha } from "./onway-captcha-solver"
 import { parseOnwaySnapshot, type OnwaySnapshotResult } from "./onway-contract"
+import { onwayLoginTextForLog, saysOnwayCredentialsRejected } from "./onway-login-outcome"
 import {
   parseOnwayAlertRows,
   parseOnwayDeviceDetail,
@@ -197,7 +198,10 @@ export interface OnwayChallengeStatusView {
 export type OnwayClientErrorCode =
   | "ONWAY_CREDENTIALS_REQUIRED"
   | "ONWAY_CREDENTIALS_INVALID"
+  /** Auth0 dice en pantalla que el usuario o la contraseña no son correctos. */
   | "ONWAY_AUTH_REJECTED"
+  /** Se envió la clave y Auth0 no entregó la sesión ni dijo por qué. */
+  | "ONWAY_LOGIN_INCOMPLETE"
   | "ONWAY_INTERACTIVE_AUTH_REQUIRED"
   | "ONWAY_PORTAL_TIMEOUT"
   | "ONWAY_RESPONSE_INVALID"
@@ -266,7 +270,8 @@ async function openAuthentication(page: Page, timeoutMs: number = NAVIGATION_TIM
   try {
     await page.waitForURL((url) => isAllowedOnwayAuthUrl(url.href), { timeout: timeoutMs })
   } catch {
-    throw new OnwayClientError("ONWAY_AUTH_REJECTED")
+    // Todavía no se escribe la clave: esto es una demora, nunca un rechazo.
+    throw new OnwayClientError("ONWAY_PORTAL_TIMEOUT")
   }
   try {
     await page.locator('input[name="username"]').waitFor({ state: "visible", timeout: timeoutMs })
@@ -275,6 +280,16 @@ async function openAuthentication(page: Page, timeoutMs: number = NAVIGATION_TIM
       await hasInteractiveChallenge(page) ? "ONWAY_INTERACTIVE_AUTH_REQUIRED" : "ONWAY_PORTAL_TIMEOUT",
     )
   }
+}
+
+/** Por qué Auth0 no entregó la sesión después de enviar la clave, según lo que muestra la página. */
+async function loginFailureCode(page: Page): Promise<"ONWAY_AUTH_REJECTED" | "ONWAY_LOGIN_INCOMPLETE"> {
+  const text = await page.locator("body").innerText({ timeout: 5_000 }).catch(() => "")
+  if (saysOnwayCredentialsRejected(text)) return "ONWAY_AUTH_REJECTED"
+  let path = ""
+  try { path = new URL(page.url()).pathname } catch { /* sin ruta */ }
+  logger.warn("[flota/onway] Auth0 no completó el inicio de sesión", { path, text: onwayLoginTextForLog(text) })
+  return "ONWAY_LOGIN_INCOMPLETE"
 }
 
 async function hasInteractiveChallenge(page: Page): Promise<boolean> {
@@ -671,8 +686,9 @@ async function scrapeWithSession(
 ): Promise<OnwayPortalSnapshot> {
   const { page } = await getBrowserSession(accountKey(credentials))
   const responseTimeoutMs = timeouts.responseTimeoutMs ?? NAVIGATION_TIMEOUT_MS
-  const responsePromise = page.waitForResponse(isSnapshotResponse, { timeout: responseTimeoutMs })
+  let responsePromise = page.waitForResponse(isSnapshotResponse, { timeout: responseTimeoutMs })
   void responsePromise.catch(() => undefined)
+  let credentialsSubmitted = false
 
   try {
     await page.goto(TRACKING_URL, {
@@ -692,7 +708,12 @@ async function scrapeWithSession(
       await openAuthentication(page, timeouts.authTimeoutMs ?? NAVIGATION_TIMEOUT_MS)
       await page.locator('input[name="username"]').fill(credentials.username)
       await page.locator('input[name="password"]').fill(credentials.password)
+      // El plazo parte de nuevo al enviar la clave: el primero ya gastó lo que
+      // tardó en abrir el portal y a Auth0 podían quedarle pocos segundos.
+      responsePromise = page.waitForResponse(isSnapshotResponse, { timeout: responseTimeoutMs })
+      void responsePromise.catch(() => undefined)
       await page.locator('button[type="submit"]').click()
+      credentialsSubmitted = true
     }
 
     let response: Response
@@ -701,7 +722,9 @@ async function scrapeWithSession(
     } catch {
       const currentUrl = page.url()
       if (isAllowedOnwayAuthUrl(currentUrl)) {
-        if (!await hasInteractiveChallenge(page)) throw new OnwayClientError("ONWAY_AUTH_REJECTED")
+        if (!await hasInteractiveChallenge(page)) {
+          throw new OnwayClientError(credentialsSubmitted ? await loginFailureCode(page) : "ONWAY_PORTAL_TIMEOUT")
+        }
 
         // Última oportunidad antes de entregar el desafío a una persona: el
         // solver trabaja sobre ESTA página, no abre navegador propio.
@@ -1317,11 +1340,11 @@ async function startOnwayInteractiveAuthenticationUnlocked(
     const outcome = formReady ? await waitForChallengeOrPortal(page, 20_000) : "challenge"
     if (outcome === "authenticated") return { status: "authenticated" }
 
-    // Si el formulario sigue visible y no hay ningún desafío, Auth0 rechazó la
-    // credencial: abrir una vista viva sólo mostraría el mismo error sin salida.
+    // Si el formulario sigue visible y no hay ningún desafío, Auth0 no aceptó el
+    // ingreso: abrir una vista viva sólo mostraría el mismo formulario sin salida.
     const formStillVisible = await page.locator('input[name="username"]').isVisible().catch(() => false)
     if (formStillVisible && !await hasInteractiveChallenge(page)) {
-      throw new OnwayClientError("ONWAY_AUTH_REJECTED")
+      throw new OnwayClientError(await loginFailureCode(page))
     }
     // La redirección puede haber ganado entre la última comprobación y ahora.
     if (isOnwayChallengeSolvedUrl(page.url())) return { status: "authenticated" }
