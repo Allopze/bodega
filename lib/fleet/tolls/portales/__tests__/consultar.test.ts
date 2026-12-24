@@ -9,12 +9,14 @@ import type { Portal } from "../adapters/registro"
 import type { Dte } from "../dte"
 
 const cerrar = vi.fn(async () => {})
+const escuchas = new Map<string, (evento: unknown) => void>()
+const pagina = { isClosed: () => true, mainFrame: () => pagina, on: (evento: string, fn: (e: unknown) => void) => escuchas.set(evento, fn) }
 const dir = mkdtempSync(join(tmpdir(), "consultar-"))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 vi.mock("../navegador/lanzador", () => ({
   prepararPerfil: vi.fn(),
   guardarStorageState: vi.fn(async () => {}),
-  abrirContextoCuenta: vi.fn(async () => ({ motor: "patchright", context: { pages: () => [{ isClosed: () => true }], close: cerrar } })),
+  abrirContextoCuenta: vi.fn(async () => ({ motor: "patchright", context: { pages: () => [pagina], close: cerrar } })),
 }))
 vi.mock("../config", () => ({ DIR_CAPTCHA: "", DIR_DATA: dir }))
 
@@ -88,8 +90,19 @@ describe("consulta de una cuenta", () => {
     const lectura = await consultar({ facturas: [{ filas: [pasada()] }], leer: () => { throw new Error("Cambió la tabla.") } })
     expect(lectura).toMatchObject({ error: "Cambió la tabla.", sinIngreso: false, intento: { cobertura: "fallida", transitos: [{ monto: 1000 }] } })
     const bloqueo = await consultar({ leer: () => { throw new ErrorEgresoBloqueado("Google bloqueó.") } })
-    expect(bloqueo.sinIngreso).toBe(true)
+    expect(bloqueo).toMatchObject({ sinIngreso: true, bloqueado: true })
+    expect([clave.bloqueado, lectura.bloqueado]).toEqual([false, false])
     expect(cerrar).toHaveBeenCalledTimes(3)
+  })
+
+  it("sabe si el portal no le abrió a esta conexión, pero sólo antes de ingresar", async () => {
+    const sinRespuesta = () => escuchas.get("request")!({ isNavigationRequest: () => true, frame: () => pagina, method: () => "GET" })
+    const falla = () => {
+      sinRespuesta()
+      throw new Error("page.goto: Timeout 20000ms exceeded.")
+    }
+    expect(await consultar({ login: async () => falla() })).toMatchObject({ bloqueado: true, sinIngreso: true })
+    expect(await consultar({ leer: falla })).toMatchObject({ bloqueado: false, sinIngreso: false })
   })
 })
 

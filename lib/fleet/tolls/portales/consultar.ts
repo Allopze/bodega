@@ -14,6 +14,7 @@ import { cubrePeriodo, type CobroRepetido, type ControlCobertura, type FuentePea
 import { mensajeError, motivoLegible } from "./dominio/errores"
 import { fechaEnChile, rangoDeMes } from "./dominio/formatos"
 import { folioComparable, type Dte } from "./dte"
+import { vigilarBloqueo } from "./navegador/bloqueo"
 import { abrirContextoCuenta, borrarPerfil, guardarStorageState, prepararPerfil } from "./navegador/lanzador"
 
 /** Tiempo que se espera el correo con el código de ingreso. */
@@ -30,6 +31,8 @@ export interface OpcionesConsulta {
   /** Carpeta única de esta consulta, para descargas y evidencia. */
   id: string
   log: (mensaje: string) => void
+  /** Salida de respaldo por la que navega; sin ella, sale por la red del servidor. */
+  proxy?: string
   /** Sólo comprueba que el usuario y la clave sirven: ingresa desde cero y no lee cobros. */
   soloIngreso?: boolean
   /** Al abortarla se cierra el navegador y la consulta termina enseguida. */
@@ -44,6 +47,8 @@ export interface ResultadoConsulta {
   error: string | null
   /** No se pudo ingresar: repetir con otros meses sólo arriesga bloquear la cuenta. */
   sinIngreso: boolean
+  /** El portal o Google no le abrieron a esta conexión: desde otra dirección puede resultar. */
+  bloqueado: boolean
 }
 
 /**
@@ -73,6 +78,7 @@ export async function consultarCuenta(op: OpcionesConsulta): Promise<ResultadoCo
   let context: BrowserContext | null = null
   let page: Page | null = null
   let ingreso = false
+  let portalCerrado = () => false
 
   const cerrar = () => void context?.close().catch(() => {})
   op.detener?.addEventListener("abort", cerrar, { once: true })
@@ -81,11 +87,12 @@ export async function consultarCuenta(op: OpcionesConsulta): Promise<ResultadoCo
     // Con la sesión anterior abierta el portal no pediría la clave, y la prueba no probaría nada.
     if (op.soloIngreso) borrarPerfil(cuentaId)
     prepararPerfil(cuentaId, op.credenciales.usuario, op.credenciales.clave)
-    const abierto = await abrirContextoCuenta(cuentaId, { concesionaria: portal.clave, dirDescargas })
+    const abierto = await abrirContextoCuenta(cuentaId, { concesionaria: portal.clave, dirDescargas, proxy: op.proxy })
     context = abierto.context
     op.detener?.throwIfAborted()
     log(`Navegador abierto (${abierto.motor}).`)
     page = context.pages()[0] ?? (await context.newPage())
+    portalCerrado = vigilarBloqueo(page)
     const { buzon } = op
     const remitente = portal.remitenteCodigo
     const ctx: ContextoScraping = {
@@ -117,7 +124,7 @@ export async function consultarCuenta(op: OpcionesConsulta): Promise<ResultadoCo
 
     if (op.soloIngreso) {
       const vacio: IntentoCuenta = { cuentaId, consultadaEl, cobertura: "incompleta", fuentes, avisos, transitos: [], cobrosRepetidos }
-      return { intento: vacio, error: null, sinIngreso: false }
+      return { intento: vacio, error: null, sinIngreso: false, bloqueado: false }
     }
 
     consultadaEl = fechaEnChile()
@@ -160,8 +167,14 @@ export async function consultarCuenta(op: OpcionesConsulta): Promise<ResultadoCo
 
     const cobertura = avisos.length ? "incompleta" : transitos.length ? "completa" : "sin_movimientos_confirmado"
     log(`${transitos.length} pasadas leídas (${cobertura}).`)
-    return { intento: { cuentaId, consultadaEl, cobertura, fuentes, avisos, transitos, cobrosRepetidos }, error: null, sinIngreso: false }
+    return {
+      intento: { cuentaId, consultadaEl, cobertura, fuentes, avisos, transitos, cobrosRepetidos },
+      error: null,
+      sinIngreso: false,
+      bloqueado: false,
+    }
   } catch (err) {
+    const bloqueado = err instanceof ErrorEgresoBloqueado || (!ingreso && portalCerrado())
     if (!op.detener?.aborted) {
       log(`Error: ${mensajeError(err)}`)
       await guardarEvidencia(page, dirDescargas, "error")
@@ -172,6 +185,7 @@ export async function consultarCuenta(op: OpcionesConsulta): Promise<ResultadoCo
       intento: { cuentaId, consultadaEl, cobertura: "fallida", fuentes, avisos, transitos, cobrosRepetidos: [] },
       error: motivoLegible(err),
       sinIngreso: !ingreso || err instanceof ErrorEgresoBloqueado || err instanceof IngresoPendienteError,
+      bloqueado,
     }
   } finally {
     op.detener?.removeEventListener("abort", cerrar)

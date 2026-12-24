@@ -96,6 +96,8 @@ export const haySesionGuardada = (cuentaId: string) => existsSync(storageStateDe
 interface OpcionesContexto {
   concesionaria: string
   dirDescargas: string
+  /** Salida de respaldo; sin ella el navegador sale por la red del servidor. */
+  proxy?: string
 }
 
 async function abrirPatchright(dir: string, opciones: OpcionesContexto): Promise<BrowserContext> {
@@ -109,6 +111,7 @@ async function abrirPatchright(dir: string, opciones: OpcionesContexto): Promise
     timezoneId: "America/Santiago",
     acceptDownloads: true,
     downloadsPath: opciones.dirDescargas,
+    ...(opciones.proxy ? { proxy: { server: opciones.proxy } } : {}),
   })
 }
 
@@ -129,6 +132,7 @@ async function abrirCamoufox(dir: string, opciones: OpcionesContexto): Promise<B
     // Permite marcar la casilla de Turnstile, que vive en un iframe de otro origen.
     disable_coop: true,
     i_know_what_im_doing: true,
+    ...(opciones.proxy ? { proxy: { server: opciones.proxy } } : {}),
   } as Parameters<typeof Camoufox>[0])
   return context as unknown as BrowserContext
 }
