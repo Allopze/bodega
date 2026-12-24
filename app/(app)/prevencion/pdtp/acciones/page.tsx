@@ -17,6 +17,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { PdtpNoWorksitesState } from "@/components/prevention/pdtp-no-worksites-state"
 import { PdtpNoActiveProgramState } from "@/components/prevention/pdtp-no-active-program-state"
 import { AccionesTable } from "./acciones-table"
 import { CreatePdtpRevisionButton } from "../[programId]/create-pdtp-revision-button"
@@ -67,9 +68,8 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
     : []
   const effectiveWorksiteId = worksiteId && effectiveWorksiteIds.includes(worksiteId) ? worksiteId : undefined
   const effectiveWorksites = worksites.filter((worksite) => effectiveWorksiteIds.includes(worksite.id))
-  const hasUndeclaredActiveScope = program?.status === "active"
-    && !program.appliesToAllWorksites
-    && programMembers.length === 0
+  const hasUndeclaredScope = Boolean(program) && !program?.appliesToAllWorksites && programMembers.length === 0
+  const hasUndeclaredActiveScope = program?.status === "active" && hasUndeclaredScope
   const hasNoAccessibleWorksites = Boolean(program) && effectiveWorksites.length === 0 && !hasUndeclaredActiveScope
   const [items, activities] = program
     ? await Promise.all([
@@ -118,6 +118,8 @@ export default async function PdtpAccionesPage({ searchParams }: Props) {
             : "La versión activa no tiene faenas asignadas ni declara alcance corporativo. Solicita a quien administra el programa que cree una revisión."}
           action={canManageProgram ? <CreatePdtpRevisionButton sourceProgramId={program.id} /> : undefined}
         />
+      ) : hasUndeclaredScope ? (
+        <PdtpNoWorksitesState program={program} canChoose={canManageProgram && scope.mode === "all"} />
       ) : hasNoAccessibleWorksites ? (
         <EmptyState
           tone="warning"

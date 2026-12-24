@@ -7,7 +7,12 @@
  * crear un año más en vez de terminar el que ya existía (producción, 2026-12-23).
  */
 
-export type NewProgramYearRow = { year: number; version: number; status: string }
+export type NewProgramYearRow = { year: number; version: number; status: string; activatedAt: string | null }
+
+/** Existe, no rige y todavía se puede terminar; un rechazado se corrige y se vuelve a enviar. */
+export function isPdtpProgramInProgress(status: string): boolean {
+  return isUnactivatedPdtpStatus(status) || status === "rejected"
+}
 
 /** Un programa que ya existe y todavía no rige: se continúa, no se crea otro. */
 export function isUnactivatedPdtpStatus(status: string): boolean {
@@ -15,11 +20,19 @@ export function isUnactivatedPdtpStatus(status: string): boolean {
 }
 
 /**
- * El programa que representa a un año: el activo o, si no hay, su última versión.
+ * Un programa archivado que nunca rigió no ocupa su año: se puede crear otro.
+ * Antes el año quedaba perdido, porque archivado no se edita ni se reabre.
+ */
+export function isPdtpArchivedUnused(program: Pick<NewProgramYearRow, "status" | "activatedAt">): boolean {
+  return program.status === "archived" && program.activatedAt === null
+}
+
+/**
+ * El programa que ocupa un año: el activo o, si no hay, su última versión.
  * Una revisión v2 en borrador no esconde que la v1 sigue vigente.
  */
 export function pdtpProgramOfYear<T extends NewProgramYearRow>(programs: readonly T[], year: number): T | null {
-  const ofYear = programs.filter((program) => program.year === year)
+  const ofYear = programs.filter((program) => program.year === year && !isPdtpArchivedUnused(program))
   return ofYear.find((program) => program.status === "active")
     ?? ofYear.sort((left, right) => right.version - left.version)[0]
     ?? null
@@ -35,10 +48,16 @@ export function listUnactivatedPdtpPrograms<T extends NewProgramYearRow>(program
     .filter((program) => isUnactivatedPdtpStatus(program.status))
 }
 
+/** El último programa archivado sin usar de un año que quedó libre; `null` si el año está ocupado o nunca tuvo programa. */
+export function replaceablePdtpProgramOfYear<T extends NewProgramYearRow>(programs: readonly T[], year: number): T | null {
+  if (pdtpProgramOfYear(programs, year)) return null
+  return programs.filter((program) => program.year === year).sort((left, right) => right.version - left.version)[0] ?? null
+}
+
 /** El primer año sin programa desde `fromYear`. */
 export function nextFreePdtpYear(programs: readonly NewProgramYearRow[], fromYear: number): number {
   let year = fromYear
-  while (programs.some((program) => program.year === year)) year++
+  while (pdtpProgramOfYear(programs, year)) year++
   return year
 }
 

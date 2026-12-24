@@ -5,7 +5,7 @@ import { getCompanyProfile } from "@/lib/services/system-settings"
 import { pdtpApprovalDecisions, pdtpApprovalSteps, pdtpPrograms } from "@/db/schema"
 import { ALL_MODULE_PERMISSIONS } from "@/modules/permissions"
 import { notifyAfterCommit } from "@/lib/services/notification-create"
-import { notifyPdtpPendingApproval, type PdtpPendingApprovalArgs } from "./approval-notify"
+import { notifyPdtpPendingApproval, segregationConflicts, type PdtpPendingApprovalArgs } from "./approval-notify"
 import { onPdtpProgramLegallyApproved } from "@/lib/services/pdtp-adapters/pdtp-accreditation-connectors"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isUniqueViolation } from "./helpers"
 import { computePdtpProgramContentDigestForStoredVersion } from "./content-digest"
@@ -265,28 +265,8 @@ export async function decidePdtpApprovalStep(args: {
         throw new Error("El contenido cambió después de enviarse a revisión. Debe abrirse una nueva revisión.")
       }
 
-      const rules = step.segregationRules as PdtpApprovalSegregationRule[]
-      if (rules.includes("not_elaborator") && program.elaboratedByUserId === actorUserId) {
-        throw new Error(`La persona que elaboró el programa no puede resolver el paso ${step.label}.`)
-      }
-      // PREV-M05: quien lo envió a revisión tampoco. Sin esto, un prevencionista
-      // que no lo creó podía editarlo, enviarlo y aprobarlo él mismo.
-      if (rules.includes("not_elaborator") && program.reviewStartedByUserId === actorUserId) {
-        throw new Error(`La persona que envió el programa a revisión no puede resolver el paso ${step.label}.`)
-      }
-      if (rules.includes("different_from_previous")) {
-        const previous = [...steps].reverse().find((item) => item.stepOrder < step.stepOrder)
-        if (previous && decisionByCode.get(previous.code)?.actorUserId === actorUserId) {
-          throw new Error(`${previous.label} y ${step.label} deben ser resueltos por personas distintas.`)
-        }
-      }
-      for (const rule of rules) {
-        if (!rule.startsWith("different_from_step:")) continue
-        const comparedCode = rule.slice("different_from_step:".length)
-        if (decisionByCode.get(comparedCode)?.actorUserId === actorUserId) {
-          throw new Error(`Los pasos ${comparedCode} y ${step.label} deben ser resueltos por personas distintas.`)
-        }
-      }
+      const conflict = segregationConflicts(step, { program, steps, decisions }).find((item) => item.userId === actorUserId)
+      if (conflict) throw new Error(conflict.reason)
 
       const now = new Date().toISOString()
       const programUpdates: Partial<typeof pdtpPrograms.$inferInsert> = { updatedAt: now }

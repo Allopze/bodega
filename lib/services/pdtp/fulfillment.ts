@@ -70,6 +70,7 @@ import { loadPdtpInstrumentIndex, type PdtpInstrumentRecord } from "./instrument
 import { legacyPdtpActivityNumberForCatalogId } from "@/lib/services/pdtp-adapters/catalog-activities-2026"
 import { getPdtpExecutionConnector, pdtpConnectorAcceptsFulfillmentSource } from "./connectors"
 import { loadOpenInstrumentLinkCoverage, pdtpAccreditationIssueForActivity } from "./link-requirement"
+import { isPdtpRevision } from "./helpers"
 import { hasPdtpOwnCalendar } from "./schedule-definition"
 import { syncPdtpScheduledInstanceFromExecution } from "./scheduled-execution"
 import { todayInChile } from "@/lib/utils"
@@ -1490,7 +1491,7 @@ export async function assertPdtpFulfillmentCoverage(
   client: QueryClient = db,
   options?: PdtpCoverageScope,
 ): Promise<PdtpFulfillmentCoverageIssue[]> {
-  const [program] = await client.select({ version: pdtpPrograms.version, status: pdtpPrograms.status, year: pdtpPrograms.year })
+  const [program] = await client.select({ version: pdtpPrograms.version, status: pdtpPrograms.status, year: pdtpPrograms.year, sourceMetadataJson: pdtpPrograms.sourceMetadataJson })
     .from(pdtpPrograms)
     .where(eq(pdtpPrograms.id, programId))
     .limit(1)
@@ -1499,7 +1500,7 @@ export async function assertPdtpFulfillmentCoverage(
   // Una v1 ya activa muestra el riesgo para que se abra una revisión, pero la
   // compuerta sólo lo exige en v+1, que es donde se puede configurar sin
   // mutar evidencia ni la huella firmada del programa en curso.
-  const requiresExecutorConfiguration = program.version > 1 || program.status === "active"
+  const requiresExecutorConfiguration = isPdtpRevision(program) || program.status === "active"
   const activities = await client.select().from(pdtpActivities)
     .where(and(eq(pdtpActivities.programId, programId), eq(pdtpActivities.status, "active")))
   if (activities.length === 0) return []

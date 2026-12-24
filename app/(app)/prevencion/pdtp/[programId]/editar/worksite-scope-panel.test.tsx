@@ -31,12 +31,23 @@ describe("WorksiteScopePanel", () => {
   it("saves the toggled worksite selection as the new program membership", async () => {
     render(<WorksiteScopePanel programId="program-1" visibleWorksites={WORKSITES} memberWorksiteIds={[]} appliesToAllWorksites />)
 
-    expect(screen.getByText("Aplica a todas las faenas autorizadas (2).")).toBeDefined()
+    expect(screen.getByText("Se aplica en todas las faenas (2).")).toBeDefined()
     fireEvent.click(screen.getByRole("checkbox", { name: /Faena Uno/ }))
     fireEvent.click(screen.getByRole("button", { name: "Guardar faenas" }))
 
     await vi.waitFor(() => expect(mockSetWorksites).toHaveBeenCalledWith({ programId: "program-1", worksiteIds: ["ws-1"] }))
     await vi.waitFor(() => expect(mockRefresh).toHaveBeenCalled())
+  })
+
+  it("sin definir dice que no se puede enviar, y ofrece aplicarlo en todas con ese nombre", async () => {
+    render(<WorksiteScopePanel programId="program-1" visibleWorksites={WORKSITES} memberWorksiteIds={["ws-1"]} appliesToAllWorksites={false} />)
+    fireEvent.click(screen.getByRole("checkbox", { name: /Faena Uno/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar en todas las faenas" }))
+    await vi.waitFor(() => expect(mockSetWorksites).toHaveBeenCalledWith(expect.objectContaining({ programId: "program-1", worksiteIds: [] })))
+    cleanup()
+
+    render(<WorksiteScopePanel programId="program-1" visibleWorksites={WORKSITES} memberWorksiteIds={[]} appliesToAllWorksites={false} />)
+    expect(screen.getByText("Aún no está definido: el programa no se puede enviar a revisión.")).toBeInTheDocument()
   })
 
   it("shows an action error without refreshing", async () => {

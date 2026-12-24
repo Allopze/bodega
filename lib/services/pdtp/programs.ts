@@ -7,15 +7,17 @@ import {
   pdtpExecutions,
   pdtpPeriodClosures,
   pdtpPrograms,
+  pdtpProgramWorksites,
   pdtpSheets,
   roles as schemaRoles,
   userRoles as schemaUserRoles,
   users as schemaUsers,
   workers as schemaWorkers,
+  worksites,
 } from "@/db/schema"
-import { isUnactivatedPdtpStatus } from "@/lib/prevention/pdtp/new-program-year"
+import { isUnactivatedPdtpStatus, pdtpProgramOfYear, replaceablePdtpProgramOfYear } from "@/lib/prevention/pdtp/new-program-year"
 import { countOf } from "@/lib/utils"
-import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isUniqueViolation, pdtpProgramId, type WorksiteScope } from "./helpers"
+import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isUniqueViolation, PDTP_REPLACES_ARCHIVED_KEY, pdtpProgramId, type WorksiteScope } from "./helpers"
 import { ensureDefaultPdtpApprovalSteps } from "./approval-flow"
 import { copyPdtpProgramContent, type PdtpProgramCopyReport } from "./program-copy"
 import { remapPdtpDateToYear } from "./retirement"
@@ -117,17 +119,29 @@ export async function listPdtpCopySourceCandidates(): Promise<Array<{
   status: string
   isCurrent: boolean
   activityCount: number
+  /** Faenas que heredaría la copia (`"all"` = todas); con 0 el programa nuevo nace sin faenas. */
+  worksites: number | "all"
 }>> {
   const programs = await db.select().from(pdtpPrograms).orderBy(desc(pdtpPrograms.year), desc(pdtpPrograms.version))
   const candidates = [...new Set(programs.map((program) => program.year))]
     .map((year) => copyableVersionOfYear(programs.filter((program) => program.year === year)))
     .filter((candidate) => candidate !== null)
   if (candidates.length === 0) return []
-  const counts = await db.select({ programId: pdtpActivities.programId, total: sql<number>`count(*)::int` })
-    .from(pdtpActivities)
-    .where(and(inArray(pdtpActivities.programId, candidates.map(({ program }) => program.id)), eq(pdtpActivities.status, "active")))
-    .groupBy(pdtpActivities.programId)
+  const candidateIds = candidates.map(({ program }) => program.id)
+  const [counts, worksiteCounts] = await Promise.all([
+    db.select({ programId: pdtpActivities.programId, total: sql<number>`count(*)::int` })
+      .from(pdtpActivities)
+      .where(and(inArray(pdtpActivities.programId, candidateIds), eq(pdtpActivities.status, "active")))
+      .groupBy(pdtpActivities.programId),
+    // Las mismas que lleva la copia: miembros activos en faenas que siguen abiertas.
+    db.select({ programId: pdtpProgramWorksites.programId, total: sql<number>`count(*)::int` })
+      .from(pdtpProgramWorksites)
+      .innerJoin(worksites, eq(worksites.id, pdtpProgramWorksites.worksiteId))
+      .where(and(inArray(pdtpProgramWorksites.programId, candidateIds), eq(pdtpProgramWorksites.isActive, true), eq(worksites.isActive, true)))
+      .groupBy(pdtpProgramWorksites.programId),
+  ])
   const countById = new Map(counts.map((row) => [row.programId, Number(row.total)]))
+  const worksitesById = new Map(worksiteCounts.map((row) => [row.programId, Number(row.total)]))
   return candidates.map(({ program, isCurrent }) => ({
     year: program.year,
     programId: program.id,
@@ -135,6 +149,7 @@ export async function listPdtpCopySourceCandidates(): Promise<Array<{
     status: program.status,
     isCurrent,
     activityCount: countById.get(program.id) ?? 0,
+    worksites: program.appliesToAllWorksites ? "all" as const : worksitesById.get(program.id) ?? 0,
   }))
 }
 
@@ -198,11 +213,15 @@ export async function createAnnualPdtpProgram(input: {
   })
 
   const create = async () => db.transaction(async (tx): Promise<CreateAnnualPdtpProgramResult> => {
-    const [existing] = await tx.select().from(pdtpPrograms)
-      .where(eq(pdtpPrograms.year, input.year))
-      .orderBy(desc(pdtpPrograms.version))
-      .limit(1)
+    const ofYear = await tx.select().from(pdtpPrograms).where(eq(pdtpPrograms.year, input.year))
+    const existing = pdtpProgramOfYear(ofYear, input.year)
     if (existing) return existingResult(existing)
+    // El año quedó libre porque su programa se archivó sin activarse: el nuevo toma
+    // el número siguiente y el archivado conserva el suyo con sus firmas.
+    const replaced = replaceablePdtpProgramOfYear(ofYear, input.year)
+    const version = (replaced?.version ?? 0) + 1
+    const replacedMetadata = replaced ? { [PDTP_REPLACES_ARCHIVED_KEY]: replaced.id } : {}
+    const replacedNote = replaced ? ` Reemplaza a la v${replaced.version}, archivada sin activarse.` : ""
 
     let source = input.source
     if (!source) {
@@ -212,14 +231,14 @@ export async function createAnnualPdtpProgram(input: {
 
     const { elaboratedByName, elaboratedByTitle } = await resolvePdtpElaborator(tx, input.userId)
     const now = new Date().toISOString()
-    const programId = pdtpProgramId(input.year, 1)
+    const programId = pdtpProgramId(input.year, version)
 
     if (source.kind === "previous_program") {
       const { program: sourceProgram, isCurrent: sourceIsCurrent } = await assertCopyableSource(source.programId, input.year, tx)
       const [program] = await tx.insert(pdtpPrograms).values({
         id: programId,
         year: input.year,
-        version: 1,
+        version,
         status: "draft",
         title: `Programa de Trabajo Preventivo SG-SST ${input.year}`,
         periodStart: `${input.year}-01-01`,
@@ -248,6 +267,7 @@ export async function createAnnualPdtpProgram(input: {
         // El linaje hacia la Base se conserva para la comparación con ella.
         sourceTemplateVersionId: sourceProgram.sourceTemplateVersionId,
         sourceMetadataJson: {
+          ...replacedMetadata,
           copiedFrom: {
             programId: sourceProgram.id,
             year: sourceProgram.year,
@@ -277,12 +297,12 @@ export async function createAnnualPdtpProgram(input: {
       })
       await addPdtpChangeLogEntry(
         program.id,
-        1,
+        version,
         input.userId,
         "lifecycle",
         null,
         { status: "draft", copiedFromProgramId: sourceProgram.id, copyReport },
-        `Programa anual creado copiando ${sourceProgram.year} v${sourceProgram.version}${sourceIsCurrent ? "" : " (sin activar)"}: ${describePdtpCopyReport(copyReport)}`,
+        `Programa anual creado copiando ${sourceProgram.year} v${sourceProgram.version}${sourceIsCurrent ? "" : " (sin activar)"}: ${describePdtpCopyReport(copyReport)}${replacedNote}`,
         tx,
       )
       await applyChosenWorksites(tx, program.id)
@@ -296,7 +316,7 @@ export async function createAnnualPdtpProgram(input: {
     const [program] = await tx.insert(pdtpPrograms).values({
       id: programId,
       year: input.year,
-      version: 1,
+      version,
       status: "draft",
       title: `Programa de Trabajo Preventivo SG-SST ${input.year}`,
       periodStart: `${input.year}-01-01`,
@@ -306,6 +326,7 @@ export async function createAnnualPdtpProgram(input: {
       sourceContentVersion: base.version.sourceContentVersion,
       sourceTemplateVersionId: base.version.id,
       sourceMetadataJson: {
+        ...replacedMetadata,
         baseCode: base.template.code,
         baseRevision: base.version.version,
         baseContentDigest: base.version.contentDigest,
@@ -329,13 +350,14 @@ export async function createAnnualPdtpProgram(input: {
       + instantiationReport.skippedExecutorAssignments.length + instantiationReport.skippedWorksiteRows.length
     await addPdtpChangeLogEntry(
       program.id,
-      1,
+      version,
       input.userId,
       "lifecycle",
       null,
       { status: "draft", baseTemplateVersionId: base.version.id, instantiationReport },
       `Programa anual creado desde Base preventiva 2026, revisión ${base.version.version}.`
-        + (skipped > 0 ? ` ${countOf(skipped, "referencia omitida", "referencias omitidas")} por apuntar a registros que ya no existen.` : ""),
+        + (skipped > 0 ? ` ${countOf(skipped, "referencia omitida", "referencias omitidas")} por apuntar a registros que ya no existen.` : "")
+        + replacedNote,
       tx,
     )
     await applyChosenWorksites(tx, program.id)
@@ -346,10 +368,10 @@ export async function createAnnualPdtpProgram(input: {
     return await create()
   } catch (error) {
     if (!isUniqueViolation(error)) throw error
-    const [existing] = await db.select().from(pdtpPrograms)
-      .where(eq(pdtpPrograms.year, input.year))
-      .orderBy(desc(pdtpPrograms.version))
-      .limit(1)
+    const existing = pdtpProgramOfYear(
+      await db.select().from(pdtpPrograms).where(eq(pdtpPrograms.year, input.year)),
+      input.year,
+    )
     if (!existing) throw error
     return existingResult(existing)
   }

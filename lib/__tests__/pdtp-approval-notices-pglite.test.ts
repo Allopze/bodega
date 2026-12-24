@@ -197,6 +197,26 @@ describe("PD-3: aviso al siguiente aprobador del programa", () => {
     expect(await avisosPara(AMBOS)).toHaveLength(1) // sólo el aviso inicial del primer paso
   })
 
+  it("la ficha y la decisión usan la misma regla: a quien no se le ofrece aprobar, el servidor tampoco lo deja", async () => {
+    const { listPdtpApprovalProgress } = await import("@/lib/services/pdtp/approval-flow")
+    const { segregationConflicts } = await import("@/lib/services/pdtp/approval-notify")
+    const conflicts = async (code: string) => {
+      const { program, steps } = await listPdtpApprovalProgress(PROGRAM_ID)
+      return segregationConflicts(steps.find((step) => step.code === code)!, {
+        program, steps, decisions: steps.flatMap((step) => step.decision ? [step.decision] : []),
+      })
+    }
+    await submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)
+    const [propio] = await conflicts("jdpr")
+    expect(propio).toMatchObject({ userId: ELABORADOR, ownReason: "Tú enviaste este programa a revisión, así que este paso lo aprueba otra persona." })
+    await expect(approvePdtpProgramJdpr(PROGRAM_ID, ELABORADOR)).rejects.toThrow(propio!.reason)
+
+    await approvePdtpProgramJdpr(PROGRAM_ID, AMBOS)
+    const [previo] = await conflicts("legal")
+    expect(previo).toMatchObject({ userId: AMBOS, ownReason: "Tú ya aprobaste el paso anterior, así que este paso lo aprueba otra persona." })
+    await expect(signPdtpProgramLegal(PROGRAM_ID, AMBOS, LEGAL_DECLARATION)).rejects.toThrow(previo!.reason)
+  })
+
   it("al firmar el último paso ya no avisa a nadie más", async () => {
     await submitPdtpProgramForReview(PROGRAM_ID, ELABORADOR)
     await approvePdtpProgramJdpr(PROGRAM_ID, JDPR)

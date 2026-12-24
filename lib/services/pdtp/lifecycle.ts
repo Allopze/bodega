@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, inArray, isNull, ne } from "drizzle-orm"
 import { db, type Tx } from "@/db"
-import { pdtpActivities, pdtpActivitySchedule, pdtpProgramWorksites, pdtpPrograms } from "@/db/schema"
+import { pdtpActivities, pdtpActivitySchedule, pdtpPrograms } from "@/db/schema"
 import { logger } from "@/lib/logger"
 import { notifyAfterCommit } from "@/lib/services/notification-create"
 import { notifyPdtpPendingApproval, type PdtpPendingApprovalArgs } from "./approval-notify"
@@ -22,7 +22,7 @@ import { pdtpActivityDisplayTitleSql } from "./activity-title-sql"
 import { isPdtpLegalFolderActivity, listPdtpActivityDocumentRequirements } from "./document-requirements"
 import { sweepPdtpLegalFolders } from "@/lib/services/pdtp-adapters/legal-folder-connector"
 import { reconcilePdtpTriggerEvents } from "./trigger-events"
-import { listPdtpProgramOperatingWorksiteIds } from "./worksites"
+import { declaresPdtpWorksites, listPdtpProgramOperatingWorksiteIds } from "./worksites"
 import { enqueueGeneratedDocumentTx } from "@/lib/services/generated-documents/enqueue"
 import { pdtpRe36EntityId } from "@/lib/services/generated-documents/kinds"
 import { getPdtpMiperGateBlockers } from "./miper-coverage"
@@ -35,6 +35,7 @@ import {
   type MinimumContentRow,
 } from "@/lib/prevention/pdtp/minimum-content"
 import { parseLegalRepresentativeDeclaration } from "@/lib/prevention/pdtp/legal-representative"
+import { isIncompletePdtpDemandActivity, needsPdtpScheduleDecision, PDTP_WORKSITES_BLOCKER } from "@/lib/prevention/pdtp/submit-requirements"
 
 /**
  * Qué clasificaciones de la compuerta 81/81 frenan el ciclo de vida, con el
@@ -152,7 +153,7 @@ export function pdtpSubmitReviewBlockers(activities: PdtpActivityRow[]): string[
   if (active.length === 0) return ["Agrega al menos una actividad antes de enviar el programa a revisión."]
 
   const blockers: string[] = []
-  const unresolvedScheduleClassifications = active.filter((activity) => activity.scheduleClassificationStatus === "needs_review")
+  const unresolvedScheduleClassifications = active.filter(needsPdtpScheduleDecision)
   if (unresolvedScheduleClassifications.length > 0) {
     const n = unresolvedScheduleClassifications.length
     blockers.push(
@@ -160,13 +161,7 @@ export function pdtpSubmitReviewBlockers(activities: PdtpActivityRow[]): string[
       "Clasifícalas como periódicas, a demanda o por evento antes de enviar el programa a revisión.",
     )
   }
-  const incompleteDemandActivities = active.filter((activity) => {
-    if (activity.scheduleMode !== "on_demand" && activity.scheduleMode !== "triggered") return false
-    return (activity.dueDays === null && activity.dueHours === null)
-      || !activity.evidenceRequirement?.trim()
-      || (activity.scheduleMode === "triggered" && (!activity.triggerType?.trim() || !activity.triggerDescription?.trim()))
-      || activity.indicatorMode === "planned_vs_completed"
-  })
+  const incompleteDemandActivities = active.filter(isIncompletePdtpDemandActivity)
   if (incompleteDemandActivities.length > 0) {
     const n = incompleteDemandActivities.length
     blockers.push(
@@ -236,6 +231,16 @@ export async function getPdtpLegalFolderBlockers(activities: PdtpActivityRow[], 
   return blockers
 }
 
+/**
+ * PDTP-003: sin faenas ni declaración de que aplica a todas, el programa no se
+ * puede activar. Se exige ya al enviarlo a revisión: antes se juntaban las dos
+ * firmas y recién al activar aparecía el problema, con el contenido congelado.
+ * Además la compuerta de la MIPER es por faena, así que sin faenas no exigía nada.
+ */
+export async function getPdtpWorksiteScopeBlockers(programId: string, client: Tx | typeof db = db): Promise<string[]> {
+  return await declaresPdtpWorksites(programId, client) ? [] : [PDTP_WORKSITES_BLOCKER]
+}
+
 /** Los motivos por los que hoy no se puede enviar el programa a revisión. */
 export async function getPdtpSubmitReviewBlockers(
   programId: string,
@@ -248,6 +253,7 @@ export async function getPdtpSubmitReviewBlockers(
     ...pdtpSubmitReviewBlockers(activities),
     ...await getPdtpLegalFolderBlockers(activities),
     ...fulfillmentCoverageBlockers(coverageIssues),
+    ...await getPdtpWorksiteScopeBlockers(programId),
     // PRG-01: la MIPER vigente de cada faena debe quedar cubierta por el programa.
     ...await getPdtpMiperGateBlockers(programId, db, visibleWorksiteIds),
   ]
@@ -374,6 +380,10 @@ export async function getPdtpCoverageReport(
   }
 }
 
+/** Sólo le pasa a un programa enviado antes de que las faenas se exigieran al enviar: ya no se puede editar. */
+export const PDTP_ACTIVATE_WITHOUT_WORKSITES = "El programa no declara faenas ni alcance corporativo (todas las faenas), y ya no se puede editar. "
+  + "Archívalo y crea de nuevo el programa del año eligiendo sus faenas."
+
 export async function submitPdtpProgramForReview(
   programId: string,
   userId: string,
@@ -410,6 +420,8 @@ export async function submitPdtpProgramForReview(
     if (firstFolderBlocker) throw new Error(firstFolderBlocker)
     const [firstCoverageBlocker] = fulfillmentCoverageBlockers(await assertPdtpFulfillmentCoverage(programId, tx))
     if (firstCoverageBlocker) throw new Error(firstCoverageBlocker)
+    const [scopeBlocker] = await getPdtpWorksiteScopeBlockers(programId, tx)
+    if (scopeBlocker) throw new Error(scopeBlocker)
     // PRG-01 (art. 8 inc. 1 DS 44): sin MIPER vigente o con riesgos Importantes
     // e Intolerables sin medida vinculada a una actividad, no se envía.
     const miperBlockers = await getPdtpMiperGateBlockers(programId, tx, options.visibleWorksiteIds ?? "all")
@@ -620,15 +632,7 @@ export async function activatePdtpProgram(
      * programa a recibir hechos. O lista faenas, o declara que las cubre
      * todas; lo que no puede es no decirlo.
      */
-    const activeMembers = await tx.select({ worksiteId: pdtpProgramWorksites.worksiteId })
-      .from(pdtpProgramWorksites)
-      .where(and(eq(pdtpProgramWorksites.programId, programId), eq(pdtpProgramWorksites.isActive, true)))
-    if (activeMembers.length === 0 && !program.appliesToAllWorksites) {
-      throw new Error(
-        "El programa no declara faenas y tampoco declara que aplica a todas: "
-        + "asigna sus faenas o declara el alcance corporativo antes de activarlo.",
-      )
-    }
+    if (!await declaresPdtpWorksites(programId, tx)) throw new Error(PDTP_ACTIVATE_WITHOUT_WORKSITES)
 
     await assertAllRequiredPdtpApprovalStepsApproved(programId, program.contentVersion, program.contentDigest, tx)
     const { digest } = await computePdtpProgramContentDigestForStoredVersion(programId, tx)

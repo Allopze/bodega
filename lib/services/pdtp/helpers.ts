@@ -116,6 +116,20 @@ export function pdtpProgramId(year: number, version: number) {
   return `pdtp-${year}-v${version}`
 }
 
+/** Clave de `sourceMetadataJson` del programa anual creado en lugar de uno archivado sin activarse. */
+export const PDTP_REPLACES_ARCHIVED_KEY = "replacesArchivedProgramId"
+
+/**
+ * Revisión v+1 de un programa que ya rigió en su año. El número de versión no
+ * basta: el programa anual que reemplaza a uno archivado sin activarse también
+ * nace con v2 y se rige por las reglas de cualquier programa nuevo.
+ */
+export function isPdtpRevision(program: { version: number; sourceMetadataJson: unknown }): boolean {
+  if (program.version <= 1) return false
+  const metadata = (program.sourceMetadataJson ?? {}) as Record<string, unknown>
+  return Boolean(metadata.revisionFrom) || !metadata[PDTP_REPLACES_ARCHIVED_KEY]
+}
+
 /**
  * Resuelve la hoja PDTP (template o program-scoped) para un código dado.
  * Un código puede tener dos filas: una plantilla global (`program_id

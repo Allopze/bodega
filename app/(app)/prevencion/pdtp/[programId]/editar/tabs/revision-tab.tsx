@@ -12,7 +12,21 @@ import type { PdtpBaseComparison, PdtpRevisionDiff } from "@/lib/services/preven
 import { RevisionDiffDecisions } from "../revision-diff-decisions"
 import { countOf, pluralize } from "@/lib/utils"
 
+import { hasPdtpOwnCalendar } from "@/lib/services/pdtp/schedule-definition"
+import { isIncompletePdtpDemandActivity, needsPdtpScheduleDecision, PDTP_WORKSITES_BLOCKER } from "@/lib/prevention/pdtp/submit-requirements"
 import type { PdtpActivityRow } from "./types"
+
+type ReviewCheck = {
+  label: string
+  ok: boolean
+  detail: string
+  /** Las actividades a las que les falta. */
+  missing?: PdtpActivityRow[]
+  help?: string
+  /** Texto del enlace que lleva a resolverlo; sin él, no le toca a quien mira. */
+  fix?: string
+  section?: "actividades" | "faenas"
+}
 
 const REVIEW_LINK = "inline-flex min-h-6 items-center font-medium text-[var(--color-primary)] hover:underline pointer-coarse:min-h-11"
 
@@ -28,7 +42,9 @@ export function ReviewTab({
   revisionDiffDecisions,
   submitBlockers = [],
   canViewProgram = false,
+  canChooseWorksites = false,
   onOpenActivities,
+  onOpenWorksites,
 }: {
   program: typeof pdtpPrograms.$inferSelect
   activities: PdtpActivityRow[]
@@ -43,24 +59,63 @@ export function ReviewTab({
   canViewProgram?: boolean
   /** La URL puede traer ya `?seccion=actividades`: sin cambiar la pestaña, el enlace no hacía nada. */
   onOpenActivities?: () => void
+  /** Ve todas las faenas: puede elegir las del programa. */
+  canChooseWorksites?: boolean
+  onOpenWorksites?: () => void
 }) {
   const activeActivities = activities.filter((activity) => activity.status === "active")
-  const missingSchedule = activeActivities.filter((activity) => (
-    (activity.scheduleMode ?? "scheduled") === "scheduled" && !activity.recurrenceRule && activity.sourceSheetRow === 0
-  ) || (activity.scheduleMode === "triggered" && !activity.triggerDescription))
-  const unclassified = activeActivities.filter((activity) => activity.scheduleClassificationStatus === "needs_review")
-  /* El checklist dejó de contar como evidencia declarada: su motor se retiró y
-   * nadie puede crear uno. Lo único que queda es el requisito explícito. */
-  const missingEvidenceActivities = activeActivities.filter((activity) => !activity.evidenceRequirement?.trim())
-  const missingEvidence = missingEvidenceActivities.length
-  const checks = [
+  const unclassified = activeActivities.filter(needsPdtpScheduleDecision)
+  const incompleteDemand = activeActivities.filter(isIncompletePdtpDemandActivity)
+  const periodic = activeActivities.filter((activity) => (activity.scheduleMode ?? "scheduled") === "scheduled")
+  // Las que tienen su propia fecha o frecuencia no llevan regla de recurrencia.
+  const missingSchedule = periodic.filter((activity) => !activity.recurrenceRule && activity.sourceSheetRow === 0 && !hasPdtpOwnCalendar(activity.scheduleDefinition))
+  /* A demanda y por evento la evidencia sí es obligatoria y va arriba; en las
+   * periódicas el servidor no la exige, y pedirla aquí hacía revisar decenas de
+   * actividades antes de un envío que ya se podía hacer. */
+  const missingEvidence = periodic.filter((activity) => !activity.evidenceRequirement?.trim())
+  const declaresWorksites = appliesToAllWorksites || memberWorksiteIds.length > 0
+  // Lo mismo que exige el servidor al enviar; el resto de sus motivos llega en `submitBlockers`.
+  const required: ReviewCheck[] = [
     { label: "Datos básicos", ok: !!program.title.trim(), detail: program.title },
     { label: "Actividades", ok: activeActivities.length > 0, detail: activeActivities.length > 0 ? `${activeActivities.length} ${pluralize(activeActivities.length, "activa")}` : "Agrega al menos una actividad activa" },
+    { label: "Faenas", ok: declaresWorksites, detail: canChooseWorksites ? "Falta elegir en cuáles se aplica" : "Falta que quien ve todas las faenas elija en cuáles se aplica", fix: canChooseWorksites ? "Elegir las faenas" : undefined, section: "faenas" },
     { label: "Cuándo se realiza", ok: unclassified.length === 0, detail: unclassified.length === 0 ? "Todas lo tienen confirmado" : unclassified.length === 1 ? "1 necesita que decidas cuándo se realiza" : `${unclassified.length} necesitan que decidas cuándo se realizan`, missing: unclassified, fix: "Confirmar cuándo se hacen en Actividades" },
-    { label: "Programación", ok: missingSchedule.length === 0, detail: missingSchedule.length === 0 ? "Todas tienen sus fechas o su frecuencia" : `${missingSchedule.length} sin decir cada cuánto o cuándo se ${missingSchedule.length === 1 ? "realiza" : "realizan"}`, missing: missingSchedule, fix: "Completar la programación en Actividades" },
-    { label: "Evidencia mínima", ok: missingEvidence === 0, detail: missingEvidence === 0 ? "Requisito definido en cada actividad" : `${missingEvidence} sin requisito de evidencia declarado`, missing: missingEvidenceActivities, fix: "Definir evidencia en Actividades" },
+    { label: "Plazo y evidencia de las que son a demanda o por evento", ok: incompleteDemand.length === 0, detail: `${incompleteDemand.length} sin plazo, evidencia o qué ${incompleteDemand.length === 1 ? "la" : "las"} dispara`, missing: incompleteDemand, fix: "Completarlas en Actividades" },
   ]
-  const ready = checks.every((check) => check.ok) && submitBlockers.length === 0
+  const optional: ReviewCheck[] = [
+    { label: "Programación", ok: missingSchedule.length === 0, detail: `${missingSchedule.length} sin decir cada cuánto se ${missingSchedule.length === 1 ? "realiza" : "realizan"}`, missing: missingSchedule, fix: "Completar la programación en Actividades" },
+    { label: "Evidencia mínima", ok: missingEvidence.length === 0, detail: `${missingEvidence.length} sin definir`, missing: missingEvidence, fix: "Definir evidencia en Actividades", help: "Le dice a quien registra qué respaldo debe dejar. El archivo se adjunta después, al registrar la actividad." },
+  ]
+  // La falta de faenas ya se dice en su fila, con el enlace para elegirlas.
+  const otherBlockers = submitBlockers.filter((blocker) => blocker !== PDTP_WORKSITES_BLOCKER)
+  const pendingOptional = optional.filter((check) => !check.ok)
+  const ready = required.every((check) => check.ok) && submitBlockers.length === 0
+  const renderCheck = (check: ReviewCheck, isOptional: boolean) => (
+    <li key={check.label} className="flex items-start justify-between gap-4 px-4 py-3 text-sm">
+      <div className="min-w-0">
+        <span className="font-medium text-[var(--color-text)]">{check.label}</span>
+        {check.missing && check.missing.length > 0 && (
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            {isOptional ? "Sin definir" : "Faltan"}: {check.missing.slice(0, 6).map((activity) => `N°${activity.n}`).join(", ")}
+            {check.missing.length > 6 ? ` y ${check.missing.length - 6} más` : ""}
+          </p>
+        )}
+        {check.help && <p className="mt-1 text-xs text-[var(--color-text-muted)]">{check.help}</p>}
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+        <span className={check.ok ? "text-[var(--color-success-ink)]" : isOptional ? "text-[var(--color-text-muted)]" : "text-[var(--color-signal-ink)]"}>{check.ok ? "Completo" : check.detail}</span>
+        {check.fix && !check.ok && (
+          <Link
+            href={`/prevencion/pdtp/${program.id}/editar?seccion=${check.section ?? "actividades"}`}
+            className={REVIEW_LINK}
+            onClick={check.section === "faenas" ? onOpenWorksites : onOpenActivities}
+          >
+            {check.fix}
+          </Link>
+        )}
+      </div>
+    </li>
+  )
 
   return (
     <Card as="section" className="overflow-hidden">
@@ -69,39 +124,15 @@ export function ReviewTab({
           <h3 className="text-base font-semibold text-[var(--color-text)]">Revisión antes de enviar</h3>
           <p className="mt-1 text-sm text-[var(--color-text-muted)]">Comprueba que no falte nada antes de enviar el programa a revisión.</p>
         </div>
-        <MetaBadge meta={{ label: `${ready ? "Listo para revisar" : "Faltan datos"}`, variant: ready ? "success" : "warning" }} dot />
+        <MetaBadge meta={{ label: ready ? "Listo para enviar" : "Faltan datos", variant: ready ? "success" : "warning" }} dot />
       </div>
       <ul className="divide-y divide-[var(--color-border)]">
-        {checks.map((check) => (
-          <li key={check.label} className="flex items-start justify-between gap-4 px-4 py-3 text-sm">
-            <div className="min-w-0">
-              <span className="font-medium text-[var(--color-text)]">{check.label}</span>
-              {check.missing && check.missing.length > 0 && (
-                <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                  Faltan: {check.missing.slice(0, 6).map((activity) => `N°${activity.n}`).join(", ")}
-                  {check.missing.length > 6 ? ` y ${check.missing.length - 6} más` : ""}
-                </p>
-              )}
-            </div>
-            <div className="flex shrink-0 flex-col items-end gap-1 text-right">
-              <span className={check.ok ? "text-[var(--color-success-ink)]" : "text-[var(--color-signal-ink)]"}>{check.ok ? "Completo" : check.detail}</span>
-              {check.fix && !check.ok && (
-                <Link
-                  href={`/prevencion/pdtp/${program.id}/editar?seccion=actividades`}
-                  className={REVIEW_LINK}
-                  onClick={onOpenActivities}
-                >
-                  {check.fix}
-                </Link>
-              )}
-            </div>
-          </li>
-        ))}
+        {required.map((check) => renderCheck(check, false))}
       </ul>
-      {submitBlockers.length > 0 && (
+      {otherBlockers.length > 0 && (
         <Callout tone="warning" className="mx-4 my-4" title="Esto impide enviar a revisión">
           <ul className="list-disc space-y-1 pl-4">
-            {submitBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
+            {otherBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
           </ul>
           {canViewProgram && (
             <Link href={`/prevencion/pdtp/${program.id}/habilitacion?pestana=problemas`} className={REVIEW_LINK}>
@@ -110,15 +141,11 @@ export function ReviewTab({
           )}
         </Callout>
       )}
-      {missingEvidence > 0 && (
-        <Callout tone="warning" className="mx-4 my-4" title="Declara el requisito antes de enviar">
-          <p>
-            Aquí defines qué respaldo mínimo debe quedar para acreditar cada actividad; no adjuntas el archivo en esta revisión.
-          </p>
-          <p className="mt-1">
-            El archivo, registro u observación se incorpora al registrar la ejecución o en el módulo donde se hace la actividad.
-          </p>
-        </Callout>
+      {pendingOptional.length > 0 && (
+        <section aria-labelledby="review-optional" className="border-t border-[var(--color-border)]">
+          <h4 id="review-optional" className="bg-[var(--color-surface-2)] px-4 py-2 text-xs font-medium text-[var(--color-text-muted)]">Opcional: no impide enviar</h4>
+          <ul className="divide-y divide-[var(--color-border)]">{pendingOptional.map((check) => renderCheck(check, true))}</ul>
+        </section>
       )}
       <div className="border-t border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3 text-xs text-[var(--color-text-muted)]">
         Al enviar a revisión, el contenido queda fijo mientras se aprueba.{" "}

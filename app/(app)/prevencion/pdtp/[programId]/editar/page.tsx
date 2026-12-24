@@ -30,6 +30,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { PdtpBuilderTabs } from "./builder-tabs"
 import { resolvePdtpActivitiesReturnHref } from "../../pdtp-context"
+import { isPdtpRevision } from "@/lib/services/pdtp/helpers"
 import { listCatalogActivities, loadAdoptedCatalogTitles } from "@/lib/services/pdtp/catalog-activities"
 import { listCreatorConnectors } from "@/lib/prevention/pdtp/creator-connectors"
 import { loadPdtpProgramLinkOverview } from "@/lib/services/pdtp/link-state"
@@ -76,7 +77,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
             : and(eq(worksites.isActive, true), inArray(worksites.id, worksiteScope.ids)))
           .orderBy(worksites.name),
     listPdtpProgramWorksites(programId),
-    program.version > 1
+    isPdtpRevision(program)
       ? comparePdtpRevisionToCurrentBase(programId)
       : comparePdtpProgramToSourceBase(programId),
     getPdtpCoverageReport(
@@ -134,7 +135,7 @@ export default async function PdtpEditProgramPage({ params, searchParams }: Prop
     editable: !program.contentDigest && !program.reviewStartedAt && !program.approvedByJdprUserId && !program.approvedByLegalUserId,
   } : null
 
-  const revisionDiffDecisions = program.version > 1 && baseComparison
+  const revisionDiffDecisions = isPdtpRevision(program) && baseComparison
     && "baseTemplateVersionId" in baseComparison
     && typeof baseComparison.baseTemplateVersionId === "string"
     ? await listPdtpRevisionDiffDecisions(programId, baseComparison.baseTemplateVersionId)

@@ -43,13 +43,7 @@ async function resolveNextStep(
         label: `el paso «${displayApprovalStepLabel(pending)}»`,
         requiredPermission: pending.requiredPermission,
         blockedUserIds: [...segregatedUserIds(pending, {
-          program: {
-            id: row.id,
-            title: row.title,
-            contentVersion: row.contentVersion,
-            elaboratedByUserId: row.elaboratedByUserId,
-            reviewStartedByUserId: row.reviewStartedByUserId,
-          },
+          program: row,
           steps,
           decisions,
         })],

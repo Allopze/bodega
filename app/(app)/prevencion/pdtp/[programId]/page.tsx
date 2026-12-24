@@ -63,7 +63,10 @@ import { ProgramAcknowledgmentBeacon } from "./program-acknowledgment-beacon"
 import { ProgramDiffusionCard } from "./program-diffusion-card"
 import { getPdtpProgramDiffusionRecords, getPdtpProgramDiffusionStatus } from "@/lib/services/pdtp/program-acknowledgments"
 import { programDiffusionGaps } from "@/lib/prevention/pdtp/program-diffusion"
+import { pdtpChooseWorksitesHref, PdtpNoWorksitesState } from "@/components/prevention/pdtp-no-worksites-state"
 import { WhoCanApprove } from "@/components/prevention/who-can-approve"
+import { nextPendingApprovalStep, segregationConflicts } from "@/lib/services/pdtp/approval-notify"
+import { PDTP_ACTIVATE_WITHOUT_WORKSITES } from "@/lib/services/pdtp/lifecycle"
 import { getActiveExpert } from "@/lib/services/prevention-experts"
 import { countPendingPdtpExecutions } from "@/lib/services/pdtp/executions"
 import { getPdtpPeriodCloseBlockers, isPdtpPeriodAlreadyClosed, pdtpPeriodClosureId } from "@/lib/services/pdtp/period-closures"
@@ -179,7 +182,11 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
     program.status === "draft" || program.status === "in_review" ? getCompanyProfile() : Promise.resolve(null),
     program.status === "in_review" ? getPdtpProgramDiffusionRecords(programId) : Promise.resolve(null),
   ])
-  const activateBlockers = program.status === "in_review" ? pdtpMiperCoverageBlockers(miper.coverageAll, worksiteIds) : []
+  // Sin faenas ni declaración de que aplica a todas, el programa no rige en ninguna parte (PDTP-003).
+  const hasUndeclaredScope = !program.appliesToAllWorksites && programWorksites.length === 0
+  const activateBlockers = program.status === "in_review"
+    ? [...(hasUndeclaredScope ? [PDTP_ACTIVATE_WITHOUT_WORKSITES] : []), ...pdtpMiperCoverageBlockers(miper.coverageAll, worksiteIds)]
+    : []
   // PRG-04: antes de activar, avisa (sin bloquear) si falta la difusión o la remisión al CPHS.
   const diffusionGaps = diffusionRecords ? programDiffusionGaps({ programActive: false, ...diffusionRecords }) : null
   const diffusionNotice = !diffusionGaps || (!diffusionGaps.missingDiffusion && !diffusionGaps.missingRemission)
@@ -260,9 +267,19 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
   const occurrenceOutcomes = selectedWorksiteId && view
     ? await listPdtpOccurrenceOutcomes({ programId: program.id, worksiteId: selectedWorksiteId, userId: session.user.id })
     : undefined
-  const hasUndeclaredActiveScope = program.status === "active"
-    && !program.appliesToAllWorksites
-    && programWorksites.length === 0
+  const hasUndeclaredActiveScope = program.status === "active" && hasUndeclaredScope
+  const canChooseWorksites = canManageProgram && scope.mode === "all"
+  // Quién puede resolver cada paso: el permiso y, además, la segregación que aplica el servidor.
+  const approvalContext = {
+    program,
+    steps: approvalProgress,
+    decisions: approvalProgress.flatMap((step) => step.decision ? [step.decision] : []),
+  }
+  const pendingApprovalStep = program.status === "in_review" ? nextPendingApprovalStep(approvalContext.steps, approvalContext.decisions) : null
+  const pendingConflicts = pendingApprovalStep ? segregationConflicts(pendingApprovalStep, approvalContext) : []
+  const ownConflict = pendingApprovalStep && session.user.permissions.includes(pendingApprovalStep.requiredPermission)
+    ? pendingConflicts.find((conflict) => conflict.userId === session.user.id)
+    : undefined
   const hasNoAccessibleWorksites = worksites.length === 0 && !hasUndeclaredActiveScope
   const backlogWorksiteIds = hasUndeclaredActiveScope && scope.mode === "all"
     ? undefined
@@ -500,6 +517,18 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           submitBlockers={submitBlockers}
           submitWarnings={submitWarnings}
           activateBlockers={activateBlockers}
+          chooseWorksitesHref={hasUndeclaredScope ? pdtpChooseWorksitesHref(program, canChooseWorksites) : null}
+          approverNote={pendingApprovalStep && (
+            <>
+              {ownConflict && <p className="text-sm text-[var(--color-text)]">{ownConflict.ownReason}</p>}
+              <WhoCanApprove
+                permission={pendingApprovalStep.requiredPermission}
+                currentUserId={session.user.id}
+                excludeUserIds={pendingConflicts.map((conflict) => conflict.userId)}
+                subject="este paso"
+              />
+            </>
+          )}
           minimumContent={minimumContent}
           diffusionNotice={diffusionNotice}
           companyName={company?.name ?? null}
@@ -517,7 +546,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
             code: step.code,
             label: step.label,
             isRequired: step.isRequired,
-            canDecide: session.user.permissions.includes(step.requiredPermission),
+            canDecide: session.user.permissions.includes(step.requiredPermission)
+              && !segregationConflicts(step, approvalContext).some((conflict) => conflict.userId === session.user.id),
             decision: step.decision ? {
               decision: step.decision.decision,
               decidedAt: step.decision.decidedAt,
@@ -591,7 +621,9 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           </p>
         )}
 
-        {hasNoAccessibleWorksites ? (
+        {hasUndeclaredScope && !hasUndeclaredActiveScope ? (
+          <PdtpNoWorksitesState program={program} canChoose={canChooseWorksites} align="start" />
+        ) : hasNoAccessibleWorksites ? (
           <EmptyState
             compact
             align="start"

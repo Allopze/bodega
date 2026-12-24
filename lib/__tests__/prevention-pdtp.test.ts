@@ -1871,20 +1871,30 @@ describe("prevention PDTP service", () => {
    * la organización. Podía ser deliberado —un programa corporativo— pero era
    * indistinguible de uno mal configurado, y nada obligaba a decirlo.
    */
-  it("no activa un programa que no declara faenas ni declara que aplica a todas", async () => {
+  it("no envía a revisión un programa que no declara faenas ni declara que aplica a todas", async () => {
+    const { getPdtpSubmitReviewBlockers, submitPdtpProgramForReview } = await import("@/lib/services/prevention-pdtp")
+    const { program } = await loadCatalog()
+    await prepareProgramForReview(program.id)
+    await inMemoryDb.update(schema.pdtpPrograms).set({ appliesToAllWorksites: false }).where(eq(schema.pdtpPrograms.id, program.id))
+
+    expect(await getPdtpSubmitReviewBlockers(program.id)).toEqual([expect.stringMatching(/en qué faenas se aplica/)])
+    await expect(submitPdtpProgramForReview(program.id, "user-1")).rejects.toThrow(/en qué faenas se aplica/)
+    const [after] = await inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.id, program.id))
+    expect(after?.status).toBe("draft")
+  })
+
+  it("no activa un programa sin faenas que ya estaba firmado de antes, y dice cómo seguir", async () => {
     const { submitPdtpProgramForReview, approvePdtpProgramJdpr, signPdtpProgramLegal, activatePdtpProgram } = await import("@/lib/services/prevention-pdtp")
     const { program } = await loadCatalog()
     const programId = program.id
-    // El fixture queda sin alcance declarado ANTES de firmarse. Así la huella
-    // y las aprobaciones describen el mismo contenido y la activación llega a
-    // su propia compuerta de alcance, en vez de fallar antes por deriva de
-    // contenido firmado.
+    // Hoy el envío lo impide; se quita el alcance después de firmar para
+    // reproducir los que se enviaron antes de esa regla.
     await prepareProgramForReview(programId)
-    await inMemoryDb.update(schema.pdtpPrograms).set({ appliesToAllWorksites: false })
-      .where(eq(schema.pdtpPrograms.id, programId))
     await submitPdtpProgramForReview(programId, "user-1")
     await approvePdtpProgramJdpr(programId, "user-jdpr")
     await signPdtpProgramLegal(programId, "user-legal", LEGAL_DECLARATION)
+    await inMemoryDb.update(schema.pdtpPrograms).set({ appliesToAllWorksites: false })
+      .where(eq(schema.pdtpPrograms.id, programId))
 
     await expect(activatePdtpProgram(programId, "user-jdpr")).rejects.toThrow(/alcance corporativo/i)
   })

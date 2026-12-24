@@ -47,7 +47,7 @@ import { expandPdtpScheduleDefinition, type PdtpScheduleDefinition } from "@/lib
 import { pdtpAnnualMinimumAllowed } from "@/lib/services/pdtp/annual-minimum"
 import type { PdtpCompletionPolicy } from "@/lib/services/pdtp/connectors"
 import { todayLocalISO } from "@/lib/sst/date"
-import { countOf, formatDate, MONTH_LABELS } from "@/lib/utils"
+import { countOf, formatDate, matchesQuery, MONTH_LABELS } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import type { pdtpActivityExecutionConfigs, pdtpActivityReminderRules } from "@/db/schema"
 import { DialogDescription } from "@/components/ui/dialog"
@@ -85,6 +85,17 @@ const ATTENTION_ACTION_LABEL: Record<string, string> = {
   fix: "Corregir",
   request: "Revisar",
   manual: "Revisar",
+}
+
+/**
+ * Si la actividad calza con lo escrito: cada palabra tiene que estar en alguno de
+ * los textos, en cualquier orden y sin importar tildes. Un número solo busca el N°
+ * exacto: «7» no trae también la 17 y la 70.
+ */
+function matchesActivitySearch(query: string, n: number, texts: Array<string | null | undefined>): boolean {
+  const number = /^\s*(?:n\s*[°º.]?\s*)?(\d+)\s*$/i.exec(query)?.[1]
+  if (number) return n === Number(number)
+  return query.split(/\s+/).every((word) => matchesQuery(word, texts))
 }
 
 /** El Centro de vinculaciones, parado en la actividad. */
@@ -214,6 +225,7 @@ export function ActividadesTab({
   // «Vincular» abre «Editar» ya parado en «¿Cómo se acredita?».
   const [configureFocus, setConfigureFocus] = React.useState<"accreditation" | undefined>(undefined)
   const [onlyAttention, setOnlyAttention] = React.useState(false)
+  const [search, setSearch] = React.useState("")
   const [retiring, setRetiring] = React.useState<PdtpActivityRow | null>(null)
   const [retirementReason, setRetirementReason] = React.useState("")
   const [retirementDate, setRetirementDate] = React.useState(defaultRetirementDate)
@@ -330,10 +342,18 @@ export function ActividadesTab({
   const attentionCount = items.filter(isAttention).length
   // Si ya no queda nada por resolver, el filtro se apaga solo en vez de dejar una lista vacía.
   const filterAttention = onlyAttention && attentionCount > 0
-  // La recién agregada se muestra aunque el filtro la dejaría fuera.
-  const visibleItems = filterAttention
-    ? items.filter((activity) => isAttention(activity) || activity.id === savedActivity?.activityId)
-    : items
+  const catalogById = React.useMemo(() => new Map(catalogActivities.map((entry) => [entry.id, entry])), [catalogActivities])
+  // El título que ESTE programa adoptó: el catálogo puede tener uno más nuevo.
+  const titleOf = (activity: PdtpActivityRow) =>
+    adoptedTitles[activity.id] ?? (activity.catalogActivityId ? catalogById.get(activity.catalogActivityId)?.title : undefined) ?? activity.activity
+  const isSearching = search.trim() !== ""
+  // La recién agregada se muestra aunque los filtros la dejarían fuera.
+  const visibleItems = items.filter((activity) => activity.id === savedActivity?.activityId || (
+    (!filterAttention || isAttention(activity))
+    && matchesActivitySearch(search, activity.n, [titleOf(activity), activity.activity, activity.responsibleDisplay])
+  ))
+  const visibleIds = new Set(visibleItems.map((activity) => activity.id))
+  const hiddenSelectedCount = selectedIds.filter((id) => !visibleIds.has(id)).length
 
   const rowRefs = React.useRef(new Map<string, HTMLTableRowElement>())
   const revealed = React.useRef<SavedActivity | null>(null)
@@ -444,19 +464,37 @@ export function ActividadesTab({
           {error}
         </p>
       )}
-      {attentionCount > 0 && (
-        <SegmentedControl
-          ariaLabel="Filtrar actividades"
-          variant="segmented"
-          items={[
-            { key: "all", label: `Todas (${items.length})`, active: !filterAttention, onClick: () => setOnlyAttention(false) },
-            { key: "attention", label: `Requiere tu atención (${attentionCount})`, active: filterAttention, onClick: () => setOnlyAttention(true) },
-          ]}
-        />
+      {items.length > 0 && (
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <Field label="Buscar actividad" htmlFor="pdtp-activity-search" className="w-full sm:w-80">
+            <Input
+              id="pdtp-activity-search"
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="N°, nombre o responsable…"
+              autoComplete="off"
+            />
+          </Field>
+          {attentionCount > 0 && (
+            <SegmentedControl
+              ariaLabel="Filtrar actividades"
+              variant="segmented"
+              items={[
+                { key: "all", label: `Todas (${items.length})`, active: !filterAttention, onClick: () => setOnlyAttention(false) },
+                { key: "attention", label: `Requiere tu atención (${attentionCount})`, active: filterAttention, onClick: () => setOnlyAttention(true) },
+              ]}
+            />
+          )}
+        </div>
       )}
+      <p role="status" className="sr-only">{isSearching ? countOf(visibleItems.length, "actividad encontrada", "actividades encontradas") : ""}</p>
       {items.length > 0 && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2">
-          <p className="text-xs text-[var(--color-text-muted)]">{countOf(selectedIds.length, "actividad seleccionada", "actividades seleccionadas")}</p>
+          <p className="text-xs text-[var(--color-text-muted)]">
+            {countOf(selectedIds.length, "actividad seleccionada", "actividades seleccionadas")}
+            {hiddenSelectedCount > 0 && ` (${hiddenSelectedCount} fuera de esta lista)`}
+          </p>
           <Button type="button" size="sm" variant="secondary" disabled={selectedIds.length === 0} onClick={() => setBatchOpen(true)}>Editar selección</Button>
         </div>
       )}
@@ -467,6 +505,15 @@ export function ActividadesTab({
             title="Este programa aún no tiene actividades"
             description="Agrega la primera: qué hay que hacer, quién responde y para cuándo."
             action={onAdd ? <Button type="button" size="sm" onClick={onAdd}><Plus size={14} aria-hidden />Agregar actividad</Button> : undefined}
+          />
+        </div>
+      ) : visibleItems.length === 0 ? (
+        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+          <EmptyState
+            compact
+            title={`Ninguna actividad coincide con «${search.trim()}»`}
+            description={filterAttention ? "Estás viendo sólo las que requieren tu atención." : "Prueba con el N°, una palabra del nombre o quién responde."}
+            action={<Button type="button" size="sm" variant="secondary" onClick={() => { setSearch(""); setOnlyAttention(false) }}>Ver todas</Button>}
           />
         </div>
       ) : (
@@ -488,9 +535,8 @@ export function ActividadesTab({
                 const linkRow = linkStateByActivity.get(activity.id)
                 const attention = isAttention(activity)
                 const attentionAction = linkRow?.nextAction ? ATTENTION_ACTION_LABEL[linkRow.nextAction] ?? "Revisar" : "Revisar"
-                const catalog = catalogActivities.find((entry) => entry.id === activity.catalogActivityId)
-                // El título que ESTE programa adoptó: el catálogo puede tener uno más nuevo.
-                const title = adoptedTitles[activity.id] ?? catalog?.title ?? activity.activity
+                const catalog = activity.catalogActivityId ? catalogById.get(activity.catalogActivityId) : undefined
+                const title = titleOf(activity)
                 const hasNewRevision = Boolean(catalog && activity.catalogRevision && activity.catalogRevision < catalog.currentRevision)
                 return (
                 <TableRow
@@ -509,7 +555,7 @@ export function ActividadesTab({
                       {hasNewRevision && activity.status !== "retired" && <MetaBadge meta={{ label: "Hay un texto nuevo en el catálogo", variant: "outline" }} />}
                     </div>
                     <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{summaryOf(activity)}</p>
-                    {catalog && activity.activity !== title && <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-subtle)]">{activity.activity}</p>}
+                    {catalog && activity.activity !== title && <p className="mt-0.5 line-clamp-1 text-xs text-[var(--color-text-subtle)]" title={activity.activity}>{activity.activity}</p>}
                     {attention && linkRow && (
                       // Sólo se marca la fila que se sale de lo normal (TB2) y se dice qué hacer (TB3): el estado va con palabras y la acción al lado.
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -540,18 +586,22 @@ export function ActividadesTab({
                     )}
                   </TableCell>
                   {hasObjectives && (
-                    <TableCell className="max-sm:block max-sm:w-full max-sm:py-1">
-                      <Select
-                        value={activity.objectiveId ?? "none"}
-                        onValueChange={(value) => handleSetObjective(activity.id, value === "none" ? null : value)}
-                        disabled={busyId !== null || activity.status === "retired"}
-                      >
-                        <SelectTrigger aria-label={`Objetivo de la actividad ${activity.n}`}><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Sin objetivo</SelectItem>
-                          {objectives.map((objective) => <SelectItem key={objective.id} value={objective.id}>{objective.code} · {objective.name}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
+                    // En el teléfono la fila lleva menos datos (TB6): el objetivo se cambia con «Editar selección».
+                    <TableCell className="max-sm:hidden">
+                      {/* Ancho fijo: el nombre largo del objetivo estiraba la columna y dejaba «Actividad» en 130 px. */}
+                      <div className="w-56">
+                        <Select
+                          value={activity.objectiveId ?? "none"}
+                          onValueChange={(value) => handleSetObjective(activity.id, value === "none" ? null : value)}
+                          disabled={busyId !== null || activity.status === "retired"}
+                        >
+                          <SelectTrigger aria-label={`Objetivo de la actividad ${activity.n}`}><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Sin objetivo</SelectItem>
+                            {objectives.map((objective) => <SelectItem key={objective.id} value={objective.id}>{objective.code} · {objective.name}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </TableCell>
                   )}
                   <TableCell className="max-sm:block max-sm:w-full max-sm:pt-0">
@@ -565,8 +615,8 @@ export function ActividadesTab({
                         <RowActions
                           label={`la actividad ${activity.n}`}
                           actions={[
-                            { label: "Subir", icon: <ArrowUp size={15} aria-hidden />, disabled: busyId !== null || index === 0, onSelect: () => move(index, -1) },
-                            { label: "Bajar", icon: <ArrowDown size={15} aria-hidden />, disabled: busyId !== null || index === items.length - 1, onSelect: () => move(index, 1) },
+                            { label: "Subir", icon: <ArrowUp size={15} aria-hidden />, hidden: isSearching, disabled: busyId !== null || index === 0, onSelect: () => move(index, -1) },
+                            { label: "Bajar", icon: <ArrowDown size={15} aria-hidden />, hidden: isSearching, disabled: busyId !== null || index === items.length - 1, onSelect: () => move(index, 1) },
                             { label: "Duplicar", icon: <Copy size={15} aria-hidden />, hidden: Boolean(activity.catalogActivityId), disabled: busyId !== null, onSelect: () => handleDuplicate(activity.id) },
                             { label: "Usar el texto nuevo", icon: <ArrowsClockwise size={15} aria-hidden />, hidden: !hasNewRevision, disabled: busyId !== null, onSelect: () => handleAdoptRevision(activity.id) },
                             { label: "Retirar", icon: <Trash size={15} aria-hidden />, tone: "danger", disabled: busyId !== null, onSelect: () => { setRetirementDate(defaultRetirementDate); setRetiring(activity) } },

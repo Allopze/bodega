@@ -265,9 +265,9 @@ export function WorksiteScopePanel({ programId, visibleWorksites, memberWorksite
   return (
     <Card className="max-w-2xl">
       <CardHeader>
-        <CardTitle>Faenas que cubre este programa</CardTitle>
+        <CardTitle>¿En qué faenas se aplica este programa?</CardTitle>
         <CardDescription className="text-xs">
-          Sin ninguna faena marcada, guarda para declarar alcance corporativo sobre todas tus faenas autorizadas. Marca faenas solo si este programa no debe cubrirlas todas.
+          Marca las faenas y guarda. Si se aplica en todas, también en las que se abran después, guarda sin marcar ninguna.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -291,14 +291,14 @@ export function WorksiteScopePanel({ programId, visibleWorksites, memberWorksite
             (y, al revés, por qué está deshabilitado el resto del tiempo). */}
         <p className={isDirty ? "text-xs font-medium text-[var(--color-warning-ink)]" : "text-xs text-[var(--color-text-muted)]"}>
           {isDirty
-            ? "Cambios sin guardar."
+            ? selected.length === 0 && !appliesToAllWorksites && memberWorksiteIds.length === 0
+              ? "Aún no está definido: el programa no se puede enviar a revisión."
+              : "Cambios sin guardar."
             : selected.length === 0 && appliesToAllWorksites
-              ? `Aplica a todas las faenas autorizadas (${visibleWorksites.length}).`
-              : selected.length === 0
-                ? "Alcance corporativo pendiente de declarar."
+              ? `Se aplica en todas las faenas (${visibleWorksites.length}).`
               : `${selected.length} de ${visibleWorksites.length} faenas marcadas.`}
         </p>
-        <Button type="button" size="sm" disabled={pending || !isDirty} onClick={save}>{pending ? "Guardando..." : "Guardar faenas"}</Button>
+        <Button type="button" size="sm" disabled={pending || !isDirty} onClick={save}>{pending ? "Guardando..." : isDirty && selected.length === 0 ? "Aplicar en todas las faenas" : "Guardar faenas"}</Button>
         {error && <p className="text-xs text-[var(--color-danger)]">{error}</p>}
 
       </CardContent>

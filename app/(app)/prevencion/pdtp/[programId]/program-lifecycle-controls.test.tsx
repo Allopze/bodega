@@ -92,6 +92,28 @@ describe("ProgramLifecycleControls", () => {
     expect(screen.getByRole("button", { name: "Enviar a revisión" })).toBeDisabled()
   })
 
+  it("sin faenas ofrece ir a elegirlas", () => {
+    render(<ProgramLifecycleControls
+      program={baseProgram}
+      permissions={permissions}
+      submitBlockers={["Falta decir en qué faenas se aplica el programa."]}
+      chooseWorksitesHref="/prevencion/pdtp/program-1/editar?seccion=faenas"
+    />)
+    expect(screen.getByRole("link", { name: "Elegir las faenas" })).toHaveAttribute("href", "/prevencion/pdtp/program-1/editar?seccion=faenas")
+    expect(screen.getByRole("button", { name: "Enviar a revisión" })).toBeDisabled()
+  })
+
+  it("a quien no puede aprobar el paso no le ofrece el botón y le dice por qué", () => {
+    render(<ProgramLifecycleControls
+      program={{ ...inReview, approvedByJdprAt: null }}
+      permissions={{ ...permissions, canApprove: false }}
+      approvalSteps={[{ id: "s1", code: "jdpr", label: "Revisión técnica", isRequired: true, canDecide: false, decision: null }]}
+      approverNote="Tú elaboraste este programa, así que este paso lo aprueba otra persona."
+    />)
+    expect(screen.getByText(/Tú elaboraste este programa/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Aprobar:/ })).not.toBeInTheDocument()
+  })
+
   // M-14 (auditoría 2026-09-28): una periódica sin planificar se avisa sin bloquear.
   it("avisa de actividades periódicas sin planificar sin bloquear el envío", () => {
     render(<ProgramLifecycleControls
