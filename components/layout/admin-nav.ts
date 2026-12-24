@@ -95,11 +95,13 @@ export const ADMIN_AREAS: AreaNode[] = [
     label: "Integraciones",
     iconName: "ArrowsClockwise",
     order: 50,
+    // Cada integración va con su nombre (decisión del usuario 2026-12-23): reunidas en una sola entrada
+    // «Integraciones externas», el menú no decía cuáles había ni dónde se configuraba cada una.
     items: [
-      { label: "Sincronización DTE", href: "/admin/dte", iconName: "Receipt", permissions: ["admin:dte_sync"], group: "Integraciones externas" },
-      { label: "Sincronización Talana", href: "/admin/talana", iconName: "ArrowsClockwise", permissions: ["admin:workers_hr"], group: "Integraciones externas" },
-      { label: "Portales de peajes", href: "/admin/peajes", iconName: "RoadHorizon", permissions: ["admin:toll_settings"], group: "Integraciones externas" },
-      { label: "Lector de letra", href: "/admin/lector-letra", iconName: "ClipboardText", permissions: ["admin:config"], group: "Integraciones externas" },
+      { label: "Sincronización DTE", href: "/admin/dte", iconName: "Receipt", permissions: ["admin:dte_sync"] },
+      { label: "Sincronización Talana", href: "/admin/talana", iconName: "ArrowsClockwise", permissions: ["admin:workers_hr"] },
+      { label: "Lector de letra", href: "/admin/lector-letra", iconName: "ClipboardText", permissions: ["admin:config"] },
+      { label: "Portales de peajes", href: "/admin/peajes", iconName: "RoadHorizon", permissions: ["admin:toll_settings"] },
       { label: "Almacenamiento de documentos", href: "/admin/almacenamiento", iconName: "HardDrives", permissions: ["admin:storage"], group: "Almacenamiento y respaldos" },
       { label: "Respaldos", href: "/admin/backups", iconName: "HardDrives", permissions: ["admin:backups"], group: "Almacenamiento y respaldos" },
     ],

@@ -119,6 +119,26 @@ test("/admin ofrece un índice de destinos agrupado por categoría", async ({ pa
     .toHaveAttribute("href", "/admin/flota-catalogos/proveedores-combustible")
 })
 
+// Una sola entrada «Integraciones externas» llevaba a DTE y no decía cuáles había: la de peajes se encontraba por URL.
+test("Integraciones lista cada integración, y la de peajes también se abre desde Peajes", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1080 })
+  await login(page)
+  await page.goto("/admin")
+  const integraciones = page.getByRole("region", { name: "Integraciones", exact: true })
+  for (const name of ["Sincronización DTE", "Sincronización Talana", "Lector de letra"]) {
+    await expect(integraciones.getByRole("link", { name })).toBeVisible()
+  }
+  await expect(page.getByText("Integraciones externas")).toHaveCount(0)
+  await integraciones.getByRole("link", { name: "Portales de peajes" }).click()
+  await expectPageTitle(page, "Portales de peajes")
+  await expect(page.getByRole("navigation", { name: "Navegación", exact: true }).getByRole("link", { name: "Portales de peajes" }))
+    .toHaveAttribute("aria-current", "page")
+
+  await page.goto("/peajes/portales")
+  await page.getByRole("link", { name: "Configurar portales" }).click()
+  await expectPageTitle(page, "Portales de peajes")
+})
+
 test("el rail colapsado también agrupa Administración por categoría, con flyout por ítems", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1080 })
   await login(page)
@@ -177,7 +197,7 @@ test("una sesión con permisos de admin parciales solo ve sus categorías e íte
   await expect(tabs.getByRole("link", { name: "Notificaciones" })).toBeVisible()
   await expect(tabs.getByRole("link", { name: "Correo", exact: true })).toBeVisible()
   await expect(tabs.getByRole("link", { name: "Plantillas de correo" })).toHaveCount(0)
-  await expect(sidebar.getByRole("link", { name: "Integraciones externas" })).toHaveCount(0)
+  await expect(sidebar.getByRole("link", { name: "Sincronización DTE" })).toHaveCount(0)
 })
 
 test("en mobile, el drawer también agrupa por categoría y no deja áreas huérfanas", async ({ page }) => {

@@ -1,4 +1,3 @@
-import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { Info, WarningCircle } from "@phosphor-icons/react/dist/ssr"
@@ -130,7 +129,6 @@ export default async function TalanaPage({
         breadcrumb={BREADCRUMBS}
         actions={actions}
       />
-      <AdminSectionNav session={session} href="/admin/talana" />
 
       {!enabled && (
         <Callout
