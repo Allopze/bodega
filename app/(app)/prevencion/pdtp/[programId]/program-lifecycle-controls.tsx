@@ -105,6 +105,8 @@ export function ProgramLifecycleControls({
   submitBlockers = [],
   submitWarnings = [],
   activateBlockers = [],
+  chooseWorksitesHref = null,
+  approverNote = null,
   diffusionNotice = null,
   minimumContent,
   companyName,
@@ -124,6 +126,10 @@ export function ProgramLifecycleControls({
   submitWarnings?: string[]
   /** PRG-01: lo que frena la activación (MIPER vigente sin cubrir). Se anticipa igual que `submitBlockers`. */
   activateBlockers?: string[]
+  /** El programa no dice en qué faenas se aplica y quien mira puede elegirlas: dónde se hace. */
+  chooseWorksitesHref?: string | null
+  /** Con un paso por aprobar que no le toca a quien mira: por qué, y quiénes sí pueden. */
+  approverNote?: React.ReactNode
   /** PRG-04: aviso que no bloquea la activación (difusión a la dotación o remisión al comité sin registrar). */
   diffusionNotice?: string | null
   /** PRG-03: contenido mínimo de los arts. 8, 13 y 16; advertencia que no bloquea el envío. */
@@ -184,6 +190,9 @@ export function ProgramLifecycleControls({
               <ul className="list-disc space-y-0.5 pl-5">
                 {submitBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
               </ul>
+              {chooseWorksitesHref && (
+                <Link href={chooseWorksitesHref} className="mt-1 inline-flex min-h-6 items-center font-medium underline pointer-coarse:min-h-11">Elegir las faenas</Link>
+              )}
             </Callout>
           )}
           {program.status === "draft" && minimumContent && minimumContent.rows.length > 0 && (
@@ -193,6 +202,9 @@ export function ProgramLifecycleControls({
               answers={minimumContentAnswers}
               onChange={setMinimumContentAnswers}
             />
+          )}
+          {program.status === "in_review" && pendingStep && !pendingStep.canDecide && approverNote && (
+            <div className="mt-2 max-w-3xl space-y-1">{approverNote}</div>
           )}
           {program.status === "in_review" && activateBlockers.length > 0 && (
             <Callout tone="warning" className="mt-2 max-w-3xl" title="Pendiente antes de activar:">
@@ -334,7 +346,9 @@ export function ProgramLifecycleControls({
           {canArchive && (
             <ReasonAction
               title="Archivar esta versión"
-              description="El contenido y su historial se conservarán, pero la versión dejará de participar del flujo operativo."
+              description={program.status === "closed"
+                ? "El contenido y su historial se conservarán, pero la versión dejará de participar del flujo operativo."
+                : `El contenido y sus firmas se conservan, pero ya no se podrá activar ni corregir. Después podrás crear otro programa${program.year ? ` para ${program.year}` : " para el mismo año"}.`}
               confirmLabel="Archivar versión"
               variant="secondary"
               pending={pending}

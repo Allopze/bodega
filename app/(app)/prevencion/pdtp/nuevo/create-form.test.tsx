@@ -21,8 +21,8 @@ const BASE = {
   contentDigest: "sha256:base-2026",
 }
 
-const CANDIDATE_2026 = { year: 2026, programId: "pdtp-2026-v2", version: 2, status: "active", isCurrent: true, activityCount: 85 }
-const DRAFT_2026 = { year: 2026, programId: "pdtp-2026-v1", version: 1, status: "draft", isCurrent: false, activityCount: 82 }
+const CANDIDATE_2026 = { year: 2026, programId: "pdtp-2026-v2", version: 2, status: "active", isCurrent: true, activityCount: 85, worksites: 3 }
+const DRAFT_2026 = { year: 2026, programId: "pdtp-2026-v1", version: 1, status: "draft", isCurrent: false, activityCount: 82, worksites: 0 }
 
 function hiddenValue(form: HTMLElement, name: string) {
   return (form.querySelector(`input[type="hidden"][name="${name}"]`) as HTMLInputElement | null)?.value
@@ -57,7 +57,7 @@ describe("PdtpCreateProgramForm", () => {
     render(<PdtpCreateProgramForm
       suggestedYear={2027}
       existingPrograms={[]}
-      copyCandidates={[CANDIDATE_2026, { year: 2025, programId: "pdtp-2025-v1", version: 1, status: "closed", isCurrent: true, activityCount: 80 }]}
+      copyCandidates={[CANDIDATE_2026, { year: 2025, programId: "pdtp-2025-v1", version: 1, status: "closed", isCurrent: true, activityCount: 80, worksites: 3 }]}
       baseRevision={BASE}
     />)
     fireEvent.change(screen.getByLabelText("Año del programa"), { target: { value: "2026" } })
@@ -92,7 +92,7 @@ describe("PdtpCreateProgramForm", () => {
     expect(screen.queryByRole("radio", { name: /en borrador/ })).toBeNull()
   })
   it("si el año tiene un borrador ofrece continuarlo, nombra los demás sin activar y no ofrece crear encima", () => {
-    const draft = (year: number, status = "draft") => ({ year, id: `pdtp-${year}-v1`, version: 1, status, creationMode: "base_2026" })
+    const draft = (year: number, status = "draft") => ({ year, id: `pdtp-${year}-v1`, version: 1, status, creationMode: "base_2026", activatedAt: null })
     render(<PdtpCreateProgramForm
       suggestedYear={2026}
       currentYear={2026}
@@ -112,7 +112,7 @@ describe("PdtpCreateProgramForm", () => {
   it("si el año ya existe, lo dice, enlaza al existente y no ofrece crear otro", () => {
     render(<PdtpCreateProgramForm
       suggestedYear={2026}
-      existingPrograms={[{ year: 2026, id: "pdtp-2026-v2", creationMode: "base_2026", status: "active", version: 2 }]}
+      existingPrograms={[{ year: 2026, id: "pdtp-2026-v2", creationMode: "base_2026", status: "active", version: 2, activatedAt: "2026-01-05T12:00:00.000Z" }]}
       copyCandidates={[]}
       baseRevision={BASE}
     />)
@@ -161,14 +161,43 @@ describe("PdtpCreateProgramForm", () => {
     expect(boxes).toHaveLength(2)
     expect(Array.from(boxes).map((box) => box.value)).toEqual(["ws-1", "ws-2"])
     expect(screen.getByRole("checkbox", { name: "Faena Uno" })).toBeDefined()
+    expect(screen.getByRole("region", { name: "¿En qué faenas se aplica?" })).toBeInTheDocument()
+  })
+
+  it("avisa que el programa quedará sin faenas, y deja de avisar al marcar una", () => {
+    const miper = [{ worksiteId: "ws-1", worksiteName: "Faena Uno", matrixId: "m1", matrixLabel: "MIPER 2026 v2", validFrom: "2026-11-30" }]
+    const props = { suggestedYear: 2027, existingPrograms: [], baseRevision: BASE, currentMiper: miper, canChooseWorksites: true }
+    render(<PdtpCreateProgramForm {...props} copyCandidates={[]} />)
+    expect(screen.getByText("El programa quedará sin faenas")).toBeInTheDocument()
+    // Avisa, no obliga: las faenas se pueden elegir después, antes de enviar.
+    expect(screen.getByRole("button", { name: "Crear programa anual" })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Faena Uno" }))
+    expect(screen.queryByText("El programa quedará sin faenas")).toBeNull()
+    cleanup()
+
+    // La copia hereda las faenas del año anterior: no hay nada que avisar.
+    render(<PdtpCreateProgramForm {...props} copyCandidates={[CANDIDATE_2026]} />)
+    expect(screen.queryByText("El programa quedará sin faenas")).toBeNull()
+  })
+
+  it("un año cuyo programa se archivó sin activarse se puede volver a crear", () => {
+    render(<PdtpCreateProgramForm
+      suggestedYear={2027}
+      existingPrograms={[{ year: 2027, id: "pdtp-2027-v1", version: 1, status: "archived", creationMode: "program_copy", activatedAt: null }]}
+      copyCandidates={[CANDIDATE_2026]}
+      baseRevision={BASE}
+    />)
+    expect(screen.getByText("El programa 2027 v1 se archivó sin activarse. El nuevo queda como v2.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Crear programa anual" })).toBeEnabled()
   })
 
   it("PRG-16: si el año elegido ya tiene programa, ofrece crear el siguiente año libre", () => {
     render(<PdtpCreateProgramForm
       suggestedYear={2027}
       existingPrograms={[
-        { year: 2027, id: "pdtp-2027-v1", version: 1, status: "draft", creationMode: "program_copy" },
-        { year: 2028, id: "pdtp-2028-v1", version: 1, status: "draft", creationMode: "program_copy" },
+        { year: 2027, id: "pdtp-2027-v1", version: 1, status: "draft", creationMode: "program_copy", activatedAt: null },
+        { year: 2028, id: "pdtp-2028-v1", version: 1, status: "draft", creationMode: "program_copy", activatedAt: null },
       ]}
       copyCandidates={[CANDIDATE_2026]}
       baseRevision={BASE}

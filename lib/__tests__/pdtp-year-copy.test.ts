@@ -298,6 +298,33 @@ describe("createAnnualPdtpProgram — copia del año anterior (D20)", () => {
     expect(again.program.creationMode).toBe("program_copy")
   })
 
+  it("si el programa del año se archivó sin activarse, crea la versión siguiente y conserva la archivada", async () => {
+    const { source } = await seedSourceProgram()
+    const first = await createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID })
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "archived" }).where(eq(schema.pdtpPrograms.id, first.programId))
+
+    const again = await createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID })
+    expect(again).toMatchObject({ created: true, programId: `pdtp-${TARGET_YEAR}-v2` })
+    expect(again.program).toMatchObject({ version: 2, status: "draft", sourceProgramId: source.id })
+    const [log] = await inMemoryDb.select().from(schema.pdtpChangeLog).where(eq(schema.pdtpChangeLog.programId, again.programId))
+    expect(log?.note).toContain("Reemplaza a la v1, archivada sin activarse.")
+    const [archived] = await inMemoryDb.select().from(schema.pdtpPrograms).where(eq(schema.pdtpPrograms.id, first.programId))
+    expect(archived).toMatchObject({ version: 1, status: "archived" })
+
+    // Es un programa nuevo, no una corrección del anterior: se le pide lo mismo que a un v1.
+    expect(await lifecycle.getPdtpSubmitReviewBlockers(again.programId)).toEqual(await lifecycle.getPdtpSubmitReviewBlockers(source.id))
+    // Y ocupa el año: un segundo intento devuelve el mismo.
+    expect(await createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID })).toMatchObject({ created: false, programId: again.programId })
+  })
+
+  it("un programa archivado después de regir no libera su año", async () => {
+    await seedSourceProgram()
+    const first = await createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID })
+    await inMemoryDb.update(schema.pdtpPrograms).set({ status: "archived", activatedAt: `${TARGET_YEAR}-01-05T12:00:00.000Z` })
+      .where(eq(schema.pdtpPrograms.id, first.programId))
+    expect(await createAnnualPdtpProgram({ year: TARGET_YEAR, userId: USER_ID })).toMatchObject({ created: false, programId: first.programId })
+  })
+
   it("dos creaciones concurrentes devuelven el mismo programa", async () => {
     await seedSourceProgram()
     const [left, right] = await Promise.all([

@@ -58,33 +58,48 @@ export function nextPendingApprovalStep<T extends Pick<ApprovalStepRow, "code" |
 }
 
 /**
- * Quienes, aunque tengan el permiso del paso, no pueden resolverlo por la
- * segregación configurada. Se sacan de la lista: avisarles sería mandarlos a una
- * acción que el servidor les niega. Es la ÚNICA regla: el aviso (PD-3) y el
- * «Lo puede hacer» de la pantalla (PD-2, `loadPdtpEmptyReason`) la comparten.
+ * Por qué la segregación no deja a esta persona resolver el paso: `reason` es el
+ * error que devuelve el servidor y `ownReason` lo que lee ella en la ficha.
  */
-export function segregatedUserIds(
+export type SegregationConflict = { userId: string; reason: string; ownReason: string }
+
+/**
+ * Quienes, aunque tengan el permiso del paso, no pueden resolverlo por la
+ * segregación configurada, con su motivo. Es la ÚNICA regla: la decisión
+ * (`decidePdtpApprovalStep`), los botones de la ficha, el aviso (PD-3) y el
+ * «Lo puede hacer» de la pantalla (PD-2, `loadPdtpEmptyReason`) la comparten,
+ * para no mandar a nadie a una acción que el servidor le niega.
+ */
+export function segregationConflicts(
   step: ApprovalStepRow,
-  args: Pick<PdtpPendingApprovalArgs, "program" | "steps" | "decisions">,
-): Set<string> {
-  const blocked = new Set<string>()
+  args: { program: Pick<PdtpPendingApprovalArgs["program"], "elaboratedByUserId" | "reviewStartedByUserId"> } & Pick<PdtpPendingApprovalArgs, "steps" | "decisions">,
+): SegregationConflict[] {
+  const conflicts: SegregationConflict[] = []
+  const block = (userId: string | null | undefined, reason: string, own: string) => {
+    if (userId) conflicts.push({ userId, reason, ownReason: `${own}, así que este paso lo aprueba otra persona.` })
+  }
   const actorOf = (code: string) => args.decisions.find((item) => item.stepCode === code)?.actorUserId
   const ordered = [...args.steps].sort((left, right) => left.stepOrder - right.stepOrder)
   const rules = Array.isArray(step.segregationRules) ? (step.segregationRules as string[]) : []
   for (const rule of rules) {
     if (rule === "not_elaborator") {
-      if (args.program.elaboratedByUserId) blocked.add(args.program.elaboratedByUserId)
-      if (args.program.reviewStartedByUserId) blocked.add(args.program.reviewStartedByUserId)
+      block(args.program.elaboratedByUserId, `La persona que elaboró el programa no puede resolver el paso ${step.label}.`, "Tú elaboraste este programa")
+      // PREV-M05: quien lo envió a revisión tampoco. Sin esto, un prevencionista
+      // que no lo creó podía editarlo, enviarlo y aprobarlo él mismo.
+      block(args.program.reviewStartedByUserId, `La persona que envió el programa a revisión no puede resolver el paso ${step.label}.`, "Tú enviaste este programa a revisión")
     } else if (rule === "different_from_previous") {
       const previous = [...ordered].reverse().find((item) => item.stepOrder < step.stepOrder)
-      const actor = previous ? actorOf(previous.code) : undefined
-      if (actor) blocked.add(actor)
+      if (previous) block(actorOf(previous.code), `${previous.label} y ${step.label} deben ser resueltos por personas distintas.`, "Tú ya aprobaste el paso anterior")
     } else if (rule.startsWith("different_from_step:")) {
-      const actor = actorOf(rule.slice("different_from_step:".length))
-      if (actor) blocked.add(actor)
+      const comparedCode = rule.slice("different_from_step:".length)
+      block(actorOf(comparedCode), `Los pasos ${comparedCode} y ${step.label} deben ser resueltos por personas distintas.`, "Tú ya aprobaste otro paso")
     }
   }
-  return blocked
+  return conflicts
+}
+
+export function segregatedUserIds(...args: Parameters<typeof segregationConflicts>): Set<string> {
+  return new Set(segregationConflicts(...args).map((conflict) => conflict.userId))
 }
 
 export async function notifyPdtpPendingApproval(args: PdtpPendingApprovalArgs): Promise<void> {

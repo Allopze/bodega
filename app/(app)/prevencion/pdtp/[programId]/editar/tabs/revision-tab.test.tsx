@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import type { pdtpActivities, pdtpPrograms } from "@/db/schema"
 import { ReviewTab } from "./revision-tab"
 import type { PdtpActivityRow } from "./types"
@@ -33,44 +33,57 @@ const PROGRAM = {
 afterEach(() => cleanup())
 
 describe("ReviewTab", () => {
-  it("offers a route to complete missing evidence declarations from review", () => {
-    render(
-      <ReviewTab
-        program={PROGRAM}
-        activities={[
-          makeActivity(),
-          makeActivity({ id: "activity-2", n: 8, evidenceRequirement: "Acta firmada" }),
-        ]}
-        responsibleCatalog={[]}
-        visibleWorksites={[]}
-        memberWorksiteIds={[]}
-        appliesToAllWorksites
-        activityWorksiteExclusions={[]}
-        baseComparison={null}
-        revisionDiffDecisions={[]}
-      />,
-    )
-
-    expect(screen.getByText("Evidencia mínima")).toBeInTheDocument()
-    expect(screen.getByText(/Aquí defines qué respaldo mínimo debe quedar/)).toBeInTheDocument()
-    expect(screen.getByText(/El archivo, registro u observación se incorpora al registrar la ejecución/)).toBeInTheDocument()
-    expect(screen.getByText("1 sin requisito de evidencia declarado")).toBeInTheDocument()
-    expect(screen.getByText(/Faltan: N°7/)).toBeInTheDocument()
-    const link = screen.getByRole("link", { name: "Definir evidencia en Actividades" })
-    expect(link).toHaveAttribute("href", "/prevencion/pdtp/program-1/editar?seccion=actividades")
-  })
-
   const base = {
     program: PROGRAM, responsibleCatalog: [], visibleWorksites: [], memberWorksiteIds: [],
     appliesToAllWorksites: true, activityWorksiteExclusions: [], baseComparison: null, revisionDiffDecisions: [],
   }
+
+  it("sin evidencia en las periódicas el programa igual está listo: queda como opcional", () => {
+    render(<ReviewTab {...base} activities={[makeActivity(), makeActivity({ id: "activity-2", n: 8, evidenceRequirement: "Acta firmada" })]} />)
+    expect(screen.getByText("Listo para enviar")).toBeInTheDocument()
+    const optional = screen.getByRole("region", { name: "Opcional: no impide enviar" })
+    expect(within(optional).getByText("Evidencia mínima")).toBeInTheDocument()
+    expect(within(optional).getByText("1 sin definir")).toBeInTheDocument()
+    expect(within(optional).getByText("Sin definir: N°7")).toBeInTheDocument()
+    expect(within(optional).getByRole("link", { name: "Definir evidencia en Actividades" }))
+      .toHaveAttribute("href", "/prevencion/pdtp/program-1/editar?seccion=actividades")
+  })
+
+  it("con todo definido no muestra la parte opcional", () => {
+    render(<ReviewTab {...base} activities={[makeActivity({ evidenceRequirement: "Acta" })]} />)
+    expect(screen.getByText("Listo para enviar")).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Opcional: no impide enviar" })).not.toBeInTheDocument()
+  })
+
+  it("a demanda sin plazo ni evidencia sí falta: el envío la exige", () => {
+    render(<ReviewTab {...base} activities={[makeActivity({ scheduleMode: "on_demand", dueDays: null, dueHours: null })]} />)
+    expect(screen.getByText("Faltan datos")).toBeInTheDocument()
+    expect(screen.getByText("Faltan: N°7")).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Opcional: no impide enviar" })).not.toBeInTheDocument()
+  })
+
+  it("sin faenas no está listo, y a quien puede elegirlas lo lleva a hacerlo", () => {
+    const onOpenWorksites = vi.fn()
+    const props = { ...base, appliesToAllWorksites: false, activities: [makeActivity({ evidenceRequirement: "Acta" })] }
+    render(<ReviewTab {...props} canChooseWorksites onOpenWorksites={onOpenWorksites} />)
+    expect(screen.getByText("Faltan datos")).toBeInTheDocument()
+    const link = screen.getByRole("link", { name: "Elegir las faenas" })
+    expect(link).toHaveAttribute("href", "/prevencion/pdtp/program-1/editar?seccion=faenas")
+    fireEvent.click(link)
+    expect(onOpenWorksites).toHaveBeenCalled()
+    cleanup()
+
+    render(<ReviewTab {...props} />)
+    expect(screen.getByText("Falta que quien ve todas las faenas elija en cuáles se aplica")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Elegir las faenas" })).not.toBeInTheDocument()
+  })
 
   it("dice cuáles faltan por programar y dónde se corrigen", () => {
     render(<ReviewTab {...base} activities={[
       makeActivity({ evidenceRequirement: "Acta", recurrenceRule: null, sourceSheetRow: 0 }),
       makeActivity({ id: "activity-2", n: 9, evidenceRequirement: "Acta", scheduleClassificationStatus: "needs_review" }),
     ]} />)
-    expect(screen.getByText("Faltan: N°7")).toBeInTheDocument()
+    expect(screen.getByText("Sin definir: N°7")).toBeInTheDocument()
     expect(screen.getByText("Faltan: N°9")).toBeInTheDocument()
     for (const name of ["Completar la programación en Actividades", "Confirmar cuándo se hacen en Actividades"]) {
       expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/prevencion/pdtp/program-1/editar?seccion=actividades")

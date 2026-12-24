@@ -166,6 +166,9 @@ export function PdtpBuilderTabs({
   // devolver a la persona a otra pestaña.
   const [requestedStep] = React.useState<Step | null>(() =>
     initialStep && isStep(initialStep) ? initialStep : initialAddOpen ? "actividades" : null)
+  // Sin faenas el programa no se puede enviar: el panel para elegirlas se muestra abierto. Se fija
+  // al montar para que no se pliegue solo al guardar.
+  const [scopeOpen] = React.useState(!program.appliesToAllWorksites && memberWorksiteIds.length === 0)
   const router = useRouter()
   const [addOpen, setAddOpen] = React.useState(initialAddOpen)
   const [catalogToAdd, setCatalogToAdd] = React.useState(initialCatalogActivityId)
@@ -338,9 +341,9 @@ export function PdtpBuilderTabs({
         ) : (
           <>
             {canManageWorksiteMembership && (
-              <details className={cardSurface()}>
+              <details className={cardSurface()} open={scopeOpen}>
                 <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[var(--color-text)]">
-                  Alcance de faenas del programa
+                  Faenas del programa
                 </summary>
                 <div className="border-t border-[var(--color-border)] p-4">
                   <WorksiteScopePanel
@@ -381,6 +384,8 @@ export function PdtpBuilderTabs({
         />
         <ReviewTab
           onOpenActivities={() => changeStep("actividades")}
+          onOpenWorksites={() => changeStep("faenas")}
+          canChooseWorksites={canManageWorksiteMembership}
           program={program}
           activities={titledActivities}
           submitBlockers={submitBlockers}

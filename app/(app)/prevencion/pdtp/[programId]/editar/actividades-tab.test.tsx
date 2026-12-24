@@ -481,6 +481,58 @@ describe("la lista de actividades", () => {
     expect(screen.queryByRole("menuitem", { name: "Duplicar" })).toBeNull()
   })
 
+  describe("buscador", () => {
+    const activities = [
+      makeActivity({ id: "act-a", n: 7, activity: "Inspección de extintores", responsibleDisplay: "Prevencionista de faena" }),
+      makeActivity({ id: "act-b", n: 17, activity: "Charla a conductores", responsibleDisplay: "Supervisor" }),
+      makeActivity({ id: "act-c", n: 70, activity: "Simulacro de evacuación", responsibleDisplay: "Supervisor" }),
+    ]
+    const type = (value: string) => fireEvent.change(screen.getByRole("searchbox", { name: "Buscar actividad" }), { target: { value } })
+    const shown = () => screen.getAllByRole("button", { name: /^Editar la actividad/ }).map((button) => button.getAttribute("aria-label"))
+
+    it("busca por nombre sin tildes ni orden, por responsable y por N° exacto", () => {
+      renderTab({ activities })
+      type("EXTINTORES inspeccion")
+      expect(shown()).toEqual(["Editar la actividad 7"])
+      type("supervisor")
+      expect(shown()).toEqual(["Editar la actividad 17", "Editar la actividad 70"])
+      type("7")
+      expect(shown()).toEqual(["Editar la actividad 7"])
+      type("N° 17")
+      expect(shown()).toEqual(["Editar la actividad 17"])
+      expect(screen.getByText("1 actividad encontrada")).toBeInTheDocument()
+    })
+
+    it("busca por el título que se ve, aunque el texto de la actividad diga otra cosa", () => {
+      renderTab({ activities, adoptedTitles: { "act-c": "Ejercicio de emergencia" } })
+      type("ejercicio")
+      expect(shown()).toEqual(["Editar la actividad 70"])
+    })
+
+    it("sin coincidencias lo dice y devuelve a la lista completa", () => {
+      renderTab({ activities })
+      type("montacargas")
+      expect(screen.getByText("Ninguna actividad coincide con «montacargas»")).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Ver todas" }))
+      expect(shown()).toHaveLength(3)
+    })
+
+    it("mientras se busca no ofrece «Subir» ni «Bajar»: moverían la fila entre otras que no se ven", () => {
+      renderTab({ activities })
+      type("charla")
+      openRowMenu(17)
+      expect(screen.queryByRole("menuitem", { name: "Subir" })).toBeNull()
+      expect(screen.getByRole("menuitem", { name: "Retirar" })).toBeInTheDocument()
+    })
+
+    it("avisa que hay seleccionadas que la búsqueda dejó fuera", () => {
+      renderTab({ activities })
+      fireEvent.click(screen.getByLabelText("Seleccionar actividad 7"))
+      type("charla")
+      expect(screen.getByText("1 actividad seleccionada (1 fuera de esta lista)")).toBeInTheDocument()
+    })
+  })
+
   it("sin actividades ofrece «Agregar actividad»", () => {
     const onAdd = vi.fn()
     renderTab({ activities: [], onAdd })

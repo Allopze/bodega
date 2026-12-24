@@ -42,6 +42,16 @@ export async function listPdtpProgramWorksites(programId: string, client: DB | T
     .where(and(eq(pdtpProgramWorksites.programId, programId), eq(pdtpProgramWorksites.isActive, true)))
 }
 
+/** ¿El programa dice dónde se aplica? Lista faenas o declara que cubre todas (PDTP-003). */
+export async function declaresPdtpWorksites(programId: string, client: DB | Tx = db): Promise<boolean> {
+  const [[program], members] = await Promise.all([
+    client.select({ appliesToAllWorksites: pdtpPrograms.appliesToAllWorksites })
+      .from(pdtpPrograms).where(eq(pdtpPrograms.id, programId)).limit(1),
+    listPdtpProgramWorksites(programId, client),
+  ])
+  return Boolean(program?.appliesToAllWorksites) || members.length > 0
+}
+
 /**
  * Reemplaza la membresía completa del programa por el set de faenas dado.
  * Vaciar la membresía (`worksiteIds: []`) no elimina el programa. Solo editable

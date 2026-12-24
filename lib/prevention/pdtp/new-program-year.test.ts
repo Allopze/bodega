@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { listUnactivatedPdtpPrograms, nextFreePdtpYear, pdtpProgramOfYear, resolveNewPdtpProgramYear } from "./new-program-year"
+import { listUnactivatedPdtpPrograms, nextFreePdtpYear, pdtpProgramOfYear, replaceablePdtpProgramOfYear, resolveNewPdtpProgramYear } from "./new-program-year"
 
-const program = (year: number, status: string, version = 1) => ({ year, version, status })
+/** Un activo o cerrado rigió alguna vez; el resto, salvo que se diga, nunca. */
+const program = (year: number, status: string, version = 1, activatedAt: string | null = status === "active" || status === "closed" ? `${year}-01-05T12:00:00.000Z` : null) =>
+  ({ year, version, status, activatedAt })
 
 describe("resolveNewPdtpProgramYear", () => {
   it("con 2026, 2027 y 2028 en borrador se queda en 2026: no propone 2029 (producción, 2026-12-23)", () => {
@@ -30,6 +32,29 @@ describe("resolveNewPdtpProgramYear", () => {
     expect(pdtpProgramOfYear(programs, 2026)).toMatchObject({ version: 1, status: "active" })
     expect(resolveNewPdtpProgramYear(programs, { requestedYear: null, currentYear: 2026 }).year).toBe(2027)
     expect(listUnactivatedPdtpPrograms(programs, 2026)).toEqual([])
+  })
+})
+
+describe("un programa archivado sin haber regido no ocupa su año", () => {
+  it("el año queda libre y el nuevo sabe a cuál reemplaza", () => {
+    const programs = [program(2027, "archived", 1), program(2027, "archived", 2)]
+    expect(pdtpProgramOfYear(programs, 2027)).toBeNull()
+    expect(replaceablePdtpProgramOfYear(programs, 2027)).toMatchObject({ version: 2 })
+    expect(nextFreePdtpYear(programs, 2027)).toBe(2027)
+    expect(resolveNewPdtpProgramYear(programs, { requestedYear: 2027, currentYear: 2026 })).toEqual({ year: 2027, notice: null })
+  })
+
+  it("uno archivado después de regir lo sigue ocupando", () => {
+    const programs = [program(2027, "archived", 1, "2027-01-05T12:00:00.000Z")]
+    expect(pdtpProgramOfYear(programs, 2027)).toMatchObject({ version: 1 })
+    expect(replaceablePdtpProgramOfYear(programs, 2027)).toBeNull()
+    expect(nextFreePdtpYear(programs, 2027)).toBe(2028)
+  })
+
+  it("el que lo reemplaza vuelve a ocuparlo", () => {
+    const programs = [program(2027, "archived", 1), program(2027, "draft", 2)]
+    expect(pdtpProgramOfYear(programs, 2027)).toMatchObject({ version: 2, status: "draft" })
+    expect(replaceablePdtpProgramOfYear(programs, 2027)).toBeNull()
   })
 })
 

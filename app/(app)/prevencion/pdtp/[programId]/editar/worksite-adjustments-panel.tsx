@@ -84,8 +84,8 @@ export function WorksiteAdjustmentsPanel({
   if (eligibleWorksites.length === 0) {
     return (
       <Card className="p-5">
-        <p className="text-sm font-medium text-[var(--color-text)]">No hay faenas disponibles</p>
-        <p className="mt-1 text-sm text-[var(--color-text-muted)]">Define primero el alcance del programa (faenas específicas o alcance corporativo) para poder configurar ajustes.</p>
+        <p className="text-sm font-medium text-[var(--color-text)]">Todavía no hay faenas que ajustar</p>
+        <p className="mt-1 text-sm text-[var(--color-text-muted)]">Primero hay que elegir en qué faenas se aplica el programa.</p>
       </Card>
     )
   }

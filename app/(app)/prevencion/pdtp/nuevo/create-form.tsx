@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SelectableCard, SelectableCardDescription, SelectableCardTitle } from "@/components/ui/selectable-card"
 import { pdtpProgramStatusLabel } from "@/lib/prevention/pdtp"
-import { listUnactivatedPdtpPrograms, nextFreePdtpYear, pdtpProgramOfYear } from "@/lib/prevention/pdtp/new-program-year"
+import { isPdtpProgramInProgress, listUnactivatedPdtpPrograms, nextFreePdtpYear, pdtpProgramOfYear, replaceablePdtpProgramOfYear } from "@/lib/prevention/pdtp/new-program-year"
 import { cn, countOf, formatDate } from "@/lib/utils"
 import { createPdtpProgramAction } from "../actions"
 import type { EvaluationImprovementsOffer } from "./evaluation-improvements"
@@ -24,6 +24,8 @@ export type PdtpCopyCandidate = {
   /** `false`: ese año nunca tuvo un programa vigente y se ofrece el que está sin activar. */
   isCurrent: boolean
   activityCount: number
+  /** Faenas que hereda la copia; `"all"` = se aplica en todas. */
+  worksites: number | "all"
 }
 
 export type PdtpExistingProgram = {
@@ -31,6 +33,8 @@ export type PdtpExistingProgram = {
   id: string
   version: number
   status: string
+  /** `null`: nunca rigió. Archivado así, deja libre su año. */
+  activatedAt: string | null
   creationMode: string
 }
 
@@ -69,6 +73,14 @@ function existingProgramLink(program: PdtpExistingProgram): { href: string; labe
 function copyScope(year: number): string {
   return `Copia sus fechas (llevadas a ${year}), cómo se comprueba cada actividad, la evidencia que pide, los recordatorios, quién la registra y las faenas excluidas. `
     + "No copia las retiradas, los ajustes por faena ni las cantidades esperadas en cada una."
+}
+
+/** Qué pasa con las faenas si no se marca ninguna: la copia trae las de su origen y la Base no trae. */
+function inheritedWorksitesText(copied: PdtpCopyCandidate | undefined): string {
+  if (!copied || copied.worksites === 0) return "Marca las faenas del programa."
+  return copied.worksites === "all"
+    ? `Marca las faenas del programa. Si no marcas ninguna, se aplica en todas, igual que el ${copied.year}.`
+    : `Marca las faenas del programa. Si no marcas ninguna, ${copied.worksites === 1 ? "queda la misma faena" : `quedan las mismas ${copied.worksites} faenas`} del ${copied.year}.`
 }
 
 const UNACTIVATED_PHRASE: Record<string, string> = { draft: "en borrador", in_review: "en revisión" }
@@ -117,7 +129,9 @@ function PdtpCreateProgramFields({
   const year = yearText === "" ? null : Number(yearText)
   // `null` = sin elección explícita: vale la recomendada (D20, copiar el año anterior).
   const [chosenSource, setChosenSource] = React.useState<Source | null>(null)
+  const [markedWorksites, setMarkedWorksites] = React.useState(0)
   const existing = year === null ? null : pdtpProgramOfYear(existingPrograms, year)
+  const replaced = year === null ? null : replaceablePdtpProgramOfYear(existingPrograms, year)
   // Los demás que quedaron a medias: se nombran juntos para no crear otro año encima.
   const otherUnactivated = existing
     ? listUnactivatedPdtpPrograms(existingPrograms, currentYear).filter((program) => program.year !== existing.year)
@@ -140,10 +154,16 @@ function PdtpCreateProgramFields({
   // El aviso del servidor explica el año propuesto: al escribir otro deja de valer.
   const yearHelper = yearNotice && year === suggestedYear
     ? yearNotice
-    : year !== null && year >= 2024 && !existing ? `El ${year} aún no tiene programa.` : undefined
+    : replaced
+      ? `El programa ${year} v${replaced.version} se archivó sin activarse. El nuevo queda como v${replaced.version + 1}.`
+      : year !== null && year >= 2024 && !existing ? `El ${year} aún no tiene programa.` : undefined
+  // Sin marcar ninguna y sin heredarlas, el borrador nace sin faenas y no se puede enviar a revisión.
+  const bornWithoutWorksites = canChooseWorksites && currentMiper.length > 0 && !existing && isAvailable(source)
+    && markedWorksites === 0 && (!copied || copied.worksites === 0)
   const canCreate = year !== null && !existing && isAvailable(source)
   return (
-    <form action={formAction} className={cn(cardSurface("floating"), "space-y-6 p-5 sm:p-6")}>
+    // `onReset`: React limpia el formulario al terminar la acción y las faenas quedan desmarcadas.
+    <form action={formAction} onReset={() => setMarkedWorksites(0)} className={cn(cardSurface("floating"), "space-y-6 p-5 sm:p-6")}>
       <Field
         className="w-40"
         label="Año del programa"
@@ -167,19 +187,20 @@ function PdtpCreateProgramFields({
       {currentMiper.length > 0 && (
         // `hidden` y no desmontar: al pasar por un año ocupado no se pierden las faenas ya marcadas.
         <section aria-labelledby="miper-heading" hidden={Boolean(existing)} className="border-t border-[var(--color-border)] pt-4">
-          <h2 id="miper-heading" className="text-sm font-semibold text-[var(--color-text)]">MIPER vigente de cada faena</h2>
-          <p className="mt-1 text-sm text-[var(--color-text)]">
+          <h2 id="miper-heading" className="text-sm font-semibold text-[var(--color-text)]">
+            {canChooseWorksites ? "¿En qué faenas se aplica?" : "MIPER vigente de cada faena"}
+          </h2>
+          {canChooseWorksites && <p className="mt-1 text-sm text-[var(--color-text)]">{inheritedWorksitesText(copied)}</p>}
+          <p className={cn("mt-1", canChooseWorksites ? "text-xs text-[var(--color-text-muted)]" : "text-sm text-[var(--color-text)]")}>
             Puedes crear el borrador aunque falten MIPER. Se piden al enviarlo a revisión: ahí cada faena del programa debe tener la suya vigente.
           </p>
           <p className="mt-1 text-xs text-[var(--color-text-muted)]">
             El programa se elabora o actualiza a partir de la MIPER, dentro de los 30 días corridos desde su confección o actualización (art. 8 del DS 44).
           </p>
-          {canChooseWorksites && (
-            <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-              Marca las faenas en las que opera el programa. Sin ninguna marcada se conserva el alcance del programa de origen; puedes ajustarlo después en el borrador.
-            </p>
-          )}
-          <ul className="mt-2 divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)] text-sm">
+          <ul
+            onChange={(event) => setMarkedWorksites(event.currentTarget.querySelectorAll('input[name="worksiteId"]:checked').length)}
+            className="mt-2 divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)] text-sm"
+          >
             {currentMiper.map((item) => (
               <li key={item.worksiteId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 {canChooseWorksites ? (
@@ -240,10 +261,13 @@ function PdtpCreateProgramFields({
       )}
 
       {existing ? (
-        <Callout tone="info" title={existing.status === "active" ? `El programa ${year} ya está vigente` : `El programa ${year} ya existe y aún no se activa`}>
+        <Callout tone="info" title={existing.status === "active"
+          ? `El programa ${year} ya está vigente`
+          : isPdtpProgramInProgress(existing.status) ? `El programa ${year} ya existe y aún no se activa` : `El ${year} ya tuvo su programa`}>
           <p>
             Versión v{existing.version}, {pdtpProgramStatusLabel(existing.status).toLowerCase()},{" "}
-            {CREATION_MODE_LABEL[existing.creationMode] ?? "creado anteriormente"}. No se crea otro para el mismo año: lo que falta se resuelve dentro de ese programa.
+            {CREATION_MODE_LABEL[existing.creationMode] ?? "creado anteriormente"}. No se crea otro para el mismo año
+            {existing.status === "active" || isPdtpProgramInProgress(existing.status) ? ": lo que falta se resuelve dentro de ese programa." : "."}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
             <Link className={TEXT_ACTION} href={existingProgramLink(existing).href}>{existingProgramLink(existing).label}</Link>
@@ -344,6 +368,12 @@ function PdtpCreateProgramFields({
               Abrir el programa
             </Link>
           )}
+        </Callout>
+      )}
+
+      {bornWithoutWorksites && (
+        <Callout tone="warning" title="El programa quedará sin faenas">
+          Marca arriba en cuáles se aplica. También puedes elegirlas después en el borrador, pero sin ellas no se puede enviar a revisión.
         </Callout>
       )}
 

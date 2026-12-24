@@ -71,6 +71,7 @@ export default async function PdtpCreateProgramPage({ searchParams }: { searchPa
           id: program.id,
           version: program.version,
           status: program.status,
+          activatedAt: program.activatedAt,
           creationMode: program.creationMode,
         }))}
         copyCandidates={copyCandidates}

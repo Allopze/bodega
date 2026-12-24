@@ -19,7 +19,7 @@ import {
 import { nanoid } from "@/lib/id"
 import { comparePdtpRevisionToCurrentBase, pdtpActivityIdentityMatches, type PdtpRevisionDiff } from "./base-comparison"
 import { pdtpActivityChecklistId } from "./checklist-domain"
-import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, pdtpActivityId, pdtpScheduleId, pdtpSheetActivityId } from "./helpers"
+import { addPdtpChangeLogEntry, assertPdtpProgramEditableState, isPdtpRevision, pdtpActivityId, pdtpScheduleId, pdtpSheetActivityId } from "./helpers"
 import { assertTemplateCapabilitiesExist, getCurrentPdtpBase2026Version } from "./templates"
 import { replacePdtpActivityDocumentRequirementsFromSnapshot } from "./document-requirements"
 
@@ -209,7 +209,7 @@ export async function decidePdtpRevisionDiff(input: {
       .where(eq(pdtpPrograms.id, input.programId)).limit(1)
     if (!program) throw new Error("Programa PDTP no encontrado.")
     assertPdtpProgramEditableState(program)
-    if (program.version <= 1 || !program.sourceProgramId) {
+    if (!isPdtpRevision(program) || !program.sourceProgramId) {
       throw new Error("Las decisiones contra la Base sólo se aplican en una revisión v+1.")
     }
 

@@ -20,6 +20,8 @@ interface WhoCanApproveProps {
   className?: string
   /** Quien mira también tiene el permiso: sin esto, la lista de los demás parecía dejarla fuera. */
   viewerCanApprove?: boolean
+  /** Tienen el permiso, pero la segregación de esta tarea no los deja: no se nombran. */
+  excludeUserIds?: readonly string[]
 }
 
 export async function WhoCanApprove({
@@ -29,8 +31,9 @@ export async function WhoCanApprove({
   subject = "esto",
   className,
   viewerCanApprove = false,
+  excludeUserIds,
 }: WhoCanApproveProps) {
-  const result = await listPermissionHolders({ permission, worksiteId, excludeUserId: currentUserId })
+  const result = await listPermissionHolders({ permission, worksiteId, excludeUserId: currentUserId, excludeUserIds })
 
   if (result.othersCount === 0) {
     return (
