@@ -138,7 +138,7 @@ docker compose --profile lector logs --tail=50 lector-manuscrito
 
 Hasta el 2026-12-18 era un botón de Reportes de turno; se movió a
 Administración porque es configuración del sistema. Ahora está en
-**Administración › Comunicaciones e integraciones › Lector de letra**
+**Administración › Integraciones › Lector de letra**
 (`/admin/lector-letra`, visible sólo con `admin:config`, que también exigen la
 página y sus acciones). Ahí se ve la configuración vigente y, con
 «Configurar», se elige:

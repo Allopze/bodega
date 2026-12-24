@@ -1,6 +1,8 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
 import { redirect } from "next/navigation"
+import { SlidersHorizontal } from "@phosphor-icons/react/dist/ssr"
+import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
@@ -51,7 +53,14 @@ export default async function TollPortalsPage({ searchParams }: { searchParams: 
         />
       }
       description="Lo que se ha leído de cada concesionaria y lo que falta."
-      actions={actions}
+      actions={
+        canConfigure ? (
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="secondary"><Link href="/admin/peajes"><SlidersHorizontal size={16} aria-hidden />Configurar portales</Link></Button>
+            {actions}
+          </div>
+        ) : actions
+      }
     />
   )
   if (!manage)

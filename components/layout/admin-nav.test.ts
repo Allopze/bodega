@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from "vitest"
 import type { Session } from "next-auth"
-import { ADMIN_AREAS, getAdminAreas } from "./admin-nav"
+import { ADMIN_AREAS, adminTabs, compactAdminAreas, getAdminAreas } from "./admin-nav"
 
 function sessionWith(...permissions: string[]): Session {
   return { user: { permissions }, expires: "2099-01-01" } as unknown as Session
@@ -28,6 +28,20 @@ describe("getAdminAreas", () => {
     expect(areas.find((area) => area.items.includes(reader!))?.id).toBe("integraciones")
     // Sin el permiso no aparece: es el mismo que exigen la página y sus acciones.
     expect(findItem(getAdminAreas(sessionWith("admin:smtp")), "Lector de letra")).toBeUndefined()
+  })
+
+  // Reunidas en «Integraciones externas», el menú no decía cuáles había: la de peajes sólo se encontraba por URL.
+  it("Integraciones lista cada integración con su nombre, sin una entrada que las reúna", () => {
+    const menu = compactAdminAreas(getAdminAreas(sessionWith("admin:dte_sync", "admin:workers_hr", "admin:config", "admin:toll_settings", "admin:storage", "admin:backups")))
+    expect(menu.find((area) => area.id === "integraciones")?.items.map((item) => [item.label, item.href])).toEqual([
+      ["Sincronización DTE", "/admin/dte"],
+      ["Sincronización Talana", "/admin/talana"],
+      ["Lector de letra", "/admin/lector-letra"],
+      ["Portales de peajes", "/admin/peajes"],
+      ["Almacenamiento y respaldos", "/admin/almacenamiento"],
+    ])
+    for (const href of ["/admin/dte", "/admin/talana", "/admin/lector-letra", "/admin/peajes"]) expect(adminTabs(ADMIN_AREAS, href)).toBeNull()
+    expect(findItem(getAdminAreas(sessionWith("admin:dte_sync")), "Portales de peajes")).toBeUndefined()
   })
 
   it("no devuelve nada para una sesión sin permisos de administración", () => {

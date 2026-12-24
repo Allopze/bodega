@@ -1,4 +1,3 @@
-import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { desc } from "drizzle-orm"
@@ -31,8 +30,7 @@ const DTE_BREADCRUMBS = (
 const REDACTED_ERROR_SINCE = "2026-08-11"
 
 export default async function DtePage() {
-  let session
-  try { session = await requirePermission("admin:dte_sync") }
+  try { await requirePermission("admin:dte_sync") }
   catch { redirect("/forbidden") }
 
   const [runs, status] = await Promise.all([
@@ -78,7 +76,6 @@ export default async function DtePage() {
         breadcrumb={DTE_BREADCRUMBS}
         actions={<DteSyncActions disabledReason={syncPausedReason} />}
       />
-      <AdminSectionNav session={session} href="/admin/dte" />
 
       {/* Un solo aviso de estado: el recuadro de «Configuración» ya dice si el portal está sin configurar,
           pausado o habilitado, y avisa si falta la clave de cifrado. Antes la página repetía dos avisos

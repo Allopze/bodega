@@ -69,6 +69,7 @@ export default async function TollPanelPage({ searchParams }: { searchParams: Pr
           title="Todavía no se reciben cobros"
           description="Cuando la plataforma lea el primer portal, aquí aparece lo que gastó cada faena."
           action={<Button asChild><Link href="/peajes/portales">Ir a Portales</Link></Button>}
+          secondaryAction={can(session, "admin:toll_settings") && <Button asChild variant="secondary"><Link href="/admin/peajes">Configurar portales</Link></Button>}
         />
       )}
     </PageContainer>

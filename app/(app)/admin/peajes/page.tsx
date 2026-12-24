@@ -4,7 +4,6 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 import { LiveRefresh } from "@/app/(app)/peajes/portales/controls"
 import { isActive } from "@/app/(app)/peajes/portales/query-label"
-import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import { SettingsKeyringCallout } from "@/components/admin/secret-setting-field"
 import { Card } from "@/components/ui/card"
 import { PageContainer } from "@/components/ui/page-container"
@@ -73,7 +72,6 @@ export default async function TollSettingsPage({ searchParams }: { searchParams:
           />
         }
       />
-      <AdminSectionNav session={session} href="/admin/peajes" />
       {testing.size > 0 && <LiveRefresh seconds={10} />}
       {!status.canStoreSecrets && <div className="mb-4"><SettingsKeyringCallout /></div>}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
