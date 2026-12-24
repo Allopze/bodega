@@ -28,6 +28,7 @@ import { formatDateTime, todayInChile } from "@/lib/utils"
 import { createNotifications } from "@/lib/services/notification-create"
 import { getTechAlertRecipientIds } from "@/lib/services/notification-targeting"
 import type { OnwayClientErrorCode } from "./onway-client"
+import { countOnwayCronFailuresSinceSuccess } from "./onway-run-attempts"
 
 /** Quien puede resolver la verificación asistida es quien debe enterarse; además debe tener el rol tecnico_ti. */
 export const ONWAY_ALERT_RECIPIENT_PERMISSION = "flota:manage_gps"
@@ -38,7 +39,7 @@ const MONITORING_HREF = "/flota/monitoreo"
  * Qué códigos ameritan interrumpir a una persona.
  *
  * `ONWAY_INTERACTIVE_AUTH_REQUIRED` es el caso central: la automatización no
- * puede avanzar sola y el remedio es un clic humano. Los otros dos dejan la
+ * puede avanzar sola y el remedio es un clic humano. Los otros dejan la
  * integración igual de detenida y con la misma causa probable —credenciales o
  * cuenta—, así que también avisan. Un hipo de red (`ONWAY_PORTAL_TIMEOUT`) no:
  * el siguiente intento suele pasar y avisarlo sería ruido.
@@ -46,9 +47,21 @@ const MONITORING_HREF = "/flota/monitoreo"
 const ACTIONABLE_CODES: ReadonlySet<OnwayClientErrorCode> = new Set<OnwayClientErrorCode>([
   "ONWAY_INTERACTIVE_AUTH_REQUIRED",
   "ONWAY_AUTH_REJECTED",
+  "ONWAY_LOGIN_INCOMPLETE",
   "ONWAY_CREDENTIALS_REQUIRED",
   "ONWAY_SNAPSHOT_EMPTY",
 ])
+
+/**
+ * Fallas del inicio de sesión: un intento suelto suele arreglarse en el
+ * siguiente. El 2026-12-21 y el 2026-12-23 el correo salió por una sola corrida
+ * y a los 5 minutos el GPS ya leía los 50 equipos. Se cuentan juntas porque un
+ * mismo problema puede dejar una u otra según lo que alcance a mostrar Auth0.
+ */
+const LOGIN_FAILURE_CODES: readonly OnwayClientErrorCode[] = ["ONWAY_AUTH_REJECTED", "ONWAY_LOGIN_INCOMPLETE"]
+
+/** Con el cron cada 5 minutos, la tercera falla llega unos 10 minutos después de la primera. */
+export const ONWAY_LOGIN_FAILURES_BEFORE_ALERT = 3
 
 export interface OnwayAlertInput {
   code: OnwayClientErrorCode
@@ -73,7 +86,12 @@ function messageFor(input: OnwayAlertInput): { title: string; body: string } {
     case "ONWAY_AUTH_REJECTED":
       return {
         title: "Entel OnWay rechazó las credenciales del GPS",
-        body: `El portal rechazó el usuario o la contraseña configurados, así que el monitoreo está detenido. Revisa las credenciales en Monitoreo GPS › Configuración de OnWay.${stale}`,
+        body: `El portal rechazó el usuario o la contraseña configurados en varios intentos seguidos, así que el monitoreo está detenido. Revisa las credenciales en Monitoreo GPS › Configuración de OnWay.${stale}`,
+      }
+    case "ONWAY_LOGIN_INCOMPLETE":
+      return {
+        title: "El GPS OnWay no logra iniciar sesión",
+        body: `Entel OnWay no completó el inicio de sesión en varios intentos seguidos y no dijo por qué, así que el monitoreo está detenido. Prueba entrar al portal con la misma cuenta: si no te deja, corrige las credenciales en Monitoreo GPS › Configuración de OnWay; si entras sin problema, es una demora del portal y la plataforma sigue reintentando.${stale}`,
       }
     case "ONWAY_CREDENTIALS_REQUIRED":
       return {
@@ -96,6 +114,11 @@ export async function alertOnwayNeedsAttention(input: OnwayAlertInput): Promise<
   if (!ACTIONABLE_CODES.has(input.code)) return
   const now = input.now ?? new Date()
   try {
+    // La corrida que acaba de fallar ya está en la bitácora y cuenta.
+    if (
+      LOGIN_FAILURE_CODES.includes(input.code)
+      && await countOnwayCronFailuresSinceSuccess(LOGIN_FAILURE_CODES) < ONWAY_LOGIN_FAILURES_BEFORE_ALERT
+    ) return
     const recipients = await getTechAlertRecipientIds(ONWAY_ALERT_RECIPIENT_PERMISSION)
     if (recipients.length === 0) {
       logger.error("[flota/onway/alerta] nadie a quien avisar: ningún usuario activo con rol tecnico_ti tiene flota:manage_gps")

@@ -17,6 +17,7 @@ interface NotifiedUser {
 const mocks = vi.hoisted(() => ({
   createNotifications: vi.fn(async (_userIds: string[], _input: NotifiedUser) => undefined),
   getTechAlertRecipientIds: vi.fn(async (_permission: string): Promise<string[]> => ["user-gps-1"]),
+  countFailures: vi.fn(async (_codes: readonly string[]): Promise<number> => 3),
 }))
 
 /** El aviso que se intentó crear en la llamada `index` (0 = el último caso probado). */
@@ -33,6 +34,9 @@ vi.mock("@/lib/services/notification-create", () => ({
 vi.mock("@/lib/services/notification-targeting", () => ({
   getTechAlertRecipientIds: (...args: unknown[]) => Reflect.apply(mocks.getTechAlertRecipientIds, null, args),
 }))
+vi.mock("./onway-run-attempts", () => ({
+  countOnwayCronFailuresSinceSuccess: (...args: unknown[]) => Reflect.apply(mocks.countFailures, null, args),
+}))
 
 const { alertOnwayNeedsAttention, ONWAY_ALERT_RECIPIENT_PERMISSION } = await import("./onway-alerts")
 
@@ -41,6 +45,7 @@ const NOW = new Date("2026-11-24T18:00:00.000Z")
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.getTechAlertRecipientIds.mockResolvedValue(["user-gps-1"])
+  mocks.countFailures.mockResolvedValue(3)
 })
 
 describe("avisos de OnWay", () => {
@@ -101,6 +106,38 @@ describe("avisos de OnWay", () => {
 
     expect(notified(0).title).toContain("rechazó las credenciales")
     expect(notified(1).title).toContain("no devolvió ningún equipo")
+  })
+
+  it.each(["ONWAY_AUTH_REJECTED", "ONWAY_LOGIN_INCOMPLETE"] as const)(
+    "%s no avisa hasta la tercera corrida seguida: una suelta se arregla sola (2026-12-21 y 12-23)",
+    async (code) => {
+      for (const failures of [1, 2]) {
+        mocks.countFailures.mockResolvedValue(failures)
+        await alertOnwayNeedsAttention({ code, now: NOW })
+      }
+      expect(mocks.createNotifications).not.toHaveBeenCalled()
+
+      mocks.countFailures.mockResolvedValue(3)
+      await alertOnwayNeedsAttention({ code, now: NOW })
+      expect(mocks.createNotifications).toHaveBeenCalledTimes(1)
+      // Las dos fallas de inicio de sesión forman una sola racha.
+      expect(mocks.countFailures).toHaveBeenLastCalledWith(["ONWAY_AUTH_REJECTED", "ONWAY_LOGIN_INCOMPLETE"])
+    },
+  )
+
+  it("un inicio de sesión incompleto no acusa a la clave", async () => {
+    await alertOnwayNeedsAttention({ code: "ONWAY_LOGIN_INCOMPLETE", now: NOW })
+
+    expect(notified().title).not.toContain("rechazó")
+    expect(notified().body).toContain("no dijo por qué")
+  })
+
+  it("lo que sólo resuelve una persona avisa a la primera, sin contar corridas", async () => {
+    mocks.countFailures.mockResolvedValue(1)
+    await alertOnwayNeedsAttention({ code: "ONWAY_INTERACTIVE_AUTH_REQUIRED", now: NOW })
+
+    expect(mocks.createNotifications).toHaveBeenCalledTimes(1)
+    expect(mocks.countFailures).not.toHaveBeenCalled()
   })
 
   it("si nadie tiene el permiso, lo registra y no revienta", async () => {
