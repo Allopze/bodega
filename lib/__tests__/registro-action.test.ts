@@ -19,6 +19,9 @@ vi.mock("@/db", () => ({
     return testGlobal.__db
   },
 }))
+/** La cuenta que ya está abierta en el equipo donde se abre el enlace. */
+const session = vi.hoisted(() => ({ user: null as { name: string; email: string } | null }))
+vi.mock("@/lib/auth/auth", () => ({ auth: async () => session.user && { user: session.user } }))
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
@@ -44,6 +47,7 @@ async function seedExistingUser() {
 
 describe("registerUser — hardening (M1)", () => {
   beforeEach(async () => {
+    session.user = null
     await inMemoryDb.delete(schema.worksiteUsers)
     await inMemoryDb.delete(schema.userRoles)
     await inMemoryDb.delete(schema.userInvitations)
@@ -92,30 +96,44 @@ describe("registerUser — hardening (M1)", () => {
     expect(rows).toHaveLength(0)
   })
 
+  /** Lo que muestra la página al abrir ese enlace. Con `values`, crea antes la invitación. */
+  async function open(token: string, values?: Partial<typeof schema.userInvitations.$inferInsert>): Promise<Record<string, unknown>> {
+    if (values) {
+      await inMemoryDb.insert(schema.userInvitations).values({
+        id: `inv-${token}`, email: `${token}@chome.cl`, tokenHash: hashInvitationToken(token), roleIdsJson: "[]", worksiteAssignmentsJson: "[]",
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(), ...values,
+      })
+    }
+    const { default: RegistroPage } = await import("@/app/(auth)/registro/page")
+    const page = await RegistroPage({ searchParams: Promise.resolve({ token }) }) as { props: { children: Array<{ props: Record<string, unknown> } | undefined> } }
+    const [notice, form] = page.props.children
+    return { ...form!.props, notice: notice && [notice.props.children].flat().join("") }
+  }
+
   it("la página del enlace dice qué pasó con la invitación y a quién pedirle otra", async () => {
     await seedExistingUser()
     await inMemoryDb.insert(schema.worksites).values({ id: "ws-1", name: "Faena Norte", code: "NORTE" })
     await inMemoryDb.insert(schema.workers).values({ id: "worker-1", firstName: "María", lastName: "Pérez", worksiteId: "ws-1" })
-    const { default: RegistroPage } = await import("@/app/(auth)/registro/page")
     const now = new Date().toISOString()
-    const open = async (token: string, values?: Partial<typeof schema.userInvitations.$inferInsert>) => {
-      if (values) {
-        await inMemoryDb.insert(schema.userInvitations).values({
-          id: `inv-${token}`, email: `${token}@chome.cl`, tokenHash: hashInvitationToken(token), roleIdsJson: "[]", worksiteAssignmentsJson: "[]",
-          expiresAt: new Date(Date.now() + 3_600_000).toISOString(), ...values,
-        })
-      }
-      const page = await RegistroPage({ searchParams: Promise.resolve({ token }) }) as { props: { children: { props: Record<string, unknown> } } }
-      return page.props.children.props
-    }
     const past = new Date(Date.now() - 1000).toISOString()
 
-    expect(await open("vigente", { name: "Vera" })).toMatchObject({ initialEmail: "vigente@chome.cl", initialName: "Vera", inviteError: undefined })
+    expect(await open("vigente", { name: "Vera" })).toMatchObject({ initialEmail: "vigente@chome.cl", initialName: "Vera", inviteError: undefined, notice: undefined })
     expect((await open("no-existe")).inviteError).toMatch(/no es válido/)
     expect((await open("usada", { acceptedAt: now })).inviteError).toMatch(/ya se creó la cuenta/)
     expect((await open("reemplazada", { replacedAt: now })).inviteError).toMatch(/más nueva/)
     expect((await open("cancelada", { cancelledAt: now })).inviteError).toMatch(/se canceló\. Pide otra al administrador/)
     expect((await open("vencida", { expiresAt: past, workerId: "worker-1" })).inviteError).toMatch(/venció\. Pide otra a Recursos Humanos/)
+  })
+
+  it("con otra cuenta abierta en el equipo dice de quién es; con la propia, o si la invitación no sirve, va al inicio", async () => {
+    await seedExistingUser()
+    session.user = { name: "Paula Vera", email: "paula@chome.cl" }
+    expect(await open("vigente", {})).toMatchObject({
+      initialEmail: "vigente@chome.cl", notice: "En este equipo está abierta la cuenta de Paula Vera. Al crear la tuya, esa se cierra.",
+    })
+    await expect(open("no-existe")).rejects.toThrow("NEXT_REDIRECT")
+    session.user = { name: "Vera", email: "vigente@chome.cl" }
+    await expect(open("vigente")).rejects.toThrow("NEXT_REDIRECT")
   })
 
   it("accepts a valid invitation token, assigns its roles and consumes it", async () => {
