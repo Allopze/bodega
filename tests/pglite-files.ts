@@ -986,6 +986,8 @@ export const pgliteTestFiles = [
   "lib/services/hr/people-pglite.test.ts",
   "lib/services/hr/alerts-pglite.test.ts",
   "lib/services/user-invitations-pglite.test.ts",
+  // Administrar usuarios no alcanza para entrar como un trabajador (ficha asociada, correo y enlace de invitación).
+  "app/(app)/admin/usuarios/actions/worker-link-pglite.test.ts",
   // Documentos laborales cifrados: nadie abre uno ajeno y cada lectura queda registrada.
   "lib/services/hr/documents-pglite.test.ts",
   // Selectores de personas: las cuentas de sólo lo propio no se ofrecen como responsables ni destinatarios.

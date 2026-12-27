@@ -18,7 +18,7 @@ import type { UserFormProps, WorkerOption } from "./user-form.helpers"
 
 const EMPTY_WORKERS: WorkerOption[] = []
 
-export function UserForm({ open, onClose, editUser, allRoles, allPermissions, allWorksites, allWorkers = EMPTY_WORKERS }: UserFormProps) {
+export function UserForm({ open, onClose, editUser, allRoles, allPermissions, allWorksites, allWorkers = EMPTY_WORKERS, workerLinkBlock }: UserFormProps) {
   const {
     isEdit,
     state,
@@ -105,10 +105,17 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
                 />
               </Field>
 
-              <Field label="Correo electrónico" htmlFor="email" required error={clientErrors.email ?? state.fieldErrors?.email?.[0]}>
+              <Field
+                label="Correo electrónico"
+                htmlFor="email"
+                required
+                error={clientErrors.email ?? state.fieldErrors?.email?.[0]}
+                helper={editUser?.emailBlock ?? undefined}
+              >
                 <Input
                   id="email" name="email" type="email"
                   defaultValue={editUser?.email ?? ""}
+                  readOnly={!!editUser?.emailBlock}
                   placeholder="usuario@chome.cl"
                   error={!!(clientErrors.email ?? state.fieldErrors?.email)}
                   onChange={() => clearFieldError("email")}
@@ -123,6 +130,7 @@ export function UserForm({ open, onClose, editUser, allRoles, allPermissions, al
                 currentUserId={editUser?.id}
                 onValueChange={setWorker}
                 error={state.fieldErrors?.workerId?.[0]}
+                blocked={workerLinkBlock}
               />
 
               <Checkbox id="isActive" name="isActive" value="on" defaultChecked={editUser?.isActive ?? true} label="Usuario activo" />

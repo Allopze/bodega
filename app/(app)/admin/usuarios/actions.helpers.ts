@@ -205,6 +205,20 @@ export async function userGrantIds(userId: string) {
   }
 }
 
+/** Permisos efectivos de una cuenta, por cargo o directos. Sirve también con la cuenta desactivada. */
+export async function accountPermissionNames(userId: string): Promise<string[]> {
+  const [byRole, direct] = await Promise.all([
+    db.select({ name: permissions.name }).from(userRoles)
+      .innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId))
+      .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
+      .where(eq(userRoles.userId, userId)),
+    db.select({ name: permissions.name }).from(userPermissions)
+      .innerJoin(permissions, eq(permissions.id, userPermissions.permissionId))
+      .where(eq(userPermissions.userId, userId)),
+  ])
+  return [...byRole, ...direct].map((row) => row.name)
+}
+
 export function uniqueIds(ids: string[]) {
   return [...new Set(ids.filter((id) => id.length > 0))]
 }

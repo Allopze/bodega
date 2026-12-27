@@ -53,7 +53,7 @@ function inviteSelectionReducer(state: InviteSelection, action: InviteSelectionA
   }
 }
 
-export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorkers }: UserInviteFormProps) {
+export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorkers, workerLinkBlock }: UserInviteFormProps) {
   const [selection, dispatchSelection] = React.useReducer(inviteSelectionReducer, EMPTY_SELECTION)
   const [pending, setPending] = React.useState<PendingInvite | null>(null)
   const { selectedRoles, selectedWsIds, primaryWorksiteId, selectedWorkerId, name } = selection
@@ -190,6 +190,7 @@ export function UserInviteForm({ open, onClose, allRoles, allWorksites, allWorke
                   selectedId={selectedWorkerId}
                   onValueChange={selectWorker}
                   error={state.fieldErrors?.workerId?.[0]}
+                  blocked={workerLinkBlock}
                 />
 
                 <Field

@@ -50,6 +50,7 @@ type UserRow = {
   roleLabels:  string[]
   permissionIds: string[]
   workerId: string | null
+  emailBlock?: string | null
   worksiteAssignments: { worksiteId: string; isPrimary: boolean }[]
   worksiteCount: number
 }
@@ -61,6 +62,7 @@ interface UserListProps {
   allPermissions: Permission[]
   allWorksites: Worksite[]
   allWorkers: WorkerOption[]
+  workerLinkBlock?: string | null
   /**
    * Quien mira la lista. Su propia fila no se edita, activa ni borra desde aquí
    * (el servidor lo rechaza: nadie se cambia sus roles a sí mismo); en vez de
@@ -96,7 +98,7 @@ const COLUMNS = [
   { key: "",          label: "",          sortable: false, width: "w-28" },
 ]
 
-export function UserList({ users, invitations, allRoles, allPermissions, allWorksites, allWorkers, currentUserId }: UserListProps) {
+export function UserList({ users, invitations, allRoles, allPermissions, allWorksites, allWorkers, workerLinkBlock, currentUserId }: UserListProps) {
   const [sheetOpen, setSheetOpen]   = React.useState(false)
   const [editUser,  setEditUser]    = React.useState<UserRow | null>(null)
   const [deleteUserConfirm, setDeleteUserConfirm] = React.useState<UserRow | null>(null)
@@ -317,6 +319,7 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
         allPermissions={allPermissions}
         allWorksites={allWorksites}
         allWorkers={allWorkers}
+        workerLinkBlock={workerLinkBlock}
       />
     </>
   )

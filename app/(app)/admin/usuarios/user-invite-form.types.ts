@@ -13,4 +13,6 @@ export interface UserInviteFormProps {
   allRoles: Role[]
   allWorksites: Worksite[]
   allWorkers: WorkerOption[]
+  /** Por qué esta sesión no puede asociar una cuenta a un trabajador; nulo si puede. */
+  workerLinkBlock?: string | null
 }

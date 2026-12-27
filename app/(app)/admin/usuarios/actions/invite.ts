@@ -12,6 +12,7 @@ import {
   validateRoleWorksiteRules,
 } from "../actions.helpers"
 import { grantCeilingFor } from "@/lib/auth/grant-ceiling"
+import { canLinkWorkerAccount, WORKER_LINK_BLOCK } from "@/lib/auth/worker-account-link"
 import { requireAdminPermission } from "./helpers"
 import { REVALIDATE } from "./revalidate"
 import { validateWorkerAssociation } from "./worker-association"
@@ -46,6 +47,7 @@ export async function inviteUser(
     grantCeilingFor(session),
   )
   if (roleError) return roleError
+  if (d.workerId && !canLinkWorkerAccount(session)) return { ok: false, fieldErrors: { workerId: [WORKER_LINK_BLOCK] } }
   const workerAssociation = await validateWorkerAssociation(session, d.workerId || undefined, d.worksiteAssignments)
   if (workerAssociation.error) return workerAssociation.error
   if (d.workerId) {
