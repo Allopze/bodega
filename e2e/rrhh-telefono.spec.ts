@@ -1,4 +1,4 @@
-import { devices, expect, test, type Browser, type Page } from "@playwright/test"
+import { devices, expect, test, type Browser, type BrowserContextOptions, type Page } from "@playwright/test"
 import { expectPageTitle, login } from "./helpers"
 import { pickDay, retireRrhh, RRHH, seedRrhh, vacationWeek, withSql } from "./rrhh-helpers"
 
@@ -6,7 +6,10 @@ import { pickDay, retireRrhh, RRHH, seedRrhh, vacationWeek, withSql } from "./rr
  * Recursos Humanos de punta a punta: la persona invitada crea su cuenta en el teléfono, pide vacaciones, su jefatura
  * las aprueba desde el suyo, el saldo baja y Recursos Humanos las ve en el calendario.
  */
-const { defaultBrowserType: _browser, ...phone } = devices["Pixel 7"]
+function device(name: "Pixel 7" | "iPhone 13" | "Desktop Chrome"): BrowserContextOptions {
+  const { defaultBrowserType: _browser, ...options } = devices[name]
+  return options
+}
 const WEEK = vacationWeek()
 const MONTH = WEEK.from.slice(0, 7)
 const requested = { id: "", days: 0 }
@@ -14,14 +17,22 @@ const requested = { id: "", days: 0 }
 test.describe.configure({ mode: "serial" })
 test.setTimeout(120_000)
 
-async function onPhone(browser: Browser, run: (page: Page) => Promise<void>) {
-  const context = await browser.newContext({ ...phone, viewport: { width: 360, height: 780 }, locale: "es-CL", timezoneId: "America/Santiago" })
+async function onScreen(browser: Browser, options: BrowserContextOptions, run: (page: Page) => Promise<void>) {
+  const context = await browser.newContext({ ...options, locale: "es-CL", timezoneId: "America/Santiago" })
   try {
     await run(await context.newPage())
   } finally {
     await context.close()
   }
 }
+
+const onPhone = (browser: Browser, run: (page: Page) => Promise<void>) => {
+  const phone = device(browser.browserType().name() === "webkit" ? "iPhone 13" : "Pixel 7")
+  return onScreen(browser, { ...phone, viewport: { width: 360, height: 780 } }, run)
+}
+
+/** Se pide el escritorio: en los proyectos móviles la página de Playwright viene con ancho de teléfono. */
+const onDesktop = (browser: Browser, run: (page: Page) => Promise<void>) => onScreen(browser, device("Desktop Chrome"), run)
 
 const horizontalOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
@@ -81,7 +92,7 @@ test("su jefatura la aprueba desde el teléfono", async ({ browser }) => {
   })
 })
 
-test("le baja el saldo, y Recursos Humanos la ve en el calendario", async ({ browser, page }) => {
+test("le baja el saldo, y Recursos Humanos la ve en el calendario", async ({ browser }) => {
   await onPhone(browser, async (mine) => {
     await login(mine, RRHH.rosa.email, RRHH.password)
     await expect(mine.getByText(`${RRHH.openingDays - requested.days}días de vacaciones`)).toBeVisible()
@@ -89,17 +100,19 @@ test("le baja el saldo, y Recursos Humanos la ve en el calendario", async ({ bro
     await expect(mine.getByText(`Aprobada por ${RRHH.jorge.name}`)).toBeVisible()
   })
 
-  await login(page, RRHH.paula.email, RRHH.password)
-  await page.goto(`/rrhh/ausencias?vista=calendario&mes=${MONTH}&faena=${RRHH.worksiteId}`)
-  await expectPageTitle(page, "Ausencias")
-  const calendar = page.getByRole("table", { name: /Ausencias por persona y día/ })
-  await expect(calendar.getByRole("row", { name: new RegExp(RRHH.rosa.name) })).toBeVisible()
+  await onDesktop(browser, async (page) => {
+    await login(page, RRHH.paula.email, RRHH.password)
+    await page.goto(`/rrhh/ausencias?vista=calendario&mes=${MONTH}&faena=${RRHH.worksiteId}`)
+    await expectPageTitle(page, "Ausencias")
+    const calendar = page.getByRole("table", { name: /Ausencias por persona y día/ })
+    await expect(calendar.getByRole("row", { name: new RegExp(RRHH.rosa.name) })).toBeVisible()
 
-  await page.goto(`/rrhh?faena=${RRHH.worksiteId}`)
-  await expectPageTitle(page, "Personas")
-  await page.getByRole("link", { name: RRHH.rosa.name, exact: true }).click()
-  await expectPageTitle(page, RRHH.rosa.name)
-  await expect(page.getByText(`Disponibles hoy: ${RRHH.openingDays - requested.days} días`)).toBeVisible()
+    await page.goto(`/rrhh?faena=${RRHH.worksiteId}`)
+    await expectPageTitle(page, "Personas")
+    await page.getByRole("link", { name: RRHH.rosa.name, exact: true }).click()
+    await expectPageTitle(page, RRHH.rosa.name)
+    await expect(page.getByText(`Disponibles hoy: ${RRHH.openingDays - requested.days} días`)).toBeVisible()
+  })
 })
 
 test("nadie abre lo que no es suyo", async ({ browser }) => {
