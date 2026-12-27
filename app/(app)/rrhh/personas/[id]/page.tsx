@@ -4,7 +4,6 @@ import { AbsenceStatusBadge } from "@/components/hr/absence-status-badge"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { DetailItem } from "@/components/ui/detail-item"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
@@ -23,6 +22,7 @@ import { AdjustBalance } from "../../_components/adjust-balance"
 import { WorkerDocuments } from "../../_components/documents"
 import { ACCOUNT_LABELS, GAP_LABELS } from "../../_components/labels"
 import { PersonEdit } from "../../_components/person-edit"
+import { Section } from "../../_components/section"
 
 export const metadata = { title: "Ficha" }
 
@@ -41,16 +41,18 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
     throw error
   })
 
+  // La de quien ya no trabaja se consulta: contratos, ausencias y documentos. No se edita ni tiene saldo que mostrar.
+  const { isActive } = person
   const manages = hrCan(actor, "rrhh:absences:manage")
   const canSeeAbsences = manages || hrCan(actor, "rrhh:absences:approve")
   // Nadie registra ni ajusta lo suyo con un permiso.
   const block = manages ? selfBlock(actor, id, "Tus ausencias y tu saldo los anota otra persona de Recursos Humanos.") : null
-  const canChangeAbsences = manages && !block && person.source === "chome"
+  const canChangeAbsences = isActive && manages && !block && person.source === "chome"
   const canSeeDocuments = hrCan(actor, "rrhh:documents:view")
   const [contracts, managers, entries, absences, documents, vacations] = await Promise.all([
     listWorkerContracts(id),
-    listManagers(actor),
-    listVacationEntries(actor, id),
+    isActive ? listManagers(actor) : [],
+    isActive ? listVacationEntries(actor, id) : [],
     canSeeAbsences ? listAbsences(actor, { view: "todas", workerId: id, page: 1, pageSize: 10 }) : null,
     canSeeDocuments ? listWorkerDocuments(actor, id) : null,
     canSeeDocuments ? listVacationsWithoutReceipt(actor, id) : [],
@@ -62,15 +64,16 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
         title={person.name}
         description={[person.rut, person.positionName, person.worksiteName].filter(Boolean).join(" · ")}
         breadcrumb={<Breadcrumbs items={[{ label: "Personas", href: "/rrhh" }, { label: person.name }]} />}
-        actions={(
+        actions={isActive ? (
           <PersonEdit
             person={person}
             managers={managers.map((option) => ({ value: option.value, label: option.label, hint: option.hint ?? undefined }))}
             locked={selfBlock(actor, id, OWN_PERSON_MESSAGE)}
           />
-        )}
+        ) : undefined}
       />
 
+      {!isActive && <Callout tone="info" className="mb-4">Ya no trabaja en la empresa. Su ficha queda para consulta.</Callout>}
       {person.gaps.length > 0 && (
         <Callout tone="warning" title="Por completar" className="mb-4">
           <ul className="space-y-0.5">{person.gaps.map((gap) => <li key={gap}>{GAP_LABELS[gap]}</li>)}</ul>
@@ -82,7 +85,7 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
         <div className="min-w-0 space-y-4">
           <Section title="Datos">
             <dl className="divide-y divide-[var(--color-border)]">
-              <DetailItem label="Jefatura directa" value={person.managerName ?? "Sin jefatura"} />
+              {isActive && <DetailItem label="Jefatura directa" value={person.managerName ?? "Sin jefatura"} />}
               <DetailItem label="Cuenta en la plataforma" value={ACCOUNT_LABELS[person.account]} />
               <DetailItem label="Correo personal" value={person.personalEmail && <span className="break-all">{person.personalEmail}</span>} />
               <DetailItem label="Celular" value={person.mobile} />
@@ -131,16 +134,18 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
         </div>
 
         <div className="min-w-0 space-y-4">
-          <Section title="Vacaciones">
-            <Vacations person={person} entries={entries} />
-            <div className="mt-3">
-              {person.source === "talana" ? (
-                <p className="text-sm text-[var(--color-text-subtle)]">Sus ausencias todavía se registran en Talana: el saldo se corrige allá.</p>
-              ) : block ? (
-                <p className="text-sm text-[var(--color-text-subtle)]">{block}</p>
-              ) : canChangeAbsences && <AdjustBalance workerId={id} today={todayInChile()} />}
-            </div>
-          </Section>
+          {isActive && (
+            <Section title="Vacaciones">
+              <Vacations person={person} entries={entries} />
+              <div className="mt-3">
+                {person.source === "talana" ? (
+                  <p className="text-sm text-[var(--color-text-subtle)]">Sus ausencias todavía se registran en Talana: el saldo se corrige allá.</p>
+                ) : block ? (
+                  <p className="text-sm text-[var(--color-text-subtle)]">{block}</p>
+                ) : canChangeAbsences && <AdjustBalance workerId={id} today={todayInChile()} />}
+              </div>
+            </Section>
+          )}
 
           {absences && (
             <Section title="Ausencias">
@@ -179,15 +184,6 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
         </div>
       </div>
     </PageContainer>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <Card as="section" variant="floating">
-      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
   )
 }
 

@@ -5,12 +5,15 @@ import { headers } from "next/headers"
 import { actionErrorResult } from "@/lib/actions/action-error-result"
 import { parseZ } from "@/lib/actions/parse-z"
 import { guardAnyPermission, guardPermission } from "@/lib/auth/can"
+import { isStatutoryKind } from "@/lib/hr/catalog"
+import { hrFileProblem } from "@/lib/hr/document-file"
 import { absencePeriod } from "@/lib/hr/format"
 import {
   changeAbsenceDatesSchema,
   registerAbsenceSchema,
   type CancelAbsenceInput,
   type DecideAbsenceInput,
+  type PreviewAbsenceDatesInput,
   type RegisterAbsenceInput,
 } from "@/lib/hr/schemas"
 import type { AbsencePreview, HrActor } from "@/lib/hr/types"
@@ -22,6 +25,7 @@ import {
   changeAbsenceDates,
   decideAbsence,
   listAbsences,
+  previewAbsenceDates,
   previewRegisteredAbsence,
   registerAbsence,
   searchAbsenceWorkers,
@@ -36,11 +40,15 @@ const BASE = "/rrhh/ausencias"
 const MANAGE_OR_APPROVE: Permission[] = ["rrhh:absences:manage", "rrhh:absences:approve"]
 const GENERIC = "No se pudo completar la acción. Inténtalo de nuevo."
 
-/** Vacaciones aprobadas que chocan con una licencia: primero hay que acortarlas o anularlas. */
+/** Vacaciones aprobadas que chocan con una licencia o un permiso de ley: primero hay que acortarlas o anularlas. */
 export type VacationConflict = { id: string; period: string }
 
 function failure(error: unknown): ActionState & { ok: false } {
-  if (error instanceof HrError) return { ok: false, message: error.message }
+  if (error instanceof HrError) {
+    // Otra persona la resolvió, la cambió o la anuló antes: la pantalla se pone al día junto con el aviso.
+    if (error.code === "conflict" || error.code === "not_found") refresh()
+    return { ok: false, message: error.message }
+  }
   if (error instanceof Error && "issues" in error) return actionErrorResult(error, GENERIC)
   // Sólo el nombre del error: el mensaje de la base trae los parámetros, y ahí va de quién es y de qué.
   logger.error("[rrhh/ausencias]", error instanceof Error ? error.name : typeof error)
@@ -56,14 +64,9 @@ export async function decideAbsenceAction(input: DecideAbsenceInput): Promise<Ac
   const guard = await guardAnyPermission(MANAGE_OR_APPROVE)
   if (guard.error) return guard.error
   try {
-    const absence = await decideAbsence(await loadHrActor(guard.session), input)
+    await decideAbsence(await loadHrActor(guard.session), input)
     refresh()
-    if (input.decision === "rechazar") return { ok: true, message: "Solicitud rechazada." }
-    // Con saldo negativo quien no es de RR. HH. no la cierra: el servicio la deja pedida y la traspasa.
-    return {
-      ok: true,
-      message: absence.status === "aprobada" ? "Ausencia aprobada." : "Quedaría con saldo negativo: la solicitud pasó a Recursos Humanos.",
-    }
+    return { ok: true, message: input.decision === "aprobar" ? "Ausencia aprobada." : "Solicitud rechazada." }
   } catch (error) {
     return failure(error)
   }
@@ -95,6 +98,18 @@ export async function changeAbsenceDatesAction(_prev: ActionState, formData: For
   }
 }
 
+export async function previewAbsenceDatesAction(
+  input: PreviewAbsenceDatesInput,
+): Promise<{ ok: true; preview: AbsencePreview } | { ok: false; message?: string }> {
+  const guard = await guardPermission("rrhh:absences:manage")
+  if (guard.error) return { ok: false, message: guard.error.message }
+  try {
+    return { ok: true, preview: await previewAbsenceDates(await loadHrActor(guard.session), input) }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
 export async function askForCertificateAction(absenceId: string): Promise<ActionState> {
   const guard = await guardPermission("rrhh:absences:manage")
   if (guard.error) return guard.error
@@ -110,7 +125,9 @@ export async function attachCertificateAction(absenceId: string, _prev: ActionSt
   const guard = await guardAnyPermission(MANAGE_OR_APPROVE)
   if (guard.error) return guard.error
   const file = formData.get("file")
-  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Elige el archivo del certificado." }
+  if (!(file instanceof File)) return { ok: false, message: "Elige el archivo del certificado." }
+  const problem = hrFileProblem(file)
+  if (problem) return { ok: false, message: problem }
   try {
     const requestHeaders = await headers()
     await attachAbsenceCertificate(
@@ -137,7 +154,7 @@ export async function searchAbsenceWorkersAction(q: string): Promise<{ ok: true;
 }
 
 async function vacationConflicts(actor: HrActor, input: RegisterAbsenceInput): Promise<VacationConflict[]> {
-  if (input.type !== "licencia_medica" && input.type !== "licencia_maternal") return []
+  if (input.type !== "licencia_medica" && input.type !== "licencia_maternal" && !isStatutoryKind(input.legalKind)) return []
   try {
     const { rows } = await listAbsences(actor, {
       view: "todas", workerId: input.workerId, type: "vacaciones", status: "aprobada",

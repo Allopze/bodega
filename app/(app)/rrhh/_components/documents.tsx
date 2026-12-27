@@ -16,6 +16,7 @@ import { SubmitButton } from "@/components/ui/submit-button"
 import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { HR_DOCUMENT_KIND_LABELS } from "@/lib/hr/catalog"
+import { HR_FILE_ACCEPT, hrFileProblem } from "@/lib/hr/document-file"
 import type { HrDocumentView } from "@/lib/services/hr/documents"
 import { toast } from "@/lib/toast"
 import { formatDate } from "@/lib/utils"
@@ -94,7 +95,11 @@ export function WorkerDocuments({ workerId, vacations, documents }: UploadTarget
 }
 
 function UploadForm({ workerId, vacations, onSaved }: UploadTarget & { onSaved: () => void }) {
-  const [state, action, pending, fieldError] = useFormAction(uploadDocumentAction)
+  const [state, action, pending, fieldError] = useFormAction(async (prev, data: FormData) => {
+    // Antes de subirlo: uno muy pesado no llega al servidor, y el error no diría por qué.
+    const problem = hrFileProblem(data.get("file") as File)
+    return problem ? { ok: false, fieldErrors: { file: [problem] } } : uploadDocumentAction(prev, data)
+  })
   const [kind, setKind] = React.useState("contrato")
   const [absenceId, setAbsenceId] = React.useState("")
   const [title, setTitle] = React.useState("")
@@ -137,7 +142,7 @@ function UploadForm({ workerId, vacations, onSaved }: UploadTarget & { onSaved: 
         </Field>
       )}
       <Field label="Archivo" htmlFor="doc-file" required helper="PDF o imagen, hasta 10 MB." error={fieldError("file")}>
-        <FileInput id="doc-file" name="file" accept="application/pdf,image/jpeg,image/png,image/webp" />
+        <FileInput id="doc-file" name="file" accept={HR_FILE_ACCEPT} />
       </Field>
       <Checkbox id="doc-visible" name="visibleToWorker" defaultChecked label="La persona lo ve en su teléfono" />
       <DialogFooter>

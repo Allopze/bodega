@@ -16,12 +16,16 @@ import { canInvite, invitableText } from "./labels"
 
 type Outcome = { invited: number; skipped: Array<{ workerId: string; name: string; reason: string }> }
 
+/** Cada correo tarda: una faena entera en un solo envío se corta a los 100 segundos y no se sabe a quién le llegó. */
+const BATCH = 10
+
 export function InviteByWorksite({ worksites, companyDomain }: { worksites: InviteWorksite[]; companyDomain: string | null }) {
   const [open, setOpen] = React.useState(false)
   const [worksiteId, setWorksiteId] = React.useState("")
   const [people, setPeople] = React.useState<InvitableWorker[] | null>(null)
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set())
   const [outcome, setOutcome] = React.useState<Outcome | null>(null)
+  const [progress, setProgress] = React.useState("")
   const load = useOperation()
   const send = useOperation()
 
@@ -38,22 +42,34 @@ export function InviteByWorksite({ worksites, companyDomain }: { worksites: Invi
   function chooseWorksite(id: string) {
     setWorksiteId(id)
     setOutcome(null)
+    send.setMessage("")
     fetchPeople(id)
   }
 
   function invite() {
-    send.run(
-      () => inviteWorkersAction({
-        worksiteId,
-        workerIds: [...selected],
-        // Se marcaron con el aviso a la vista: el servidor las invita aunque ya tuvieran invitación o una cuenta parecida.
-        confirmedIds: people!.filter((person) => person.state !== "lista" && selected.has(person.workerId)).map((person) => person.workerId),
-      }),
-      (result) => {
-        setOutcome(result.data as unknown as Outcome)
-        fetchPeople(worksiteId)
-      },
-    )
+    const chosen = people!.filter((person) => selected.has(person.workerId))
+    // Al terminar, y también si una tanda falla: la lista dice a quiénes ya les salió.
+    const refresh = () => fetchPeople(worksiteId)
+    setOutcome(null)
+    setProgress("Enviando las invitaciones…")
+    send.run(async () => {
+      let total: Outcome = { invited: 0, skipped: [] }
+      for (let from = 0; from < chosen.length; from += BATCH) {
+        const batch = chosen.slice(from, from + BATCH)
+        const result = await inviteWorkersAction({
+          worksiteId,
+          workerIds: batch.map((person) => person.workerId),
+          // Se marcaron con el aviso a la vista: el servidor las invita aunque ya tuvieran invitación o una cuenta parecida.
+          confirmedIds: batch.filter((person) => person.state !== "lista").map((person) => person.workerId),
+        })
+        if (!result.ok) return result
+        const { invited, skipped } = result.data as unknown as Outcome
+        total = { invited: total.invited + invited, skipped: [...total.skipped, ...skipped] }
+        setOutcome(total)
+        setProgress(`Van ${from + batch.length} de ${chosen.length}…`)
+      }
+      return { ok: true }
+    }, refresh, refresh)
   }
 
   function toggle(id: string) {
@@ -106,8 +122,16 @@ export function InviteByWorksite({ worksites, companyDomain }: { worksites: Invi
                 )}
               </Callout>
             )}
-            {(load.message || send.message) && <Callout tone="danger" role="alert">{load.message || send.message}</Callout>}
-            {load.pending && <p role="status" className="text-sm text-[var(--color-text-subtle)]">Cargando la faena…</p>}
+            {send.message && <Callout tone="danger" role="alert">{send.message}</Callout>}
+            {load.message && (
+              <Callout tone="danger" role="alert">
+                <p>{load.message}</p>
+                <Button type="button" variant="secondary" size="sm" className="mt-2 min-h-11 sm:min-h-0" onClick={() => fetchPeople(worksiteId)}>Reintentar</Button>
+              </Callout>
+            )}
+            {(load.pending || send.pending) && (
+              <p role="status" className="text-sm text-[var(--color-text-subtle)]">{send.pending ? progress : "Cargando la faena…"}</p>
+            )}
             {people && people.length === 0 && <p className="text-sm text-[var(--color-text-subtle)]">No hay personas con ficha en esta faena.</p>}
             {people && people.length > 0 && (
               <>

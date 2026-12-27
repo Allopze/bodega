@@ -4,14 +4,14 @@ import * as React from "react"
 import { useSafeShellHeader, useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { DateRangePicker } from "@/components/ui/date-range-picker"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { OptionSelect } from "@/components/ui/option-select"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
 import { ABSENCE_STATUS_LABELS, ABSENCE_TYPE_LABELS } from "@/lib/hr/catalog"
 import { ABSENCE_STATUSES, type AbsenceType } from "@/lib/hr/types"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 
-const ALL = "_all"
 const FILTER_KEYS = ["estado", "tipo", "faena", "desde", "hasta", "persona", "q"]
+const SELECT_CLASS = "h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[10rem]"
 
 /** Lo escrito en la barra superior busca en el servidor (nombre o RUT): la lista viene paginada. */
 function useTopBarSearch(current: string, setFilter: (key: string, value: string) => void) {
@@ -31,6 +31,16 @@ function useTopBarSearch(current: string, setFilter: (key: string, value: string
     }
     previous.current = current
   }, [current, setSearchQuery])
+
+  // Al volver atrás o adelante la caja muestra la búsqueda de esa página: si no, la lista queda filtrada sin decirlo.
+  React.useEffect(() => {
+    const follow = () => {
+      applied.current = new URLSearchParams(window.location.search).get("q") ?? ""
+      setSearchQuery(applied.current)
+    }
+    window.addEventListener("popstate", follow)
+    return () => window.removeEventListener("popstate", follow)
+  }, [setSearchQuery])
 
   React.useEffect(() => {
     const next = searchQuery.trim()
@@ -67,20 +77,6 @@ export function AbsenceFilters({ worksites, full, types, personName }: AbsenceFi
     ? [{ key: "persona", label: "Persona", value: value("persona"), displayValue: personName }]
     : []
 
-  function select(key: string, label: string, allLabel: string, options: Array<[string, string]>) {
-    return (
-      <Select value={value(key) || ALL} onValueChange={(next) => setFilter(key, next)}>
-        <SelectTrigger className="h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[10rem]" aria-label={label}>
-          <SelectValue placeholder={allLabel} />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={ALL}>{allLabel}</SelectItem>
-          {options.map(([option, text]) => <SelectItem key={option} value={option}>{text}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    )
-  }
-
   return (
     <FilterToolbar
       activeChips={chips}
@@ -96,13 +92,27 @@ export function AbsenceFilters({ worksites, full, types, personName }: AbsenceFi
           worksites={worksites}
           value={value("faena")}
           onChange={(next) => setFilter("faena", next)}
-          triggerClassName="h-11 text-xs sm:h-8 sm:w-auto sm:min-w-[10rem]"
+          triggerClassName={SELECT_CLASS}
         />
       )}
       {full && (
         <>
-          {select("estado", "Filtrar por estado", "Todos los estados", ABSENCE_STATUSES.map((status) => [status, ABSENCE_STATUS_LABELS[status]]))}
-          {select("tipo", "Filtrar por tipo", "Todos los tipos", types.map((type) => [type, ABSENCE_TYPE_LABELS[type]]))}
+          <OptionSelect
+            aria-label="Filtrar por estado"
+            className={SELECT_CLASS}
+            value={value("estado")}
+            onValueChange={(next) => setFilter("estado", next)}
+            emptyLabel="Todos los estados"
+            options={ABSENCE_STATUSES.map((status) => ({ value: status, label: ABSENCE_STATUS_LABELS[status] }))}
+          />
+          <OptionSelect
+            aria-label="Filtrar por tipo"
+            className={SELECT_CLASS}
+            value={value("tipo")}
+            onValueChange={(next) => setFilter("tipo", next)}
+            emptyLabel="Todos los tipos"
+            options={types.map((type) => ({ value: type, label: ABSENCE_TYPE_LABELS[type] }))}
+          />
           <DateRangePicker
             className="w-full sm:w-72"
             fromValue={value("desde")}

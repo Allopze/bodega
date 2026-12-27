@@ -1,6 +1,11 @@
 "use client"
 
-/** Resolver, anular y cambiar fechas, desde la fila o desde el detalle. Sólo se ofrece lo que dice `AbsenceView.can`. */
+/**
+ * Resolver, anular y cambiar fechas, desde la fila o desde el detalle. Sólo se ofrece lo que dice `AbsenceView.can`.
+ *
+ * Los avisos salen de la propia acción y no de un efecto ni del diálogo: al guardar, o si otra persona la resolvió antes,
+ * la pantalla se pone al día y el diálogo se va con lo que ya no se puede hacer.
+ */
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -16,7 +21,8 @@ import type { AbsenceView } from "@/lib/hr/types"
 import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
-import { askForCertificateAction, cancelAbsenceAction, changeAbsenceDatesAction, decideAbsenceAction } from "./actions"
+import { AbsencePreviewSummary, useAbsencePreview } from "./absence-preview"
+import { askForCertificateAction, cancelAbsenceAction, changeAbsenceDatesAction, decideAbsenceAction, previewAbsenceDatesAction } from "./actions"
 
 function who(absence: AbsenceView) {
   return `${absence.workerName}, ${absencePeriod(absence)}`
@@ -31,22 +37,18 @@ function ReasonDialog({ open, onOpenChange, title, description, confirmLabel, wi
   withReason: boolean
   run: (reason: string) => Promise<{ ok: boolean; message?: string }>
 }) {
-  const op = useOperation()
+  const op = useOperation({ feedback: "toast" })
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={(next) => { if (!next) op.setMessage(""); onOpenChange(next) }}
+      onOpenChange={onOpenChange}
       title={title}
       description={description}
       confirmLabel={confirmLabel}
       variant="destructive"
       reasonLabel={withReason ? "Motivo" : undefined}
       loading={op.pending}
-      error={op.message || undefined}
-      onConfirm={(reason) => op.run(() => run(reason), (result) => {
-        toast.success(result.message ?? "Listo.")
-        onOpenChange(false)
-      })}
+      onConfirm={(reason) => op.run(() => run(reason), () => onOpenChange(false))}
     />
   )
 }
@@ -120,19 +122,24 @@ export function PendingRowActions({ absence }: { absence: AbsenceView }) {
   )
 }
 
-function ChangeDatesForm({ absence, onDone }: { absence: AbsenceView; onDone: () => void }) {
+export function ChangeDatesForm({ absence }: { absence: AbsenceView }) {
   const router = useRouter()
-  const [state, action, pending, fieldError] = useFormAction(changeAbsenceDatesAction)
+  const [, action, pending, fieldError] = useFormAction(async (prev, data: FormData) => {
+    const next = await changeAbsenceDatesAction(prev, data)
+    // La ausencia anterior queda anulada: se sigue en la que la reemplaza.
+    if (next.ok) router.replace(`/rrhh/ausencias/${next.data!.id}`)
+    if (next.message && !next.fieldErrors) (next.ok ? toast.success : toast.error)(next.message)
+    return next
+  })
   const [startsOn, setStartsOn] = React.useState(absence.startsOn)
   const [endsOn, setEndsOn] = React.useState(absence.endsOn)
+  const isNew = !!endsOn && (startsOn !== absence.startsOn || endsOn !== absence.endsOn)
+  const preview = useAbsencePreview(isNew ? { absenceId: absence.id, startsOn, endsOn } : null, previewAbsenceDatesAction)
 
-  React.useEffect(() => {
-    if (!state.ok) return
-    toast.success(state.message ?? "Fechas cambiadas.")
-    onDone()
-    // La ausencia anterior queda anulada: se sigue en la que la reemplaza.
-    if (typeof state.data?.id === "string") router.replace(`/rrhh/ausencias/${state.data.id}`)
-  }, [state, onDone, router])
+  function pickStart(day: string) {
+    setStartsOn(day)
+    if (endsOn < day) setEndsOn("")
+  }
 
   return (
     <form onSubmit={submitWithoutReset(action)} className="contents">
@@ -141,19 +148,19 @@ function ChangeDatesForm({ absence, onDone }: { absence: AbsenceView; onDone: ()
         <input type="hidden" name="expectedVersion" value={absence.version} />
         <FieldGroup>
           <Field label="Primer día" htmlFor="change-starts" required error={fieldError("startsOn")}>
-            <DatePicker id="change-starts" name="startsOn" value={startsOn} onChange={setStartsOn} />
+            <DatePicker id="change-starts" ariaLabel="Primer día" name="startsOn" value={startsOn} onChange={pickStart} />
           </Field>
           <Field label="Último día" htmlFor="change-ends" required error={fieldError("endsOn")}>
-            <DatePicker id="change-ends" name="endsOn" value={endsOn} onChange={setEndsOn} min={startsOn} />
+            <DatePicker id="change-ends" ariaLabel="Último día" name="endsOn" value={endsOn} onChange={setEndsOn} min={startsOn} />
           </Field>
           <Field label="Motivo del cambio" htmlFor="change-reason" required error={fieldError("reason")}>
             <Textarea id="change-reason" name="reason" maxLength={500} required />
           </Field>
-          {!state.ok && state.message && <p role="alert" className="text-sm text-[var(--color-danger)]">{state.message}</p>}
+          <AbsencePreviewSummary {...preview} unit="dias" type={absence.type} legalKind={absence.legalKind} />
         </FieldGroup>
       </div>
       <DialogFooter>
-        <SubmitButton label="Cambiar fechas" pending={pending} />
+        <SubmitButton label="Cambiar fechas" pending={pending} disabled={preview.blocked} />
       </DialogFooter>
     </form>
   )
@@ -162,7 +169,6 @@ function ChangeDatesForm({ absence, onDone }: { absence: AbsenceView; onDone: ()
 /** Barra de acciones del detalle. `reasonToCancel` es falso sólo al retirar una solicitud propia sin resolver. */
 export function DetailActions({ absence, reasonToCancel }: { absence: AbsenceView; reasonToCancel: boolean }) {
   const [dialog, setDialog] = React.useState<"reject" | "cancel" | "dates" | null>(null)
-  const close = React.useCallback(() => setDialog(null), [])
   const toggle = (name: "reject" | "cancel") => (open: boolean) => setDialog(open ? name : null)
   const { can } = absence
 
@@ -192,7 +198,7 @@ export function DetailActions({ absence, reasonToCancel }: { absence: AbsenceVie
               <DialogTitle>Cambiar fechas</DialogTitle>
               <DialogDescription>Se anula la ausencia actual y queda otra con las fechas nuevas.</DialogDescription>
             </DialogHeader>
-            <ChangeDatesForm absence={absence} onDone={close} />
+            <ChangeDatesForm absence={absence} />
           </DialogContent>
         </Dialog>
       )}

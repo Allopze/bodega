@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { LEGAL_KIND_RULES } from "@/lib/hr/catalog"
-import { certificateProblem } from "@/lib/hr/certificate-file"
+import { hrFileProblem } from "@/lib/hr/document-file"
 import { buildRequest, EMPTY_DRAFT, latestOnly, previewInput, SELECTABLE_KINDS, type RequestDraft } from "./request-input"
 
 const draft = (changes: Partial<RequestDraft>): RequestDraft => ({ ...EMPTY_DRAFT, startsOn: "2027-01-04", endsOn: "2027-01-04", ...changes })
@@ -77,8 +77,12 @@ describe("vistas previas viejas", () => {
 
 describe("certificado", () => {
   it("PDF o foto de hasta 10 MB", () => {
-    expect(certificateProblem({ size: 1024, type: "application/pdf" })).toBeNull()
-    expect(certificateProblem({ size: 10 * 1024 * 1024 + 1, type: "image/jpeg" })).toMatch("10 MB")
-    expect(certificateProblem({ size: 10, type: "text/html" })).toMatch("PDF o una foto")
+    const file = { name: "certificado.pdf", size: 1024, type: "application/pdf" }
+    expect(hrFileProblem(file)).toBeNull()
+    expect(hrFileProblem({ ...file, size: 10 * 1024 * 1024 + 1 })).toMatch("10 MB")
+    expect(hrFileProblem({ ...file, type: "text/html" })).toMatch("PDF o una foto")
+    // Hay teléfonos que no dicen el tipo: lo decide el contenido, en el servidor.
+    expect(hrFileProblem({ ...file, type: "" })).toBeNull()
+    expect(hrFileProblem({ name: "", size: 0, type: "application/octet-stream" })).toMatch("Elige un archivo")
   })
 })

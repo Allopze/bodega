@@ -21,6 +21,7 @@ import { recordAudit } from "@/lib/audit"
 import { validateFileBuffer } from "@/lib/file-validation"
 import { isHealthAbsence, isReservedAbsence, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
 import { absencePeriod } from "@/lib/hr/format"
+import { HR_FILE_MAX_BYTES } from "@/lib/hr/document-file"
 import { uploadHrDocumentSchema, type UploadHrDocumentInput } from "@/lib/hr/schemas"
 import { HR_TEXT_MAX } from "@/lib/hr/text"
 import type { AbsenceSpan, AbsenceType, HrActor, HrDocumentKind, HrSource, LegalKind } from "@/lib/hr/types"
@@ -58,7 +59,6 @@ export interface HrDocumentView {
   canVoid: boolean
 }
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024
 const WEBP_MIME = "image/webp"
 const BINARY_MIMES = new Set(["application/pdf", "image/jpeg", "image/png"])
 const EXTENSIONS: Record<string, string[]> = {
@@ -76,7 +76,7 @@ function sha256(buffer: Uint8Array) {
 /** El tipo sale de los primeros bytes: el que declara el navegador no se usa. */
 function detectMime(buffer: Buffer): string {
   if (buffer.byteLength === 0) throw new HrError("El archivo está vacío. Elige otro.")
-  if (buffer.byteLength > MAX_FILE_BYTES) throw new HrError("El archivo pesa más de 10 MB. Sube uno más liviano.")
+  if (buffer.byteLength > HR_FILE_MAX_BYTES) throw new HrError("El archivo pesa más de 10 MB. Sube uno más liviano.")
   if (buffer.byteLength >= 12 && buffer.toString("latin1", 0, 4) === "RIFF" && buffer.toString("latin1", 8, 12) === "WEBP") return WEBP_MIME
   const checked = validateFileBuffer(buffer, buffer.byteLength, BINARY_MIMES)
   if (checked.error) throw new HrError(WRONG_TYPE)

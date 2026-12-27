@@ -5,7 +5,7 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { ZodError } from "zod"
 import { guardPermission } from "@/lib/auth/can"
-import { certificateProblem } from "@/lib/hr/certificate-file"
+import { hrFileProblem } from "@/lib/hr/document-file"
 import { requestAbsenceSchema, type CancelAbsenceInput, type DecideAbsenceInput, type RequestAbsenceInput } from "@/lib/hr/schemas"
 import type { AbsencePreview, HrActor } from "@/lib/hr/types"
 import { logger } from "@/lib/logger"
@@ -100,7 +100,7 @@ export async function rejectAbsenceAction(_prev: ActionState, formData: FormData
 export async function attachCertificateAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const file = formData.get("file")
   if (!(file instanceof File)) return { ok: false, message: "Elige el archivo." }
-  const problem = certificateProblem(file)
+  const problem = hrFileProblem(file)
   if (problem) return { ok: false, message: problem }
   const requestHeaders = await headers()
   const done = await asMe("certificado", async (actor) => attachAbsenceCertificate(

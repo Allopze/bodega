@@ -2,7 +2,6 @@
 
 /** Registro de una ausencia a nombre de alguien: queda aprobada. Antes de guardar se ven días, saldo y avisos. */
 import * as React from "react"
-import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Plus } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
@@ -11,19 +10,18 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { OptionSelect } from "@/components/ui/option-select"
 import { Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Textarea } from "@/components/ui/textarea"
 import { ABSENCE_TYPE_LABELS, ABSENCE_UNIT_LABELS, isHealthAbsence, isStatutoryKind, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
 import { legalKindEndsOn } from "@/lib/hr/days"
-import { absenceLength, daysText } from "@/lib/hr/format"
 import { registerAbsenceSchema, type RegisterAbsenceInput } from "@/lib/hr/schemas"
 import { LEGAL_KINDS, type AbsenceType, type AbsenceUnit, type HalfDayPart, type LegalKind, type VacationBucket } from "@/lib/hr/types"
 import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
 import type { AbsenceWorkerOption } from "@/lib/services/hr/absences"
 import { toast } from "@/lib/toast"
-import { formatDate } from "@/lib/utils"
+import { AbsencePreviewSummary, Conflicts, useAbsencePreview } from "./absence-preview"
 import { previewRegisteredAbsenceAction, registerAbsenceAction, searchAbsenceWorkersAction, type VacationConflict } from "./actions"
 
 const IN_TALANA = "Sus ausencias todavía se registran en Talana."
@@ -96,68 +94,14 @@ function Choice<T extends string>({ id, label, value, options, onChange, error, 
 }) {
   return (
     <Field label={label} htmlFor={id} required error={error} helper={helper}>
-      <Select value={value} onValueChange={(next) => onChange(next as T)}>
-        <SelectTrigger id={id} className="h-11 sm:h-9"><SelectValue placeholder="Elige una opción" /></SelectTrigger>
-        <SelectContent>
-          {options.map(([option, text]) => <SelectItem key={option} value={option}>{text}</SelectItem>)}
-        </SelectContent>
-      </Select>
+      <OptionSelect
+        id={id}
+        value={value}
+        onValueChange={(next) => onChange(next as T)}
+        placeholder="Elige una opción"
+        options={options.map(([option, text]) => ({ value: option, label: text }))}
+      />
     </Field>
-  )
-}
-
-function Conflicts({ conflicts }: { conflicts: VacationConflict[] }) {
-  return conflicts.map((conflict) => (
-    <Link key={conflict.id} href={`/rrhh/ausencias/${conflict.id}`} className="flex min-h-11 items-center font-medium underline underline-offset-2 sm:min-h-0">
-      Ver las vacaciones del {conflict.period}
-    </Link>
-  ))
-}
-
-type PreviewResult = Awaited<ReturnType<typeof previewRegisteredAbsenceAction>>
-
-/** Días, saldo, quién queda y avisos de lo que se va a guardar. Se pide de nuevo cuando cambia algo. */
-function usePreview(input: RegisterAbsenceInput) {
-  const valid = registerAbsenceSchema.safeParse(input).success
-  const key = valid ? JSON.stringify(input) : ""
-  const [loaded, setLoaded] = React.useState<{ key: string; result: PreviewResult } | null>(null)
-
-  React.useEffect(() => {
-    if (!key) return
-    let stale = false
-    const timer = setTimeout(async () => {
-      const result = await previewRegisteredAbsenceAction(JSON.parse(key) as RegisterAbsenceInput)
-        .catch(() => ({ ok: false as const, message: "No pudimos calcular los días. Revisa la señal." }))
-      if (!stale) setLoaded({ key, result })
-    }, 350)
-    return () => { stale = true; clearTimeout(timer) }
-  }, [key])
-
-  return { loading: !!key && loaded?.key !== key, result: key && loaded?.key === key ? loaded.result : null }
-}
-
-function Preview({ result, loading, type, unit }: { result: PreviewResult | null; loading: boolean; type: AbsenceType; unit: AbsenceUnit }) {
-  if (loading) return <p role="status" className="text-sm text-[var(--color-text-subtle)]">Calculando los días…</p>
-  if (!result) return null
-  if (!result.ok) return <Callout tone="danger" role="alert">{result.message}</Callout>
-  const { preview, conflicts } = result
-  return (
-    <div className="space-y-2" aria-live="polite">
-      <div className="rounded-[var(--radius-md)] bg-[var(--color-surface-2)] p-3 text-sm">
-        <p className="font-semibold">{absenceLength({ ...preview, unit, type })}</p>
-        {unit === "dias" && <p>Vuelve el {formatDate(preview.returnsOn)}.</p>}
-        {preview.balanceBefore !== null && preview.balanceAfter !== null && (
-          <p>Saldo: tiene {daysText(preview.balanceBefore)} y le quedan {daysText(preview.balanceAfter)}.</p>
-        )}
-      </div>
-      {preview.errors.length > 0 && (
-        <Callout tone="danger" role="alert">
-          {preview.errors.map((error) => <p key={error}>{error}</p>)}
-          <Conflicts conflicts={conflicts} />
-        </Callout>
-      )}
-      {preview.notices.length > 0 && <Callout tone="warning">{preview.notices.map((notice) => <p key={notice}>{notice}</p>)}</Callout>}
-    </div>
   )
 }
 
@@ -188,8 +132,8 @@ function RegisterForm({ initialWorker, types, canSeeHealth, onDone }: {
   const units: AbsenceUnit[] = isLicense ? ["dias"] : isPermit ? ["dias", "medio_dia", "horas"] : ["dias", "medio_dia"]
   const unit = units.includes(chosenUnit) ? chosenUnit : "dias"
   const endsOn = unit === "dias" ? chosenEndsOn : startsOn
-  // En una licencia se guardan sólo el tipo y las fechas; en un permiso de salud tampoco va el motivo.
-  const noComment = isLicense || (isPermit && legalKind === "salud")
+  // De lo que es de salud se guardan sólo el tipo y las fechas.
+  const noComment = isHealthAbsence({ type, legalKind: isPermit && legalKind ? legalKind : null })
   const kinds = LEGAL_KINDS.filter((kind) => kind !== "muerte_familiar" && (canSeeHealth || !isHealthAbsence({ type: "permiso_con_goce", legalKind: kind })))
 
   const input: RegisterAbsenceInput = {
@@ -204,12 +148,28 @@ function RegisterForm({ initialWorker, types, canSeeHealth, onDone }: {
     ...(unit === "horas" ? { startTime: startTime || undefined, endTime: endTime || undefined } : {}),
     ...(!noComment && comment.trim() ? { comment: comment.trim() } : {}),
   }
-  const preview = usePreview(input)
-  const blocked = !worker || (preview.result?.ok === true && preview.result.preview.errors.length > 0)
+  const preview = useAbsencePreview(registerAbsenceSchema.safeParse(input).success ? input : null, previewRegisteredAbsenceAction)
 
-  function applyRule(kind: LegalKind, from: string) {
-    if (LEGAL_KIND_RULES[kind].length?.counting === "medio_dia") setUnit("medio_dia")
-    else if (from) setEndsOn(legalKindEndsOn(kind, from) ?? "")
+  function chooseType(next: AbsenceType) {
+    setType(next)
+    // Lo que da la ley sólo es con goce, y fuera de los permisos no hay motivo.
+    if (next !== "permiso_con_goce" && (statutory || next !== "permiso_sin_goce")) chooseKind("")
+  }
+
+  /** Lo que da la ley trae su duración y su último día. Al pasar a otro motivo no quedan puestos los del anterior. */
+  function chooseKind(kind: LegalKind | "") {
+    const length = kind ? LEGAL_KIND_RULES[kind].length : null
+    const hadLength = !!legalKind && LEGAL_KIND_RULES[legalKind].length !== null
+    setLegalKind(kind)
+    if (!length && !hadLength) return
+    setUnit(length?.counting === "medio_dia" ? "medio_dia" : "dias")
+    setEndsOn((kind && startsOn && legalKindEndsOn(kind, startsOn)) || "")
+  }
+
+  function pickStart(day: string) {
+    setStartsOn(day)
+    const fixed = isPermit && legalKind ? legalKindEndsOn(legalKind, day) : null
+    setEndsOn(fixed ?? (chosenEndsOn >= day ? chosenEndsOn : ""))
   }
 
   // Una vez por guardado: cerrar cambia la URL y `onDone` con ella, con el formulario todavía montado.
@@ -230,17 +190,14 @@ function RegisterForm({ initialWorker, types, canSeeHealth, onDone }: {
         <FieldGroup>
           {initialWorker?.source === "talana" && !worker && <Callout tone="warning">{initialWorker.name}: {IN_TALANA.toLowerCase()}</Callout>}
           <WorkerPicker value={worker} onChange={setWorker} />
-          <Choice id="register-type" label="Tipo" value={type} options={types.map((option) => [option, ABSENCE_TYPE_LABELS[option]])} onChange={setType} />
+          <Choice id="register-type" label="Tipo" value={type} options={types.map((option) => [option, ABSENCE_TYPE_LABELS[option]])} onChange={chooseType} />
           {isPermit && (
             <Choice
               id="register-kind"
               label="Motivo"
               value={legalKind}
               options={kinds.map((kind) => [kind, LEGAL_KIND_RULES[kind].label])}
-              onChange={(kind) => {
-                setLegalKind(kind)
-                applyRule(kind, startsOn)
-              }}
+              onChange={chooseKind}
               error={fieldError("legalKind")}
               helper={statutory ? "Lo da la ley: es con goce de sueldo." : undefined}
             />
@@ -253,18 +210,11 @@ function RegisterForm({ initialWorker, types, canSeeHealth, onDone }: {
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={unit === "dias" ? "Primer día" : "Día"} htmlFor="register-starts" required error={fieldError("startsOn")}>
-              <DatePicker
-                id="register-starts"
-                value={startsOn}
-                onChange={(day) => {
-                  setStartsOn(day)
-                  if (isPermit && legalKind) applyRule(legalKind, day)
-                }}
-              />
+              <DatePicker id="register-starts" ariaLabel={unit === "dias" ? "Primer día" : "Día"} value={startsOn} onChange={pickStart} />
             </Field>
             {unit === "dias" && (
               <Field label="Último día" htmlFor="register-ends" required error={fieldError("endsOn")}>
-                <DatePicker id="register-ends" value={chosenEndsOn} min={startsOn || undefined} onChange={setEndsOn} />
+                <DatePicker id="register-ends" ariaLabel="Último día" value={chosenEndsOn} min={startsOn || undefined} onChange={setEndsOn} />
               </Field>
             )}
           </div>
@@ -288,7 +238,7 @@ function RegisterForm({ initialWorker, types, canSeeHealth, onDone }: {
               <Textarea id="register-comment" value={comment} maxLength={500} onChange={(event) => setComment(event.target.value)} />
             </Field>
           )}
-          {worker && <Preview result={preview.result} loading={preview.loading} type={type} unit={unit} />}
+          {worker && <AbsencePreviewSummary {...preview} unit={unit} type={type} legalKind={isPermit && legalKind ? legalKind : null} />}
           {!state.ok && state.message && (
             <Callout tone="danger" role="alert">
               <p>{state.message}</p>
@@ -298,7 +248,7 @@ function RegisterForm({ initialWorker, types, canSeeHealth, onDone }: {
         </FieldGroup>
       </SheetBody>
       <SheetFooter>
-        <SubmitButton label="Registrar ausencia" pending={pending} disabled={blocked} className="min-h-11 sm:min-h-0" />
+        <SubmitButton label="Registrar ausencia" pending={pending} disabled={!worker || preview.blocked} className="min-h-11 sm:min-h-0" />
       </SheetFooter>
     </form>
   )

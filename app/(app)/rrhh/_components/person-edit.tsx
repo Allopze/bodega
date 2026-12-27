@@ -55,11 +55,16 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
   const [manager, setManager] = React.useState(person.manager ?? "")
   const [birthDate, setBirthDate] = React.useState(person.birthDate ?? "")
   const [seniorityOn, setSeniorityOn] = React.useState(person.seniorityOn ?? "")
+  const form = React.useRef<HTMLFormElement>(null)
 
   React.useEffect(() => {
-    if (!state.ok) return
-    toast.success(state.message ?? "Ficha guardada.")
-    onSaved()
+    if (state.ok) {
+      toast.success(state.message ?? "Ficha guardada.")
+      onSaved()
+      return
+    }
+    // El formulario es largo: el campo por corregir puede haber quedado fuera de la vista.
+    form.current?.querySelector("[data-field-error]")?.parentElement?.scrollIntoView({ block: "center" })
   }, [state, onSaved])
 
   const options = managers.filter((option) => option.value !== `worker:${person.workerId}`)
@@ -75,12 +80,11 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
 
   return (
     // Un correo tapado por el traslado no pasa la revisión del navegador, y tiene que poder quedarse como está.
-    <form onSubmit={submitWithoutReset(action)} noValidate className="flex min-h-0 flex-1 flex-col">
+    <form ref={form} onSubmit={submitWithoutReset(action)} noValidate className="flex min-h-0 flex-1 flex-col">
       <input type="hidden" name="workerId" value={person.workerId} />
       <input type="hidden" name="expectedVersion" value={version} />
       <input type="hidden" name="manager" value={manager} />
       <SheetBody className="space-y-4">
-        {!state.ok && state.message && <Callout tone="danger" role="alert">{state.message}</Callout>}
         {locked ? (
           <>
             <Callout tone="info">{locked}</Callout>
@@ -103,12 +107,12 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
           {text("nationality", "Nacionalidad")}
         </div>
         <Field label="Fecha de nacimiento" htmlFor="hr-birth" error={fieldError("birthDate")}>
-          <ClearableDatePicker id="hr-birth" name="birthDate" value={birthDate} onChange={setBirthDate} />
+          <ClearableDatePicker id="hr-birth" ariaLabel="Fecha de nacimiento" name="birthDate" value={birthDate} onChange={setBirthDate} monthYearSelect />
         </Field>
         {!locked && (
           <>
             <Field label="Antigüedad reconocida desde" htmlFor="hr-seniority" error={fieldError("seniorityOn")}>
-              <ClearableDatePicker id="hr-seniority" name="seniorityOn" value={seniorityOn} onChange={setSeniorityOn} />
+              <ClearableDatePicker id="hr-seniority" ariaLabel="Antigüedad reconocida desde" name="seniorityOn" value={seniorityOn} onChange={setSeniorityOn} monthYearSelect />
             </Field>
             <Field label="Años acreditados con otros empleadores" htmlFor="hr-prior" helper="Hasta 10. Déjalo vacío si no se sabe." error={fieldError("priorYears")}>
               <Input id="hr-prior" name="priorYears" type="number" min={0} max={10} defaultValue={person.priorYears ?? ""} className="max-w-32" />
@@ -116,7 +120,8 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
           </>
         )}
       </SheetBody>
-      <SheetFooter>
+      <SheetFooter className="flex-wrap">
+        {!state.ok && state.message && <Callout tone="danger" role="alert" className="w-full">{state.message}</Callout>}
         <SubmitButton label="Guardar cambios" pending={pending} variant="primary" />
       </SheetFooter>
     </form>

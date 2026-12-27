@@ -5,7 +5,7 @@ import { DayPicker } from "react-day-picker"
 // El locale de react-day-picker trae el de date-fns más las etiquetas accesibles
 // de la navegación; el de date-fns solo dejaba las flechas en inglés.
 import { es } from "react-day-picker/locale"
-import { CalendarBlank, CaretLeft, CaretRight } from "@phosphor-icons/react"
+import { CalendarBlank, CaretDown, CaretLeft, CaretRight } from "@phosphor-icons/react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn, todayInChile } from "@/lib/utils"
 import { formatDate } from "@/lib/utils"
@@ -34,6 +34,11 @@ export interface DatePickerProps {
   /** Nombre accesible del campo; cuando hay valor se anuncia junto a la fecha. */
   ariaLabel?:   string
   /**
+   * El mes y el año se eligen en listas, además de las flechas. Para fechas lejanas, como un nacimiento: sin esto hay que
+   * retroceder mes a mes. Sin `min` ni `max` ofrece los últimos 100 años.
+   */
+  monthYearSelect?: boolean
+  /**
    * `Field` lo inyecta apuntando al mensaje de error o al texto de ayuda. Hay
    * que declararlo y reenviarlo: las props van destructuradas, así que sin esto
    * el clon de `Field` se perdía y el error nunca se anunciaba.
@@ -56,6 +61,7 @@ export function DatePicker({
   max,
   className,
   ariaLabel,
+  monthYearSelect = false,
   "aria-describedby": ariaDescribedBy,
 }: DatePickerProps) {
   // When uncontrolled (FormData usage), keep internal state
@@ -151,6 +157,7 @@ export function DatePicker({
               ...(toDate   ? [{ after:  toDate   }] : []),
             ]}
             defaultMonth={initialMonth}
+            captionLayout={monthYearSelect ? "dropdown" : "label"}
             autoFocus
             // Sin días del mes vecino: se podían elegir creyendo estar en el mes
             // mostrado, y su texto al 35 % de opacidad no cumplía contraste (UI-TRV-15).
@@ -160,7 +167,17 @@ export function DatePicker({
               months:       "flex flex-col",
               month:        "space-y-3",
               month_caption: "flex items-center justify-between px-1",
-              caption_label: "text-sm font-semibold text-[var(--color-text)] capitalize",
+              caption_label: cn(
+                "text-sm font-semibold text-[var(--color-text)] capitalize",
+                monthYearSelect && "flex h-11 items-center gap-1 px-2 sm:h-8",
+              ),
+              dropdowns:    "flex items-center gap-1",
+              // La lista nativa va transparente encima del texto: el foco se dibuja en el conjunto.
+              dropdown_root: cn(
+                "relative inline-flex rounded-[var(--radius-sm)] hover:bg-[var(--color-surface-2)]",
+                "has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-1 has-[select:focus-visible]:outline-[var(--color-primary)]",
+              ),
+              dropdown:     "absolute inset-0 w-full cursor-pointer text-base opacity-0",
               nav:          "flex items-center gap-1",
               button_previous: cn(
                 "h-11 w-11 sm:h-7 sm:w-7 flex items-center justify-center rounded-[var(--radius-sm)]",
@@ -194,10 +211,10 @@ export function DatePicker({
               hidden:       "invisible",
             }}
             components={{
-              Chevron: ({ orientation }) =>
-                orientation === "left"
-                  ? <CaretLeft  className="h-3.5 w-3.5" weight="bold" />
-                  : <CaretRight className="h-3.5 w-3.5" weight="bold" />,
+              Chevron: ({ orientation }) => {
+                const Icon = orientation === "left" ? CaretLeft : orientation === "down" ? CaretDown : CaretRight
+                return <Icon className="h-3.5 w-3.5" weight="bold" />
+              },
             }}
           />
         </PopoverContent>

@@ -11,6 +11,7 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Textarea } from "@/components/ui/textarea"
 import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
+import { nanoid } from "@/lib/id"
 import { toast } from "@/lib/toast"
 import { adjustBalanceAction } from "../actions"
 
@@ -36,6 +37,8 @@ export function AdjustBalance({ workerId, today }: { workerId: string; today: st
 function AdjustForm({ workerId, today, onSaved }: { workerId: string; today: string; onSaved: () => void }) {
   const [state, action, pending, fieldError] = useFormAction(adjustBalanceAction)
   const [bucket, setBucket] = React.useState("normal")
+  // El mismo ajuste enviado dos veces (la respuesta se perdió y se reintenta) no se suma dos veces.
+  const [entryId] = React.useState(() => `hrvac-${nanoid()}`)
 
   React.useEffect(() => {
     if (!state.ok) return
@@ -46,6 +49,7 @@ function AdjustForm({ workerId, today, onSaved }: { workerId: string; today: str
   return (
     <form onSubmit={submitWithoutReset(action)} className="space-y-4">
       <input type="hidden" name="workerId" value={workerId} />
+      <input type="hidden" name="entryId" value={entryId} />
       {!state.ok && state.message && <Callout tone="danger" role="alert">{state.message}</Callout>}
       <Field label="Saldo" htmlFor="adj-bucket">
         <OptionSelect
@@ -57,7 +61,7 @@ function AdjustForm({ workerId, today, onSaved }: { workerId: string; today: str
         <Input id="adj-days" name="days" inputMode="text" className="max-w-32" />
       </Field>
       <Field label="Desde cuándo" htmlFor="adj-date" required error={fieldError("effectiveOn")}>
-        <DatePicker id="adj-date" name="effectiveOn" defaultValue={today} />
+        <DatePicker id="adj-date" ariaLabel="Desde cuándo" name="effectiveOn" defaultValue={today} />
       </Field>
       <Field label="Motivo" htmlFor="adj-reason" required error={fieldError("reason")}>
         <Textarea id="adj-reason" name="reason" maxLength={500} />

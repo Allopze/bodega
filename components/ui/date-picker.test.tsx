@@ -64,3 +64,23 @@ describe("DatePicker con teclado", () => {
     expect(document.querySelectorAll('[role="gridcell"] button')).toHaveLength(31)
   })
 })
+
+describe("DatePicker con lista de mes y año", () => {
+  afterEach(cleanup)
+
+  it("llega a un año lejano sin retroceder mes a mes", async () => {
+    const onChange = vi.fn()
+    render(<DatePicker id="nacimiento" value="" onChange={onChange} monthYearSelect />)
+    fireEvent.click(screen.getByRole("button"))
+    fireEvent.change(screen.getByRole("combobox", { name: /año/i }), { target: { value: "1984" } })
+    fireEvent.change(screen.getByRole("combobox", { name: /mes/i }), { target: { value: "2" } })
+    fireEvent.click(await screen.findByRole("button", { name: "miércoles, 7 de marzo de 1984" }))
+    expect(onChange).toHaveBeenCalledWith("1984-03-07")
+  })
+
+  it("sin pedirlo no aparece", () => {
+    render(<DatePicker id="fecha" defaultValue="2026-10-15" />)
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.queryByRole("combobox")).toBeNull()
+  })
+})

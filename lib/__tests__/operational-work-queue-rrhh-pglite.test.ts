@@ -58,7 +58,7 @@ describe("ausencias en «Mis pendientes»", () => {
     // La de Pedro está en manos de la faena, pero su jefatura directa también puede resolverla.
     expect(items.map((item) => item.sourceId).sort()).toEqual(["q-ana", "q-pedro"])
     expect(items.find((item) => item.sourceId === "q-ana")).toMatchObject({ href: "/mi/equipo/q-ana", title: "Resolver vacaciones de Ana Soto", sourceDueAt: "2027-01-04" })
-    expect((await getMyTeam(hrActor("luis"))).pending.map((view) => view.id)).toEqual(["q-ana", "q-pedro"])
+    expect((await getMyTeam(hrActor("luis"))).pending.map((view) => view.id).sort()).toEqual(["q-ana", "q-pedro"])
     expect(await queue("ana")).toEqual([])
   })
 

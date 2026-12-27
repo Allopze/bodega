@@ -5,6 +5,7 @@ import { headers } from "next/headers"
 import { unstable_rethrow } from "next/navigation"
 import { z } from "zod"
 import { requirePermission } from "@/lib/auth/can"
+import { hrFileProblem } from "@/lib/hr/document-file"
 import { adjustVacationSchema, updateHrPersonSchema, uploadHrDocumentSchema } from "@/lib/hr/schemas"
 import type { HrActor } from "@/lib/hr/types"
 import { logger } from "@/lib/logger"
@@ -23,7 +24,14 @@ async function actor(): Promise<HrActor> {
 /** El mensaje para la persona sale del servicio; de lo demás no se registra el texto, que puede traer datos. */
 function failure(error: unknown): ActionState {
   unstable_rethrow(error)
-  if (error instanceof HrError) return { ok: false, message: error.message }
+  if (error instanceof HrError) {
+    // Otra persona la cambió antes: sin leerla de nuevo, volver a abrir el formulario chocaría otra vez.
+    if (error.code === "conflict" || error.code === "not_found") {
+      revalidatePath("/rrhh")
+      revalidatePath("/rrhh/personas/[id]", "page")
+    }
+    return { ok: false, message: error.message }
+  }
   if (error instanceof z.ZodError) {
     return { ok: false, message: "Revisa los campos marcados.", fieldErrors: z.flattenError(error).fieldErrors as Record<string, string[]> }
   }
@@ -69,6 +77,7 @@ export async function adjustBalanceAction(_prev: ActionState, formData: FormData
   try {
     const who = await actor()
     const input = adjustVacationSchema.parse({
+      entryId: text(formData, "entryId"),
       workerId: text(formData, "workerId"),
       bucket: text(formData, "bucket"),
       days: text(formData, "days").replace(",", "."),
@@ -87,7 +96,9 @@ export async function uploadDocumentAction(_prev: ActionState, formData: FormDat
   try {
     const who = await actor()
     const file = formData.get("file")
-    if (!(file instanceof File) || file.size === 0) return { ok: false, fieldErrors: { file: ["Elige el archivo"] } }
+    if (!(file instanceof File)) return { ok: false, fieldErrors: { file: ["Elige el archivo"] } }
+    const problem = hrFileProblem(file)
+    if (problem) return { ok: false, fieldErrors: { file: [problem] } }
     const input = uploadHrDocumentSchema.parse({
       workerId: text(formData, "workerId"),
       kind: text(formData, "kind"),

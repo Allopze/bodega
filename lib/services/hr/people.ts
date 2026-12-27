@@ -14,7 +14,7 @@ import { cancelInvitationsTo, companyEmailDomain, isCompanyEmail } from "@/lib/s
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { assertNotSelf, HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan } from "./actor"
 import { reroutePendingAbsences } from "./approvals"
-import { getVacationBalance, getVacationBalances, reconcileProgressiveDays } from "./balances"
+import { getVacationBalances, reconcileProgressiveDays } from "./balances"
 import { currentContracts } from "./contracts"
 
 export type HrAccountStatus = "sin_cuenta" | "invitada" | "activa"
@@ -159,7 +159,7 @@ async function loadAccounts(workerIds: string[]): Promise<Map<string, HrAccountS
   return accounts
 }
 
-/** Los ítems y quiénes tienen más de dos períodos acumulados, con una sola lectura de saldos. */
+/** Los ítems, con los saldos y contratos de donde salen para no leerlos otra vez. */
 async function buildItems(actor: HrActor, rows: PeopleRow[]) {
   const workerIds = rows.map((row) => row.workerId)
   const today = todayInChile()
@@ -205,8 +205,7 @@ async function buildItems(actor: HrActor, rows: PeopleRow[]) {
       gaps: row.isActive ? gaps : [],
     }
   })
-  const accumulated = new Set([...balances].filter(([, balance]) => balance.known && balance.overTwoPeriods).map(([workerId]) => workerId))
-  return { items, accumulated }
+  return { items, balances, contracts }
 }
 
 /** Van todas: la pantalla busca y pagina en el navegador. */
@@ -225,7 +224,10 @@ export async function listPeople(actor: HrActor, filters: HrPeopleFilters = {}):
   const until = addDaysToPlainDate(today, ENDING_DAYS)
   const isIncomplete = (item: HrPersonListItem) => item.gaps.length > 0
   const isEnding = (item: HrPersonListItem) => !!item.contractEndsOn && item.contractEndsOn >= today && item.contractEndsOn <= until
-  const isAccumulated = (item: HrPersonListItem) => built.accumulated.has(item.workerId)
+  const isAccumulated = (item: HrPersonListItem) => {
+    const balance = built.balances.get(item.workerId)
+    return !!balance?.known && balance.overTwoPeriods
+  }
   const counts = {
     total: items.length,
     incomplete: items.filter(isIncomplete).length,
@@ -244,11 +246,7 @@ export async function getPerson(actor: HrActor, workerId: string): Promise<HrPer
   requirePeopleManager(actor)
   const [row] = await selectPeople(eq(hrPeople.workerId, workerId))
   if (!row) throw new HrError(HR_NOT_FOUND, "not_found")
-  const [{ items: [item] }, balance, contracts] = await Promise.all([
-    buildItems(actor, [row]),
-    getVacationBalance(workerId),
-    currentContracts([workerId]),
-  ])
+  const { items: [item], balances, contracts } = await buildItems(actor, [row])
   const { person } = row
   return {
     ...item!,
@@ -263,7 +261,7 @@ export async function getPerson(actor: HrActor, workerId: string): Promise<HrPer
     hiredOn: contracts.get(workerId)?.hiredOn ?? null,
     seniorityOn: person.seniorityOn,
     priorYears: person.priorYears,
-    balance,
+    balance: balances.get(workerId)!,
     version: person.version,
   }
 }
