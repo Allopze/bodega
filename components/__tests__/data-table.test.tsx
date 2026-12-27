@@ -172,6 +172,30 @@ describe("DataTable", () => {
     expect(screen.queryByText("María García")).toBeNull()
   })
 
+  it("busca sin fijarse en tildes ni mayúsculas, se escriban o falten", () => {
+    for (const [search, found] of [["garcia", "María García"], ["PEREZ ", "Juan Pérez"], ["ána", "Ana López"]] as const) {
+      const { container, unmount } = render(
+        withProvider(
+          <DataTable
+            caption="Usuarios de prueba"
+            columns={COLUMNS}
+            rows={ROWS}
+            searchKeys={["name"]}
+            search={search}
+            onSearchChange={() => {}}
+            renderRow={(row) => (
+              <TableRow key={row.id as string}>
+                <TableCell>{row.name as string}</TableCell>
+              </TableRow>
+            )}
+          />,
+        ),
+      )
+      expect([...container.querySelectorAll("tbody tr")].map((row) => row.textContent), search).toEqual([found])
+      unmount()
+    }
+  })
+
   it("shows search input when explicit search prop is provided", () => {
     render(
       withProvider(

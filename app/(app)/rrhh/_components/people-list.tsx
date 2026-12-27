@@ -9,14 +9,14 @@ import { TableCell, TableRow } from "@/components/ui/table"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { HR_CONTRACT_TYPE_LABELS } from "@/lib/hr/catalog"
 import { daysText } from "@/lib/hr/format"
-import { cleanRut } from "@/lib/rut"
+import { rutSearchText } from "@/lib/rut"
 import type { HrPersonListItem } from "@/lib/services/hr/people"
 import { formatDate } from "@/lib/utils"
 import { ACCOUNT_LABELS, GAP_LABELS } from "./labels"
 
 export type PeopleView = "todas" | "por-completar" | "por-terminar" | "acumuladas"
 
-type Row = HrPersonListItem & { rutDigits: string }
+type Row = HrPersonListItem & { rutSearch: string }
 
 const contractText = (person: HrPersonListItem) => person.contractType ? HR_CONTRACT_TYPE_LABELS[person.contractType] : "Sin contrato vigente"
 const sourceText = (person: HrPersonListItem) => person.source === "chome" ? "Ausencias en Chome" : "Ausencias en Talana"
@@ -49,7 +49,7 @@ export function PeopleList({ people, view, counts, faena, contrato, worksites }:
 }) {
   const { setFilter, setFilters } = useUrlFilters()
   const showGaps = view === "por-completar"
-  const rows: Row[] = people.map((person) => ({ ...person, rutDigits: person.rut ? cleanRut(person.rut) : "" }))
+  const rows: Row[] = people.map((person) => ({ ...person, rutSearch: rutSearchText(person.rut) }))
   const columns: ColumnDef<Row>[] = [
     { key: "name", label: "Persona", sortable: true },
     { key: "positionName", label: "Cargo y faena", sortable: true },
@@ -92,7 +92,7 @@ export function PeopleList({ people, view, counts, faena, contrato, worksites }:
         caption="Personas"
         columns={columns}
         rows={rows}
-        searchKeys={["name", "rut", "rutDigits"]}
+        searchKeys={["name", "rutSearch"]}
         pageSize={25}
         getRowKey={(person) => person.workerId}
         explainEmptySearch

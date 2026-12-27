@@ -22,7 +22,7 @@ import type { TalanaChip } from "@/lib/integrations/talana/worker-hr-status"
 import type { WorkerTalanaInfo } from "./talana-info"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { useReducedMotion } from "@/lib/hooks/use-reduced-motion"
-import { cn } from "@/lib/utils"
+import { cn, matchesQuery } from "@/lib/utils"
 import type { SizeFamilyOption } from "@/app/(app)/admin/productos/product-form.types"
 import type { WorkerPositionOption } from "@/app/(app)/admin/cargos/types"
 
@@ -121,12 +121,7 @@ const SELECTABLE_COLUMNS = [
 
 /** Misma regla que el filtro interno de `DataTable`: se replica para saber qué filas ve la persona. */
 function matchesSearch(row: WorkerRow, query: string): boolean {
-  if (!query.trim()) return true
-  const needle = query.toLowerCase()
-  return (CONTRACT.searchKeys as (keyof WorkerRow)[]).some((key) => {
-    const value = row[key]
-    return value != null && String(value).toLowerCase().includes(needle)
-  })
+  return matchesQuery(query, (CONTRACT.searchKeys as (keyof WorkerRow)[]).map((key) => (row[key] == null ? null : String(row[key]))))
 }
 
 export function WorkerList({
