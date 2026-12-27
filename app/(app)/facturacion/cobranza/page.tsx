@@ -1,12 +1,13 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { asc, eq } from "drizzle-orm"
+import { asc } from "drizzle-orm"
 import { CurrencyDollar } from "@phosphor-icons/react/dist/ssr"
 import { db } from "@/db"
 import { users } from "@/db/schema"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { getCollectionsView, listPendingSuggestions } from "@/lib/services/billing/collections"
 import { formatMoney } from "@/lib/services/billing/money"
 import {
@@ -56,7 +57,7 @@ export default async function CollectionsPage({
     canConfirm ? listPendingSuggestions(session) : Promise.resolve([]),
     canManage
       ? db.select({ id: users.id, name: users.name })
-          .from(users).where(eq(users.isActive, true)).orderBy(asc(users.name))
+          .from(users).where(operatingAccount).orderBy(asc(users.name))
       : Promise.resolve([]),
   ])
 

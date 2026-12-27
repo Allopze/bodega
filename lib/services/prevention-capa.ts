@@ -15,6 +15,7 @@ import {
   worksiteUsers,
 } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { recordAudit } from "@/lib/audit"
 import { isUniqueViolation } from "@/lib/action-error"
 import { nextCodeTx } from "@/lib/code-sequences"
@@ -1217,7 +1218,7 @@ export async function listWorksiteAssignableUsers(args: {
       eq(worksiteUsers.userId, users.id),
       eq(worksiteUsers.worksiteId, args.worksiteId),
     ))
-    .where(eq(users.isActive, true))
+    .where(operatingAccount)
     .orderBy(asc(users.name))
   const ableIds = new Set(await capaActorIds(args.worksiteId, args.context))
   return orderCapaAssignees(people.map((person) => {

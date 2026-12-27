@@ -3,6 +3,7 @@ import type { Session } from "next-auth"
 import { db } from "@/db"
 import { fuelEquipmentTypes, fuelProducts, fuelSuppliers, users, worksites } from "@/db/schema"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 
 /** Las listas del formulario del padrón, ya en la forma que pide `VehicleForm`. */
 export interface VehicleFormCatalogs {
@@ -29,7 +30,7 @@ export async function loadVehicleFormCatalogs(session: Session): Promise<Vehicle
           where: worksiteScope.mode === "some" ? inArray(worksites.id, worksiteScope.ids) : undefined,
           orderBy: [worksites.name],
         }),
-    db.query.users.findMany({ where: eq(users.isActive, true), orderBy: [users.name] }),
+    db.query.users.findMany({ where: operatingAccount, orderBy: [users.name] }),
     db.query.fuelEquipmentTypes.findMany({ orderBy: [fuelEquipmentTypes.sortOrder, fuelEquipmentTypes.name] }),
     db.query.fuelSuppliers.findMany({ where: eq(fuelSuppliers.isActive, true), orderBy: [fuelSuppliers.name] }),
     db.query.fuelProducts.findMany({ orderBy: [fuelProducts.name] }),

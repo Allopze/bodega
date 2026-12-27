@@ -988,4 +988,6 @@ export const pgliteTestFiles = [
   "lib/services/user-invitations-pglite.test.ts",
   // Documentos laborales cifrados: nadie abre uno ajeno y cada lectura queda registrada.
   "lib/services/hr/documents-pglite.test.ts",
+  // Selectores de personas: las cuentas de sólo lo propio no se ofrecen como responsables ni destinatarios.
+  "lib/auth/self-service-accounts-pglite.test.ts",
 ]

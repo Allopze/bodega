@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { notFound, redirect } from "next/navigation"
 import { can, requirePermission } from "@/lib/auth/can"
 import { worksiteScopeSql } from "@/lib/auth/scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { db } from "@/db"
 import { itAssets, itTickets, users, suppliers, workers, worksites } from "@/db/schema"
 import { eq, and, asc } from "drizzle-orm"
@@ -85,7 +86,7 @@ export default async function AssetDetailPage({
       ? db.select({ id: workers.id, firstName: workers.firstName, lastName: workers.lastName }).from(workers).where(and(eq(workers.isActive, true), workerScope))
       : Promise.resolve([]),
     canManage
-      ? db.select({ id: users.id, name: users.name }).from(users).where(eq(users.isActive, true)).orderBy(asc(users.name))
+      ? db.select({ id: users.id, name: users.name }).from(users).where(operatingAccount).orderBy(asc(users.name))
       : Promise.resolve([]),
   ])
 

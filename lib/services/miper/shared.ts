@@ -4,6 +4,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import type { DB, Tx } from "@/db"
 import { preventionRiskMatrices, users, worksiteUsers } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { recordModuleHistory } from "@/lib/audit"
 import { RiskLegalDomainError } from "@/lib/services/prevention-risk-legal-errors"
 
@@ -110,7 +111,7 @@ export async function userNames(client: Client, userIds: readonly (string | null
 }
 
 /**
- * Responsables que se ofrecen en una faena: sus usuarios activos, por nombre, y
+ * Responsables que se ofrecen en una faena: quienes trabajan en ella con la plataforma, por nombre, y
  * —si no está entre ellos— quien edita.
  * - El editor de la medida los OFRECE (`getMiperWorkspace`), pero al guardar
  *   `saveMiperControl` sólo exige que la persona esté activa, no que sea de la
@@ -121,7 +122,7 @@ export async function userNames(client: Client, userIds: readonly (string | null
  */
 export async function worksiteResponsibleOptions(client: Client, worksiteId: string, selfUserId: string): Promise<Array<{ id: string; name: string }>> {
   const rows = await client.select({ id: users.id, name: users.name }).from(worksiteUsers).innerJoin(users, eq(users.id, worksiteUsers.userId))
-    .where(and(eq(worksiteUsers.worksiteId, worksiteId), eq(users.isActive, true))).orderBy(asc(users.name))
+    .where(and(eq(worksiteUsers.worksiteId, worksiteId), operatingAccount)).orderBy(asc(users.name))
   if (rows.some((row) => row.id === selfUserId)) return rows
   const [self] = await client.select({ id: users.id, name: users.name }).from(users).where(and(eq(users.id, selfUserId), eq(users.isActive, true))).limit(1)
   return self ? [...rows, self] : rows
