@@ -4,7 +4,7 @@
  */
 import { z } from "zod"
 import { civilDate } from "@/lib/validation/dates"
-import { isHealthAbsence } from "./catalog"
+import { absenceIssues, requestIssues, type FieldIssue } from "./absence-rules"
 import { HR_TEXT_MAX, isMaskedContact } from "./text"
 import { ABSENCE_TYPES, ABSENCE_UNITS, HR_DOCUMENT_KINDS, LEGAL_KINDS } from "./types"
 
@@ -27,38 +27,20 @@ const absenceFields = {
   comment: optionalText,
 }
 
-type AbsenceFields = z.infer<z.ZodObject<typeof absenceFields>>
-
-/** Mismas reglas que los CHECK de `hr_absences`, dichas para quien llena el formulario. */
-function checkAbsence(value: AbsenceFields, ctx: z.RefinementCtx) {
-  const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message })
-  const isPermit = value.type === "permiso_con_goce" || value.type === "permiso_sin_goce"
-  if (value.endsOn < value.startsOn) issue("endsOn", "El último día no puede ser anterior al primero")
-  if (value.legalKind && !isPermit) issue("legalKind", "El motivo sólo va en un permiso")
-  // Sin motivo no se sabría si pide certificado ni si la jefatura puede ver de qué es.
-  if (!value.legalKind && isPermit) issue("legalKind", "Elige el motivo")
-  if (value.comment && isHealthAbsence(value)) issue("comment", "En una ausencia de salud no se guarda el motivo ni el diagnóstico")
-  if (value.unit !== "dias" && value.startsOn !== value.endsOn) issue("endsOn", "Medio día y por horas son de un solo día")
-  if (value.unit === "medio_dia" && !value.halfDayPart) issue("halfDayPart", "Elige mañana o tarde")
-  if (value.unit === "horas") {
-    if (!isPermit) issue("unit", "Sólo un permiso puede ser por horas")
-    if (!value.startTime || !value.endTime) issue("startTime", "Indica desde y hasta qué hora")
-    else if (value.endTime <= value.startTime) issue("endTime", "La hora de término debe ser posterior")
-  }
+/** Las reglas que cruzan campos viven sin zod en `absence-rules.ts`: aquí sólo se anotan en el esquema. */
+function report(issues: FieldIssue[], ctx: z.RefinementCtx) {
+  for (const { path, message } of issues) ctx.addIssue({ code: "custom", path: [path], message })
 }
 
 /** Lo que pide la persona desde su teléfono. Las licencias no se piden: las registra RR. HH. */
 export const requestAbsenceSchema = z.object({
   ...absenceFields,
   type: z.enum(["vacaciones", "permiso_con_goce", "permiso_sin_goce"]),
-}).superRefine((value, ctx) => {
-  checkAbsence(value, ctx)
-  if (value.legalKind === "otro" && !value.comment) ctx.addIssue({ code: "custom", path: ["comment"], message: "Cuenta brevemente para qué es" })
-})
+}).superRefine((value, ctx) => report(requestIssues(value), ctx))
 export type RequestAbsenceInput = z.input<typeof requestAbsenceSchema>
 
 /** Lo que registra RR. HH. a nombre de alguien: queda aprobado de inmediato. */
-export const registerAbsenceSchema = z.object({ ...absenceFields, workerId: id }).superRefine(checkAbsence)
+export const registerAbsenceSchema = z.object({ ...absenceFields, workerId: id }).superRefine((value, ctx) => report(absenceIssues(value), ctx))
 export type RegisterAbsenceInput = z.input<typeof registerAbsenceSchema>
 
 export const decideAbsenceSchema = z.object({

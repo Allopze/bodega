@@ -251,6 +251,8 @@ Cada paso de `rrhh-diario` corre aunque el anterior falle: que Talana no respond
 
 **Texto grande.** `/mi` tiene que servir a 360 px con la letra al 200 %. Los botones usan `MI_BUTTON`, los pares de botones `MI_PAIR` y las fechas `DatedText` (`app/(trabajador)/mi/_components/mi-screen.tsx`): crecen y se apilan en vez de cortarse.
 
+**Peso.** `/mi` se abre con mala señal, así que sus pantallas no descargan zod. Lo que el teléfono revisa antes de enviar son reglas sin dependencias (`lib/hr/absence-rules.ts`), y el servidor aplica esas mismas dentro de sus esquemas. `lib/__tests__/client-server-boundary.test.ts` falla si una pantalla vuelve a llegar a zod.
+
 ## 10. Avisos
 
 Campana y correo, sin aviso al teléfono. Todos con `dedupeKey`.

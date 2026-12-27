@@ -1,9 +1,10 @@
 /**
  * Del formulario de «Pedir» a la entrada del servicio. Puro, para probarlo sin pantalla.
  */
+import { requestIssues } from "@/lib/hr/absence-rules"
 import { isStatutoryKind, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
 import { legalKindEndsOn } from "@/lib/hr/days"
-import { requestAbsenceSchema, type RequestAbsenceInput } from "@/lib/hr/schemas"
+import type { RequestAbsenceInput } from "@/lib/hr/schemas"
 import { LEGAL_KINDS, type LegalKind, type VacationBucket } from "@/lib/hr/types"
 
 export type DayMode = "completo" | "manana" | "tarde" | "horas"
@@ -110,10 +111,8 @@ export function previewInput(draft: RequestDraft): RequestAbsenceInput | null {
 
 /** Primer error de cada campo según las mismas reglas del servidor. */
 export function fieldErrorsOf(input: RequestAbsenceInput): Record<string, string> {
-  const parsed = requestAbsenceSchema.safeParse(input)
-  if (parsed.success) return {}
   const errors: Record<string, string> = {}
-  for (const issue of parsed.error.issues) errors[String(issue.path[0] ?? "")] ??= issue.message
+  for (const { path, message } of requestIssues(input)) errors[path] ??= message
   return errors
 }
 
