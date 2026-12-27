@@ -1,0 +1,230 @@
+# Recursos Humanos: contrato del módulo
+
+Referencia de reglas del módulo `rrhh`: de dónde sale cada dato, quién puede qué y cómo se comporta. El código manda en los detalles (`db/schema/hr.ts`, `lib/hr/`, `lib/services/hr/`); si los dos se contradicen, uno está mal y se corrige.
+
+Chome reemplaza a Talana por etapas. En la primera, Talana sigue siendo el origen de contratos y personas, y las ausencias pasan a Chome faena por faena. No entran asistencia, cálculo de sueldos, Previred, finiquitos ni registro en la Dirección del Trabajo.
+
+## 1. Quién manda en cada dato
+
+| Dato | Mientras la faena no se abre | Con la faena abierta |
+| --- | --- | --- |
+| Contratos y anexos | Talana | Talana (hasta la segunda entrega) |
+| Ficha, contacto y jefatura | Talana, salvo lo que RR. HH. corrigió en Chome | Igual |
+| Vacaciones, permisos y licencias | Talana | Chome |
+| Saldo de vacaciones | Talana: se copia cada día | Chome: saldo inicial fijo más lo que se calcula |
+
+Lo que decide es `hr_people.absences_source` de **la persona**, no el origen de cada fila. Con `talana`, sus ausencias y su saldo son de sólo lectura en Chome: pedir, registrar, resolver, anular o ajustar responde `HrError(..., "conflict")` con el texto «Las ausencias de esta persona todavía se registran en Talana.» Con `chome`, RR. HH. puede anular o cambiar también las que vinieron de Talana.
+
+**No se guarda nunca:** sueldo, cuenta bancaria, AFP, isapre o Fonasa, grupo sanguíneo, alergias, enfermedades, discapacidad ni contactos de emergencia. Talana los entrega en las mismas respuestas: se descartan al leer y no llegan a registros ni a errores.
+
+## 2. Quién ve y quién hace
+
+| Permiso | Alcance |
+| --- | --- |
+| `rrhh:self:use` | Lo propio en `/mi`. Lo tienen todos los roles |
+| Jefatura directa (no es permiso: lo dice `hr_people.manager_*`) | Las ausencias de su equipo, y resolver las que le tocan |
+| `rrhh:absences:approve` | Las ausencias de sus faenas, y resolver las que no tienen jefatura disponible |
+| `rrhh:absences:manage` | Todas: registrar, corregir, resolver, anular y ajustar saldos |
+| `rrhh:health:view` | Saber que una ausencia es de salud |
+| `rrhh:people:manage` | Ficha y contratos de todos, e invitar |
+| `rrhh:documents:view` | Abrir, subir y anular documentos de todos |
+| `rrhh:transfer:manage` | Traslado, faenas abiertas y envíos a Talana |
+
+La faena de una ausencia es la **actual** del trabajador (`workers.worksite_id`). Lo que está fuera de alcance responde `HR_NOT_FOUND`, igual que lo que no existe.
+
+**Nadie resuelve, registra ni anula lo suyo con un permiso.** Se compara `absence.workerId` con `actor.workerId`. La excepción es retirar una solicitud propia que nadie ha resuelto.
+
+**Datos de salud.** Una ausencia es de salud según `isHealthAbsence`: licencias, permisos por salud, exámenes preventivos, vacunación y muerte de un hijo en gestación. La ven con su nombre la propia persona y quien tiene `rrhh:health:view`. Para el resto:
+
+- `label` es «Ausente», y `type`, `legalKind`, `bucket`, `comment`, `decisionReason`, `cancelReason`, `approverLevel`, `approverName` y `certificateDocumentId` van nulos, y `needsCertificate` en falso;
+- un filtro por tipo no la devuelve nunca: aparecer o no aparecer también lo contaría;
+- ningún aviso, correo, fila de la cola ni registro de auditoría dice de qué es. Esto vale para todos, también para RR. HH.: se enteran al abrirla.
+
+## 3. Ausencias
+
+Estados: `solicitada` → `aprobada` o `rechazada`; `solicitada` o `aprobada` → `anulada`. Nada vuelve atrás. Todo cambio bloquea primero la fila de `hr_people` de la persona (`FOR UPDATE`): así dos solicitudes a la vez no pasan las dos con el mismo saldo, ni se cruzan con el traslado. Quien resuelve, anula o cambia manda `expectedVersion`; si no calza, `HR_VERSION_CONFLICT`.
+
+### Pedir
+
+- Sólo la propia persona, con su faena abierta. Licencias no: las registra RR. HH.
+- **Permisos de ley** (`isStatutoryKind`): el servidor fija que es con goce, la unidad y el último día según `LEGAL_KIND_RULES`, sin mirar lo que mandó el teléfono. El de nacimiento se puede partir: la suma de los pedidos y aprobados en 30 días no pasa de 5 hábiles.
+- **Fechas:** vacaciones y «otro motivo», desde hoy. Permisos de ley, hasta 30 días atrás, porque muchas veces se avisa después. Nada a más de 18 meses.
+- Vacaciones sin ningún día hábil: error. Medio día en un día no hábil: error.
+- **Choque** con otra propia, solicitada o aprobada: error que dice cuál y sus fechas. Mañana y tarde del mismo día no chocan (`absencesOverlap`).
+- **Saldo:** se proyecta al primer día, descontando lo aprobado y también lo que esa persona tiene pedido y sin resolver del mismo saldo. Negativo no impide pedir: manda la solicitud a RR. HH. y se avisa antes de enviar.
+- Poco aviso (`noticeDays`): se avisa, no se impide.
+
+### Quién resuelve
+
+`routeApproval` (`lib/hr/routing.ts`), en este orden: permisos de ley, saldo negativo o sin saldo inicial → RR. HH.; jefatura directa con cuenta activa, que no sea quien pide ni esté ausente hoy; quien aprueba en la faena (`getWorksiteAbsenceApproverIds`, sin roles globales); RR. HH.
+
+Puede resolver una `solicitada` quien no es la propia persona y además:
+
+- tiene `rrhh:absences:manage`; o
+- el nivel es `jefatura` o `faena`, y es su jefatura directa, o aprueba en esa faena.
+
+El nivel `rrhh` lo resuelve sólo `rrhh:absences:manage`. Al aprobar se vuelve a mirar el choque con otra aprobada y el saldo: si quedaría negativo y quien resuelve no es RR. HH., la solicitud pasa a RR. HH. y se le dice a quien resolvía.
+
+**Los permisos de ley no se rechazan, tampoco RR. HH.:** «Este permiso lo da la ley y no se rechaza. Si fue un error, anúlalo con el motivo.» RR. HH. los confirma con o sin certificado; si falta, sigue marcado como pendiente.
+
+`reroutePendingAbsences` recalcula cuando cambia la jefatura y cada mañana. En la revisión diaria sólo mueve lo que quien lo tiene ya no puede resolver (sin cuenta, ausente, dejó de ser jefatura): si la jefatura vuelve, no se lo quita a la faena. Las solicitudes de quien ya no trabaja se anulan con ese motivo.
+
+### Registrar, anular y cambiar fechas
+
+- **Registrar** (RR. HH. por otra persona): queda aprobada, con quién la ingresó. Acepta fechas de hasta un año atrás. Las licencias piden además `rrhh:health:view` y no llevan comentario. Saldo negativo: se avisa y se permite.
+- **Licencia sobre vacaciones aprobadas:** error que lo explica: la licencia suspende las vacaciones, así que primero se acortan o anulan. Si las vacaciones están sólo pedidas, se avisa y sigue.
+- **Anular una solicitada:** la propia persona, sin motivo; RR. HH., con motivo.
+- **Anular una aprobada:** RR. HH. siempre, con motivo. La jefatura directa y quien aprueba en la faena, con motivo, si todavía no parte y no es de ley ni de salud.
+- **Cambiar fechas:** sólo RR. HH., sólo aprobadas y por días completos. Anula la anterior y crea otra que la reemplaza (`replaces_absence_id`), en la misma transacción.
+
+### Certificados
+
+`needsCertificate` es verdadero cuando el motivo lo pide (`LEGAL_KIND_RULES[..].certificate`), está solicitada o aprobada y no tiene documento vigente. Lo adjunta la persona o RR. HH. En una licencia no se adjunta nada: se guardan sólo el tipo y las fechas.
+
+### `AbsenceView.can`
+
+Lo calcula el servicio con estas mismas reglas y la pantalla no lo recalcula. Todo en falso si la persona sigue en Talana.
+
+## 4. Saldo de vacaciones
+
+`computeVacationBalance` (`lib/hr/balance.ts`): inicial + devengo ± ajustes − aprobadas que no estaban en el inicial. Se redondea a dos decimales, y con eso se decide si queda negativo. El devengo es de 1,25 días por cada 30, con meses de 30 días. Los progresivos van en saldo aparte.
+
+- **Sin saldo inicial** (`known: false`) no se muestra un número: se dice que falta.
+- **Ajustes:** sólo RR. HH., con motivo, y sólo con la persona ya en Chome. En Talana se corrige allá.
+- **Días progresivos** (art. 68): `grantProgressiveDays` abona los de cada aniversario de `seniority_on` posterior al saldo inicial. Una vez por fecha, aunque la tarea se salte días o se repita.
+- **Más de dos períodos** (30 días normales, art. 70): aviso a RR. HH. No bloquea.
+- Anular unas vacaciones que ya venían descontadas en el saldo inicial (`in_opening`) crea un `ajuste` que devuelve los días, ligado a esa ausencia.
+
+## 5. Traslado desde Talana
+
+Sólo `GET`. La clave es la que ya usa la sincronización de trabajadores (`loadTalanaConfig`). Pasa al módulo lo de las personas con un contrato `activo`; lo demás se cuenta y queda fuera. En cada dato, `recibidos = pasan + quedan fuera + rechazados`.
+
+### Lectura
+
+Personas `/persona/`, contratos `/contrato-paginado/?show=all`, vacaciones `/vacations-resumed/?absent_since=2010-01-01`, ausencias `/absentism-resumed/?show_all=True&absent_since=2010-01-01` y saldos `/saldo-vacaciones-empresa/`. Talana descuenta las vacaciones al aprobarlas, así que saldo y vacaciones tienen que ser del mismo momento: se leen vacaciones, saldos y vacaciones otra vez, y si las dos lecturas difieren se repite.
+
+Una lista incompleta, ningún contrato activo o una caída brusca de personas bloquea la corrida sin escribir nada (criterios de `talana-snapshot.ts`).
+
+### Mapeo
+
+| Talana | Chome |
+| --- | --- |
+| Persona | Por RUT (`cleanRut`): `talana_worker_links`, o `workers.rut`. Sin trabajador: rechazada, `sin_trabajador` |
+| `detalles[]` vigente: `emailPersonal`, `celular`, `telefono`, dirección | Contacto. Sólo el correo personal: el campo `email` de la persona no se usa |
+| `jefe.rut` del contrato activo | `manager_worker_id` |
+| `vacacionesReconocidoDesde` o, si falta, `fechaContratacion` | `seniority_on` |
+| `mesesImponiblesreconocidos` mayor que cero | `prior_years`: años completos, máximo 10. Cero queda nulo: Talana lo trae en 11 de las 12 personas con días progresivos |
+| Contrato: `documentoEsContratoOAnexo`, tipo `Indefinido` o `Plazo Fijo`, otro valor o vacío | `kind`; `indefinido`, `plazo_fijo`, `otro` |
+| `activo` / `finiquitado` / ninguno | `vigente` / `finiquitado` / `terminado` |
+| `tipoVacaciones`: `normales`, `progresivos` | `vacation_bucket` `normal`, `progresivo` |
+| `mediosDias` | `medio_dia`; `jornada` M mañana, T tarde. Con `mediosDias` falso, `jornada` no dice nada |
+| Permiso con `numeroDias` 0 y sin medio día | `horas`, sin saber cuáles |
+| Motivo del permiso | `diasadministrativos` administrativo; `examanespreventivos` exámenes preventivos; `muertefamiliar` muerte de un familiar; `matrimoniounioncivil` matrimonio; `nacimientodelhijo` nacimiento; `postnatal` y `patología_del_embarazo` salud, sin texto; el resto, `otro` con el nombre de Talana en `source_reason` |
+| Ausencia rechazada | `rechazada`. Las vacaciones llegan todas aprobadas |
+
+Los días se cuentan en Chome (`countAbsenceDays`). Si no calzan con `numeroDias`, manda el de Talana en lo trasladado y queda como diferencia `dias_distintos`.
+
+### Lo que alguien corrigió en Chome
+
+Fusión a tres bandas por campo, como en `talana-planner.ts`. `talana_base` guarda la huella del último valor de Talana aplicado:
+
+- Chome y Talana iguales: se avanza la base.
+- Sin base: se aplica sólo si Chome está vacío.
+- Talana no cambió desde la base: se respeta Chome.
+- Talana cambió y Chome sigue igual a la base: se aplica.
+- Cambiaron los dos: se respeta Chome, se avanza la base y queda `conflicto`, `cambio_manual_en_chome`.
+
+### Cada mañana
+
+En este orden, y cada persona en su transacción con su fila bloqueada:
+
+1. Ficha, jefatura y contratos, para todos.
+2. **Personas en Talana:** entran las ausencias nuevas y se actualizan las que cambiaron. Las que Talana ya no trae quedan anuladas, «Ya no está en Talana».
+3. Antes de renovar el saldo inicial se compara: el anterior, más el devengo, menos lo aprobado desde entonces, tiene que dar el de hoy. Si no, diferencia `saldo_distinto`.
+4. Se renueva el saldo inicial con la lectura del día (`fecha_corte`), menos los ajustes que esa persona ya tuviera en Chome, y todas sus vacaciones aprobadas quedan `in_opening`.
+5. **Personas en Chome:** no se les cambia ninguna ausencia. Se compara, se confirman los envíos (§ 7) y se listan como diferencia las que están sólo en Talana (`solo_en_talana`), con la acción de traerlas. El saldo se compara cuando no quedan envíos sin confirmar.
+6. Quien trabaja en una faena abierta y sigue en Talana pasa a Chome. Quien no tiene saldo en Talana parte en cero el día de su contratación.
+
+Repetir una corrida sin cambios en Talana no escribe nada más que la propia corrida.
+
+### Lo que se resuelve a mano
+
+`hr_transfer_items` con `por_resolver`: `sin_jefatura`, `jefatura_sin_contrato`, `correo_empresa`, `sin_correo`, `saldo_sin_contrato`, `indefinido_con_termino` y `progresivos_sin_anios_acreditados` (tiene días progresivos y la antigüedad conocida no los explica). Una diferencia se puede explicar por escrito, y la explicación vale en las corridas siguientes mientras calcen entidad, id, motivo y huella. `detail` lleva cantidades y nombres de campos, nunca un dato de contacto.
+
+### Datos de contacto
+
+La configuración del traslado dice si se guardan reales o enmascarados, y parte en **enmascarados**. Enmascarar conserva la forma (`a•••@gmail.com`, `+569••••4321`), y del nacimiento deja sólo el año. Los datos reales se eligen en producción. `summary.contactMasked` hace que la pantalla lo diga. Al pasar de enmascarado a real, la fusión los reemplaza sola, porque la base es la huella del valor guardado.
+
+## 6. Abrir y devolver una faena
+
+- **Abrir:** pide una corrida aplicada en las últimas 36 horas y ninguna diferencia sin explicar en su gente. Pasa a `chome` a todas sus personas activas y el saldo inicial queda fijo. Que lleve cinco días hábiles seguidos sin diferencias se muestra y no bloquea.
+- **Devolver a Talana:** sólo sin solicitudes por resolver y sin envíos por confirmar. Pide motivo. La corrida siguiente vuelve a renovar el saldo.
+
+## 7. Que las ausencias lleguen a Talana
+
+Toda ausencia aprobada, registrada o anulada de una persona en Chome entra a `hr_talana_outbox` en la misma transacción. Estados: `pendiente` → `manual` (RR. HH. dijo que ya la anotó) → `confirmado` (la revisión diaria la encontró allá).
+
+- Calza por id o, si no hay, por persona, tipo, primer y último día. Al confirmar un `crear` se guarda el id de Talana en el envío y en la ausencia.
+- Un `anular` se confirma cuando Talana deja de traerla.
+- Anular algo que nunca llegó a Talana deja el `crear` en `descartado` y no pide un `anular`.
+- Sigue como `pendiente` una marcada `manual` que la revisión no encuentra al día siguiente.
+
+Con el envío apagado (el contador no calcula en Talana) se sigue encolando, sin mostrarlo como tarea. Devolver una faena exige igual que todo esté confirmado: si no, su saldo volvería a leerse de un Talana que no sabe de esas ausencias. El envío automático necesita una clave de escritura y una prueba en el ambiente de Talana: no está construido.
+
+## 8. Tareas programadas
+
+| Tarea | Cuándo | Qué hace |
+| --- | --- | --- |
+| `rrhh-diario` | 06:45, después de la sincronización de trabajadores | Traslado y comparación → días progresivos → reasignar pendientes → avisos |
+| `rrhh-comprobantes` | De noche | Hasta 100 comprobantes de vacaciones en PDF, uno cada 3,5 segundos |
+
+Cada paso de `rrhh-diario` corre aunque el anterior falle: que Talana no responda no puede dejar sin aviso un contrato que termina. Con el traslado apagado, los otros tres pasos corren igual.
+
+## 9. Rutas
+
+| Ruta | Quién | Qué |
+| --- | --- | --- |
+| `/mi` | `rrhh:self:use` | Saldo, próxima ausencia y accesos |
+| `/mi/pedir`, `/mi/solicitudes`, `/mi/solicitudes/[id]` | Con su faena abierta | Pedir y seguir lo propio |
+| `/mi/documentos`, `/mi/datos` | Con ficha | Lo propio |
+| `/mi/equipo`, `/mi/equipo/[id]` | Jefatura directa de alguien | Quién está, y resolver |
+| `/rrhh` | `rrhh:people:manage` | Personas |
+| `/rrhh/personas/[id]` | `rrhh:people:manage` | Ficha: datos, contratos, vacaciones, ausencias y documentos |
+| `/rrhh/ausencias?vista=por-resolver\|calendario\|todas` | `manage` o `approve` | Ausencias |
+| `/rrhh/ausencias?registrar=<workerId>` | `manage` | Abre el registro con esa persona elegida |
+| `/rrhh/ausencias/[id]` | `manage` o `approve` | Detalle y acciones |
+| `/rrhh/traslado` | `rrhh:transfer:manage` | Traslado, diferencias, envíos y faenas |
+| `/api/rrhh/documentos/[id]` | Dueño o `rrhh:documents:view` | Abre un documento |
+
+`/mi` no lleva barra lateral, como la app del mecánico. Quien sólo tiene el rol `trabajador` entra directo ahí. Al resto se le muestra el enlace en el menú de su cuenta si `hasMyHr` dice que tiene algo que ver.
+
+## 10. Avisos
+
+Campana y correo, sin aviso al teléfono. Todos con `dedupeKey`.
+
+| Tipo | A quién | Lleva a |
+| --- | --- | --- |
+| `hr_absence_requested` | A quien le toca resolver. Si cambia de manos, a quien lo recibe | `/mi/equipo/<id>` a la jefatura; `/rrhh/ausencias/<id>` al resto |
+| `hr_absence_approved`, `hr_absence_rejected` | A la persona | `/mi/solicitudes/<id>` |
+| `hr_absence_registered` | A la persona, y a su jefatura cuando no fue ella quien la aprobó | Según quién la recibe |
+| `hr_absence_cancelled` | A la persona y a quien la había aprobado, menos a quien anuló | Según quién la recibe |
+| `hr_certificate_missing` | A la persona, cuando RR. HH. lo pide | `/mi/solicitudes/<id>` |
+| `hr_contract_ending` | A RR. HH., una vez por contrato en cada plazo: 30, 15 y 5 días | `/rrhh/personas/<id>` |
+| `hr_vacation_accumulated` | A RR. HH., un solo aviso al mes con cuántas personas son | `/rrhh?vacaciones=acumuladas` |
+| `hr_transfer_problem` | A RR. HH., si la corrida falla, queda bloqueada o trae diferencias nuevas. Uno por día | `/rrhh/traslado` |
+
+RR. HH. es `getHrRecipientIds`: quienes tienen el permiso por su cargo, y el administrador sólo si no hay nadie más.
+
+## 11. Documentos
+
+El archivo va cifrado al almacén de `prevention_sensitive_files` con dominio `hr`; `hr_documents` guarda qué es. Toda lectura queda en `prevention_sensitive_access_audit` como `read_hr_document`, también la denegada.
+
+Lo abre la propia persona si `visible_to_worker`, o quien tiene `rrhh:documents:view`. El certificado de una ausencia de salud pide además `rrhh:health:view`. Una jefatura no abre documentos de su equipo. Un documento no se borra: se anula con motivo y deja de verse en el teléfono.
+
+## 12. Invitaciones
+
+RR. HH. invita por faena al correo personal, con el rol `trabajador` y la faena fijados en el servidor. Vence en 30 días. No se invita a quien ya tiene cuenta o invitación vigente, a quien no tiene correo, a quien tiene uno de la empresa ni a dos personas con el mismo. Administración › Usuarios usa el mismo núcleo (`lib/services/user-invitations.ts`) y sus reglas no cambian.
+
+## 13. Auditoría
+
+`recordAudit` en toda escritura, con las entidades `hr_*` de `components/admin/audit-labels.ts`. De una ausencia de salud se registran fechas y estado, nunca el tipo ni el motivo. De la ficha, qué campos cambiaron, sin sus valores.

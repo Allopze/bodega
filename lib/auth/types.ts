@@ -37,3 +37,4 @@ export type RoleSlug =
   | "cphs"
   | "mecanico"
   | "supervisor_mantencion"
+  | "trabajador"

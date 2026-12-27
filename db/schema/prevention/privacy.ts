@@ -186,8 +186,8 @@ export const preventionSensitiveAccessAudit = pgTable("prevention_sensitive_acce
   index("prevention_sensitive_audit_entity_idx").on(table.domain, table.entityId, table.createdAt),
   index("prevention_sensitive_audit_actor_idx").on(table.actorUserId, table.createdAt),
   index("prevention_sensitive_audit_subject_idx").on(table.subjectWorkerId, table.createdAt),
-  check("prevention_sensitive_audit_domain_valid", sql`${table.domain} IN ('health', 'reserved_case', 'privacy_request', 'incident')`),
-  check("prevention_sensitive_audit_action_valid", sql`${table.action} IN ('create', 'read_restrictions', 'read_clinical', 'read_reserved', 'read_incident_sensitive', 'update', 'export', 'archive', 'grant_access', 'revoke_access')`),
+  check("prevention_sensitive_audit_domain_valid", sql`${table.domain} IN ('health', 'reserved_case', 'privacy_request', 'incident', 'hr')`),
+  check("prevention_sensitive_audit_action_valid", sql`${table.action} IN ('create', 'read_restrictions', 'read_clinical', 'read_reserved', 'read_incident_sensitive', 'read_hr_document', 'update', 'export', 'archive', 'grant_access', 'revoke_access')`),
   check("prevention_sensitive_audit_outcome_valid", sql`${table.outcome} IN ('granted', 'denied')`),
 ])
 
@@ -329,7 +329,7 @@ export const preventionSensitiveFiles = pgTable("prevention_sensitive_files", {
 }, (table) => [
   index("prevention_sensitive_file_entity_idx").on(table.domain, table.entityId, table.createdAt),
   index("prevention_sensitive_file_subject_idx").on(table.subjectWorkerId, table.createdAt),
-  check("prevention_sensitive_file_domain_valid", sql`${table.domain} IN ('health', 'reserved_case', 'incident_re20')`),
+  check("prevention_sensitive_file_domain_valid", sql`${table.domain} IN ('health', 'reserved_case', 'incident_re20', 'hr')`),
   check("prevention_sensitive_file_size_valid", sql`${table.fileSize} > 0`),
   check("prevention_sensitive_file_checksums_valid", sql`length(${table.sourceChecksum}) = 64 AND length(${table.encryptedChecksum}) = 64`),
 ])

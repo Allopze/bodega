@@ -171,6 +171,16 @@ export type NotificationType =
   | "request_item_stock_covered" // el stock cubrió una línea de solicitud → quien la pidió
   | "mant_np_request_cancelled"   // se canceló la solicitud que compraba líneas de una nota → quien la pidió, el autor de la nota y, si no es quien resuelve, jefatura
   | "request_stock_delivery_asked" // piden una entrega desde bodega para cubrir una solicitud → quienes entregan (deliveries:create) en la faena
+  // Recursos Humanos (2026-12-26). Sin migración: `type` es texto. El texto de un aviso a la jefatura nunca dice que una ausencia es de salud.
+  | "hr_absence_requested"       // piden vacaciones o un permiso → a quien le toca resolver
+  | "hr_absence_approved"        // aprobada → quien la pidió
+  | "hr_absence_rejected"        // rechazada, con motivo → quien la pidió
+  | "hr_absence_cancelled"       // anulada → la persona y quien la había aprobado
+  | "hr_absence_registered"      // RR. HH. registró una ausencia → la persona y su jefatura
+  | "hr_certificate_missing"     // falta el certificado de un permiso legal → la persona
+  | "hr_contract_ending"         // contrato que termina en 30, 15 o 5 días → RR. HH.
+  | "hr_vacation_accumulated"    // más de dos períodos de vacaciones pendientes (art. 70) → RR. HH.
+  | "hr_transfer_problem"        // el traslado desde Talana falló o quedó bloqueado → RR. HH.
 
 export const notifications = pgTable("notifications", {
   id:           text("id").primaryKey(),

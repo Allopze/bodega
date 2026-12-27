@@ -31,6 +31,7 @@ import { mantencionEquiposModule } from "@/modules/mantencion-equipos/manifest"
 import { preventionModule }    from "@/modules/prevention/manifest"
 import { operationsModule }    from "@/modules/operations/manifest"
 import { billingModule }       from "@/modules/billing/manifest"
+import { rrhhModule }          from "@/modules/rrhh/manifest"
 import { tiModule }            from "@/modules/ti/manifest"
 
 /**
@@ -70,6 +71,8 @@ export const registry = [
   peajesModule,
   // ── Prevención ampliada: IPER, incidentes, capacitaciones ────────────────
   preventionModule,
+  // ── Recursos Humanos ─────────────────────────────────────────────────────
+  rrhhModule,
   // ── TI ───────────────────────────────────────────────────────────────────
   tiModule,
   // incidentesModule,

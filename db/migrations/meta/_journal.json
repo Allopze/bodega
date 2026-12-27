@@ -3081,6 +3081,13 @@
       "when": 1798050768143,
       "tag": "0439_fleet_toll_portals",
       "breakpoints": true
+    },
+    {
+      "idx": 440,
+      "version": "7",
+      "when": 1798339515490,
+      "tag": "0440_hr_module",
+      "breakpoints": true
     }
   ]
 }

@@ -969,4 +969,6 @@ export const pgliteTestFiles = [
   "lib/__tests__/push-revoke-device-pglite.test.ts",
   // M11: renovación deslizante de la credencial del teléfono (nunca una revocada o vencida; bitácora; carrera con la revocación).
   "lib/__tests__/mantencion-credencial-renovacion-pglite.test.ts",
+  // Recursos Humanos (0440): licencias sin texto, rechazo con motivo, un saldo inicial por persona, ids de Talana y archivos cifrados.
+  "db/__tests__/hr-constraints.test.ts",
 ]

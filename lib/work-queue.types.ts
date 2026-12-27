@@ -44,6 +44,7 @@ export type OperationalModule =
   | "permisos"
   | "casos_reservados"
   | "mantencion"
+  | "rrhh"
 
 /**
  * Criterio de orden de la cola operacional. Vive aquí por la misma razón que

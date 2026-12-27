@@ -96,6 +96,16 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   test_settings: "Configuración de pruebas",
   pdf_engine_settings: "Configuración del motor PDF",
   code_sequence: "Serie de folios",
+  // Recursos Humanos
+  hr_person: "Ficha de Recursos Humanos",
+  hr_absence: "Ausencia",
+  hr_vacation_entry: "Ajuste de vacaciones",
+  hr_document: "Documento laboral",
+  hr_worksite: "Apertura de faena en Recursos Humanos",
+  hr_transfer: "Traslado desde Talana",
+  hr_transfer_item: "Diferencia del traslado",
+  hr_talana_outbox: "Envío a Talana",
+  hr_transfer_settings: "Configuración del traslado",
   // Maestros
   worksite: "Faena",
   worksite_alias: "Alias de faena",

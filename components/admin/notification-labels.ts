@@ -96,6 +96,16 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   request_item_stock_covered: "Línea cubierta con stock",
   mant_np_request_cancelled: "Compra de nota de pedido cancelada",
   request_stock_delivery_asked: "Piden una entrega desde bodega",
+  // Recursos Humanos
+  hr_absence_requested: "Ausencia por resolver",
+  hr_absence_approved: "Ausencia aprobada",
+  hr_absence_rejected: "Ausencia rechazada",
+  hr_absence_cancelled: "Ausencia anulada",
+  hr_absence_registered: "Ausencia registrada por Recursos Humanos",
+  hr_certificate_missing: "Falta un certificado",
+  hr_contract_ending: "Contrato por terminar",
+  hr_vacation_accumulated: "Vacaciones acumuladas",
+  hr_transfer_problem: "Traslado desde Talana con problemas",
 }
 
 /** Etiqueta del tipo de aviso. Un valor nuevo se humaniza, no se imprime en crudo. */
