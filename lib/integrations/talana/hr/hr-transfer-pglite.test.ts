@@ -6,8 +6,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as schema from "@/db/schema"
 import type { HrActor } from "@/lib/hr/types"
 import { logger } from "@/lib/logger"
+import { addBusinessDays } from "@/lib/prevention/miper/business-days"
 import { computeRutDv } from "@/lib/rut"
 import { HR_CLOSED_WORKSITE, HR_OPEN_WORKSITE, hrActor, hrUserId, hrWorkerId } from "@/lib/testing/hr-fixture"
+import { todayInChile } from "@/lib/utils"
 import { FakeTalana, rawAbsence, rawBalance, rawContract, rawPermit, rawPerson, rawVacation } from "./__tests__/fake-talana"
 import { openHrDb, talanaLike } from "./__tests__/hr-db"
 import { TRANSFER_KEYS } from "./hr-snapshot"
@@ -208,7 +210,8 @@ describe("traslado desde Talana", () => {
   it("a quien contratan de nuevo se le sigue descontando lo que pidió para el contrato nuevo, y queda qué saldo tenía", async () => {
     const talana = await talanaLike(db)
     await run(talana)
-    const asked = await requestAbsence(hrActor("ana"), { type: "vacaciones", startsOn: "2027-08-02", endsOn: "2027-08-06" })
+    const day = addBusinessDays(todayInChile(), 40)
+    const asked = await requestAbsence(hrActor("ana"), { type: "vacaciones", startsOn: day, endsOn: day })
     talana.contracts = [
       ...talana.contracts.map((row) => (row.id === ANA.id ? { ...row, activo: false, finiquitado: true, hasta: "2026-12-09" } : row)),
       rawContract(9500, ANA.id, ANA.rut, { fechaContratacion: "2026-12-10", desde: "2026-12-10", centroCosto: { id: 1, nombre: "Faena A" } }),
@@ -219,7 +222,7 @@ describe("traslado desde Talana", () => {
     expect(back.summary.balanceCheck.different).toBe(0)
     await decideAbsence(hrActor("paula"), { absenceId: asked.id, decision: "aprobar", expectedVersion: asked.version })
     await run(talana)
-    expect((await getVacationBalance(ANA.workerId, { asOf: "2026-12-14" })).normal).toMatchObject({ openingOn: "2026-12-10", available: -4.83 })
+    expect((await getVacationBalance(ANA.workerId, { asOf: "2026-12-14" })).normal).toMatchObject({ openingOn: "2026-12-10", available: -0.83 })
     const trail = await db.select({ state: schema.auditLog.newState }).from(schema.auditLog)
       .where(and(eq(schema.auditLog.entityType, "hr_person"), eq(schema.auditLog.entityId, ANA.workerId)))
     expect(trail.filter(({ state }) => String(state).includes('{"tipo":"apertura","bolsa":"normal","dias":20,"fecha":"2026-12-01"}'))).toHaveLength(1)
