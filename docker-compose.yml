@@ -516,6 +516,11 @@ services:
         # cargos). Sólo lectura contra Talana; con TALANA_SYNC_MODE=off responde
         # «deshabilitado» y no hace nada. Sólo necesita CRON_SECRET.
         30 6 * * * CRON_SECRET="$$CRON_SECRET" node /app/scripts/cron-runner.mjs talana-workers-sync >/proc/1/fd/1 2>&1
+        # Recursos Humanos — traslado desde Talana, días progresivos y avisos, 15 minutos
+        # después de la de arriba: necesita a los trabajadores ya al día. De noche, los
+        # comprobantes de vacaciones que falten.
+        45 6 * * * CRON_SECRET="$$CRON_SECRET" node /app/scripts/cron-runner.mjs rrhh-diario >/proc/1/fd/1 2>&1
+        40 2 * * * CRON_SECRET="$$CRON_SECRET" node /app/scripts/cron-runner.mjs rrhh-comprobantes >/proc/1/fd/1 2>&1
         # Integridad operacional — 05:30, antes de que empiece la jornada, para
         # que los descuadres del día anterior estén en la mesa cuando alguien
         # abra trazabilidad. Sólo observa: no cierra casos ni toca stock. Va

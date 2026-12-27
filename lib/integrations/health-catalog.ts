@@ -57,6 +57,8 @@ export const INTEGRATION_JOBS: IntegrationJob[] = [
   { jobName: "ti-alerts", moduleId: "ti", label: "Alertas de TI", maxAgeHours: 26 },
   { jobName: "feedback-sla-reminders", moduleId: "feedback", label: "Recordatorios de plazo de soporte", maxAgeHours: 26 },
   { jobName: "talana-workers-sync", moduleId: "admin", label: "Sincronización Talana", maxAgeHours: 26 },
+  { jobName: "rrhh-diario", moduleId: "rrhh", label: "Traslado y avisos de Recursos Humanos", maxAgeHours: 26 },
+  { jobName: "rrhh-comprobantes", moduleId: "rrhh", label: "Comprobantes de vacaciones", maxAgeHours: 26 },
   { jobName: "generated-documents-archive", moduleId: "admin", label: "Archivo de documentos generados", maxAgeHours: 1 },
   { jobName: "prevention-cron-staleness", moduleId: "prevention", label: "Vigilancia de tareas de Prevención", maxAgeHours: 3 },
   ...Object.entries(PREVENTION_CRON_MAX_AGE_HOURS).map(([jobName, maxAgeHours]) => ({
