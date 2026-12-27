@@ -325,6 +325,30 @@ describe("avisos del flujo del permiso (PT-2 + PV-7, F83) y de la cuadrilla comp
     expect(await avisosPara(PREV_OTRA)).toHaveLength(0)
   })
 
+  it("tener cuenta no quita el enlace de acuse: sólo cuenta la que puede abrir el permiso en la faena", async () => {
+    const account = async (id: string, workerId: string, extra: Partial<typeof schema.users.$inferInsert> = {}) =>
+      testDb.insert(schema.users).values({ id, name: id, email: `${id}@ph.cl`, hashedPassword: "x", isActive: true, workerId, ...extra })
+    const [propia, abre, inactiva, sinCuenta] = await Promise.all([addWorker(), addWorker(), addWorker(), addWorker()])
+    // La que invita Recursos Humanos: existe, y no ve los permisos de trabajo.
+    await account("ph-propia", propia!)
+    await account("ph-abre", abre!)
+    await account("ph-inactiva", inactiva!, { isActive: false })
+    await testDb.insert(schema.rolePermissions).values({ roleId: "role-ph-sup", permissionId: `perm-${PERMS.view}` })
+    await testDb.insert(schema.userRoles).values(["ph-abre", "ph-inactiva"].map((userId) => ({ userId, roleId: "role-ph-sup" })))
+    await testDb.insert(schema.worksiteUsers).values(["ph-propia", "ph-abre", "ph-inactiva"].map((userId) => ({ userId, worksiteId: WS })))
+
+    const permiso = await permisoReal([propia!, abre!, inactiva!, sinCuenta!])
+    const detail = await service.getWorkPermitDetail(permiso.id, SOLICITANTE)
+    const byWorker = new Map(detail!.crew.map((member) => [member.workerId, member.crewUserId]))
+    expect(byWorker.get(abre!)).toBe("ph-abre")
+    for (const workerId of [propia!, inactiva!, sinCuenta!]) expect(byWorker.get(workerId)).toBeNull()
+
+    // Y el enlace le sirve a quien tiene cuenta.
+    const member = detail!.crew.find((row) => row.workerId === propia)!
+    await service.acknowledgePermitCrewByPublicToken({ crewId: member.id, token: derivePreventionAckToken("permiso", member.id) })
+    expect((await service.getWorkPermitDetail(permiso.id, SOLICITANTE))!.crew.find((row) => row.id === member.id)!.acknowledgedAt).not.toBeNull()
+  })
+
   describe("PV-8: acusa toda la cuadrilla", () => {
     async function permisoAprobadoConCuadrilla(size: number) {
       const workers = await Promise.all(Array.from({ length: size }, () => addWorker()))

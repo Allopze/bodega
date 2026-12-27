@@ -1345,7 +1345,11 @@ export async function getWorkPermitDetail(permitId: string, access: PermitAccess
       .orderBy(asc(workers.lastName)),
   ])
 
-  return { ...permit, controls, isolations, measurements, jsaSteps, crew: crewRows }
+  // Tener cuenta no basta para acusar con ella: quien no puede abrir el permiso (la cuenta de sólo lo propio, un
+  // mecánico, una cuenta desactivada) acusa por su enlace, igual que quien no tiene ninguna.
+  const canOpen = new Set(await getUserIdsWithPermissionForWorksite("prevention:permits:view", permit.permit.worksiteId))
+  const crew = crewRows.map((row) => ({ ...row, crewUserId: row.crewUserId && canOpen.has(row.crewUserId) ? row.crewUserId : null }))
+  return { ...permit, controls, isolations, measurements, jsaSteps, crew }
 }
 
 export async function listPermitTypes(access: PermitAccess) {
