@@ -16,7 +16,8 @@ export function isCivilDate(value: string | null | undefined): value is string {
 }
 
 export function civilDate(message = "Fecha inválida") {
-  return z.string().refine(isCivilDate, message)
+  // El mensaje va también en `z.string`: un campo vacío que no viaja en el formulario contestaría en inglés.
+  return z.string(message).refine(isCivilDate, message)
 }
 
 /**

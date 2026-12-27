@@ -184,7 +184,9 @@ export async function previewRegisteredAbsenceAction(
 export async function registerAbsenceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const guard = await guardPermission("rrhh:absences:manage")
   if (guard.error) return guard.error
-  const input = Object.fromEntries([...formData].filter(([, value]) => value !== "")) as unknown as RegisterAbsenceInput
+  // Lo vacío no viaja, salvo las fechas: si faltaran, no se revisaría el resto y el motivo se pediría en un segundo intento.
+  const filled = Object.fromEntries([...formData].filter(([, value]) => value !== ""))
+  const input = { startsOn: "", endsOn: "", ...filled } as unknown as RegisterAbsenceInput
   const parsed = parseZ(registerAbsenceSchema, input)
   if (!parsed.ok) return parsed
   let actor: HrActor | undefined

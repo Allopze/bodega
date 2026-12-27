@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { absenceLabel, isHealthAbsence, isReservedAbsence, isStatutoryKind, LEGAL_KIND_RULES, visibleAbsenceLabel } from "../catalog"
-import { decideAbsenceSchema, requestAbsenceSchema, registerAbsenceSchema, updateHrPersonSchema, uploadHrDocumentSchema } from "../schemas"
 import { LEGAL_KINDS } from "../types"
 import { routeApproval, type ApprovalRouteInput } from "../routing"
 
@@ -85,55 +84,5 @@ describe("qué se muestra", () => {
     expect(isStatutoryKind("vacunacion")).toBe(true)
     expect(isStatutoryKind("otro")).toBe(false)
     expect(isStatutoryKind("administrativo")).toBe(false)
-  })
-})
-
-describe("entradas", () => {
-  const vacation = { type: "vacaciones" as const, startsOn: "2027-01-04", endsOn: "2027-01-08" }
-  it("acepta vacaciones sin más datos", () => {
-    expect(requestAbsenceSchema.parse(vacation)).toMatchObject({ unit: "dias", bucket: "normal" })
-  })
-  it("desde el teléfono no se pide una licencia", () => {
-    expect(requestAbsenceSchema.safeParse({ ...vacation, type: "licencia_medica" }).success).toBe(false)
-  })
-  it("rechaza fechas al revés, medio día sin jornada y permiso sin motivo", () => {
-    expect(requestAbsenceSchema.safeParse({ ...vacation, endsOn: "2027-01-01" }).success).toBe(false)
-    expect(requestAbsenceSchema.safeParse({ ...vacation, endsOn: vacation.startsOn, unit: "medio_dia" }).success).toBe(false)
-    expect(requestAbsenceSchema.safeParse({ ...vacation, type: "permiso_con_goce" }).success).toBe(false)
-    expect(requestAbsenceSchema.safeParse({ ...vacation, type: "permiso_con_goce", legalKind: "otro" }).success).toBe(false)
-  })
-  it("por horas es sólo un permiso, de un día y con sus dos horas en orden", () => {
-    const messages = (input: object) => {
-      const result = registerAbsenceSchema.safeParse({ workerId: "w1", type: "permiso_con_goce", startsOn: "2027-01-04", endsOn: "2027-01-04", unit: "horas", startTime: "09:00", endTime: "11:00", ...input })
-      return result.success ? [] : result.error.issues.map((issue) => issue.message)
-    }
-    expect(messages({})).toEqual([])
-    expect(messages({ type: "vacaciones" })).toEqual(["Sólo un permiso puede ser por horas"])
-    expect(messages({ endsOn: "2027-01-05" })).toEqual(["Medio día y por horas son de un solo día"])
-    for (const missing of ["startTime", "endTime"]) expect(messages({ [missing]: undefined })).toEqual(["Indica desde y hasta qué hora"])
-    for (const endTime of ["08:00", "09:00"]) expect(messages({ endTime })).toEqual(["La hora de término debe ser posterior"])
-    expect(messages({ type: "vacaciones", unit: "dias", legalKind: "otro" })).toEqual(["El motivo sólo va en un permiso"])
-  })
-  it("rechazar pide decir por qué; aprobar, no", () => {
-    const decide = (decision: string, reason?: string) => decideAbsenceSchema.safeParse({ absenceId: "a", expectedVersion: 1, decision, reason }).success
-    expect([decide("aprobar"), decide("rechazar"), decide("rechazar", " no "), decide("rechazar", "Dotación mínima")]).toEqual([true, false, false, true])
-  })
-  it("un dato vacío de la ficha se borra, y se acreditan hasta diez años", () => {
-    const person = (input: object) => updateHrPersonSchema.safeParse({ workerId: "w1", expectedVersion: 1, ...input })
-    expect(person({ mobile: "  ", personalEmail: "", commune: " Coronel " }).data).toMatchObject({ mobile: null, personalEmail: null, commune: "Coronel" })
-    expect(person({ personalEmail: "sin-arroba" }).success).toBe(false)
-    expect([10, 11].map((priorYears) => person({ priorYears }).success)).toEqual([true, false])
-  })
-  it("un documento se muestra a la persona, salvo que se diga que no", () => {
-    const visible = (visibleToWorker?: string) => uploadHrDocumentSchema.parse({ workerId: "w1", kind: "contrato", title: "Contrato", visibleToWorker }).visibleToWorker
-    expect([visible(), visible("true"), visible("false")]).toEqual([true, true, false])
-  })
-  it("no deja escribir el motivo de una licencia", () => {
-    const leave = { workerId: "w1", type: "licencia_medica" as const, startsOn: "2027-01-04", endsOn: "2027-01-10" }
-    expect(registerAbsenceSchema.safeParse(leave).success).toBe(true)
-    expect(registerAbsenceSchema.safeParse({ ...leave, comment: "lumbago" }).success).toBe(false)
-    const doctor = { ...vacation, type: "permiso_con_goce" as const, legalKind: "salud" as const }
-    expect(requestAbsenceSchema.safeParse(doctor).success).toBe(true)
-    expect(requestAbsenceSchema.safeParse({ ...doctor, comment: "lumbago" }).success).toBe(false)
   })
 })

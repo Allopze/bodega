@@ -91,7 +91,7 @@ Quien resuelve ve, en el teléfono y en el escritorio, quién más falta por dí
 
 ### Registrar, anular y cambiar fechas
 
-- **Registrar** (RR. HH. por otra persona): queda aprobada, con quién la ingresó. Acepta fechas de hasta un año atrás. Las de salud piden además `rrhh:health:view` y no llevan comentario. Saldo negativo: se avisa y se permite.
+- **Registrar** (RR. HH. por otra persona): queda aprobada, con quién la ingresó. Acepta fechas de hasta un año atrás. Un permiso lleva siempre su motivo: sin él no se sabría si pide certificado ni si la jefatura puede ver de qué es. Las de salud piden además `rrhh:health:view` y no llevan comentario. Saldo negativo: se avisa y se permite.
 - **Licencia o permiso de ley sobre vacaciones aprobadas:** error que dice el paso siguiente: primero se acortan o se anulan. La licencia, además, las suspende. Si las vacaciones están sólo pedidas, se avisa y sigue.
 - **Anular una solicitada:** la propia persona, sin motivo; RR. HH., con motivo.
 - **Anular una aprobada:** RR. HH. siempre, con motivo. La jefatura directa (desde `/mi/equipo`) y quien aprueba en la faena, con motivo, si todavía no parte y no es reservada.

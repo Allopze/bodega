@@ -115,7 +115,8 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
               <ClearableDatePicker id="hr-seniority" ariaLabel="Antigüedad reconocida desde" name="seniorityOn" value={seniorityOn} onChange={setSeniorityOn} monthYearSelect />
             </Field>
             <Field label="Años acreditados con otros empleadores" htmlFor="hr-prior" helper="Hasta 10. Déjalo vacío si no se sabe." error={fieldError("priorYears")}>
-              <Input id="hr-prior" name="priorYears" type="number" min={0} max={10} defaultValue={person.priorYears ?? ""} className="max-w-32" />
+              {/* No va como `number`: con `noValidate`, lo mal escrito viajaría vacío y borraría el dato. */}
+              <Input id="hr-prior" name="priorYears" inputMode="numeric" defaultValue={person.priorYears ?? ""} className="max-w-32" />
             </Field>
           </>
         )}

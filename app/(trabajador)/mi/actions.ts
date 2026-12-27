@@ -72,10 +72,13 @@ const reasonForm = (formData: FormData) => ({
   reason: String(formData.get("reason") ?? "").trim(),
 })
 
+/** Marca el campo: lo que responde el servicio saldría en un aviso que se va solo. */
+const withoutReason = (message: string): Failure => ({ ok: false, message, fieldErrors: { reason: [message] } })
+
 /** La jefatura anula lo aprobado de alguien de su equipo. */
 export async function cancelTeamAbsenceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const input = reasonForm(formData)
-  if (input.reason.length < 3) return { ok: false, message: "Escribe el motivo.", fieldErrors: { reason: ["Escribe el motivo."] } }
+  if (input.reason.length < 3) return withoutReason("Escribe el motivo.")
   const done = await asMe("anular", (actor) => cancelAbsence(actor, input))
   if (!done.ok) return done
   refresh()
@@ -94,7 +97,9 @@ export async function approveAbsenceAction(input: { absenceId: string; expectedV
 }
 
 export async function rejectAbsenceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  return decide({ ...reasonForm(formData), decision: "rechazar" })
+  const input = reasonForm(formData)
+  if (input.reason.length < 3) return withoutReason("Escribe por qué se rechaza.")
+  return decide({ ...input, decision: "rechazar" })
 }
 
 export async function attachCertificateAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

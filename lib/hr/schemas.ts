@@ -12,7 +12,7 @@ const id = z.string().trim().min(1, "Falta el registro").max(80)
 const version = z.coerce.number().int().positive()
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Hora inválida")
 const optionalText = z.string().trim().max(HR_TEXT_MAX, `Máximo ${HR_TEXT_MAX} caracteres`).optional().transform((value) => value || undefined)
-const reason = z.string().trim().min(3, "Escribe el motivo").max(HR_TEXT_MAX, `Máximo ${HR_TEXT_MAX} caracteres`)
+const reason = z.string("Escribe el motivo").trim().min(3, "Escribe el motivo").max(HR_TEXT_MAX, `Máximo ${HR_TEXT_MAX} caracteres`)
 
 const absenceFields = {
   type: z.enum(ABSENCE_TYPES),
@@ -35,6 +35,8 @@ function checkAbsence(value: AbsenceFields, ctx: z.RefinementCtx) {
   const isPermit = value.type === "permiso_con_goce" || value.type === "permiso_sin_goce"
   if (value.endsOn < value.startsOn) issue("endsOn", "El último día no puede ser anterior al primero")
   if (value.legalKind && !isPermit) issue("legalKind", "El motivo sólo va en un permiso")
+  // Sin motivo no se sabría si pide certificado ni si la jefatura puede ver de qué es.
+  if (!value.legalKind && isPermit) issue("legalKind", "Elige el motivo")
   if (value.comment && isHealthAbsence(value)) issue("comment", "En una ausencia de salud no se guarda el motivo ni el diagnóstico")
   if (value.unit !== "dias" && value.startsOn !== value.endsOn) issue("endsOn", "Medio día y por horas son de un solo día")
   if (value.unit === "medio_dia" && !value.halfDayPart) issue("halfDayPart", "Elige mañana o tarde")
@@ -51,10 +53,7 @@ export const requestAbsenceSchema = z.object({
   type: z.enum(["vacaciones", "permiso_con_goce", "permiso_sin_goce"]),
 }).superRefine((value, ctx) => {
   checkAbsence(value, ctx)
-  if (value.type !== "vacaciones") {
-    if (!value.legalKind) ctx.addIssue({ code: "custom", path: ["legalKind"], message: "Elige el motivo" })
-    if (value.legalKind === "otro" && !value.comment) ctx.addIssue({ code: "custom", path: ["comment"], message: "Cuenta brevemente para qué es" })
-  }
+  if (value.legalKind === "otro" && !value.comment) ctx.addIssue({ code: "custom", path: ["comment"], message: "Cuenta brevemente para qué es" })
 })
 export type RequestAbsenceInput = z.input<typeof requestAbsenceSchema>
 
@@ -94,12 +93,14 @@ export const adjustVacationSchema = z.object({
   entryId: z.string().regex(/^hrvac-[\w-]{16,64}$/, "Vuelve a abrir el formulario").optional(),
   workerId: id,
   bucket: z.enum(["normal", "progresivo"]),
-  days: z.coerce.number().min(-60, "Máximo 60 días").max(60, "Máximo 60 días").refine((value) => value !== 0, "Escribe cuántos días sumar o restar")
+  days: z.coerce.number("Escribe sólo el número, por ejemplo 2 o -1,5").min(-60, "Máximo 60 días").max(60, "Máximo 60 días").refine((value) => value !== 0, "Escribe cuántos días sumar o restar")
     .refine((value) => Number.isInteger(value * 4), "Usa días enteros, medios o cuartos"),
   effectiveOn: civilDate(),
   reason,
 })
 export type AdjustVacationInput = z.input<typeof adjustVacationSchema>
+
+const PRIOR_YEARS = "Escribe un número entero, de 0 a 10"
 
 const emptyToNull = (value: string | undefined | null) => (value?.trim() ? value.trim() : null)
 const contactText = (max: number) => z.string().trim().max(max, `Máximo ${max} caracteres`).nullish().transform(emptyToNull)
@@ -119,12 +120,12 @@ export const updateHrPersonSchema = z.object({
   workerId: id,
   expectedVersion: version,
   ...contactFields,
-  personalEmail: z.string().trim().toLowerCase().max(200).nullish().transform(emptyToNull)
+  personalEmail: z.string().trim().toLowerCase().max(200, "Máximo 200 caracteres").nullish().transform(emptyToNull)
     .refine((value) => value === null || isMaskedContact(value) || z.email().safeParse(value).success, "Correo inválido"),
   birthDate: civilDate().nullish().transform((value) => value ?? null),
   nationality: contactText(80),
   seniorityOn: civilDate().nullish().transform((value) => value ?? null),
-  priorYears: z.coerce.number().int().min(0).max(10, "Se acreditan hasta 10 años").nullish().transform((value) => value ?? null),
+  priorYears: z.coerce.number(PRIOR_YEARS).int(PRIOR_YEARS).min(0, PRIOR_YEARS).max(10, "Se acreditan hasta 10 años").nullish().transform((value) => value ?? null),
   /** `worker:<id>`, `user:<id>` o vacío. */
   manager: z.string().trim().regex(/^(worker|user):.+$/, "Jefatura inválida").nullish().transform((value) => value ?? null),
 })
@@ -133,8 +134,8 @@ export type UpdateHrPersonInput = z.input<typeof updateHrPersonSchema>
 export const uploadHrDocumentSchema = z.object({
   workerId: id,
   kind: z.enum(HR_DOCUMENT_KINDS),
-  title: z.string().trim().min(1, "Ponle un nombre").max(200, "Máximo 200 caracteres"),
-  period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mes inválido").optional(),
+  title: z.string("Ponle un nombre").trim().min(1, "Ponle un nombre").max(200, "Máximo 200 caracteres"),
+  period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Escribe el año y el mes, por ejemplo 2026-12").optional(),
   absenceId: id.optional(),
   /** Un formulario manda texto, y `Boolean("false")` es verdadero. */
   visibleToWorker: z.union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")]).default(true),
