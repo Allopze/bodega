@@ -588,6 +588,16 @@ describe("resendInvitation", () => {
     expect(new Date(inserted.expiresAt).getTime()).toBeGreaterThan(Date.now() + 6 * 86_400_000)
   })
 
+  it("keeps the worker of the original invitation, so the account is born linked", async () => {
+    const invitation = await mockFindFirstInvitation()
+    mockFindFirstInvitation.mockResolvedValueOnce({ ...invitation, workerId: "worker-1" })
+
+    const fd = new FormData()
+    fd.set("id", "inv-1")
+    expect((await resendInvitation(prevState, fd)).ok).toBe(true)
+    expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ workerId: "worker-1" }))
+  })
+
   it("does not resend a cancelled invitation", async () => {
     mockFindFirstInvitation.mockResolvedValueOnce({
       id: "inv-cancelled",

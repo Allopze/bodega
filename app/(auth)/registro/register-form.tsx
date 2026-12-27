@@ -39,7 +39,8 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
     const { email, password } = credentialsRef.current
     signIn("credentials", { email, password, redirect: false }).then((result) => {
       if (result?.ok) {
-        router.push("/dashboard")
+        // `/` elige el destino según el rol, igual que el ingreso.
+        router.push("/")
         router.refresh()
       }
     })

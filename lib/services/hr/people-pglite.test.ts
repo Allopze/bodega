@@ -1,0 +1,142 @@
+import path from "node:path"
+import { PGlite } from "@electric-sql/pglite"
+import { and, eq } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/pglite"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import * as schema from "@/db/schema"
+import { hrActor, hrUserId, hrWorkerId, seedHrFixture } from "@/lib/testing/hr-fixture"
+import { migratePGlite } from "@/lib/testing/pglite-migrate"
+
+const reroute = vi.hoisted(() => vi.fn())
+vi.mock("./approvals", () => ({ reroutePendingAbsences: reroute }))
+
+const pg = new PGlite()
+const testDb = drizzle(pg, { schema })
+const testGlobal = globalThis as typeof globalThis & { __db?: typeof testDb }
+// @ts-expect-error PGlite es compatible en tiempo de ejecución
+testGlobal.__db = testDb
+
+const events: string[] = []
+
+beforeAll(async () => {
+  await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
+  await seedHrFixture(testDb)
+})
+afterAll(async () => {
+  delete testGlobal.__db
+  await pg.close()
+})
+beforeEach(() => {
+  events.length = 0
+  reroute.mockReset()
+  reroute.mockImplementation(async () => {
+    events.push("reroute")
+    return { moved: 0, notify: async () => { events.push("notify") } }
+  })
+})
+
+const people = () => import("./people")
+
+async function row(key: Parameters<typeof hrWorkerId>[0]) {
+  const [person] = await testDb.select().from(schema.hrPeople).where(eq(schema.hrPeople.workerId, hrWorkerId(key)))
+  return person!
+}
+
+/** Lo que manda el formulario de RR. HH.: todos los campos, partiendo de lo guardado. */
+async function form(key: Parameters<typeof hrWorkerId>[0]) {
+  const person = await row(key)
+  return {
+    workerId: person.workerId, expectedVersion: person.version, personalEmail: person.personalEmail, mobile: person.mobile,
+    phone: person.phone, address: person.address, commune: person.commune, birthDate: person.birthDate, nationality: person.nationality,
+    seniorityOn: person.seniorityOn, priorYears: person.priorYears,
+    manager: person.managerWorkerId ? `worker:${person.managerWorkerId}` : person.managerUserId ? `user:${person.managerUserId}` : null,
+  }
+}
+
+const audits = (key: Parameters<typeof hrWorkerId>[0]) => testDb.select().from(schema.auditLog)
+  .where(and(eq(schema.auditLog.entityType, "hr_person"), eq(schema.auditLog.entityId, hrWorkerId(key))))
+
+describe("fichas de Recursos Humanos", () => {
+  it("sin rrhh:people:manage no se lista ni se abre ni se edita nada", async () => {
+    const { listPeople, getPerson, updatePerson, searchManagers } = await people()
+    const marta = hrActor("marta")
+    const denied = { code: "forbidden" }
+    await expect(listPeople(marta, { page: 1, pageSize: 10 })).rejects.toMatchObject(denied)
+    await expect(getPerson(marta, hrWorkerId("ana"))).rejects.toMatchObject(denied)
+    await expect(searchManagers(marta, "")).rejects.toMatchObject(denied)
+    await expect(updatePerson(marta, await form("ana"))).rejects.toMatchObject(denied)
+  })
+
+  it("lista sólo personas activas con ficha, busca por RUT con o sin puntos y dice qué falta", async () => {
+    const { listPeople } = await people()
+    const paula = hrActor("paula")
+    const all = await listPeople(paula, { page: 1, pageSize: 100 })
+    expect(all.total).toBe(6)
+    const luis = all.rows.find((item) => item.workerId === hrWorkerId("luis"))!
+    expect(luis.gaps).toEqual(["jefatura"])
+    const [{ rut }] = await testDb.select({ rut: schema.workers.rut }).from(schema.workers).where(eq(schema.workers.id, hrWorkerId("luis"))) as [{ rut: string }]
+    const dotted = `${rut.slice(0, 2)}.${rut.slice(2, 5)}.${rut.slice(5)}`
+    const found = await listPeople(paula, { q: dotted, page: 1, pageSize: 10 })
+    expect(found.rows.map((item) => item.workerId)).toEqual([hrWorkerId("luis")])
+  })
+
+  it("rechaza una versión vieja sin escribir", async () => {
+    const { updatePerson } = await people()
+    const stale = { ...await form("ana"), mobile: "+56911111111" }
+    await updatePerson(hrActor("paula"), stale)
+    await expect(updatePerson(hrActor("paula"), { ...stale, mobile: "+56922222222" })).rejects.toMatchObject({ code: "conflict" })
+    expect((await row("ana")).mobile).toBe("+56911111111")
+  })
+
+  it("registra en la auditoría qué campos cambiaron, sin sus valores", async () => {
+    const { updatePerson } = await people()
+    await updatePerson(hrActor("paula"), { ...await form("marta"), address: "Calle Inventada 123", personalEmail: "nuevo@correo.test" })
+    const [entry] = await audits("marta")
+    expect(JSON.parse(entry!.newState!)).toEqual({ changedFields: ["personalEmail", "address"] })
+    expect(JSON.stringify(entry)).not.toMatch(/Inventada|nuevo@correo/)
+    expect(reroute).not.toHaveBeenCalled()
+  })
+
+  it("al cambiar la jefatura reasigna dentro de la transacción y avisa después", async () => {
+    const { updatePerson } = await people()
+    const before = await row("ana")
+    reroute.mockRejectedValueOnce(new Error("falla la reasignación"))
+    const input = { ...await form("ana"), manager: `user:${hrUserId("bruno")}` }
+    await expect(updatePerson(hrActor("paula"), input)).rejects.toThrow("falla la reasignación")
+    // Si la reasignación corriera fuera de la transacción, la jefatura habría quedado cambiada.
+    expect(await row("ana")).toMatchObject({ managerWorkerId: before.managerWorkerId, managerUserId: null, version: before.version })
+
+    await updatePerson(hrActor("paula"), input)
+    expect(reroute).toHaveBeenLastCalledWith(expect.anything(), [hrWorkerId("ana")])
+    expect(events).toEqual(["reroute", "notify"])
+    expect(await row("ana")).toMatchObject({ managerWorkerId: null, managerUserId: hrUserId("bruno") })
+  })
+
+  it("no deja ser jefatura de sí mismo ni elegir a quien no tiene cuenta, y respeta la que ya venía", async () => {
+    const { updatePerson } = await people()
+    const paula = hrActor("paula")
+    await expect(updatePerson(paula, { ...await form("luis"), manager: `worker:${hrWorkerId("luis")}` })).rejects.toThrow("propia jefatura")
+    await expect(updatePerson(paula, { ...await form("luis"), manager: `user:${hrUserId("luis")}` })).rejects.toThrow("propia jefatura")
+    await expect(updatePerson(paula, { ...await form("luis"), manager: `worker:${hrWorkerId("pedro")}` })).rejects.toThrow("cuenta activa")
+    // La que trajo Talana no tiene cuenta: editar otro dato no la borra ni se queja.
+    await testDb.update(schema.hrPeople).set({ managerWorkerId: hrWorkerId("pedro") }).where(eq(schema.hrPeople.workerId, hrWorkerId("tomas")))
+    await updatePerson(paula, { ...await form("tomas"), commune: "Comuna de prueba" })
+    expect(await row("tomas")).toMatchObject({ managerWorkerId: hrWorkerId("pedro"), commune: "Comuna de prueba" })
+  })
+
+  it("«Mis datos» toca sólo la ficha propia y nunca el correo", async () => {
+    const { getMyProfile, updateMyContact } = await people()
+    const before = await row("ana")
+    const others = await row("luis")
+    await updateMyContact(hrActor("ana"), {
+      expectedVersion: before.version, mobile: "+56933333333", phone: null, address: null, commune: null,
+      ...({ workerId: hrWorkerId("luis"), personalEmail: "otro@correo.test" } as object),
+    })
+    expect(await row("ana")).toMatchObject({ mobile: "+56933333333", personalEmail: before.personalEmail, version: before.version + 1 })
+    expect(await row("luis")).toEqual(others)
+    expect((await getMyProfile(hrActor("ana"))).mobile).toBe("+56933333333")
+    await expect(updateMyContact(hrActor("ana"), { expectedVersion: before.version, mobile: null, phone: null, address: null, commune: null }))
+      .rejects.toMatchObject({ code: "conflict" })
+    await expect(getMyProfile(hrActor("bruno"))).rejects.toMatchObject({ code: "not_found" })
+  })
+})

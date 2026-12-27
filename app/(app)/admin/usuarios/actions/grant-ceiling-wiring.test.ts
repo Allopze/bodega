@@ -27,7 +27,7 @@ vi.mock("@/db", () => {
       workers: { findFirst: vi.fn() },
     },
     insert: vi.fn(() => ({ values: mockInsertValues })),
-    update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(), returning: vi.fn(() => []) })) })),
+    update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(() => []) })) })) })),
     delete: vi.fn(() => ({ where: vi.fn() })),
     transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
     select: vi.fn(() => ({ from: vi.fn(() => ({ innerJoin: vi.fn(() => ({ where: vi.fn(() => Promise.resolve([])) })) })) })),

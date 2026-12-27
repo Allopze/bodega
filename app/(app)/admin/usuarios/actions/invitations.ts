@@ -181,6 +181,8 @@ export async function resendInvitation(
       id: newInvitationId,
       email: invitation.email,
       name: invitation.name,
+      // Sin la ficha, la cuenta nacería sin vincular a su trabajador.
+      workerId: invitation.workerId,
       tokenHash: hashInvitationToken(token),
       roleIdsJson: invitation.roleIdsJson,
       worksiteAssignmentsJson: invitation.worksiteAssignmentsJson,
