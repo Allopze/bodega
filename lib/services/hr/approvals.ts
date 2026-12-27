@@ -13,11 +13,18 @@ export async function resolveApprover(
 /** Cuentas que deben recibir el aviso de una ausencia por resolver, sin quien la pidió. */
 export async function approverRecipientIds(_approver: ResolvedApprover, _worksiteId: string, _requesterUserIds: string[]): Promise<string[]> { return pending() }
 
+export interface RerouteResult {
+  /** Cuántas cambiaron de manos o se anularon porque la persona ya no trabaja. */
+  moved: number
+  /** Avisa a quien las recibe. Se llama DESPUÉS de confirmar la transacción: dentro, un rollback no deshace el aviso. */
+  notify: () => Promise<void>
+}
+
 /**
- * Recalcula a quién le toca lo pendiente de esas personas (o de todas) y avisa a quien lo recibe. Se llama al cambiar
- * una jefatura, dentro de la misma transacción, y cada mañana. Devuelve cuántas cambiaron de manos.
+ * Recalcula a quién le toca lo pendiente. Con `workerIds` (cambió una jefatura, dentro de esa transacción), lo de esas
+ * personas; sin ellos (cada mañana), sólo lo que quien lo tiene ya no puede resolver.
  */
-export async function reroutePendingAbsences(_client: HrClient, _workerIds?: string[]): Promise<number> { return pending() }
+export async function reroutePendingAbsences(_client: HrClient, _workerIds?: string[]): Promise<RerouteResult> { return pending() }
 
 /** Es la jefatura directa de esa persona según su ficha. */
 export async function isDirectManager(_actor: HrActor, _workerId: string, _client?: HrClient): Promise<boolean> { return pending() }

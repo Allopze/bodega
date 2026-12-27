@@ -971,4 +971,21 @@ export const pgliteTestFiles = [
   "lib/__tests__/mantencion-credencial-renovacion-pglite.test.ts",
   // Recursos Humanos (0440): licencias sin texto, rechazo con motivo, un saldo inicial por persona, ids de Talana y archivos cifrados.
   "db/__tests__/hr-constraints.test.ts",
+  // Quién ejecuta, a quién se avisa y quién aprueba en la faena.
+  "lib/services/hr/actor-pglite.test.ts",
+  // Traslado desde Talana (repetirlo no cambia nada, respeta lo corregido a mano, fija el saldo al abrir), faenas y envíos.
+  "lib/integrations/talana/hr/hr-transfer-pglite.test.ts",
+  "lib/services/hr/worksites-pglite.test.ts",
+  "lib/services/hr/talana-outbox-pglite.test.ts",
+  // Ausencias (nadie resuelve lo suyo, salud oculta, choques), saldos, quién resuelve y cola de pendientes.
+  "lib/services/hr/absences-pglite.test.ts",
+  "lib/services/hr/approvals-pglite.test.ts",
+  "lib/services/hr/balances-pglite.test.ts",
+  "lib/__tests__/operational-work-queue-rrhh-pglite.test.ts",
+  // Ficha, avisos diarios e invitaciones por faena con el rol fijo.
+  "lib/services/hr/people-pglite.test.ts",
+  "lib/services/hr/alerts-pglite.test.ts",
+  "lib/services/user-invitations-pglite.test.ts",
+  // Documentos laborales cifrados: nadie abre uno ajeno y cada lectura queda registrada.
+  "lib/services/hr/documents-pglite.test.ts",
 ]

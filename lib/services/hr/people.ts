@@ -74,7 +74,7 @@ export interface MyHrProfile {
 
 export async function listPeople(_actor: HrActor, _filters: HrPeopleFilters): Promise<{ rows: HrPersonListItem[]; total: number; counts: { total: number; incomplete: number; ending: number; accumulated: number } }> { return pending() }
 export async function getPerson(_actor: HrActor, _workerId: string): Promise<HrPersonDetail> { return pending() }
-/** Si cambia la jefatura, reasigna lo pendiente en la misma transacción (`reroutePendingAbsences`). */
+/** Si cambia la jefatura, reasigna lo pendiente en la misma transacción (`reroutePendingAbsences`) y avisa al confirmar. */
 export async function updatePerson(_actor: HrActor, _input: UpdateHrPersonInput): Promise<void> { return pending() }
 /** Trabajadores con cuenta y cuentas sin ficha que pueden ser jefatura. */
 export async function searchManagers(_actor: HrActor, _q: string): Promise<Array<{ value: string; label: string; hint: string | null }>> { return pending() }
