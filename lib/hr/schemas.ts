@@ -95,7 +95,7 @@ export type ChangeAbsenceDatesInput = z.input<typeof changeAbsenceDatesSchema>
 export const adjustVacationSchema = z.object({
   workerId: id,
   bucket: z.enum(["normal", "progresivo"]),
-  days: z.coerce.number().min(-60, "Máximo 60 días").max(60, "Máximo 60 días").refine((value) => value !== 0, "El ajuste no puede ser cero")
+  days: z.coerce.number().min(-60, "Máximo 60 días").max(60, "Máximo 60 días").refine((value) => value !== 0, "Escribe cuántos días sumar o restar")
     .refine((value) => Number.isInteger(value * 4), "Usa días enteros, medios o cuartos"),
   effectiveOn: civilDate(),
   reason,
@@ -137,6 +137,7 @@ export const uploadHrDocumentSchema = z.object({
   title: z.string().trim().min(1, "Ponle un nombre").max(200, "Máximo 200 caracteres"),
   period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mes inválido").optional(),
   absenceId: id.optional(),
-  visibleToWorker: z.coerce.boolean().default(true),
+  /** Un formulario manda texto, y `Boolean("false")` es verdadero. */
+  visibleToWorker: z.union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")]).default(true),
 })
 export type UploadHrDocumentInput = z.input<typeof uploadHrDocumentSchema>

@@ -5,27 +5,34 @@
  * aprobadas hasta ese día (Talana descuenta al aprobar, aunque partan después): esas ausencias llevan
  * `inOpening` y no se vuelven a restar.
  *
- * El devengo es de 1,25 días por cada 30, con meses de 30 días: es como crece el saldo en Talana (comprobado el
- * 2026-12-26: del 31-03 al 30-09 sumó 7,458 días, que son 179/30 × 1,25).
+ * El devengo es de 1,25 días por mes, y el mes de cada persona parte el día en que entró. Los días del mes en curso
+ * valen 1/30 cada uno. Así crece el saldo en Talana: calza en las 103 personas en cinco fechas entre enero y junio de
+ * 2027 (comprobado el 2026-12-27). Contar por mes calendario se aparta hasta 0,08 días a comienzos de mes.
  */
+import { addMonths } from "@/lib/utils"
+import { calendarDaysBetween } from "./days"
 import type { HrSource, VacationBalance, VacationBucket, VacationBucketBalance } from "./types"
 
-export const VACATION_DAYS_PER_30 = 1.25
+export const VACATION_DAYS_PER_MONTH = 1.25
 /** Dos períodos de 15 días hábiles: lo más que se puede acumular (art. 70). */
 export const MAX_ACCUMULATED_DAYS = 30
 /** Diferencia con Talana que es sólo redondeo. */
 export const BALANCE_TOLERANCE = 0.01
 
-/** Días entre dos fechas con meses de 30, sin recortar el día 31. */
-export function days360(from: string, to: string): number {
-  const [y1, m1, d1] = from.split("-").map(Number) as [number, number, number]
-  const [y2, m2, d2] = to.split("-").map(Number) as [number, number, number]
-  return ((y2 - y1) * 12 + (m2 - m1)) * 30 + (d2 - d1)
+/** Meses de trabajo a una fecha: los completos, y los días del que va corriendo como treintavos. */
+function monthsWorked(since: string, date: string): number {
+  if (date <= since) return 0
+  const [y1, m1] = since.split("-").map(Number) as [number, number]
+  const [y2, m2] = date.split("-").map(Number) as [number, number]
+  let months = (y2 - y1) * 12 + (m2 - m1)
+  if (addMonths(since, months) > date) months--
+  return months + (calendarDaysBetween(addMonths(since, months), date) - 1) / 30
 }
 
-/** Días de vacaciones que se ganan entre dos fechas. Nunca negativo. */
-export function accruedVacationDays(from: string, to: string): number {
-  return to <= from ? 0 : Math.max(0, days360(from, to)) * VACATION_DAYS_PER_30 / 30
+/** Días de vacaciones que se ganan entre dos fechas. `since` es la contratación; sin ella el mes parte en `from`. */
+export function accruedVacationDays({ since, from, to }: { since: string | null; from: string; to: string }): number {
+  if (to <= from) return 0
+  return (monthsWorked(since ?? from, to) - monthsWorked(since ?? from, from)) * VACATION_DAYS_PER_MONTH
 }
 
 /** Años completos entre dos fechas. */
@@ -68,6 +75,7 @@ export function computeVacationBalance(input: {
   workerId: string
   asOf: string
   source: HrSource
+  seniorityOn: string | null
   entries: BalanceEntryInput[]
   absences: BalanceAbsenceInput[]
 }): VacationBalance {
@@ -80,7 +88,8 @@ export function computeVacationBalance(input: {
     const taken = input.absences
       .filter((absence) => absence.bucket === bucket && absence.status === "aprobada" && !absence.inOpening)
       .reduce((sum, absence) => sum + absence.businessDays, 0)
-    const accrued = bucket === "normal" && opening ? accruedVacationDays(opening.effectiveOn, input.asOf) : 0
+    const accrued = bucket === "normal" && opening
+      ? accruedVacationDays({ since: input.seniorityOn, from: opening.effectiveOn, to: input.asOf }) : 0
     return {
       available: roundDays((opening?.days ?? 0) + accrued + adjustments - taken),
       opening: opening?.days ?? 0,

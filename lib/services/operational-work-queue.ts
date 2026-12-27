@@ -10,6 +10,7 @@ import { canActOnQueueSource } from "./work-queue-eligibility"
 import { incidentsSourceBranches } from "./operational-work-queue-incidents"
 import { ppaSourceBranches } from "./operational-work-queue-ppa"
 import { permitsSourceBranches } from "./operational-work-queue-permisos"
+import { rrhhSourceBranches } from "./operational-work-queue-rrhh"
 import { correctionSourceBranches } from "./operational-work-queue-correcciones"
 import { cphsSourceBranches } from "./operational-work-queue-cphs"
 import { reservedCasesSourceBranches } from "./operational-work-queue-casos-reservados"
@@ -1533,6 +1534,7 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   branches.push(...permitsSourceBranches(session, inScope))
   branches.push(...cphsSourceBranches(session, inScope))
   branches.push(...reservedCasesSourceBranches(session, inScope))
+  branches.push(...rrhhSourceBranches(session, inScope))
 
   return branches
 }
@@ -1901,7 +1903,8 @@ interface OperationalQueueContext {
  * de Mantención, que ejecuta OT de cualquier faena y no depende de la suya.
  */
 async function loadOperationalQueueContext(session: Session, scope: WorksiteScope): Promise<OperationalQueueContext> {
-  const generalBranches = scope.mode === "none" ? [] : operationalSourceBranches(session, scope)
+  // Sin faenas queda lo que no depende de una: las ausencias de quienes tienen a esta cuenta como jefatura directa.
+  const generalBranches = scope.mode === "none" ? rrhhSourceBranches(session, () => sql`false`) : operationalSourceBranches(session, scope)
   let ownership: MantencionQueueOwnership = EMPTY_OWNERSHIP
   const sourceErrors: OperationalQueueResult["sourceErrors"] = []
   if (scope.mode !== "none") {
@@ -1922,9 +1925,9 @@ async function loadOperationalQueueContext(session: Session, scope: WorksiteScop
   }
 }
 
-/** Una sesión sin faenas sólo puede tener trabajo si es de las OT que ejecuta (`loadOperationalQueueContext`). */
+/** Una sesión sin faenas sólo puede tener trabajo si es de las OT que ejecuta o de su equipo (`loadOperationalQueueContext`). */
 function hasNoQueueScope(session: Session, scope: WorksiteScope): boolean {
-  return scope.mode === "none" && !hasMyWorkOrderSources(session)
+  return scope.mode === "none" && !hasMyWorkOrderSources(session) && !canActOnQueueSource(session.user.permissions, "rrhh_absence")
 }
 
 export async function getOperationalWorkQueue(session: Session, rawFilters: OperationalQueueFilters = {}): Promise<OperationalQueueResult> {
@@ -2101,7 +2104,7 @@ export function parseOperationalQueueFilters(input: Record<string, string | stri
     const value = input[key]
     return Array.isArray(value) ? value[0] : value
   }
-  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "incidentes", "permisos", "casos_reservados", "mantencion"]
+  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "incidentes", "permisos", "casos_reservados", "mantencion", "rrhh"]
   const allowedPriorities: WorkPriority[] = ["critical", "high", "normal", "low"]
   // "unassigned" y "mine" ya no tienen chip en /pendientes (decisión de producto
   // 2026-10-05): un ?quick= viejo cae en la vista por defecto, sin error.

@@ -63,6 +63,8 @@ const SOLO_LECTURA: Record<WorkQueueSource, string> = {
   solicitud_borrador: "requests:view_own",
   // Casos reservados (C1): ver el caso no es poder registrar sus etapas.
   reserved_case: "prevention:reserved_case:view",
+  // Recursos Humanos: ver que una ausencia es de salud no es poder resolverla.
+  rrhh_absence: "rrhh:health:view",
 }
 
 const FUENTES = Object.keys(WORK_QUEUE_ACTION_PERMISSIONS) as WorkQueueSource[]

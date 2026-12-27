@@ -38,7 +38,8 @@ La faena de una ausencia es la **actual** del trabajador (`workers.worksite_id`)
 
 - `label` es «Ausente», y `type`, `legalKind`, `bucket`, `comment`, `decisionReason`, `cancelReason`, `approverLevel`, `approverName` y `certificateDocumentId` van nulos, y `needsCertificate` en falso;
 - un filtro por tipo no la devuelve nunca: aparecer o no aparecer también lo contaría;
-- ningún aviso, correo, fila de la cola ni registro de auditoría dice de qué es. Esto vale para todos, también para RR. HH.: se enteran al abrirla.
+- ningún aviso, correo, fila de la cola ni registro de auditoría dice de qué es. Esto vale para todos, también para RR. HH.: se enteran al abrirla;
+- la exportación de derechos del titular (Prevención › Privacidad) sale sin el tipo ni el certificado, y la planilla lo declara para que complete la entrega quien sí puede verlos.
 
 ## 3. Ausencias
 
@@ -87,7 +88,7 @@ Lo calcula el servicio con estas mismas reglas y la pantalla no lo recalcula. To
 
 ## 4. Saldo de vacaciones
 
-`computeVacationBalance` (`lib/hr/balance.ts`): inicial + devengo ± ajustes − aprobadas que no estaban en el inicial. Se redondea a dos decimales, y con eso se decide si queda negativo. El devengo es de 1,25 días por cada 30, con meses de 30 días. Los progresivos van en saldo aparte.
+`computeVacationBalance` (`lib/hr/balance.ts`): inicial + devengo ± ajustes − aprobadas que no estaban en el inicial. Se redondea a dos decimales, y con eso se decide si queda negativo. El devengo es de 1,25 días por mes, y el mes de cada persona parte el día de `seniority_on`; los días del mes en curso valen un treintavo cada uno. Es la cuenta de Talana: calza en las 103 personas en cinco fechas. Los progresivos van en saldo aparte.
 
 - **Sin saldo inicial** (`known: false`) no se muestra un número: se dice que falta.
 - **Ajustes:** sólo RR. HH., con motivo, y sólo con la persona ya en Chome. En Talana se corrige allá.
@@ -223,7 +224,12 @@ Lo abre la propia persona si `visible_to_worker`, o quien tiene `rrhh:documents:
 
 ## 12. Invitaciones
 
-RR. HH. invita por faena al correo personal, con el rol `trabajador` y la faena fijados en el servidor. Vence en 30 días. No se invita a quien ya tiene cuenta o invitación vigente, a quien no tiene correo, a quien tiene uno de la empresa ni a dos personas con el mismo. Administración › Usuarios usa el mismo núcleo (`lib/services/user-invitations.ts`) y sus reglas no cambian.
+RR. HH. invita por faena al correo personal, con el rol `trabajador` y la faena fijados en el servidor. Vence en 30 días. No se invita a quien ya tiene cuenta, a quien no tiene correo, a quien tiene uno de la empresa, a dos personas con el mismo ni a quien invitó Administración, porque esa invitación lleva otros permisos.
+
+- **Una persona, una invitación viva.** Volver a invitarla reemplaza la anterior, aunque haya ido a otro correo. Corregir el correo en la ficha anula la que salió al anterior: pudo llegarle a otro.
+- **Reenviar** y **cuenta parecida** se marcan una a una, con el aviso a la vista (`confirmedIds`); «Marcar las listas» no las incluye. Cuenta parecida es una cuenta activa sin ficha con el mismo nombre: si es la misma persona, TI la vincula en Administración › Usuarios, para no darle una segunda cuenta.
+
+Administración › Usuarios usa el mismo núcleo (`createUserInvitation` en `lib/services/user-invitations.ts`). Al reenviar conserva la ficha.
 
 ## 13. Auditoría
 

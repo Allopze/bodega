@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  accruedVacationDays, completedYears, computeVacationBalance, days360, progressiveDaysPerYear,
+  accruedVacationDays, completedYears, computeVacationBalance, progressiveDaysPerYear,
   type BalanceAbsenceInput, type BalanceEntryInput,
 } from "../balance"
 
@@ -9,18 +9,43 @@ const opening = (days: number, effectiveOn = "2026-12-01", bucket: "normal" | "p
 const taken = (businessDays: number, extra: Partial<BalanceAbsenceInput> = {}): BalanceAbsenceInput =>
   ({ bucket: "normal", status: "aprobada", businessDays, inOpening: false, ...extra })
 const balance = (entries: BalanceEntryInput[], absences: BalanceAbsenceInput[] = [], asOf = "2026-12-01") =>
-  computeVacationBalance({ workerId: "w1", asOf, source: "chome", entries, absences })
+  computeVacationBalance({ workerId: "w1", asOf, source: "chome", seniorityOn: "2020-03-01", entries, absences })
 
 describe("devengo", () => {
-  it("cuenta meses de 30 días sin recortar el 31, como Talana", () => {
-    expect(days360("2026-03-31", "2026-09-30")).toBe(179)
-    expect(accruedVacationDays("2026-03-31", "2026-09-30")).toBeCloseTo(7.458, 3)
+  /** En treintavos de mes, que es como se comparan con Talana. */
+  const units = (since: string | null, from: string, to: string) => Math.round(accruedVacationDays({ since, from, to }) / 1.25 * 30)
+
+  it("cuenta como Talana: el mes de cada persona parte el día en que entró", () => {
+    // Lo que sumó Talana entre el 27-12-2026 y cada fecha, según el día del mes de la contratación.
+    const from = "2026-12-27"
+    expect(units("2019-06-10", from, "2027-01-15")).toBe(18)
+    expect(units("2019-06-20", from, "2027-01-15")).toBe(19)
+    expect(units("2019-06-02", from, "2027-03-05")).toBe(68)
+    expect(units("2019-06-10", from, "2027-03-05")).toBe(66)
+    expect(units("2019-06-29", from, "2027-03-05")).toBe(67)
+    for (const since of ["2019-06-02", "2019-06-10", "2019-06-20", "2019-06-29"]) {
+      expect(units(since, from, "2027-01-31")).toBe(34)
+      expect(units(since, from, "2027-06-30")).toBe(183)
+    }
+    expect(accruedVacationDays({ since: "2019-06-10", from: "2026-03-31", to: "2026-09-30" })).toBeCloseTo(7.458, 3)
   })
   it("un año completo son 15 días", () => {
-    expect(accruedVacationDays("2025-12-26", "2026-12-26")).toBe(15)
+    expect(accruedVacationDays({ since: "2019-06-10", from: "2025-12-26", to: "2026-12-26" })).toBeCloseTo(15, 9)
+    expect(accruedVacationDays({ since: null, from: "2025-12-26", to: "2026-12-26" })).toBe(15)
   })
-  it("nunca es negativo", () => {
-    expect(accruedVacationDays("2026-12-26", "2026-01-01")).toBe(0)
+  it("de un día al siguiente nunca baja, ni en los fines de mes", () => {
+    for (const since of ["2020-02-29", "2021-01-30", "2021-01-31", "2021-05-15"]) {
+      let previous = 0
+      for (let day = Date.UTC(2026, 11, 27); day <= Date.UTC(2028, 2, 5); day += 86_400_000) {
+        const accrued = accruedVacationDays({ since, from: "2026-12-27", to: new Date(day).toISOString().slice(0, 10) })
+        expect(accrued).toBeGreaterThanOrEqual(previous - 1e-9)
+        previous = accrued
+      }
+    }
+  })
+  it("no gana días antes de entrar ni hacia atrás", () => {
+    expect(units("2026-12-26", "2026-12-26", "2026-01-01")).toBe(0)
+    expect(units("2027-01-01", "2026-12-01", "2027-02-01")).toBe(30)
   })
 })
 

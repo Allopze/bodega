@@ -1,0 +1,80 @@
+import path from "node:path"
+import { PGlite } from "@electric-sql/pglite"
+import { and, eq } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/pglite"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import * as schema from "@/db/schema"
+import { HR_OPENING_ON, hrActor, hrWorkerId, seedHrFixture } from "@/lib/testing/hr-fixture"
+import { migratePGlite } from "@/lib/testing/pglite-migrate"
+
+const pg = new PGlite()
+const testDb = drizzle(pg, { schema })
+const testGlobal = globalThis as typeof globalThis & { __db?: typeof testDb }
+// @ts-expect-error PGlite es compatible en tiempo de ejecución
+testGlobal.__db = testDb
+
+const balances = await import("./balances")
+
+beforeAll(async () => {
+  await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
+  await seedHrFixture(testDb)
+})
+beforeEach(async () => {
+  await pg.exec("DELETE FROM hr_vacation_entries WHERE kind <> 'apertura'")
+})
+afterAll(async () => {
+  delete testGlobal.__db
+  await pg.close()
+})
+
+const grants = (key: "luis" | "tomas" | "ana") => testDb.select().from(schema.hrVacationEntries).where(and(
+  eq(schema.hrVacationEntries.workerId, hrWorkerId(key)), eq(schema.hrVacationEntries.kind, "progresivo_anual"),
+))
+const seniority = (key: "luis" | "tomas" | "ana", seniorityOn: string, priorYears: number) => testDb.update(schema.hrPeople)
+  .set({ seniorityOn, priorYears }).where(eq(schema.hrPeople.workerId, hrWorkerId(key)))
+
+describe("días progresivos", () => {
+  it("abona cada aniversario una sola vez, aunque la tarea se salte días o se repita", async () => {
+    await seniority("luis", "2010-05-15", 0)
+    await seniority("tomas", "2010-05-15", 0)
+    expect(await balances.grantProgressiveDays("2027-05-14")).toEqual({ granted: 0 })
+    await balances.grantProgressiveDays("2028-07-01")
+    await balances.grantProgressiveDays("2028-07-02")
+    // 17 y 18 años cumplidos en 2027 y 2028: 2 días cada vez.
+    expect((await grants("luis")).map((entry) => [entry.effectiveOn, entry.days]).sort())
+      .toEqual([["2027-05-15", 2], ["2028-05-15", 2]])
+    // Tomás sigue en Talana: allá se le calculan.
+    expect(await grants("tomas")).toEqual([])
+  })
+
+  it("quien entró un 29 de febrero cumple el 1 de marzo en los años comunes", async () => {
+    await seniority("ana", "2012-02-29", 0)
+    await balances.grantProgressiveDays("2027-02-28")
+    expect(await grants("ana")).toEqual([])
+    await balances.grantProgressiveDays("2027-03-01")
+    expect((await grants("ana")).map((entry) => entry.effectiveOn)).toEqual(["2027-03-01"])
+  })
+})
+
+describe("saldo", () => {
+  it("se proyecta a la fecha pedida, con el mes de cada persona, para varias de una vez", async () => {
+    await seniority("ana", "2020-03-01", 0)
+    await seniority("tomas", "2022-02-15", 0)
+    const result = await balances.getVacationBalances([hrWorkerId("ana"), hrWorkerId("tomas")], { asOf: "2027-01-01" })
+    expect(result.get(hrWorkerId("ana"))).toMatchObject({ known: true, source: "chome", total: 23.25, normal: { openingOn: HR_OPENING_ON } })
+    expect(result.get(hrWorkerId("tomas"))).toMatchObject({ source: "talana", total: 21.29 })
+  })
+
+  it("sólo RR. HH. ajusta, nunca lo propio ni a quien sigue en Talana", async () => {
+    const input = { workerId: hrWorkerId("ana"), bucket: "normal" as const, days: 2, effectiveOn: HR_OPENING_ON, reason: "Acuerdo" }
+    await expect(balances.adjustVacationBalance(hrActor("marta"), input)).rejects.toMatchObject({ code: "forbidden" })
+    await expect(balances.adjustVacationBalance(hrActor("paula"), { ...input, workerId: hrWorkerId("paula") }))
+      .rejects.toThrow("tu propio saldo")
+    await expect(balances.adjustVacationBalance(hrActor("paula"), { ...input, workerId: hrWorkerId("tomas") }))
+      .rejects.toThrow("Talana")
+    expect((await balances.adjustVacationBalance(hrActor("paula"), input)).normal.adjustments).toBe(2)
+    expect((await balances.listVacationEntries(hrActor("ana"), hrWorkerId("ana")))
+      .find((entry) => entry.kind === "ajuste")).toMatchObject({ days: 2, createdByName: "Paula Vera" })
+    await expect(balances.listVacationEntries(hrActor("luis"), hrWorkerId("ana"))).rejects.toMatchObject({ code: "not_found" })
+  })
+})
