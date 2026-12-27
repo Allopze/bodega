@@ -58,7 +58,16 @@ export async function enqueueTalanaOutbox(tx: HrClient, input: { absenceId: stri
       return
     }
   }
-  await tx.insert(hrTalanaOutbox).values({ id: `hrout-${nanoid()}`, absenceId, operation, externalId: absence.externalId }).onConflictDoNothing()
+  const now = new Date().toISOString()
+  await tx.insert(hrTalanaOutbox).values({ id: `hrout-${nanoid()}`, absenceId, operation, externalId: absence.externalId }).onConflictDoUpdate({
+    target: [hrTalanaOutbox.absenceId, hrTalanaOutbox.operation],
+    // Ya se había hecho y Talana la volvió a traer: hay que hacerlo otra vez.
+    set: {
+      status: "pendiente", externalId: absence.externalId, attempts: 0, lastError: null, handledByUserId: null, handledAt: null, confirmedAt: null,
+      createdAt: now, updatedAt: now,
+    },
+    setWhere: inArray(hrTalanaOutbox.status, ["confirmado", "descartado"]),
+  })
 }
 
 export function requireTransferManager(actor: HrActor) {

@@ -11,6 +11,7 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import type { HrWorksiteView } from "@/lib/services/hr/worksites"
 import { toast } from "@/lib/toast"
 import { formatDate, pluralize } from "@/lib/utils"
+import type { ActionState } from "@/lib/validation/masters"
 import { openWorksiteAction, returnWorksiteAction } from "./actions"
 
 type Row = HrWorksiteView & { id: string }
@@ -18,7 +19,7 @@ type Row = HrWorksiteView & { id: string }
 const COLUMNS: ColumnDef<Row>[] = [
   { key: "name", label: "Faena", sortable: true },
   { key: "people", label: "Personas", sortable: true },
-  { key: "blockers", label: "Qué falta" },
+  { key: "openBlockers", label: "Qué falta" },
   { key: "actions", label: "" },
 ]
 
@@ -68,7 +69,9 @@ function Name({ worksite }: { worksite: HrWorksiteView }) {
     <div>
       <p className="text-sm font-medium text-[var(--color-text)]">{worksite.name}</p>
       <p className="text-xs text-[var(--color-text-subtle)]">
-        {worksite.source === "chome" ? `Abierta en Chome${worksite.openedAt ? ` desde el ${formatDate(worksite.openedAt)}` : ""}` : "Sus ausencias siguen en Talana"}
+        {worksite.source === "chome"
+          ? `Abierta en Chome${worksite.openedAt ? ` desde el ${formatDate(worksite.openedAt)}` : ""}`
+          : `Sus ausencias siguen en Talana${worksite.inChome > 0 ? `, salvo ${people(worksite.inChome)} que ya ${worksite.inChome === 1 ? "pide" : "piden"} en Chome` : ""}`}
       </p>
     </div>
   )
@@ -90,8 +93,8 @@ function Missing({ worksite }: { worksite: HrWorksiteView }) {
   ])
   return (
     <div className="space-y-0.5 text-sm">
-      {worksite.blockers.map((blocker) => <p key={blocker} className="text-[var(--color-warning-ink)]">{blocker}</p>)}
-      <p className="text-[var(--color-text-muted)]">{gaps ? `Conviene completar: ${gaps}.` : worksite.blockers.length === 0 && "Nada: se puede abrir."}</p>
+      {worksite.openBlockers.map((blocker) => <p key={blocker} className="text-[var(--color-warning-ink)]">{blocker}</p>)}
+      <p className="text-[var(--color-text-muted)]">{gaps ? `Conviene completar: ${gaps}.` : worksite.openBlockers.length === 0 && "Nada: se puede abrir."}</p>
       {worksite.cleanDays > 0 && (
         <p className="text-xs text-[var(--color-text-subtle)]">
           Lleva {worksite.cleanDays} {pluralize(worksite.cleanDays, "día")} {worksite.cleanDays === 1 ? "hábil" : "hábiles"} sin diferencias.
@@ -102,73 +105,90 @@ function Missing({ worksite }: { worksite: HrWorksiteView }) {
 }
 
 function WorksiteActions({ worksite, sends }: { worksite: HrWorksiteView; sends: boolean }) {
+  const isOpen = worksite.source === "chome"
+  return (
+    <div className="flex items-center justify-end gap-1">
+      {!isOpen && worksite.openBlockers.length === 0 && <OpenWorksite worksite={worksite} sends={sends} />}
+      {(isOpen || worksite.inChome > 0) && <ReturnWorksite worksite={worksite} sends={sends} />}
+    </div>
+  )
+}
+
+/** Un diálogo que se cierra cuando la acción resulta, y si no, muestra por qué. */
+function useConfirmed() {
   const [open, setOpen] = React.useState(false)
   const op = useOperation()
-  const change = (next: boolean) => {
-    if (!next) op.setMessage("")
-    setOpen(next)
+  return {
+    ask: () => setOpen(true),
+    confirm: (action: () => Promise<ActionState>) => op.run(action, (result) => {
+      toast.success(result.message ?? "Listo.")
+      setOpen(false)
+    }),
+    dialog: {
+      open, loading: op.pending, error: op.message || undefined,
+      onOpenChange: (next: boolean) => {
+        if (!next) op.setMessage("")
+        setOpen(next)
+      },
+    },
   }
-  const done = (result: { message?: string }) => {
-    toast.success(result.message ?? "Listo.")
-    setOpen(false)
-  }
+}
 
-  if (worksite.source === "chome") {
-    const blocked = worksite.blockers.length > 0
-    return (
-      <>
-        <RowActions label={worksite.name} actions={[{ label: "Devolver a Talana", onSelect: () => setOpen(true) }]} />
-        <ConfirmDialog
-          open={open}
-          onOpenChange={change}
-          title={`Devolver ${worksite.name} a Talana`}
-          description={`${people(worksite.people)} ${worksite.people === 1 ? "deja" : "dejan"} de pedir en Chome: sus ausencias vuelven a registrarse en Talana.`}
-          confirmLabel="Devolver a Talana"
-          variant="warning"
-          reasonLabel={blocked ? undefined : "Por qué vuelve a Talana"}
-          confirmDisabled={blocked}
-          loading={op.pending}
-          error={op.message || undefined}
-          onConfirm={(reason) => op.run(() => returnWorksiteAction({ worksiteId: worksite.worksiteId, reason }), done)}
-        >
-          {blocked ? (
-            <Facts
-              title="Todavía no se puede:"
-              items={[
-                ...worksite.blockers,
-                ...(worksite.unconfirmedOutbox > 0 && !sends ? ["Para ver cuáles, elige «Avisar qué anotar en Talana» en «Configurar»."] : []),
-              ]}
-            />
-          ) : (
-            <Facts items={["Su saldo de vacaciones vuelve a ser el de Talana desde el próximo traslado.", "Lo que ya se aprobó en Chome se conserva."]} />
-          )}
-        </ConfirmDialog>
-      </>
-    )
-  }
+function ReturnWorksite({ worksite, sends }: { worksite: HrWorksiteView; sends: boolean }) {
+  const { ask, confirm, dialog } = useConfirmed()
+  const { worksiteId, name, source, inChome, returnBlockers, unconfirmedOutbox } = worksite
+  const blocked = returnBlockers.length > 0
+  return (
+    <>
+      <RowActions label={name} actions={[{ label: "Devolver a Talana", onSelect: ask }]} />
+      <ConfirmDialog
+        {...dialog}
+        title={source === "chome" ? `Devolver ${name} a Talana` : `Devolver a Talana a ${people(inChome)} de ${name}`}
+        description={`${people(inChome)} ${inChome === 1 ? "deja" : "dejan"} de pedir en Chome: sus ausencias vuelven a registrarse en Talana.`}
+        confirmLabel="Devolver a Talana"
+        variant="warning"
+        reasonLabel={blocked ? undefined : "Motivo"}
+        confirmDisabled={blocked}
+        onConfirm={(reason) => confirm(() => returnWorksiteAction({ worksiteId, reason }))}
+      >
+        {blocked ? (
+          <Facts
+            title="Todavía no se puede:"
+            items={[
+              ...returnBlockers,
+              ...(unconfirmedOutbox > 0 && !sends ? ["Para ver cuáles, elige «Avisar qué anotar en Talana» en «Configurar»."] : []),
+            ]}
+          />
+        ) : (
+          <Facts items={["Su saldo de vacaciones vuelve a ser el de Talana desde el próximo traslado.", "Lo que ya se aprobó en Chome se conserva."]} />
+        )}
+      </ConfirmDialog>
+    </>
+  )
+}
 
-  if (worksite.blockers.length > 0) return null
+function OpenWorksite({ worksite, sends }: { worksite: HrWorksiteView; sends: boolean }) {
+  const { ask, confirm, dialog } = useConfirmed()
+  const { worksiteId, name, withoutManager, withoutBalance } = worksite
+  const moving = worksite.people - worksite.inChome
   const withoutAccount = worksite.people - worksite.withAccount
   return (
     <>
-      <Button type="button" variant="secondary" size="sm" aria-label={`Abrir faena ${worksite.name}`} onClick={() => setOpen(true)}>Abrir faena</Button>
+      <Button type="button" variant="secondary" size="sm" aria-label={`Abrir faena ${name}`} onClick={ask}>Abrir faena</Button>
       <ConfirmDialog
-        open={open}
-        onOpenChange={change}
-        title={`Abrir ${worksite.name}`}
-        description={`${people(worksite.people)} ${worksite.people === 1 ? "pasa" : "pasan"} a pedir sus vacaciones y permisos en Chome.`}
+        {...dialog}
+        title={`Abrir ${name}`}
+        description={`${people(moving)} ${moving === 1 ? "pasa" : "pasan"} a pedir sus vacaciones y permisos en Chome.`}
         confirmLabel="Abrir faena"
-        loading={op.pending}
-        error={op.message || undefined}
-        onConfirm={() => op.run(() => openWorksiteAction(worksite.worksiteId), done)}
+        onConfirm={() => confirm(() => openWorksiteAction(worksiteId))}
       >
         <Facts
           items={[
             "El saldo de vacaciones queda fijo con el último de Talana y desde ahí lo lleva Chome.",
             ...(sends ? ["Lo que se apruebe en Chome hay que anotarlo también en Talana."] : []),
             ...(withoutAccount > 0 ? [`${people(withoutAccount)} sin cuenta: para pedir, primero hay que invitarlas desde Personas.`] : []),
-            ...(worksite.withoutManager > 0 ? [`${people(worksite.withoutManager)} sin jefatura: resuelve quien aprueba en la faena.`] : []),
-            ...(worksite.withoutBalance > 0 ? [`${people(worksite.withoutBalance)} sin saldo en Talana: Chome lo cuenta desde su ingreso.`] : []),
+            ...(withoutManager > 0 ? [`${people(withoutManager)} sin jefatura: resuelve quien aprueba en la faena.`] : []),
+            ...(withoutBalance > 0 ? [`${people(withoutBalance)} sin saldo en Talana: Chome lo cuenta desde su ingreso.`] : []),
           ]}
         />
       </ConfirmDialog>

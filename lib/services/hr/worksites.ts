@@ -1,5 +1,5 @@
 /** Faenas abiertas en Chome: abrir una pasa las ausencias de su gente a Chome (`docs/rrhh/contrato.md`, § 6). */
-import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm"
+import { and, asc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { hrAbsences, hrPeople, hrTalanaOutbox, hrTransferItems, hrTransferRuns, hrVacationEntries, hrWorksites, users, workers, worksites } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
@@ -21,6 +21,8 @@ export interface HrWorksiteView {
   openedAt: string | null
   /** Personas activas con ficha de RR. HH. */
   people: number
+  /** De ellas, las que piden en Chome: si la faena no está abierta, llegaron desde una que sí. */
+  inChome: number
   withAccount: number
   withoutEmail: number
   withoutManager: number
@@ -30,8 +32,9 @@ export interface HrWorksiteView {
   cleanDays: number
   pendingRequests: number
   unconfirmedOutbox: number
-  /** Qué falta para abrirla (si está en Talana) o para devolverla (si está en Chome). Vacío = se puede. */
-  blockers: string[]
+  /** Qué falta para abrirla, y para devolver a Talana a quienes piden en Chome. Vacío = se puede. */
+  openBlockers: string[]
+  returnBlockers: string[]
 }
 
 /** Para abrir, el saldo que queda fijo tiene que ser reciente. */
@@ -83,7 +86,8 @@ async function loadWorksites(client: HrClient, worksiteId?: string): Promise<HrW
   }).from(worksites).leftJoin(hrWorksites, eq(hrWorksites.worksiteId, worksites.id))
     .where(worksiteId ? eq(worksites.id, worksiteId) : undefined).orderBy(asc(worksites.name))
   const people = await client.select({
-    worksiteId: workers.worksiteId, email: hrPeople.personalEmail, managerWorkerId: hrPeople.managerWorkerId, managerUserId: hrPeople.managerUserId,
+    worksiteId: workers.worksiteId, source: hrPeople.absencesSource,
+    email: hrPeople.personalEmail, managerWorkerId: hrPeople.managerWorkerId, managerUserId: hrPeople.managerUserId,
     hasAccount: sql<boolean>`EXISTS (SELECT 1 FROM ${users} WHERE ${users.workerId} = ${hrPeople.workerId} AND ${users.isActive})`,
     hasBalance: sql<boolean>`EXISTS (SELECT 1 FROM ${hrVacationEntries} WHERE ${hrVacationEntries.workerId} = ${hrPeople.workerId} AND ${hrVacationEntries.kind} = 'apertura')`,
     pending: sql<number>`(SELECT count(*)::int FROM ${hrAbsences} WHERE ${hrAbsences.workerId} = ${hrPeople.workerId} AND ${hrAbsences.status} = 'solicitada')`,
@@ -101,6 +105,7 @@ async function loadWorksites(client: HrClient, worksiteId?: string): Promise<HrW
     const view: HrWorksiteView = {
       worksiteId: site.worksiteId, name: site.name, source: site.source === "chome" ? "chome" : "talana", openedAt: site.openedAt,
       people: own.length,
+      inChome: sum((person) => person.source === "chome"),
       withAccount: sum((person) => person.hasAccount),
       withoutEmail: sum((person) => !person.email),
       withoutManager: sum((person) => !person.managerWorkerId && !person.managerUserId),
@@ -109,15 +114,13 @@ async function loadWorksites(client: HrClient, worksiteId?: string): Promise<HrW
       cleanDays: countCleanDays(runs, site.worksiteId),
       pendingRequests: sum((person) => person.pending),
       unconfirmedOutbox: sum((person) => person.unconfirmed),
-      blockers: [],
+      openBlockers: [],
+      returnBlockers: [],
     }
-    if (view.source === "chome") {
-      if (view.pendingRequests > 0) view.blockers.push(`Hay ${count(view.pendingRequests, "solicitud")} por resolver.`)
-      if (view.unconfirmedOutbox > 0) view.blockers.push(`Falta ver en Talana ${count(view.unconfirmedOutbox, "ausencia")} de su gente.`)
-    } else {
-      if (!last || Date.parse(last.startedAt) < Date.now() - FRESH_RUN_MS) view.blockers.push("Falta un traslado aplicado en las últimas 36 horas.")
-      if (view.unexplainedDifferences > 0) view.blockers.push(`Hay ${count(view.unexplainedDifferences, "diferencia")} sin explicar en su gente.`)
-    }
+    if (!last || Date.parse(last.startedAt) < Date.now() - FRESH_RUN_MS) view.openBlockers.push("Falta un traslado aplicado en las últimas 36 horas.")
+    if (view.unexplainedDifferences > 0) view.openBlockers.push(`Hay ${count(view.unexplainedDifferences, "diferencia")} sin explicar en su gente.`)
+    if (view.pendingRequests > 0) view.returnBlockers.push(`Hay ${count(view.pendingRequests, "solicitud")} por resolver.`)
+    if (view.unconfirmedOutbox > 0) view.returnBlockers.push(`Falta ver en Talana ${count(view.unconfirmedOutbox, "ausencia")} de su gente.`)
     return [view]
   })
 }
@@ -141,17 +144,26 @@ async function lockPeople(tx: HrClient, worksiteId: string): Promise<string[]> {
   return rows.map((row) => row.workerId)
 }
 
+/** La faena y su gente, bloqueadas: lo que se comprueba es lo que queda. */
+async function lockWorksite(tx: HrClient, worksiteId: string): Promise<{ worksite: HrWorksiteView; workerIds: string[] }> {
+  const load = async () => {
+    const [worksite] = await loadWorksites(tx, worksiteId)
+    if (!worksite) throw new HrError(HR_NOT_FOUND, "not_found")
+    return worksite
+  }
+  await load()
+  await tx.insert(hrWorksites).values({ worksiteId }).onConflictDoNothing()
+  await tx.select({ id: hrWorksites.worksiteId }).from(hrWorksites).where(eq(hrWorksites.worksiteId, worksiteId)).for("update")
+  const workerIds = await lockPeople(tx, worksiteId)
+  return { worksite: await load(), workerIds }
+}
+
 export async function openHrWorksite(actor: HrActor, worksiteId: string): Promise<{ switched: number }> {
   requireTransferManager(actor)
   return db.transaction(async (tx) => {
-    if ((await loadWorksites(tx, worksiteId)).length === 0) throw new HrError(HR_NOT_FOUND, "not_found")
-    await tx.insert(hrWorksites).values({ worksiteId }).onConflictDoNothing()
-    await tx.select({ id: hrWorksites.worksiteId }).from(hrWorksites).where(eq(hrWorksites.worksiteId, worksiteId)).for("update")
-    const workerIds = await lockPeople(tx, worksiteId)
-    // Con todo bloqueado, lo que se comprueba es lo que queda.
-    const [worksite] = await loadWorksites(tx, worksiteId)
-    if (worksite!.source === "chome") throw new HrError("Esta faena ya está abierta.", "conflict")
-    if (worksite!.blockers.length > 0) throw new HrError(`Todavía no se puede abrir. ${worksite!.blockers.join(" ")}`, "conflict")
+    const { worksite, workerIds } = await lockWorksite(tx, worksiteId)
+    if (worksite.source === "chome") throw new HrError("Esta faena ya está abierta.", "conflict")
+    if (worksite.openBlockers.length > 0) throw new HrError(`Todavía no se puede abrir. ${worksite.openBlockers.join(" ")}`, "conflict")
 
     const now = new Date().toISOString()
     let switched = 0
@@ -175,6 +187,7 @@ export async function openHrWorksite(actor: HrActor, worksiteId: string): Promis
   })
 }
 
+/** Devuelve a Talana a la gente de una faena abierta, o a quienes llegaron a otra pidiendo ya en Chome. */
 export async function returnHrWorksite(actor: HrActor, input: { worksiteId: string; reason: string }): Promise<{ returned: number }> {
   requireTransferManager(actor)
   const { worksiteId } = input
@@ -182,23 +195,30 @@ export async function returnHrWorksite(actor: HrActor, input: { worksiteId: stri
   if (reason.length < 3) throw new HrError("Escribe por qué vuelve a Talana.")
   if (reason.length > HR_TEXT_MAX) throw new HrError(`El motivo puede tener hasta ${HR_TEXT_MAX} caracteres.`)
   return db.transaction(async (tx) => {
-    const [open] = await tx.select({ source: hrWorksites.absencesSource }).from(hrWorksites).where(eq(hrWorksites.worksiteId, worksiteId)).for("update")
-    if (open?.source !== "chome") throw new HrError("Esta faena no está abierta en Chome.", "conflict")
-    const workerIds = await lockPeople(tx, worksiteId)
-    const [worksite] = await loadWorksites(tx, worksiteId)
-    if (worksite!.blockers.length > 0) throw new HrError(`Todavía no se puede devolver. ${worksite!.blockers.join(" ")}`, "conflict")
+    const { worksite, workerIds } = await lockWorksite(tx, worksiteId)
+    const { source, inChome, returnBlockers } = worksite
+    if (source === "talana" && inChome === 0) throw new HrError("Las ausencias de esta faena ya se registran en Talana.", "conflict")
+    if (returnBlockers.length > 0) throw new HrError(`Todavía no se puede devolver. ${returnBlockers.join(" ")}`, "conflict")
 
     const now = new Date().toISOString()
-    // También quien ya no trabaja: si vuelve a entrar, parte como el resto de la faena.
-    const returned = await tx.update(hrPeople).set({
+    // También quien ya no trabaja: si vuelve a entrar, parte como el resto de la faena. Si algo suyo quedó por resolver o
+    // por anotar en Talana, sigue en Chome: el saldo de allá no lo contaría.
+    await tx.update(hrPeople).set({
       absencesSource: "talana", absencesSwitchedAt: null, absencesSwitchedByUserId: null, version: sql`${hrPeople.version} + 1`, updatedAt: now,
-    }).where(and(inArray(hrPeople.workerId, workerIds), eq(hrPeople.absencesSource, "chome"))).returning({ workerId: hrPeople.workerId })
-    await tx.update(hrWorksites).set({ absencesSource: "talana", closedAt: now, closedByUserId: actor.userId, closeReason: reason, updatedAt: now })
-      .where(eq(hrWorksites.worksiteId, worksiteId))
+    }).where(and(
+      inArray(hrPeople.workerId, workerIds), eq(hrPeople.absencesSource, "chome"),
+      notExists(tx.select({ id: hrAbsences.id }).from(hrAbsences).where(and(eq(hrAbsences.workerId, hrPeople.workerId), eq(hrAbsences.status, "solicitada")))),
+      notExists(tx.select({ id: hrTalanaOutbox.id }).from(hrTalanaOutbox).innerJoin(hrAbsences, eq(hrAbsences.id, hrTalanaOutbox.absenceId))
+        .where(and(eq(hrAbsences.workerId, hrPeople.workerId), inArray(hrTalanaOutbox.status, [...OPEN_SEND_STATUSES])))),
+    ))
+    if (source === "chome") {
+      await tx.update(hrWorksites).set({ absencesSource: "talana", closedAt: now, closedByUserId: actor.userId, closeReason: reason, updatedAt: now })
+        .where(eq(hrWorksites.worksiteId, worksiteId))
+    }
     await recordAudit({
       userId: actor.userId, action: "status_change", entityType: "hr_worksite", entityId: worksiteId, worksiteId, reason,
-      oldState: { absencesSource: "chome" }, newState: { absencesSource: "talana", personas: returned.length },
+      oldState: { absencesSource: source }, newState: { absencesSource: "talana", personas: inChome },
     }, tx)
-    return { returned: returned.length }
+    return { returned: inChome }
   })
 }

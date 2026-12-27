@@ -22,7 +22,7 @@ import { startCronJobInBackground } from "@/lib/services/cron-lock"
 import { HrError, loadHrActor } from "@/lib/services/hr/actor"
 import { markOutboxHandled } from "@/lib/services/hr/talana-outbox"
 import { openHrWorksite, returnHrWorksite } from "@/lib/services/hr/worksites"
-import { pluralize, todayInChile } from "@/lib/utils"
+import { todayInChile } from "@/lib/utils"
 import type { ActionState } from "@/lib/validation/masters"
 import { TRANSFER_PATH } from "./labels"
 import { reportNotes, transferReport } from "./report"
@@ -119,7 +119,7 @@ export async function openWorksiteAction(worksiteId: string): Promise<ActionStat
 export async function returnWorksiteAction(input: { worksiteId: string; reason: string }): Promise<ActionState> {
   return manage(async (actor) => {
     const { returned } = await returnHrWorksite(actor, input)
-    return `Faena devuelta: ${returned} ${pluralize(returned, "persona")} con sus ausencias en Talana.`
+    return `Listo: ${returned} ${returned === 1 ? "persona vuelve" : "personas vuelven"} a registrar sus ausencias en Talana.`
   })
 }
 
