@@ -152,7 +152,7 @@ function ExitDialog({ exit, onClose }: { exit: ExitRow | null; onClose: () => vo
   const [cloudflare, setCloudflare] = React.useState(exit?.kind === "ssh" && exit.cloudflare)
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !pending) onClose() }}>
-      <DialogContent>
+      <DialogContent stableHeight className="h-[min(90dvh,34rem)]">
         <DialogHeader>
           <DialogTitle>{exit ? `Editar ${exit.name}` : "Agregar salida"}</DialogTitle>
           <DialogDescription>
