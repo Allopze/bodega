@@ -63,9 +63,11 @@ export interface MantAppProps {
   appVersion: string
   /** ISO de cuando el servidor armó esta página. */
   renderedAt: string
+  /** Quien abrió la sesión ya pide sus vacaciones en Chome: la hoja de la cuenta lo lleva a `/mi`. */
+  myHr?: boolean
 }
 
-export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
+export function MantApp({ sessionUser, appVersion, renderedAt, myHr = false }: MantAppProps) {
   const [boot, setBoot] = useState<Boot>({ status: "loading" })
   const [activeUserId, setActiveUserId] = useState<string | null>(null)
   const [pinSetupDone, setPinSetupDone] = useState(false)
@@ -96,7 +98,8 @@ export function MantApp({ sessionUser, appVersion, renderedAt }: MantAppProps) {
   }, [])
 
   const ready = boot.status === "ready" && activeUserId !== null && (boot.result.pinSetupFor === null || pinSetupDone)
-  const base = useMemo(() => (boot.status === "ready" ? { deviceId: boot.result.deviceId, appVersion } : null), [boot, appVersion])
+  const myHrUserId = myHr ? sessionUser.id : null
+  const base = useMemo(() => (boot.status === "ready" ? { deviceId: boot.result.deviceId, appVersion, myHrUserId } : null), [boot, appVersion, myHrUserId])
   const { data, readError } = useDeviceData(activeUserId, base)
   const runtime = useMantRuntime(activeUserId, ready)
   const [draftAsk, setDraftAsk] = useState<{ kind: "P" | "C"; vehicleId: string | null; patch: Partial<FlowDraft>; preset: FlowDraft | null; existing: FlowDraft } | null>(null)

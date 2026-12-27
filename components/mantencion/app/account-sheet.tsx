@@ -30,7 +30,7 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
   onOtherAccount: () => void
   onForgotPin: (account: DeviceAccount) => void
 }) {
-  const { account, accounts, queue, online, now } = useAppData()
+  const { account, accounts, queue, online, now, myHrUserId } = useAppData()
   const [picked, setPicked] = useState<DeviceAccount | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
@@ -118,6 +118,10 @@ export function AccountSheet({ onClose, onSwitched, onOtherAccount, onForgotPin 
       )}
       <button type="button" className="btns wide" onClick={onOtherAccount}>Entrar con otra cuenta</button>
       <p className="hint" style={{ margin: 0 }}>Entras con tu correo y contraseña, y agregas a otra persona a este teléfono.</p>
+      {/* Sólo a quien abrió la sesión: a otra cuenta del teléfono `/mi` le mostraría el saldo y los datos de esa persona. */}
+      {online && myHrUserId === account.userId ? (
+        <Link className="btns wide" href="/mi" prefetch={false} style={{ color: "inherit", textDecoration: "none" }}>Mis vacaciones y permisos</Link>
+      ) : null}
       {/* M10: el mecánico entra directo a esta app; si necesita la plataforma (pantalla de escritorio), la abre desde aquí. Sin precarga: no se gastan datos del teléfono en una pantalla que quizá nunca abra. */}
       {online ? (
         <Link className="btns wide" href="/dashboard" prefetch={false} style={{ color: "inherit", textDecoration: "none" }}>Ir a la plataforma</Link>

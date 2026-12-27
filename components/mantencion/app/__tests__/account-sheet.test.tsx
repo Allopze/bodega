@@ -19,9 +19,9 @@ vi.mock("@/lib/mantencion/client/push", async (importOriginal) => ({
   releaseMantPush: mocks.releaseMantPush,
 }))
 
-function renderSheet(online: boolean) {
+function renderSheet(online: boolean, myHrUserId: string | null = null) {
   const account = { userId: "u1", name: "Mecánico Uno", email: "m1@chome.cl" } as AppData["account"]
-  const data = { account, accounts: [account], queue: [], online, now: Date.now() } as unknown as AppData
+  const data = { account, accounts: [account], queue: [], online, now: Date.now(), myHrUserId } as unknown as AppData
   const noop = () => {}
   document.body.innerHTML = '<div id="mant-content"></div><div id="mant-modals"></div>'
   return render(
@@ -41,6 +41,31 @@ describe("AccountSheet · «Ir a la plataforma» (M10)", () => {
     renderSheet(false)
     expect(await screen.findByText("Para ir a la plataforma necesitas señal.")).toBeTruthy()
     expect(screen.queryByRole("link", { name: "Ir a la plataforma" })).toBeNull()
+  })
+})
+
+describe("AccountSheet · «Mis vacaciones y permisos»", () => {
+  const link = () => screen.queryByRole("link", { name: "Mis vacaciones y permisos" })
+
+  it("lleva a lo suyo a quien abrió la sesión", async () => {
+    renderSheet(true, "u1")
+    await screen.findByRole("link", { name: "Ir a la plataforma" })
+    expect(link()?.getAttribute("href")).toBe("/mi")
+  })
+
+  it("a otra cuenta del mismo teléfono no: vería lo de quien abrió la sesión", async () => {
+    renderSheet(true, "u2")
+    await screen.findByRole("link", { name: "Ir a la plataforma" })
+    expect(link()).toBeNull()
+  })
+
+  it("ni sin señal, ni a quien todavía no pide en Chome", async () => {
+    renderSheet(false, "u1")
+    await screen.findByText("Para ir a la plataforma necesitas señal.")
+    expect(link()).toBeNull()
+    renderSheet(true)
+    await screen.findByRole("link", { name: "Ir a la plataforma" })
+    expect(link()).toBeNull()
   })
 })
 
