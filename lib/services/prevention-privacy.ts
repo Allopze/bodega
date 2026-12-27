@@ -2,17 +2,25 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import {
+  hrAbsences,
+  hrContracts,
+  hrDocuments,
+  hrPeople,
+  hrVacationEntries,
   preventionHealthRecords,
   preventionPrivacyDeliveries,
   preventionPrivacyRequestHistory,
   preventionPrivacyRequests,
   preventionSensitiveAccessAudit,
+  preventionSensitiveFiles,
   sstDocumentAudit,
   sstDocuments,
   workers,
   worksites,
 } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
+import { isHealthAbsence } from "@/lib/hr/catalog"
+import type { AbsenceType, LegalKind } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { allowedDocumentConfidentialities, type RequestContext } from "@/lib/services/prevention-documents/utils"
 import { getPreventionClinicalPayload } from "@/lib/services/prevention-health"
@@ -347,6 +355,63 @@ export async function listPreventionPrivacyRequestsPage(
   return { rows, total: totalRow?.count ?? 0, attentionTotal: attentionRow?.count ?? 0, limit, offset }
 }
 
+/**
+ * Lo que Recursos Humanos guarda del titular. Sólo columnas elegidas: quedan fuera la jefatura y quién resolvió
+ * (datos de terceros), las huellas del traslado y el contenido de los documentos. Que una ausencia sea de salud
+ * sigue la regla de la aptitud: sin `rrhh:health:view` va sin tipo ni motivo, y su certificado no se lista.
+ */
+async function getHrSubjectData(workerId: string, includesHealth: boolean) {
+  const [[person], contracts, absenceRows, vacationEntries, documentRows] = await Promise.all([
+    db.select({
+      personalEmail: hrPeople.personalEmail, mobile: hrPeople.mobile, phone: hrPeople.phone, address: hrPeople.address,
+      commune: hrPeople.commune, birthDate: hrPeople.birthDate, nationality: hrPeople.nationality,
+      seniorityOn: hrPeople.seniorityOn, priorYears: hrPeople.priorYears,
+    }).from(hrPeople).where(eq(hrPeople.workerId, workerId)).limit(1),
+    db.select({
+      kind: hrContracts.kind, contractType: hrContracts.contractType, status: hrContracts.status,
+      positionLabel: hrContracts.positionLabel, costCenterLabel: hrContracts.costCenterLabel,
+      employerName: hrContracts.employerName, scheduleLabel: hrContracts.scheduleLabel,
+      hiredOn: hrContracts.hiredOn, startsOn: hrContracts.startsOn, endsOn: hrContracts.endsOn,
+    }).from(hrContracts).where(eq(hrContracts.workerId, workerId)).orderBy(asc(hrContracts.startsOn)),
+    db.select({
+      type: hrAbsences.type, legalKind: hrAbsences.legalKind, vacationBucket: hrAbsences.vacationBucket,
+      startsOn: hrAbsences.startsOn, endsOn: hrAbsences.endsOn, unit: hrAbsences.unit,
+      businessDays: hrAbsences.businessDays, calendarDays: hrAbsences.calendarDays, status: hrAbsences.status,
+      comment: hrAbsences.comment, sourceReason: hrAbsences.sourceReason,
+      decisionReason: hrAbsences.decisionReason, cancelReason: hrAbsences.cancelReason,
+    }).from(hrAbsences).where(eq(hrAbsences.workerId, workerId)).orderBy(asc(hrAbsences.startsOn)),
+    db.select({
+      bucket: hrVacationEntries.bucket, kind: hrVacationEntries.kind, days: hrVacationEntries.days,
+      effectiveOn: hrVacationEntries.effectiveOn, reason: hrVacationEntries.reason,
+    }).from(hrVacationEntries).where(eq(hrVacationEntries.workerId, workerId)).orderBy(asc(hrVacationEntries.effectiveOn)),
+    db.select({
+      document: {
+        kind: hrDocuments.kind, title: hrDocuments.title, period: hrDocuments.period, status: hrDocuments.status,
+        fileName: preventionSensitiveFiles.fileName, createdAt: hrDocuments.createdAt,
+      },
+      absence: { type: hrAbsences.type, legalKind: hrAbsences.legalKind },
+    }).from(hrDocuments)
+      .innerJoin(preventionSensitiveFiles, eq(preventionSensitiveFiles.id, hrDocuments.fileId))
+      .leftJoin(hrAbsences, eq(hrAbsences.id, hrDocuments.absenceId))
+      .where(eq(hrDocuments.workerId, workerId)).orderBy(asc(hrDocuments.createdAt)),
+  ])
+  const isHealth = (row: { type: string; legalKind: string | null }) =>
+    isHealthAbsence({ type: row.type as AbsenceType, legalKind: row.legalKind as LegalKind | null })
+  return {
+    person: person ?? null,
+    contracts,
+    absences: absenceRows.map((row) => {
+      const health = isHealth(row)
+      return includesHealth || !health ? { ...row, health } : {
+        ...row, health, type: null, legalKind: null, vacationBucket: null,
+        comment: null, sourceReason: null, decisionReason: null, cancelReason: null,
+      }
+    }),
+    vacationEntries,
+    documents: documentRows.filter((row) => includesHealth || !row.absence || !isHealth(row.absence)).map((row) => row.document),
+  }
+}
+
 export async function getPreventionPrivacyExportDataset(args: {
   requestId: string
   includeClinical: boolean
@@ -384,11 +449,13 @@ export async function getPreventionPrivacyExportDataset(args: {
     throw new Error("Solicitud no encontrada o fuera de alcance.")
   }
 
-  const [[worksite], healthRecords] = await Promise.all([
+  const includesHrHealth = args.permissions.includes("rrhh:health:view")
+  const [[worksite], healthRecords, hr] = await Promise.all([
     db.select().from(worksites).where(eq(worksites.id, worker.worksiteId)).limit(1),
     db.select().from(preventionHealthRecords)
       .where(eq(preventionHealthRecords.workerId, worker.id))
       .orderBy(desc(preventionHealthRecords.createdAt)),
+    getHrSubjectData(worker.id, includesHrHealth),
   ])
   const clinicalPayloads = args.includeClinical
     ? await Promise.all(healthRecords.map(async (record) => ({
@@ -415,8 +482,10 @@ export async function getPreventionPrivacyExportDataset(args: {
       ? record
       : { ...record, fitnessStatus: null, restrictionsSummary: null }),
     clinicalPayloads,
+    hr,
     includesClinical: args.includeClinical,
     includesFitness,
+    includesHrHealth,
     purpose,
   }
 }

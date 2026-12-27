@@ -1,8 +1,8 @@
 /** Quién ejecuta un servicio de RR. HH. y a quién avisar. */
-import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm"
+import { and, eq, inArray, or, sql } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { db, type Tx } from "@/db"
-import { hrPeople, roles, userRoles, users, workers, worksiteUsers } from "@/db/schema"
+import { hrPeople, permissions, rolePermissions, roles, userPermissions, userRoles, users, workers, worksiteUsers } from "@/db/schema"
 import { resolveWorksiteScope, type WorksiteScope } from "@/lib/auth/scope"
 import type { HrActor } from "@/lib/hr/types"
 import { getUserIdsWithPermission } from "@/lib/services/notification-targeting"
@@ -62,18 +62,24 @@ export async function getHrRecipientIds(permission: Permission, options: { exclu
 
 /**
  * Cuentas que aprueban ausencias EN la faena: asignadas a ella y sin rol global. Los roles globales (administrador,
- * Recursos Humanos) también tienen el permiso, pero no son quienes conocen el turno.
+ * Recursos Humanos) también tienen el permiso, pero no son quienes conocen el turno. Es una sola consulta sobre el
+ * cliente recibido: se llama dentro de transacciones, y salir por `db` pediría otra conexión con filas bloqueadas.
  */
 export async function getWorksiteAbsenceApproverIds(worksiteId: string, client: HrClient = db): Promise<string[]> {
-  const holders = await getUserIdsWithPermission("rrhh:absences:approve")
-  if (holders.length === 0) return []
-  const globalRows = await client.select({ userId: userRoles.userId }).from(userRoles)
-    .innerJoin(roles, eq(roles.id, userRoles.roleId))
-    .where(and(inArray(userRoles.userId, holders), eq(roles.isGlobal, true)))
-  const globals = [...new Set(globalRows.map((row) => row.userId))]
   const rows = await client.select({ userId: users.id }).from(users)
     .innerJoin(worksiteUsers, and(eq(worksiteUsers.userId, users.id), eq(worksiteUsers.worksiteId, worksiteId)))
-    .where(and(inArray(users.id, holders), eq(users.isActive, true), globals.length > 0 ? notInArray(users.id, globals) : undefined))
+    .where(and(
+      eq(users.isActive, true),
+      sql`EXISTS (
+        SELECT 1 FROM ${permissions} p WHERE p.name = 'rrhh:absences:approve' AND (
+          EXISTS (SELECT 1 FROM ${userPermissions} up WHERE up.permission_id = p.id AND up.user_id = ${users.id})
+          OR EXISTS (SELECT 1 FROM ${userRoles} ur INNER JOIN ${rolePermissions} rp ON rp.role_id = ur.role_id
+            WHERE rp.permission_id = p.id AND ur.user_id = ${users.id})
+        )
+      )`,
+      sql`NOT EXISTS (SELECT 1 FROM ${userRoles} ur INNER JOIN ${roles} r ON r.id = ur.role_id
+        WHERE ur.user_id = ${users.id} AND r.is_global)`,
+    ))
     .orderBy(users.id)
   return rows.map((row) => row.userId)
 }

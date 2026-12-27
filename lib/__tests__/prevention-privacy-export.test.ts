@@ -10,7 +10,7 @@ vi.mock("@/lib/services/prevention-privacy", () => ({
 
 import { buildPreventionPrivacySubjectExport } from "@/lib/services/prevention-privacy-export"
 
-function dataset(includesClinical: boolean, includesFitness = true) {
+function dataset(includesClinical: boolean, includesFitness = true, includesHrHealth = true) {
   return {
     request: {
       id: "ppr-1",
@@ -42,8 +42,20 @@ function dataset(includesClinical: boolean, includesFitness = true) {
       recordId: "phr-1",
       payload: { diagnosis: "contenido clínico", nested: { value: "=FORMULA" } },
     }] : [],
+    hr: {
+      person: null,
+      contracts: [],
+      absences: [{
+        type: includesHrHealth ? "licencia_medica" : null, health: true, legalKind: null, vacationBucket: null,
+        startsOn: "2026-03-02", endsOn: "2026-03-06", unit: "dias", businessDays: 5, calendarDays: 5, status: "aprobada",
+        comment: null, sourceReason: null, decisionReason: null, cancelReason: null,
+      }],
+      vacationEntries: [],
+      documents: [],
+    },
     includesClinical,
     includesFitness,
+    includesHrHealth,
     purpose: "respuesta a derecho de acceso",
   }
 }
@@ -76,6 +88,10 @@ describe("privacy subject Excel", () => {
     expect(workbook.getWorksheet("Titular")?.getCell("E1").value).toBe("Sexo")
     expect(workbook.getWorksheet("Titular")?.getCell("E2").value).toBe("Mujer")
     expect(workbook.getWorksheet("Salud ocupacional")?.getCell("J2").value).toBe("sensitive_preventive")
+    // Lo de Recursos Humanos va en sus hojas, y una licencia sale con su tipo y marcada como sensible.
+    const absences = workbook.getWorksheet("Ausencias")
+    expect(absences?.getCell("A2").value).toBe("Licencia médica")
+    expect(absences?.getCell("L2").value).toBe("sensitive_preventive")
     expect(result.checksumSha256).toMatch(/^[a-f0-9]{64}$/)
     expect(mockRecordDelivery).toHaveBeenCalledWith(expect.objectContaining({
       requestId: "ppr-1",
@@ -111,8 +127,8 @@ describe("privacy subject Excel", () => {
 
   // FX-A (A8): sin `health:view_restrictions` el dataset llega sin aptitud; la
   // planilla lo dice en vez de dejar celdas vacías que parecen «sin datos».
-  it("declares fitness data as not included when the exporter cannot read it", async () => {
-    mockGetDataset.mockResolvedValue(dataset(false, false))
+  it("declares health data as not included when the exporter cannot read it", async () => {
+    mockGetDataset.mockResolvedValue(dataset(false, false, false))
     const result = await buildPreventionPrivacySubjectExport({
       requestId: "ppr-1",
       includeClinical: false,
@@ -132,5 +148,10 @@ describe("privacy subject Excel", () => {
     expect(health?.getCell("E2").value).toBe("No incluido")
     const scopeValues = workbook.getWorksheet("Alcance y custodia")?.getColumn("B").values ?? []
     expect(scopeValues.some((value) => String(value).startsWith("No: requiere permiso de aptitud"))).toBe(true)
+    // Una licencia tampoco dice que lo es: sale la ausencia con sus fechas, sin tipo.
+    const absences = workbook.getWorksheet("Ausencias")
+    expect(absences?.getCell("A2").value).toBe("No incluido")
+    expect(absences?.getCell("B2").value).toBe("2026-03-02")
+    expect(scopeValues.some((value) => String(value).startsWith("No: requiere permiso de Recursos Humanos"))).toBe(true)
   })
 })
