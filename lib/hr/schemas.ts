@@ -112,7 +112,7 @@ const contactFields = {
   commune: contactText(120),
 }
 
-/** Lo que cada persona corrige de sí misma. El correo personal lo cambia RR. HH.: ahí llegan sus documentos. */
+/** Lo que cada persona corrige de sí misma. El correo personal lo cambia RR. HH.: ahí llega su invitación. */
 export const updateMyContactSchema = z.object({ ...contactFields, expectedVersion: version })
 export type UpdateMyContactInput = z.input<typeof updateMyContactSchema>
 

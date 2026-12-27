@@ -1,4 +1,4 @@
-import type { HrAccountStatus, HrPersonGap } from "@/lib/services/hr/people"
+import type { HrAccountStatus, HrPersonDetail, HrPersonGap } from "@/lib/services/hr/people"
 import type { InvitableState, InvitableWorker } from "@/lib/services/user-invitations"
 import { formatDate } from "@/lib/utils"
 
@@ -17,6 +17,12 @@ export const ACCOUNT_LABELS: Record<HrAccountStatus, string> = {
   invitada: "Invitada",
   activa: "Con cuenta",
   desactivada: "Cuenta desactivada",
+}
+
+/** Con qué correo entra, si no es el personal: quien lo corrige en la ficha creería que ya cambió. */
+export function accountNote({ accountEmail, personalEmail }: Pick<HrPersonDetail, "accountEmail" | "personalEmail">): string | null {
+  if (!accountEmail || accountEmail.toLowerCase() === personalEmail?.toLowerCase()) return null
+  return `Entra con ${accountEmail}. Ese correo lo cambia TI.`
 }
 
 const INVITABLE_LABELS: Record<Exclude<InvitableState, "ya_invitada" | "posible_cuenta">, string> = {

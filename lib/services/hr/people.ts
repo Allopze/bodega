@@ -55,6 +55,8 @@ export interface HrPersonListItem {
 
 export interface HrPersonDetail extends HrPersonListItem {
   personalEmail: string | null
+  /** Con el que entra y donde recibe los avisos; nulo sin cuenta. Corregir `personalEmail` no lo cambia. */
+  accountEmail: string | null
   mobile: string | null
   phone: string | null
   address: string | null
@@ -138,11 +140,11 @@ async function loadManagers(people: HrPersonRow[]) {
 const managerKey = (person: Pick<HrPersonRow, "managerWorkerId" | "managerUserId">) =>
   person.managerWorkerId ? `worker:${person.managerWorkerId}` : person.managerUserId ? `user:${person.managerUserId}` : null
 
-async function loadAccounts(workerIds: string[]): Promise<Map<string, HrAccountStatus>> {
-  const accounts = new Map<string, HrAccountStatus>()
+async function loadAccounts(workerIds: string[]) {
+  const accounts = new Map<string, { status: HrAccountStatus; email: string | null }>()
   if (workerIds.length === 0) return accounts
   const [accountRows, invitations] = await Promise.all([
-    db.select({ workerId: users.workerId, isActive: users.isActive, hashedPassword: users.hashedPassword }).from(users)
+    db.select({ workerId: users.workerId, email: users.email, isActive: users.isActive, hashedPassword: users.hashedPassword }).from(users)
       .where(inArray(users.workerId, workerIds)),
     db.select().from(userInvitations).where(and(
       inArray(userInvitations.workerId, workerIds), isNull(userInvitations.acceptedAt),
@@ -150,15 +152,15 @@ async function loadAccounts(workerIds: string[]): Promise<Map<string, HrAccountS
     )),
   ])
   for (const invitation of invitations) {
-    if (isInvitationUsable(invitation)) accounts.set(invitation.workerId!, "invitada")
+    if (isInvitationUsable(invitation)) accounts.set(invitation.workerId!, { status: "invitada", email: null })
   }
-  for (const { workerId, isActive, hashedPassword } of accountRows) {
-    accounts.set(workerId!, isPasswordSetupPending(hashedPassword) ? "invitada" : isActive ? "activa" : "desactivada")
+  for (const { workerId, email, isActive, hashedPassword } of accountRows) {
+    accounts.set(workerId!, { status: isPasswordSetupPending(hashedPassword) ? "invitada" : isActive ? "activa" : "desactivada", email })
   }
   return accounts
 }
 
-/** Los ítems, con los saldos y contratos de donde salen para no leerlos otra vez. */
+/** Los ítems, con los saldos, contratos y cuentas de donde salen para no leerlos otra vez. */
 async function buildItems(actor: HrActor, rows: PeopleRow[]) {
   const workerIds = rows.map((row) => row.workerId)
   const today = todayInChile()
@@ -200,11 +202,11 @@ async function buildItems(actor: HrActor, rows: PeopleRow[]) {
       managerName: manager?.name ?? null,
       vacationDays: balance?.known ? balance.total : null,
       source: person.absencesSource as HrSource,
-      account: accounts.get(row.workerId) ?? "sin_cuenta",
+      account: accounts.get(row.workerId)?.status ?? "sin_cuenta",
       gaps: row.isActive ? gaps : [],
     }
   })
-  return { items, balances, contracts }
+  return { items, balances, contracts, accounts }
 }
 
 /** Van todas: la pantalla busca y pagina en el navegador. */
@@ -245,11 +247,12 @@ export async function getPerson(actor: HrActor, workerId: string): Promise<HrPer
   requirePeopleManager(actor)
   const [row] = await selectPeople(eq(hrPeople.workerId, workerId))
   if (!row) throw new HrError(HR_NOT_FOUND, "not_found")
-  const { items: [item], balances, contracts } = await buildItems(actor, [row])
+  const { items: [item], balances, contracts, accounts } = await buildItems(actor, [row])
   const { person } = row
   return {
     ...item!,
     personalEmail: person.personalEmail,
+    accountEmail: accounts.get(workerId)?.email ?? null,
     mobile: person.mobile,
     phone: person.phone,
     address: person.address,

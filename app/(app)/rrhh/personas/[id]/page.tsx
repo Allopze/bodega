@@ -20,7 +20,7 @@ import { getPerson, OWN_PERSON_MESSAGE, listManagers, type HrPersonDetail } from
 import { formatDate, todayInChile } from "@/lib/utils"
 import { AdjustBalance } from "../../_components/adjust-balance"
 import { WorkerDocuments } from "../../_components/documents"
-import { ACCOUNT_LABELS, GAP_LABELS } from "../../_components/labels"
+import { ACCOUNT_LABELS, accountNote, GAP_LABELS } from "../../_components/labels"
 import { PersonEdit } from "../../_components/person-edit"
 import { Section } from "../../_components/section"
 
@@ -49,6 +49,7 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
   const block = manages ? selfBlock(actor, id, "Tus ausencias y tu saldo los anota otra persona de Recursos Humanos.") : null
   const canChangeAbsences = isActive && manages && !block && person.source === "chome"
   const canSeeDocuments = hrCan(actor, "rrhh:documents:view")
+  const note = accountNote(person)
   const [contracts, managers, entries, absences, documents, vacations] = await Promise.all([
     listWorkerContracts(id),
     isActive ? listManagers(actor) : [],
@@ -86,7 +87,10 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
           <Section title="Datos">
             <dl className="divide-y divide-[var(--color-border)]">
               {isActive && <DetailItem label="Jefatura directa" value={person.managerName ?? "Sin jefatura"} />}
-              <DetailItem label="Cuenta en la plataforma" value={ACCOUNT_LABELS[person.account]} />
+              <DetailItem
+                label="Cuenta en la plataforma"
+                value={<>{ACCOUNT_LABELS[person.account]}{note && <span className="block font-normal break-words text-[var(--color-text-subtle)]">{note}</span>}</>}
+              />
               <DetailItem label="Correo personal" value={person.personalEmail && <span className="break-all">{person.personalEmail}</span>} />
               <DetailItem label="Celular" value={person.mobile} />
               <DetailItem label="Teléfono" value={person.phone} />

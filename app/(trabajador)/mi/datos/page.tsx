@@ -5,8 +5,10 @@ import { MiCard, MiScreen } from "../_components/mi-screen"
 import { requireMi } from "../_components/mi-session"
 
 export default async function DatosPage() {
-  const { actor } = await requireMi(["abierto", "faena_no_abierta"])
+  const { session, actor } = await requireMi(["abierto", "faena_no_abierta"])
   const profile = await getMyProfile(actor)
+  // Corregir la ficha no cambia la cuenta: quien pidió el cambio probaría entrar con el nuevo.
+  const entersWith = session.user.email?.toLowerCase() === profile.personalEmail?.toLowerCase() ? null : session.user.email
   const facts = [
     ["Nombre", profile.name],
     ["RUT", profile.rut],
@@ -33,7 +35,9 @@ export default async function DatosPage() {
       <MiCard title="Contacto">
         <p className="text-sm text-(--color-text-muted)">Correo personal</p>
         <p className="text-sm break-all text-(--color-text)">{profile.personalEmail ?? "Sin dato"}</p>
-        <p className="mt-1 mb-4 text-sm text-(--color-text-muted)">Ahí llegan tus documentos: lo cambia Recursos Humanos.</p>
+        <p className="mt-1 mb-4 text-sm break-words text-(--color-text-muted)">
+          Lo cambia Recursos Humanos.{entersWith && ` Para entrar usas ${entersWith}.`}
+        </p>
         <ContactForm
           version={profile.version}
           contact={{ mobile: profile.mobile, phone: profile.phone, address: profile.address, commune: profile.commune }}

@@ -313,6 +313,16 @@ describe("la lista de personas", () => {
     ])
   })
 
+  it("la ficha trae el correo con que entra, que puede no ser el personal", async () => {
+    const { getPerson } = await people()
+    const accountEmail = async (id: string) => (await getPerson(hrActor("paula"), id)).accountEmail
+    expect(await accountEmail("completa")).toBe("completa@cuenta.test")
+    expect(await accountEmail("sin-jefatura")).toBe("sin-jefatura@cuenta.test")
+    expect(await accountEmail("con-progresivos")).toBeNull()
+    // Con la pura invitación todavía no hay cuenta.
+    expect(await accountEmail("de-empresa")).toBeNull()
+  })
+
   it("filtra, y pone arriba lo más urgente: el contrato que termina antes y el saldo más alto", async () => {
     expect((await list()).counts).toEqual({ total: 8, incomplete: 7, ending: 2, accumulated: 2 })
     expect(await ids({ ending: true })).toEqual(["sin-correo", "de-empresa"])

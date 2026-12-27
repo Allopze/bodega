@@ -285,6 +285,8 @@ Administración › Usuarios usa el mismo núcleo (`createUserInvitation` en `li
 
 **Vincular una cuenta a una ficha abre lo de esa persona:** su saldo, sus documentos y lo de su equipo. Lo hacen sólo quien administra administradores y quien tiene `rrhh:people:manage` (`lib/auth/worker-account-link.ts`). También son los únicos que cambian el correo de una cuenta con ficha, porque ahí llega la clave nueva, y que ven su enlace de invitación. El correo de una cuenta con permisos de RR. HH. lo cambia sólo quien administra administradores.
 
+**Corregir el correo personal en la ficha no cambia el de la cuenta,** que es con el que se entra, donde llegan los avisos y con el que se recupera la clave. Cuando no son el mismo, la ficha y «Mis datos» dicen con cuál se entra.
+
 **Todos los roles llevan `rrhh:self:use`.** Al estrenarse llega también a los creados en Administración › Roles, y un rol nuevo parte con él marcado. Si ahí se quita, se respeta.
 
 **Una cuenta con sólo el rol `trabajador` no trabaja en la plataforma.** Los selectores de responsables, técnicos y destinatarios usan `operatingAccount` (`lib/auth/self-service-accounts.ts`) y no la ofrecen. Que alguien tenga cuenta tampoco dice que pueda abrir algo: la firma de la cuadrilla y los recordatorios de acuse de Prevención miran si puede.

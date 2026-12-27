@@ -72,8 +72,10 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
   if (person.manager && !options.some((option) => option.value === person.manager)) {
     options.unshift({ value: person.manager, label: person.managerName ?? "Jefatura actual", hint: "Sin cuenta" })
   }
-  const text = (name: "personalEmail" | "mobile" | "phone" | "address" | "commune" | "nationality", label: string, type = "text") => (
-    <Field label={label} htmlFor={`hr-${name}`} error={fieldError(name)}>
+  const text = (
+    name: "personalEmail" | "mobile" | "phone" | "address" | "commune" | "nationality", label: string, type = "text", helper?: string,
+  ) => (
+    <Field label={label} htmlFor={`hr-${name}`} helper={helper} error={fieldError(name)}>
       <Input id={`hr-${name}`} name={name} type={type} defaultValue={person[name] ?? ""} />
     </Field>
   )
@@ -96,7 +98,8 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
             <Combobox id="hr-manager" options={options} value={manager} onChange={setManager} clearLabel="Sin jefatura" placeholder="Buscar por nombre" />
           </Field>
         )}
-        {text("personalEmail", "Correo personal", "email")}
+        {text("personalEmail", "Correo personal", "email",
+          person.accountEmail ? "No cambia el correo con que entra a la plataforma: ése lo cambia TI." : undefined)}
         <div className="grid gap-4 sm:grid-cols-2">
           {text("mobile", "Celular", "tel")}
           {text("phone", "Teléfono", "tel")}
