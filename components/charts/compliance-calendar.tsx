@@ -22,21 +22,32 @@ import { cn } from "@/lib/utils"
  */
 export type ComplianceStatus = "ok" | "partial" | "missing" | "upcoming" | "na"
 
-export interface ComplianceCell {
-  status: ComplianceStatus
+export interface ComplianceCell<S extends string = ComplianceStatus> {
+  status: S
   /** Texto del tooltip y del lector de pantalla además del estado («vence 12-03»). */
   detail?: string
   href?: string
   /** La celda que hoy filtra la lista de abajo: se marca con un aro y `aria-current`. */
   selected?: boolean
+  /** Marca corta junto al ícono («½»). Es adorno visual: lo que significa va en `detail`. */
+  mark?: string
+  /** Pinta sólo la mitad de la celda: un medio día de la mañana (arriba) o de la tarde (abajo). */
+  half?: "top" | "bottom"
 }
 
-export interface ComplianceRow {
+export interface ComplianceRow<S extends string = ComplianceStatus> {
   id: string
   label: ReactNode
   /** Texto plano de la fila para el lector de pantalla cuando `label` no es texto. */
   labelText?: string
-  cells: ComplianceCell[]
+  cells: ComplianceCell<S>[]
+}
+
+/** Un estado de un vocabulario propio (`statuses`). Sin ícono = día sin nada que marcar. */
+export interface ComplianceStatusMeta {
+  label: string
+  className: string
+  icon: typeof Check | null
 }
 
 export const COMPLIANCE_STATUS_LABEL: Record<ComplianceStatus, string> = {
@@ -66,30 +77,53 @@ const STATUS_ICON: Record<ComplianceStatus, typeof Check> = {
   na: Minus,
 }
 
-export function ComplianceCalendar({
+const DEFAULT_STATUSES: Record<ComplianceStatus, ComplianceStatusMeta> = {
+  ok: { label: COMPLIANCE_STATUS_LABEL.ok, className: STATUS_STYLE.ok, icon: STATUS_ICON.ok },
+  partial: { label: COMPLIANCE_STATUS_LABEL.partial, className: STATUS_STYLE.partial, icon: STATUS_ICON.partial },
+  missing: { label: COMPLIANCE_STATUS_LABEL.missing, className: STATUS_STYLE.missing, icon: STATUS_ICON.missing },
+  upcoming: { label: COMPLIANCE_STATUS_LABEL.upcoming, className: STATUS_STYLE.upcoming, icon: STATUS_ICON.upcoming },
+  na: { label: COMPLIANCE_STATUS_LABEL.na, className: STATUS_STYLE.na, icon: STATUS_ICON.na },
+}
+
+const HALF_STYLE = {
+  top: "[background-image:linear-gradient(to_bottom,transparent_50%,var(--color-surface)_50%)]",
+  bottom: "[background-image:linear-gradient(to_top,transparent_50%,var(--color-surface)_50%)]",
+}
+
+export function ComplianceCalendar<S extends string = ComplianceStatus>({
   caption,
   columns,
   rows,
   rowHeader = "Nombre",
-  legend = ["ok", "partial", "missing", "upcoming", "na"],
+  legend,
+  statuses,
+  legendCounts = true,
   statusLabels,
   linkNavigation,
+  fluid = false,
   className,
 }: {
   /** Nombre accesible de la tabla. Visible sólo para lectores de pantalla. */
   caption: string
   /** Rótulo de cada columna («Ene», «S12», «15»). */
-  columns: Array<{ key: string; label: string; title?: string }>
-  rows: ComplianceRow[]
+  columns: Array<{ key: string; label: string; title?: string; shaded?: boolean; current?: boolean }>
+  rows: ComplianceRow<S>[]
   rowHeader?: string
-  legend?: ComplianceStatus[]
+  legend?: S[]
+  /**
+   * Vocabulario completo de estados (rótulo, color e ícono) para una matriz que no es de cumplimiento, como el
+   * calendario de ausencias. Sin esto rigen los cinco de cumplimiento.
+   */
+  statuses?: Record<S, ComplianceStatusMeta>
+  /** `false` cuando contar celdas no dice nada (días-persona). */
+  legendCounts?: boolean
   /**
    * Rótulos propios de los estados, para cuando «Cumplido» o «Vencido sin
    * cumplir» no son el vocabulario de la pantalla (cobertura de datos:
    * «Completo», «Sin datos», «En curso»). Los que no se pasan conservan el de
    * `COMPLIANCE_STATUS_LABEL`. Rigen para el texto de cada celda y la leyenda.
    */
-  statusLabels?: Partial<Record<ComplianceStatus, string>>
+  statusLabels?: Partial<Record<S, string>>
   /**
    * Cómo navegan los enlaces de celda. Cuando la celda sólo cambia el filtro de
    * la misma pantalla, pasa `{ scroll: false, replace: true }` (patrón de
@@ -97,10 +131,18 @@ export function ComplianceCalendar({
    * nueva). Sin esto los enlaces usan el comportamiento por defecto de `Link`.
    */
   linkNavigation?: { scroll?: boolean; replace?: boolean }
+  /**
+   * Las columnas se reparten por igual todo el ancho y la celda llena la suya. Es para un mes día por día: con la
+   * celda fija de 32 px, a 1440 px los últimos días quedan fuera de la vista y nada lo avisa.
+   */
+  fluid?: boolean
   className?: string
 }) {
-  const labelOf = (status: ComplianceStatus) => statusLabels?.[status] ?? COMPLIANCE_STATUS_LABEL[status]
-  const counts = new Map<ComplianceStatus, number>()
+  const meta = (statuses ?? DEFAULT_STATUSES) as Record<S, ComplianceStatusMeta>
+  const shownLegend = legend ?? (Object.keys(meta) as S[])
+  const labelOf = (status: S) => statusLabels?.[status] ?? meta[status].label
+  const cellSize = fluid ? "h-8 w-full min-w-5" : "size-8"
+  const counts = new Map<S, number>()
   for (const row of rows) for (const cell of row.cells) counts.set(cell.status, (counts.get(cell.status) ?? 0) + 1)
 
   return (
@@ -113,15 +155,26 @@ export function ComplianceCalendar({
         // del desplazamiento y ensanchaban la página entera en el teléfono (163 px en Cierres).
         className="relative overflow-x-auto rounded-[var(--radius)] focus-visible:outline-2 focus-visible:outline-offset-2"
       >
-        <table className="w-max min-w-full border-separate border-spacing-0.5 text-xs">
+        <table className={cn("border-separate border-spacing-0.5 text-xs", fluid ? "w-full table-fixed" : "w-max min-w-full")}>
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr>
-              <th scope="col" className="sticky left-0 z-10 bg-[var(--color-surface)] pr-3 text-left font-semibold text-[var(--color-text-muted)]">
+              <th scope="col" className={cn("sticky left-0 z-10 bg-[var(--color-surface)] pr-3 text-left font-semibold text-[var(--color-text-muted)]", fluid && "w-48")}>
                 {rowHeader}
               </th>
               {columns.map((column) => (
-                <th key={column.key} scope="col" title={column.title} className="min-w-8 px-0.5 text-center font-medium text-[var(--color-text-muted)]">
+                <th
+                  key={column.key}
+                  scope="col"
+                  title={column.title}
+                  aria-current={column.current ? "date" : undefined}
+                  className={cn(
+                    "text-center font-medium text-[var(--color-text-muted)]",
+                    fluid ? "px-0" : "min-w-8 px-0.5",
+                    column.shaded && "rounded-t-[var(--radius-sm)] bg-[var(--color-surface-3)]",
+                    column.current && "rounded-[var(--radius-sm)] bg-[var(--color-primary)] text-[var(--color-primary-foreground)]",
+                  )}
+                >
                   {column.label}
                 </th>
               ))}
@@ -134,30 +187,32 @@ export function ComplianceCalendar({
                   {row.label}
                 </th>
                 {row.cells.map((cell, index) => {
-                  const Icon = STATUS_ICON[cell.status]
+                  const { icon: Icon, className: statusClass } = meta[cell.status]
+                  const style = cn(statusClass, cell.half && HALF_STYLE[cell.half])
                   const column = columns[index]
                   const text = `${labelOf(cell.status)}${cell.detail ? `, ${cell.detail}` : ""}`
                   const glyph = (
                     <>
-                      <Icon className="size-3.5" weight="bold" aria-hidden />
+                      {Icon ? <Icon className="size-3.5" weight="bold" aria-hidden /> : null}
+                      {cell.mark ? <span className="text-2xs font-semibold" aria-hidden>{cell.mark}</span> : null}
                       <span className="sr-only">{text}</span>
                     </>
                   )
                   return (
-                    <td key={column?.key ?? index} className="p-0">
-                      {cell.href && cell.status !== "na" ? (
+                    <td key={column?.key ?? index} className={cn("p-0", column?.shaded && "bg-[var(--color-surface-3)]")}>
+                      {cell.href && (cell.status as string) !== "na" ? (
                         <Link
                           href={cell.href}
                           title={text}
                           scroll={linkNavigation?.scroll}
                           replace={linkNavigation?.replace}
                           aria-current={cell.selected ? "true" : undefined}
-                          className={cn("flex size-8 items-center justify-center rounded-[var(--radius-sm)] hover:ring-1 hover:ring-[var(--color-border-control)] focus-visible:outline-2 focus-visible:outline-offset-1", STATUS_STYLE[cell.status], cell.selected && SELECTED_STYLE)}
+                          className={cn("flex items-center justify-center rounded-[var(--radius-sm)] hover:ring-1 hover:ring-[var(--color-border-control)] focus-visible:outline-2 focus-visible:outline-offset-1", cellSize, style, cell.selected && SELECTED_STYLE)}
                         >
                           {glyph}
                         </Link>
                       ) : (
-                        <span title={text} aria-current={cell.selected ? "true" : undefined} className={cn("flex size-8 items-center justify-center rounded-[var(--radius-sm)]", STATUS_STYLE[cell.status], cell.selected && SELECTED_STYLE)}>
+                        <span title={text} aria-current={cell.selected ? "true" : undefined} className={cn("flex items-center justify-center rounded-[var(--radius-sm)]", cellSize, style, cell.selected && SELECTED_STYLE)}>
                           {glyph}
                         </span>
                       )}
@@ -170,15 +225,15 @@ export function ComplianceCalendar({
         </table>
       </div>
       <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-text-muted)]" aria-label="Leyenda">
-        {legend.map((status) => {
-          const Icon = STATUS_ICON[status]
+        {shownLegend.map((status) => {
+          const { icon: Icon, className: statusClass } = meta[status]
           return (
             <li key={status} className="inline-flex items-center gap-1.5">
-              <span className={cn("flex size-4 items-center justify-center rounded-[var(--radius-sm)]", STATUS_STYLE[status])}>
-                <Icon className="size-3" weight="bold" aria-hidden />
+              <span className={cn("flex size-4 items-center justify-center rounded-[var(--radius-sm)]", statusClass)}>
+                {Icon ? <Icon className="size-3" weight="bold" aria-hidden /> : null}
               </span>
               {labelOf(status)}
-              {counts.get(status) ? <span className="tabular-nums text-[var(--color-text)]">{counts.get(status)}</span> : null}
+              {legendCounts && counts.get(status) ? <span className="tabular-nums text-[var(--color-text)]">{counts.get(status)}</span> : null}
             </li>
           )
         })}

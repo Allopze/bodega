@@ -1,0 +1,104 @@
+"use client"
+
+import * as React from "react"
+import { PencilSimple } from "@phosphor-icons/react"
+import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
+import { ClearableDatePicker } from "@/components/ui/clearable-date-picker"
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
+import { Field } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { SubmitButton } from "@/components/ui/submit-button"
+import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
+import type { HrPersonDetail } from "@/lib/services/hr/people"
+import { toast } from "@/lib/toast"
+import { updatePersonAction } from "../actions"
+
+export function PersonEdit({ person, managers }: { person: HrPersonDetail; managers: ComboboxOption[] }) {
+  const [open, setOpen] = React.useState(false)
+  const close = React.useCallback(() => setOpen(false), [])
+  return (
+    <>
+      <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
+        <PencilSimple size={15} aria-hidden />
+        Editar ficha
+      </Button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent>
+          <SheetHeader>
+            <div>
+              <SheetTitle>Editar ficha</SheetTitle>
+              <SheetDescription>{person.name}. Los contratos se corrigen en Talana.</SheetDescription>
+            </div>
+            <SheetCloseButton />
+          </SheetHeader>
+          {/* Se monta al abrir: así cada vez parte de lo guardado. */}
+          {open && <PersonForm person={person} managers={managers} onSaved={close} />}
+        </SheetContent>
+      </Sheet>
+    </>
+  )
+}
+
+function PersonForm({ person, managers, onSaved }: { person: HrPersonDetail; managers: ComboboxOption[]; onSaved: () => void }) {
+  const [state, action, pending, fieldError] = useFormAction(updatePersonAction)
+  // La versión con que se abrió el formulario: si la página se refresca detrás, no se pisa lo que cambió otro.
+  const [version] = React.useState(person.version)
+  const [manager, setManager] = React.useState(person.manager ?? "")
+  const [birthDate, setBirthDate] = React.useState(person.birthDate ?? "")
+  const [seniorityOn, setSeniorityOn] = React.useState(person.seniorityOn ?? "")
+
+  React.useEffect(() => {
+    if (!state.ok) return
+    toast.success(state.message ?? "Ficha guardada.")
+    onSaved()
+  }, [state, onSaved])
+
+  const options = managers.filter((option) => option.value !== `worker:${person.workerId}`)
+  // La jefatura que trajo Talana puede no tener cuenta: se muestra igual para no borrarla sin querer.
+  if (person.manager && !options.some((option) => option.value === person.manager)) {
+    options.unshift({ value: person.manager, label: person.managerName ?? "Jefatura actual", hint: "Sin cuenta" })
+  }
+  const text = (name: "personalEmail" | "mobile" | "phone" | "address" | "commune" | "nationality", label: string, type = "text") => (
+    <Field label={label} htmlFor={`hr-${name}`} error={fieldError(name)}>
+      <Input id={`hr-${name}`} name={name} type={type} defaultValue={person[name] ?? ""} />
+    </Field>
+  )
+
+  return (
+    <form onSubmit={submitWithoutReset(action)} className="flex min-h-0 flex-1 flex-col">
+      <input type="hidden" name="workerId" value={person.workerId} />
+      <input type="hidden" name="expectedVersion" value={version} />
+      <input type="hidden" name="manager" value={manager} />
+      <SheetBody className="space-y-4">
+        {!state.ok && state.message && <Callout tone="danger" role="alert">{state.message}</Callout>}
+        <Field label="Jefatura directa" htmlFor="hr-manager" helper="Sólo aparecen personas con cuenta. Si no hay, resuelve quien aprueba en la faena.">
+          <Combobox id="hr-manager" options={options} value={manager} onChange={setManager} clearLabel="Sin jefatura" placeholder="Buscar por nombre" />
+        </Field>
+        {text("personalEmail", "Correo personal", "email")}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {text("mobile", "Celular", "tel")}
+          {text("phone", "Teléfono", "tel")}
+        </div>
+        {text("address", "Dirección")}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {text("commune", "Comuna")}
+          {text("nationality", "Nacionalidad")}
+        </div>
+        <Field label="Fecha de nacimiento" htmlFor="hr-birth" error={fieldError("birthDate")}>
+          <ClearableDatePicker id="hr-birth" name="birthDate" value={birthDate} onChange={setBirthDate} />
+        </Field>
+        <Field label="Antigüedad reconocida desde" htmlFor="hr-seniority" error={fieldError("seniorityOn")}>
+          <ClearableDatePicker id="hr-seniority" name="seniorityOn" value={seniorityOn} onChange={setSeniorityOn} />
+        </Field>
+        <Field label="Años acreditados con otros empleadores" htmlFor="hr-prior" helper="Hasta 10. Déjalo vacío si no se sabe." error={fieldError("priorYears")}>
+          <Input id="hr-prior" name="priorYears" type="number" min={0} max={10} defaultValue={person.priorYears ?? ""} className="max-w-32" />
+        </Field>
+      </SheetBody>
+      <SheetFooter>
+        <SubmitButton label="Guardar cambios" pending={pending} variant="primary" />
+      </SheetFooter>
+    </form>
+  )
+}
