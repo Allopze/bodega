@@ -18,11 +18,18 @@ describe("AppLogin (login propio de la app del mecánico)", () => {
   afterEach(() => { signIn.mockReset(); vi.unstubAllGlobals() })
 
   it("con credenciales inválidas muestra el mismo mensaje de la plataforma y no sale de la pantalla", async () => {
-    signIn.mockResolvedValue({ error: "CredentialsSignin" })
+    signIn.mockResolvedValue({ error: "CredentialsSignin", code: "credentials" })
     render(<AppLogin />)
     fill("Mecanico@Chome.cl", "mala")
     expect(await screen.findByRole("alert")).toHaveTextContent("Correo o contraseña incorrectos.")
     expect(signIn).toHaveBeenCalledWith("credentials", { email: "mecanico@chome.cl", password: "mala", redirect: false })
+  })
+
+  it("si está bloqueado por intentos lo dice, y no que la contraseña esté mala", async () => {
+    signIn.mockResolvedValue({ error: "CredentialsSignin", code: "ip_rate_limited" })
+    render(<AppLogin />)
+    fill("mecanico@chome.cl", "buena")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Espera 15 minutos")
   })
 
   it("al entrar recarga la app, nunca el escritorio de la plataforma", async () => {

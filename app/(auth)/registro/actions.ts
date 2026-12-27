@@ -59,7 +59,7 @@ export async function registerUser(
   if (!ipLimit.allowed) {
     return {
       ok: false,
-      message: `Demasiados intentos desde esta dirección. Intenta de nuevo en ${Math.ceil(ipLimit.waitTimeRemainingMs / 60000)} minutos.`,
+      message: `Demasiados intentos desde esta conexión a internet. Intenta de nuevo en ${Math.ceil(ipLimit.waitTimeRemainingMs / 60000)} minutos.`,
     }
   }
 

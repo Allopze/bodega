@@ -101,8 +101,9 @@ describe("useLogin hook", () => {
     expect(mockPush).toHaveBeenCalledWith("/mantencion/ot")
   })
 
+  // Auth.js pone siempre «CredentialsSignin» en `error`; el motivo propio de `lib/auth/auth.ts` viaja en `code`.
   it("maps ip_rate_limited error correctly", async () => {
-    signInMock.mockResolvedValue({ ok: false, error: "ip_rate_limited" } as never)
+    signInMock.mockResolvedValue({ ok: true, error: "CredentialsSignin", code: "ip_rate_limited" } as never)
 
     const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })
 
@@ -116,13 +117,13 @@ describe("useLogin hook", () => {
 
     expect(mutationResult).toEqual({
       ok: false,
-      error: "Demasiados intentos desde tu dirección. Espera 15 minutos antes de intentarlo de nuevo.",
+      error: "Demasiados intentos desde esta conexión a internet. Espera 15 minutos antes de intentarlo de nuevo.",
     })
     expect(mockPush).not.toHaveBeenCalled()
   })
 
   it("maps email_rate_limited error correctly", async () => {
-    signInMock.mockResolvedValue({ ok: false, error: "email_rate_limited" } as never)
+    signInMock.mockResolvedValue({ ok: true, error: "CredentialsSignin", code: "email_rate_limited" } as never)
 
     const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })
 
@@ -141,7 +142,7 @@ describe("useLogin hook", () => {
   })
 
   it("maps CredentialsSignin error correctly", async () => {
-    signInMock.mockResolvedValue({ ok: false, error: "CredentialsSignin" } as never)
+    signInMock.mockResolvedValue({ ok: true, error: "CredentialsSignin", code: "credentials" } as never)
 
     const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })
 
@@ -160,7 +161,7 @@ describe("useLogin hook", () => {
   })
 
   it("maps other errors to a generic message", async () => {
-    signInMock.mockResolvedValue({ ok: false, error: "UnknownError" } as never)
+    signInMock.mockResolvedValue({ ok: true, error: "Configuration", code: undefined } as never)
 
     const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })
 

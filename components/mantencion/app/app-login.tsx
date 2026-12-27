@@ -34,7 +34,7 @@ export function AppLogin({ ot = null }: { /** OT (id ya validado en el servidor)
     setPending(true)
     try {
       const result = await signIn("credentials", { email, password, redirect: false })
-      if (result?.error) { setError(authErrorMessage(result.error)); setPending(false); return }
+      if (result?.error) { setError(authErrorMessage(result)); setPending(false); return }
       // Recarga entera a propósito (ver el comentario del componente).
       window.location.assign(mantAppOtHref(ot, MANT_APP_PATH))
     } catch {

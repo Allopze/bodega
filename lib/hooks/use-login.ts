@@ -20,20 +20,24 @@ interface LoginResult {
 // resultado rompería 4 de sus 5 casos. `loginErrorKind` deriva el tipo de error
 // del texto del mensaje en vez de ampliar la forma del resultado — el mensaje
 // no cambia, el test no se toca.
-const IP_RATE_LIMITED_MESSAGE = "Demasiados intentos desde tu dirección. Espera 15 minutos antes de intentarlo de nuevo."
+const IP_RATE_LIMITED_MESSAGE = "Demasiados intentos desde esta conexión a internet. Espera 15 minutos antes de intentarlo de nuevo."
 const EMAIL_RATE_LIMITED_MESSAGE = "Esta cuenta ha sido bloqueada temporalmente. Espera 15 minutos antes de intentarlo de nuevo."
 const CREDENTIALS_MESSAGE = "Correo o contraseña incorrectos."
 
 /** También lo usa el formulario cuando `signIn` lanza (red caída): el mismo texto para el mismo desenlace. */
 export const GENERIC_LOGIN_ERROR = "No pudimos iniciar sesión. Intenta nuevamente."
 
-/** También la usa el login propio de la app del mecánico (`components/mantencion/app/app-login.tsx`). */
-export function authErrorMessage(error: string) {
-  // U-02: surface rate-limit reasons (custom codes from lib/auth/auth.ts)
-  if (error === "ip_rate_limited") {
+/**
+ * De lo que devuelve `signIn`. También la usa el login propio de la app del mecánico
+ * (`components/mantencion/app/app-login.tsx`).
+ */
+export function authErrorMessage({ error, code }: { error?: string; code?: string }) {
+  // U-02: el bloqueo por intentos viene en `code` (lib/auth/auth.ts); `error` dice «CredentialsSignin» igual que con una
+  // contraseña mala.
+  if (code === "ip_rate_limited") {
     return IP_RATE_LIMITED_MESSAGE
   }
-  if (error === "email_rate_limited") {
+  if (code === "email_rate_limited") {
     return EMAIL_RATE_LIMITED_MESSAGE
   }
   if (error === "CredentialsSignin") {
@@ -76,7 +80,7 @@ export function useLogin() {
       })
 
       if (result?.error) {
-        return { ok: false, error: authErrorMessage(result.error) }
+        return { ok: false, error: authErrorMessage(result) }
       }
 
       router.push(callbackUrl)
