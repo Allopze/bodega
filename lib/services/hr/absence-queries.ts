@@ -12,7 +12,7 @@ import type { AbsenceStatus, AbsenceType, AbsenceView, HrActor, HrSource, Vacati
 import { chileHolidays } from "@/lib/prevention/miper/business-days"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { assertNotSelf, HR_NOT_FOUND, HrError, hrCan } from "./actor"
-import { canViewAbsence, selectAbsences, toAbsenceViews } from "./absence-view"
+import { canViewAbsence, selectAbsences, toAbsenceViews, type AbsenceRecord } from "./absence-view"
 import { isDirectManager } from "./approvals"
 import { getVacationBalance } from "./balances"
 
@@ -63,10 +63,14 @@ export interface TeamMember {
   next: AbsenceView | null
 }
 
+/** Una solicitud que me toca resolver, con quienes del equipo faltan en esas fechas. */
+export interface TeamRequest extends AbsenceView {
+  othersAway: OtherAway[]
+}
+
 export interface MyTeam {
   members: TeamMember[]
-  /** Lo que me toca resolver. */
-  pending: AbsenceView[]
+  pending: TeamRequest[]
 }
 
 /** `sin_ficha`: la cuenta no está vinculada, o RR. HH. aún no tiene su ficha. `faena_no_abierta`: sus ausencias siguen en Talana. */
@@ -286,7 +290,7 @@ export async function getMyTeam(actor: HrActor): Promise<MyTeam> {
   const records = await selectAbsences().where(and(
     inArray(hrAbsences.workerId, ids),
     or(eq(hrAbsences.status, "solicitada"), and(eq(hrAbsences.status, "aprobada"), gte(hrAbsences.endsOn, today))),
-  )).orderBy(asc(hrAbsences.startsOn), asc(hrAbsences.id))
+  )).orderBy(asc(hrAbsences.startsOn), asc(workers.lastName), asc(workers.firstName))
   const views = await toAbsenceViews(actor, records)
   const approved = views.filter((view) => view.status === "aprobada")
   return {
@@ -299,9 +303,22 @@ export async function getMyTeam(actor: HrActor): Promise<MyTeam> {
       next: approved.find((view) => view.workerId === person.workerId && view.startsOn > today) ?? null,
     })),
     pending: views.filter((view) => view.can.approve)
-      .sort((a, b) => (a.requestedAt ?? "").localeCompare(b.requestedAt ?? "")),
+      .sort((a, b) => (a.requestedAt ?? "").localeCompare(b.requestedAt ?? ""))
+      .map((view) => ({
+        ...view,
+        othersAway: records.filter(({ absence }) => absence.workerId !== view.workerId && absence.unit === "dias"
+          && absence.startsOn <= view.endsOn && absence.endsOn >= view.startsOn).map(toOtherAway),
+      })),
   }
 }
+
+const toOtherAway = (row: AbsenceRecord): OtherAway => ({
+  absenceId: row.absence.id,
+  name: `${row.firstName} ${row.lastName}`,
+  positionName: row.position,
+  period: absencePeriod(spanOf(row.absence)),
+  pending: row.absence.status === "solicitada",
+})
 
 /**
  * Quién más falta en las fechas de una solicitud, para resolverla sabiéndolo: del equipo de la jefatura directa o, si
@@ -319,13 +336,7 @@ export async function listOthersAway(actor: HrActor, absence: AbsenceView): Prom
     lte(hrAbsences.startsOn, absence.endsOn),
     gte(hrAbsences.endsOn, absence.startsOn),
   )).orderBy(asc(hrAbsences.startsOn), asc(workers.lastName), asc(workers.firstName))
-  return rows.map((row) => ({
-    absenceId: row.absence.id,
-    name: `${row.firstName} ${row.lastName}`,
-    positionName: row.position,
-    period: absencePeriod(spanOf(row.absence)),
-    pending: row.absence.status === "solicitada",
-  }))
+  return rows.map(toOtherAway)
 }
 
 /** Si esta cuenta puede usar lo suyo en `/mi`. */

@@ -27,12 +27,15 @@ function jpegFileName(originalName: string) {
   return `${base || "foto"}.jpg`
 }
 
-/** Redimensiona/recomprime una foto capturada en el formulario TAE. Si algo falla, devuelve el archivo original sin bloquear al usuario. */
-export async function compressPhoto(file: File): Promise<File> {
+/**
+ * Redimensiona/recomprime una foto capturada en el formulario TAE. Si algo falla, devuelve el archivo original sin bloquear al usuario.
+ * `maxDimension` sube el lado mayor cuando la foto es de un documento y hay que leer la letra chica.
+ */
+export async function compressPhoto(file: File, maxDimension = MAX_DIMENSION): Promise<File> {
   if (!file.type.startsWith("image/")) return file
   try {
     const bitmap = await createImageBitmap(file)
-    const { width, height } = fitWithinMaxDimension(bitmap.width, bitmap.height, MAX_DIMENSION)
+    const { width, height } = fitWithinMaxDimension(bitmap.width, bitmap.height, maxDimension)
     const canvas = document.createElement("canvas")
     canvas.width = width
     canvas.height = height

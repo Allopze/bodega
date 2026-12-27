@@ -127,14 +127,3 @@ export function latestOnly() {
     },
   }
 }
-
-export const CERTIFICATE_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp"
-const CERTIFICATE_MAX_BYTES = 10 * 1024 * 1024
-
-/** Por qué no se puede subir este archivo; nulo si se puede. Vale en el teléfono y en el servidor. */
-export function certificateProblem(file: { size: number; type: string }): string | null {
-  if (file.size === 0) return "El archivo está vacío. Elige otro."
-  if (!CERTIFICATE_ACCEPT.split(",").includes(file.type)) return "Sólo se puede subir un PDF o una foto (JPG, PNG o WEBP)."
-  if (file.size > CERTIFICATE_MAX_BYTES) return "El archivo pesa más de 10 MB. Saca la foto con menos calidad o elige otro."
-  return null
-}

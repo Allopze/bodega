@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { absenceLength, absencePeriod, daysText } from "../format"
+import { absenceLength, absencePeriod, daysText, partOfDay } from "../format"
 
 describe("fechas y días en palabras", () => {
   it("dice el período según cómo se toma", () => {
@@ -9,6 +9,13 @@ describe("fechas y días en palabras", () => {
     expect(absencePeriod({ startsOn: "2027-01-04", endsOn: "2027-01-04", unit: "horas", startTime: "09:00", endTime: "11:30" })).toBe("04-01-2027 de 09:00 a 11:30")
     // Los permisos por horas que venían de Talana no dicen cuáles.
     expect(absencePeriod({ startsOn: "2027-01-04", endsOn: "2027-01-04", unit: "horas" })).toBe("04-01-2027")
+  })
+  it("dice a qué hora falta quien vuelve el mismo día, si se sabe", () => {
+    const day = { startsOn: "2027-01-04", endsOn: "2027-01-04" }
+    expect(partOfDay({ ...day, unit: "medio_dia", halfDayPart: "manana" })).toBe("en la mañana")
+    expect(partOfDay({ ...day, unit: "horas", startTime: "09:00", endTime: "11:30" })).toBe("de 09:00 a 11:30")
+    expect(partOfDay({ ...day, unit: "horas" })).toBeNull()
+    expect(partOfDay({ ...day, unit: "dias" })).toBeNull()
   })
   it("cuenta en hábiles, y las licencias en corridos", () => {
     expect(absenceLength({ unit: "dias", businessDays: 5, calendarDays: 5 })).toBe("5 días hábiles")

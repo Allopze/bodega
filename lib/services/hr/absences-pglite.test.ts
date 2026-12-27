@@ -604,5 +604,8 @@ describe("listas y cifras", () => {
     expect((await seenBy("marta")).map((row) => row.absenceId)).toEqual(["o-marta", "o-pedro"])
     expect(JSON.stringify(await seenBy("luis"))).not.toMatch(/licencia/i)
     expect(await seenBy("ana")).toEqual([])
+    // La lista de «Mi equipo» lo dice en cada solicitud, igual que al abrirla.
+    const { pending } = await service.getMyTeam(hrActor("luis"))
+    expect(pending.find((view) => view.id === ana.id)!.othersAway).toEqual(await seenBy("luis"))
   })
 })

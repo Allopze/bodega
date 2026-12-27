@@ -13,15 +13,17 @@ export function daysText(days: number): string {
   return `${formatDays(days)} ${pluralize(days, "día")}`
 }
 
+/** «en la tarde», «de 09:00 a 11:30». Nulo si es por el día, o si de Talana llegó sin decir a qué hora. */
+export function partOfDay(absence: AbsenceSpan): string | null {
+  if (absence.unit === "medio_dia" && absence.halfDayPart) return `en la ${absence.halfDayPart === "manana" ? "mañana" : "tarde"}`
+  if (absence.unit === "horas" && absence.startTime && absence.endTime) return `de ${absence.startTime} a ${absence.endTime}`
+  return null
+}
+
 /** «04-01-2027 al 08-01-2027», «04-01-2027 en la tarde», «04-01-2027 de 09:00 a 11:30». */
 export function absencePeriod(absence: AbsenceSpan): string {
   const day = formatDate(absence.startsOn)
-  if (absence.unit === "medio_dia") {
-    return absence.halfDayPart ? `${day} en la ${absence.halfDayPart === "manana" ? "mañana" : "tarde"}` : day
-  }
-  if (absence.unit === "horas") {
-    return absence.startTime && absence.endTime ? `${day} de ${absence.startTime} a ${absence.endTime}` : day
-  }
+  if (absence.unit !== "dias") return [day, partOfDay(absence)].filter(Boolean).join(" ")
   return absence.endsOn === absence.startsOn ? day : `${day} al ${formatDate(absence.endsOn)}`
 }
 

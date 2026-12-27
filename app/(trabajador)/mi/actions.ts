@@ -5,8 +5,9 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { ZodError } from "zod"
 import { guardPermission } from "@/lib/auth/can"
+import { certificateProblem } from "@/lib/hr/certificate-file"
 import { requestAbsenceSchema, type CancelAbsenceInput, type DecideAbsenceInput, type RequestAbsenceInput } from "@/lib/hr/schemas"
-import type { AbsencePreview, AbsenceView, HrActor } from "@/lib/hr/types"
+import type { AbsencePreview, HrActor } from "@/lib/hr/types"
 import { logger } from "@/lib/logger"
 import { trustedAuditIp } from "@/lib/security/login-rate-limit-ip"
 import { cancelAbsence, decideAbsence, previewAbsence, requestAbsence } from "@/lib/services/hr/absences"
@@ -14,7 +15,6 @@ import { HrError, loadHrActor } from "@/lib/services/hr/actor"
 import { attachAbsenceCertificate } from "@/lib/services/hr/documents"
 import { updateMyContact } from "@/lib/services/hr/people"
 import type { ActionState } from "@/lib/validation/masters"
-import { certificateProblem } from "./_components/request-input"
 
 type Failure = { ok: false; message: string; fieldErrors?: Record<string, string[]> }
 type Done<T> = { ok: true; value: T } | Failure
@@ -26,7 +26,11 @@ async function asMe<T>(operation: string, run: (actor: HrActor) => Promise<T>): 
   try {
     return { ok: true, value: await run(await loadHrActor(session)) }
   } catch (caught) {
-    if (caught instanceof HrError) return { ok: false, message: caught.message }
+    if (caught instanceof HrError) {
+      // Otra persona la resolvió, la cambió o la anuló antes: la pantalla se pone al día junto con el aviso.
+      if (caught.code === "conflict" || caught.code === "not_found") refresh()
+      return { ok: false, message: caught.message }
+    }
     if (caught instanceof ZodError) {
       const fieldErrors: Record<string, string[]> = {}
       for (const issue of caught.issues) (fieldErrors[String(issue.path[0] ?? "")] ??= []).push(issue.message)
@@ -62,12 +66,26 @@ export async function cancelMyAbsenceAction(input: CancelAbsenceInput) {
   return { ok: true, message: "Retiraste la solicitud." }
 }
 
-async function decide(input: DecideAbsenceInput): Promise<ActionState> {
-  const done = await asMe<AbsenceView>("resolver", (actor) => decideAbsence(actor, input))
+const reasonForm = (formData: FormData) => ({
+  absenceId: String(formData.get("absenceId") ?? ""),
+  expectedVersion: String(formData.get("expectedVersion") ?? ""),
+  reason: String(formData.get("reason") ?? "").trim(),
+})
+
+/** La jefatura anula lo aprobado de alguien de su equipo. */
+export async function cancelTeamAbsenceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const input = reasonForm(formData)
+  if (input.reason.length < 3) return { ok: false, message: "Escribe el motivo.", fieldErrors: { reason: ["Escribe el motivo."] } }
+  const done = await asMe("anular", (actor) => cancelAbsence(actor, input))
   if (!done.ok) return done
   refresh()
-  // Si al aprobar ya no alcanzan los días, el servicio la deja por resolver en manos de Recursos Humanos.
-  if (done.value.status === "solicitada") return { ok: true, message: "No quedan días suficientes: la solicitud pasó a Recursos Humanos." }
+  return { ok: true, message: "Quedó anulada. Le avisamos." }
+}
+
+async function decide(input: DecideAbsenceInput): Promise<ActionState> {
+  const done = await asMe("resolver", (actor) => decideAbsence(actor, input))
+  if (!done.ok) return done
+  refresh()
   return { ok: true, message: done.value.status === "aprobada" ? "Aprobada. Le avisamos." : "Rechazada. Le avisamos." }
 }
 
@@ -76,12 +94,7 @@ export async function approveAbsenceAction(input: { absenceId: string; expectedV
 }
 
 export async function rejectAbsenceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  return decide({
-    absenceId: String(formData.get("absenceId") ?? ""),
-    expectedVersion: String(formData.get("expectedVersion") ?? ""),
-    decision: "rechazar",
-    reason: String(formData.get("reason") ?? ""),
-  })
+  return decide({ ...reasonForm(formData), decision: "rechazar" })
 }
 
 export async function attachCertificateAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

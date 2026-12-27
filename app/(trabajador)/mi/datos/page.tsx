@@ -1,5 +1,3 @@
-import { redirect } from "next/navigation"
-import { getMyHrHome } from "@/lib/services/hr/absences"
 import { getMyProfile } from "@/lib/services/hr/people"
 import { formatDate } from "@/lib/utils"
 import { ContactForm } from "../_components/contact-form"
@@ -7,8 +5,7 @@ import { MiCard, MiScreen } from "../_components/mi-screen"
 import { requireMi } from "../_components/mi-session"
 
 export default async function DatosPage() {
-  const { actor } = await requireMi()
-  if ((await getMyHrHome(actor)).state === "sin_ficha") redirect("/mi")
+  const { actor } = await requireMi(["abierto", "faena_no_abierta"])
   const profile = await getMyProfile(actor)
   const facts = [
     ["Nombre", profile.name],

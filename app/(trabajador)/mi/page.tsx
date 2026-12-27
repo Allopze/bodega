@@ -17,8 +17,13 @@ export default async function MiPage() {
   return (
     <MiScreen title={home.workerName ?? actor.name} subtitle={home.worksiteName} aside={<SignOutButton />}>
       {home.state === "sin_ficha" && (
-        <Callout tone="info" title="Tu cuenta no está unida a una ficha de trabajador">
-          Por eso no podemos mostrar tus vacaciones. Avisa a Recursos Humanos para que la unan.
+        <Callout tone="info" title="Todavía no tienes tu ficha de Recursos Humanos">
+          Por eso no podemos mostrar tus vacaciones. Avisa a Recursos Humanos para que la deje lista.
+        </Callout>
+      )}
+      {home.state === "ya_no_trabaja" && (
+        <Callout tone="info" title="Tu contrato con la empresa terminó">
+          Aquí siguen tus documentos. Para cualquier otra cosa, habla con Recursos Humanos.
         </Callout>
       )}
       {home.state === "faena_no_abierta" && (
@@ -58,12 +63,8 @@ export default async function MiPage() {
             detail={home.pendingMine > 0 ? `${home.pendingMine} sin resolver` : null}
           />
         )}
-        {home.state !== "sin_ficha" && (
-          <>
-            <MiLink href="/mi/documentos" title="Mis documentos" />
-            <MiLink href="/mi/datos" title="Mis datos" />
-          </>
-        )}
+        {home.state !== "sin_ficha" && <MiLink href="/mi/documentos" title="Mis documentos" />}
+        {(open || home.state === "faena_no_abierta") && <MiLink href="/mi/datos" title="Mis datos" />}
       </nav>
 
       {!isSelfServiceOnly(session) && (

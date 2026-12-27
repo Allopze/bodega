@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { LEGAL_KIND_RULES } from "@/lib/hr/catalog"
-import { buildRequest, certificateProblem, EMPTY_DRAFT, latestOnly, previewInput, SELECTABLE_KINDS, type RequestDraft } from "./request-input"
+import { certificateProblem } from "@/lib/hr/certificate-file"
+import { buildRequest, EMPTY_DRAFT, latestOnly, previewInput, SELECTABLE_KINDS, type RequestDraft } from "./request-input"
 
 const draft = (changes: Partial<RequestDraft>): RequestDraft => ({ ...EMPTY_DRAFT, startsOn: "2027-01-04", endsOn: "2027-01-04", ...changes })
 const input = (changes: Partial<RequestDraft>) => {

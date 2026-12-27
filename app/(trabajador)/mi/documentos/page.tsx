@@ -1,15 +1,12 @@
-import { redirect } from "next/navigation"
 import { EmptyState } from "@/components/ui/empty-state"
 import { HR_DOCUMENT_KIND_LABELS } from "@/lib/hr/catalog"
-import { getMyHrHome } from "@/lib/services/hr/absences"
 import { listMyDocuments } from "@/lib/services/hr/documents"
 import { formatDate } from "@/lib/utils"
 import { MiScreen } from "../_components/mi-screen"
 import { requireMi } from "../_components/mi-session"
 
 export default async function DocumentosPage() {
-  const { actor } = await requireMi()
-  if ((await getMyHrHome(actor)).state === "sin_ficha") redirect("/mi")
+  const { actor } = await requireMi(["abierto", "faena_no_abierta", "ya_no_trabaja"])
   const documents = (await listMyDocuments(actor)).filter((document) => document.status === "vigente")
 
   return (

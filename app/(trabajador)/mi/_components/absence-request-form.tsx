@@ -83,8 +83,9 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
           : preview.errors.length > 0 ? "No se puede enviar: revisa las fechas"
             : null
 
+  /** Un trámite o una hora médica suelen ser un solo día, y ahí se ofrece medio día u horas. En lo demás el último día se elige. */
   function pickStart(iso: string) {
-    set({ startsOn: iso, endsOn: draft.endsOn >= iso ? draft.endsOn : iso })
+    set({ startsOn: iso, endsOn: draft.endsOn >= iso ? draft.endsOn : free ? iso : "" })
   }
 
   const min = statutory ? addDaysToPlainDate(today, -STATUTORY_BACK_DAYS) : today
@@ -149,17 +150,17 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
           <div className="flex flex-col gap-4">
             <div className={picksRange ? "grid grid-cols-1 gap-3 min-[400px]:grid-cols-2" : undefined}>
               <Field label={picksRange ? "Primer día" : "Qué día parte"} htmlFor="startsOn" error={fieldError("startsOn")}>
-                <DatePicker id="startsOn" value={draft.startsOn} onChange={pickStart} min={min} placeholder="Elegir" />
+                <DatePicker id="startsOn" ariaLabel={picksRange ? "Primer día" : "Qué día parte"} value={draft.startsOn} onChange={pickStart} min={min} placeholder="Elegir" />
               </Field>
               {picksRange && (
                 <Field label="Último día" htmlFor="endsOn" error={fieldError("endsOn")}>
-                  <DatePicker id="endsOn" value={draft.endsOn} onChange={(endsOn) => set({ endsOn })} min={draft.startsOn || min} placeholder="Elegir" />
+                  <DatePicker id="endsOn" ariaLabel="Último día" value={draft.endsOn} onChange={(endsOn) => set({ endsOn })} min={draft.startsOn || min} placeholder="Elegir" />
                 </Field>
               )}
             </div>
 
             {splittable && (
-              <Checkbox label="Quiero tomar sólo algunos días ahora" checked={draft.splitDays} onChange={(event) => set({ splitDays: event.target.checked })} />
+              <Checkbox label="Quiero tomar sólo algunos días ahora" checked={draft.splitDays} onChange={(event) => set({ splitDays: event.target.checked, endsOn: "" })} />
             )}
 
             {statutory && !halfDayKind && !picksRange && built.ok && kind && (
@@ -222,9 +223,12 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
 
       {state.message && !state.ok && <Callout tone="danger" role="alert">{state.message}</Callout>}
 
-      <Button type="submit" size="lg" loading={pending} disabled={!!blocked || pending} className="h-auto min-h-12 w-full whitespace-normal py-3 text-base sm:h-auto">
-        {blocked ?? "Enviar solicitud"}
-      </Button>
+      <div className="flex flex-col gap-2">
+        <p role="status" className="text-center text-sm font-medium text-(--color-text)">{blocked}</p>
+        <Button type="submit" size="lg" loading={pending} disabled={!!blocked} className="h-14 w-full text-base sm:h-14">
+          Enviar solicitud
+        </Button>
+      </div>
     </form>
   )
 }
@@ -241,7 +245,7 @@ function PreviewSummary({ preview, input }: { preview: AbsencePreview; input: Re
   const unit = input.unit ?? "dias"
   return (
     <div role="status" className="rounded-2xl border border-(--color-primary-line) bg-(--color-primary-tint) p-4 text-(--color-primary-ink)">
-      <p className="text-lg font-semibold">{absenceLength({ ...preview, unit })}</p>
+      <p className="text-lg font-semibold">{absenceLength({ ...preview, unit, type: input.type, legalKind: input.legalKind })}</p>
       <dl className="mt-2 flex flex-col gap-1 text-sm">
         {unit === "dias" && <Row term="Vuelves el" value={formatDate(preview.returnsOn)} />}
         {preview.balanceAfter !== null && <Row term="Saldo después" value={daysText(preview.balanceAfter)} />}

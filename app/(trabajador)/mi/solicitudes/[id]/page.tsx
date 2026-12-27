@@ -5,7 +5,7 @@ import { LEGAL_KIND_RULES, isReservedAbsence } from "@/lib/hr/catalog"
 import type { AbsenceView } from "@/lib/hr/types"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { AbsenceSummary } from "../../_components/absence-summary"
-import { CertificateForm } from "../../_components/certificate-form"
+import { CertificateForm, ReplaceCertificate } from "../../_components/certificate-form"
 import { loadAbsence } from "../../_components/load-absence"
 import { MiCard, MiScreen } from "../../_components/mi-screen"
 import { requireMi } from "../../_components/mi-session"
@@ -23,7 +23,7 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
     <MiScreen title="Tu solicitud" back="/mi/solicitudes">
       <MiCard>
         <AbsenceSummary absence={absence} />
-        {absence.comment && <p className="mt-2 text-sm text-(--color-text)">{absence.comment}</p>}
+        {absence.comment && <p className="mt-2 text-sm break-words text-(--color-text)">{absence.comment}</p>}
       </MiCard>
 
       <Callout tone={absence.status === "rechazada" ? "danger" : absence.status === "aprobada" ? "success" : "info"}>
@@ -41,6 +41,9 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
         <Button asChild variant="secondary" size="lg" className="h-12 sm:h-12">
           <a href={`/api/rrhh/documentos/${absence.certificateDocumentId}`} target="_blank" rel="noopener noreferrer">Ver el certificado</a>
         </Button>
+      )}
+      {absence.can.attachCertificate && absence.certificateDocumentId && (
+        <ReplaceCertificate key={absence.certificateDocumentId} absenceId={absence.id} />
       )}
 
       {absence.can.cancel && <WithdrawButton absenceId={absence.id} version={absence.version} />}
