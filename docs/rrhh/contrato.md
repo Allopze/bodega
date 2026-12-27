@@ -119,13 +119,20 @@ Sólo `GET`. La clave es la que ya usa la sincronización de trabajadores (`load
 
 Personas `/persona/`, contratos `/contrato-paginado/?show=all`, vacaciones `/vacations-resumed/?absent_since=2010-01-01`, ausencias `/absentism-resumed/?show_all=True&absent_since=2010-01-01` y saldos `/saldo-vacaciones-empresa/`. Talana descuenta las vacaciones al aprobarlas, así que saldo y vacaciones tienen que ser del mismo momento: se leen vacaciones, saldos y vacaciones otra vez, y si las dos lecturas difieren se repite.
 
-Una lista incompleta, ningún contrato activo o una caída brusca de personas bloquea la corrida sin escribir nada (criterios de `talana-snapshot.ts`).
+### Cuándo se detiene
+
+Sin escribir nada, y con un motivo que la pantalla explica (`BLOCK_MESSAGES`):
+
+- una lista vino cortada, con filas repetidas o con más de la cuarta parte ilegible, o no hay ningún contrato activo. No se acepta: hay que volver a leer;
+- de lo que ya está en Chome desaparece de golpe más del 25 % de las personas sin finiquito ni plazo vencido que lo explique, más del 10 % de las ausencias aprobadas o más del 25 % de los saldos. Se mira desde 10 filas. Quien lleva el traslado lo revisa en Talana y puede aceptarlo: vale sólo para ese motivo y hasta que una corrida se aplique.
+
+Si una persona falla al guardar, las demás siguen y la corrida queda `partial`.
 
 ### Mapeo
 
 | Talana | Chome |
 | --- | --- |
-| Persona | Por RUT (`cleanRut`): `talana_worker_links`, o `workers.rut`. Sin trabajador: rechazada, `sin_trabajador` |
+| Persona | Por RUT (`cleanRut`): `talana_worker_links`, o `workers.rut`. Sin trabajador: rechazada, `sin_trabajador`. Con otro RUT que el de su ficha: rechazada, `rut_cambiado`, hasta que se corrija en Trabajadores |
 | `detalles[]` vigente: `emailPersonal`, `celular`, `telefono`, dirección | Contacto. Sólo el correo personal: el campo `email` de la persona no se usa |
 | `jefe.rut` del contrato activo | `manager_worker_id` |
 | `vacacionesReconocidoDesde` o, si falta, `fechaContratacion` | `seniority_on` |
@@ -133,9 +140,9 @@ Una lista incompleta, ningún contrato activo o una caída brusca de personas bl
 | Contrato: `documentoEsContratoOAnexo`, tipo `Indefinido` o `Plazo Fijo`, otro valor o vacío | `kind`; `indefinido`, `plazo_fijo`, `otro` |
 | `activo` / `finiquitado` / ninguno | `vigente` / `finiquitado` / `terminado` |
 | `tipoVacaciones`: `normales`, `progresivos` | `vacation_bucket` `normal`, `progresivo` |
-| `mediosDias` | `medio_dia`; `jornada` M mañana, T tarde. Con `mediosDias` falso, `jornada` no dice nada |
+| `mediosDias` | `medio_dia`, y vale la mitad de `numeroDias`; `jornada` M mañana, T tarde. Con `mediosDias` falso, `jornada` no dice nada |
 | Permiso con `numeroDias` 0 y sin medio día | `horas`, sin saber cuáles |
-| Motivo del permiso | `diasadministrativos` administrativo; `examanespreventivos` exámenes preventivos; `muertefamiliar` muerte de un familiar; `matrimoniounioncivil` matrimonio; `nacimientodelhijo` nacimiento; `postnatal` y `patología_del_embarazo` salud, sin texto; el resto, `otro` con el nombre de Talana en `source_reason` |
+| Motivo del permiso | `diasadministrativos` administrativo; `examanespreventivos` exámenes preventivos; `muertefamiliar` muerte de un familiar; `matrimoniounioncivil` matrimonio; `nacimientodelhijo` nacimiento; `postnatal`, `patología_del_embarazo` y cualquier otro que suene a salud (`HEALTH_WORDS`), salud y sin texto; el resto, `otro` con el nombre de Talana en `source_reason` |
 | Ausencia rechazada | `rechazada`. Las vacaciones llegan todas aprobadas |
 
 Los días se cuentan en Chome (`countAbsenceDays`). Si no calzan con `numeroDias`, manda el de Talana en lo trasladado y queda como diferencia `dias_distintos`.
@@ -149,6 +156,7 @@ Fusión a tres bandas por campo, como en `talana-planner.ts`. `talana_base` guar
 - Talana no cambió desde la base: se respeta Chome.
 - Talana cambió y Chome sigue igual a la base: se aplica.
 - Cambiaron los dos: se respeta Chome, se avanza la base y queda `conflicto`, `cambio_manual_en_chome`.
+- Talana lo trae vacío: no borra nada.
 
 ### Cada mañana
 
@@ -157,9 +165,10 @@ En este orden, y cada persona en su transacción con su fila bloqueada:
 1. Ficha, jefatura y contratos, para todos.
 2. **Personas en Talana:** entran las ausencias nuevas y se actualizan las que cambiaron. Las que Talana ya no trae quedan anuladas, «Ya no está en Talana».
 3. Antes de renovar el saldo inicial se compara: el anterior, más el devengo, menos lo aprobado desde entonces, tiene que dar el de hoy. Si no, diferencia `saldo_distinto`.
-4. Se renueva el saldo inicial con la lectura del día (`fecha_corte`), menos los ajustes que esa persona ya tuviera en Chome, y todas sus vacaciones aprobadas quedan `in_opening`.
+4. Se renueva el saldo inicial con la lectura del día (`fecha_corte`), menos los ajustes que esa persona ya tuviera en Chome, y todas sus vacaciones aprobadas quedan `in_opening`. Los días progresivos que se hubieran abonado en Chome se quitan, porque vienen en ese mismo saldo.
 5. **Personas en Chome:** no se les cambia ninguna ausencia. Se compara, se confirman los envíos (§ 7) y se listan como diferencia las que están sólo en Talana (`solo_en_talana`), con la acción de traerlas. El saldo se compara cuando no quedan envíos sin confirmar.
-6. Quien trabaja en una faena abierta y sigue en Talana pasa a Chome. Quien no tiene saldo en Talana parte en cero el día de su contratación.
+6. Quien trabaja en una faena abierta y sigue en Talana pasa a Chome. Quien no tiene saldo en Talana parte en cero el día de su contratación; si lo tiene y no se pudo leer (tampoco si trae días por zona extrema), espera a que se lea.
+7. **Quien vuelve a entrar** después de un contrato que terminó parte como cualquiera que llega, con el saldo de su contrato nuevo. Los movimientos del anterior se quitan y quedan en la auditoría.
 
 Repetir una corrida sin cambios en Talana no escribe nada más que la propia corrida.
 
@@ -169,11 +178,11 @@ Repetir una corrida sin cambios en Talana no escribe nada más que la propia cor
 
 ### Datos de contacto
 
-La configuración del traslado dice si se guardan reales o enmascarados, y parte en **enmascarados**. Enmascarar conserva la forma (`a•••@gmail.com`, `+569••••4321`), y del nacimiento deja sólo el año. Los datos reales se eligen en producción. `summary.contactMasked` hace que la pantalla lo diga. Al pasar de enmascarado a real, la fusión los reemplaza sola, porque la base es la huella del valor guardado.
+La configuración del traslado dice si se guardan reales o enmascarados, y parte en **enmascarados**. Enmascarar conserva la forma (`a•••@gmail.com`, `+569••••4321`), y del nacimiento deja sólo el año. Los datos reales se eligen en producción. `summary.contactMasked` hace que la pantalla lo diga. Al pasar de enmascarado a real, la fusión los reemplaza sola, porque la base es la huella del valor guardado. En la ficha y en «Mis datos», un contacto tapado se puede dejar como está o escribir completo, no corregir a medias.
 
 ## 6. Abrir y devolver una faena
 
-- **Abrir:** pide una corrida aplicada en las últimas 36 horas y ninguna diferencia sin explicar en su gente. Pasa a `chome` a todas sus personas activas y el saldo inicial queda fijo. Que lleve cinco días hábiles seguidos sin diferencias se muestra y no bloquea.
+- **Abrir:** pide una corrida aplicada en las últimas 36 horas y ninguna diferencia ni fila rechazada sin explicar en su gente. Pasa a `chome` a todas sus personas activas y el saldo inicial queda fijo. Que lleve cinco días hábiles seguidos sin diferencias se muestra y no bloquea.
 - **Devolver a Talana:** sólo sin solicitudes por resolver y sin envíos por confirmar. Pide motivo. La corrida siguiente vuelve a renovar el saldo.
 
 ## 7. Que las ausencias lleguen a Talana
@@ -183,7 +192,8 @@ Toda ausencia aprobada, registrada o anulada de una persona en Chome entra a `hr
 - Calza por id o, si no hay, por persona, tipo, primer y último día. Al confirmar un `crear` se guarda el id de Talana en el envío y en la ausencia.
 - Un `anular` se confirma cuando Talana deja de traerla.
 - Anular algo que nunca llegó a Talana deja el `crear` en `descartado` y no pide un `anular`.
-- Sigue como `pendiente` una marcada `manual` que la revisión no encuentra al día siguiente.
+- Vuelve a `pendiente` una marcada `manual` que la revisión no encuentra al día siguiente, salvo que algo de esa persona haya venido ilegible.
+- Con el finiquito del último contrato, lo que faltaba anotar queda `descartado`.
 
 Con el envío apagado (el contador no calcula en Talana) se sigue encolando, sin mostrarlo como tarea. Devolver una faena exige igual que todo esté confirmado: si no, su saldo volvería a leerse de un Talana que no sabe de esas ausencias. El envío automático necesita una clave de escritura y una prueba en el ambiente de Talana: no está construido.
 
@@ -194,7 +204,9 @@ Con el envío apagado (el contador no calcula en Talana) se sigue encolando, sin
 | `rrhh-diario` | 06:45, después de la sincronización de trabajadores | Traslado y comparación → días progresivos → reasignar pendientes → avisos |
 | `rrhh-comprobantes` | De noche | Hasta 100 comprobantes de vacaciones en PDF, uno cada 3,5 segundos |
 
-Cada paso de `rrhh-diario` corre aunque el anterior falle: que Talana no responda no puede dejar sin aviso un contrato que termina. Con el traslado apagado, los otros tres pasos corren igual.
+Cada paso de `rrhh-diario` corre aunque el anterior falle: que Talana no responda no puede dejar sin aviso un contrato que termina. Con el traslado apagado, los otros tres pasos corren igual. Responde `partial` si el traslado se detuvo o alguien no se pudo guardar.
+
+`rrhh-comprobantes` corre sólo con el traslado en «Aplicar». Un comprobante que falla se vuelve a pedir otras noches, hasta diez, y después queda en la lista para bajarlo a mano; subirlo en la ficha diciendo de qué vacaciones es lo saca de los que faltan. Se detiene si Talana limita las consultas o falla tres veces seguidas; que un comprobante no exista (404) no cuenta como falla.
 
 ## 9. Rutas
 
