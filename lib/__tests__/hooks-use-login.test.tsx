@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { renderHook, act } from "@testing-library/react"
 import { useLogin } from "@/lib/hooks/use-login"
-import { signIn } from "next-auth/react"
+import { getProviders, signIn } from "next-auth/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import * as React from "react"
 import type { Mock } from "vitest"
@@ -10,6 +10,7 @@ import type { Mock } from "vitest"
 // Mock next-auth/react
 vi.mock("next-auth/react", () => ({
   signIn: vi.fn(),
+  getProviders: vi.fn(),
 }))
 
 // Mock next/navigation
@@ -27,6 +28,7 @@ vi.mock("next/navigation", () => ({
 }))
 
 const signInMock = signIn as unknown as Mock
+const getProvidersMock = getProviders as unknown as Mock
 
 // Wrapper for QueryClientProvider
 const createWrapper = () => {
@@ -51,6 +53,30 @@ describe("useLogin hook", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockGet.mockReturnValue(null)
+    getProvidersMock.mockResolvedValue({ credentials: {} })
+  })
+
+  // Sin poder leer los proveedores, `signIn` manda la página a `/api/auth/error`: se pierden lo escrito y el destino.
+  it.each([
+    ["no pasan datos", () => getProvidersMock.mockResolvedValue(null)],
+    ["se corta a medias", () => signInMock.mockRejectedValue(new TypeError("Failed to fetch"))],
+    ["se corta justo entre las dos consultas", () => signInMock.mockResolvedValue(undefined)],
+  ])("si %s lo dice y no sale de la pantalla", async (_when, cut) => {
+    cut()
+    const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })
+    let mutationResult
+    await act(async () => {
+      mutationResult = await result.current.mutateAsync({ email: "a@example.com", password: "password123" })
+    })
+    expect(mutationResult).toEqual({ ok: false, error: "No pudimos conectarnos. Revisa la señal y vuelve a intentarlo." })
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it("sin datos ni siquiera llama a signIn", async () => {
+    getProvidersMock.mockResolvedValue(null)
+    const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })
+    await act(async () => { await result.current.mutateAsync({ email: "a@example.com", password: "password123" }) })
+    expect(signIn).not.toHaveBeenCalled()
   })
 
   it("handles successful login", async () => {

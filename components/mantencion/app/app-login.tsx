@@ -2,15 +2,14 @@
 
 import { useState, type FormEvent } from "react"
 import Link from "next/link"
-import { signIn } from "next-auth/react"
-import { authErrorMessage, GENERIC_LOGIN_ERROR } from "@/lib/hooks/use-login"
+import { signInWithPassword } from "@/lib/hooks/use-login"
 import { normalizePassword } from "@/lib/auth/password-policy"
 import { mantAppOtHref, MANT_APP_PATH } from "@/lib/mantencion/app-links"
 import { IconAlert } from "./icons"
 
 /**
  * Login propio de la app del mecánico. Es la misma cuenta y la misma
- * autenticación de la plataforma (`signIn("credentials")`, con su límite de
+ * autenticación de la plataforma (`signInWithPassword`, con su límite de
  * intentos y sus mensajes), pero en la pantalla y el estilo de la app: quien la
  * instaló en el teléfono no pasa por el login de escritorio.
  *
@@ -32,15 +31,10 @@ export function AppLogin({ ot = null }: { /** OT (id ya validado en el servidor)
     if (!email || !normalizePassword(password)) { setError("Escribe tu correo y tu contraseña."); return }
     setError(null)
     setPending(true)
-    try {
-      const result = await signIn("credentials", { email, password, redirect: false })
-      if (result?.error) { setError(authErrorMessage(result)); setPending(false); return }
-      // Recarga entera a propósito (ver el comentario del componente).
-      window.location.assign(mantAppOtHref(ot, MANT_APP_PATH))
-    } catch {
-      setError(navigator.onLine ? GENERIC_LOGIN_ERROR : "Necesitas señal para entrar la primera vez en este teléfono.")
-      setPending(false)
-    }
+    const result = await signInWithPassword(email, password)
+    if (!result.ok) { setError(result.error ?? null); setPending(false); return }
+    // Recarga entera a propósito (ver el comentario del componente).
+    window.location.assign(mantAppOtHref(ot, MANT_APP_PATH))
   }
 
   return (

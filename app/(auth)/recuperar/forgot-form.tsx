@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useFormAction } from "@/lib/hooks/use-form-action"
+import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
 import Link from "next/link"
 
 import { WarningCircle, CheckCircle } from "@phosphor-icons/react"
@@ -15,7 +15,7 @@ import { forgotPasswordAction } from "./actions"
 const initialState = { ok: false as boolean, message: undefined as string | undefined }
 
 export function ForgotPasswordForm({ origin = null }: { origin?: RecoveryOrigin | null } = {}) {
-  const [state, formAction, isPending] = useFormAction(forgotPasswordAction, { initialState: initialState })
+  const [state, formAction, isPending, fieldError] = useFormAction(forgotPasswordAction, { initialState: initialState })
 
   if (state.ok) {
     return (
@@ -33,13 +33,14 @@ export function ForgotPasswordForm({ origin = null }: { origin?: RecoveryOrigin 
   }
 
   return (
-    <form action={formAction} noValidate>
+    <form action={formAction} onSubmit={submitWithoutReset(formAction)} noValidate>
       {origin ? <input type="hidden" name="origen" value={origin} /> : null}
       <FieldGroup>
         <Field
           label="Correo electrónico"
           htmlFor="email"
           helper="Ingresa el correo asociado a tu cuenta."
+          error={fieldError("email")}
         >
           <Input
             id="email"

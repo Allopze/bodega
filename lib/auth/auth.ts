@@ -98,8 +98,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const ipCheck = await persistentCheckRateLimit(clientIp)
         if (!ipCheck.allowed) {
-          // U-02: use CredentialsSignin subclass so next-auth surfaces the
-          // `code` property as result.error in the client (not a generic "AccessDenied").
+          // U-02: use CredentialsSignin subclass so next-auth surfaces the reason
+          // in the client as `result.code`; `result.error` always says "CredentialsSignin".
           throw new IpRateLimited(`Blocked for ${Math.ceil(ipCheck.waitTimeRemainingMs / 60000)} min`)
         }
 

@@ -1,7 +1,7 @@
 "use client"
 
 import { useMutation } from "@tanstack/react-query"
-import { signIn } from "next-auth/react"
+import { getProviders, signIn } from "next-auth/react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { safeInternalPath } from "@/lib/navigation"
 
@@ -24,14 +24,11 @@ const IP_RATE_LIMITED_MESSAGE = "Demasiados intentos desde esta conexión a inte
 const EMAIL_RATE_LIMITED_MESSAGE = "Esta cuenta ha sido bloqueada temporalmente. Espera 15 minutos antes de intentarlo de nuevo."
 const CREDENTIALS_MESSAGE = "Correo o contraseña incorrectos."
 
-/** También lo usa el formulario cuando `signIn` lanza (red caída): el mismo texto para el mismo desenlace. */
+const NO_CONNECTION_MESSAGE = "No pudimos conectarnos. Revisa la señal y vuelve a intentarlo."
+
 export const GENERIC_LOGIN_ERROR = "No pudimos iniciar sesión. Intenta nuevamente."
 
-/**
- * De lo que devuelve `signIn`. También la usa el login propio de la app del mecánico
- * (`components/mantencion/app/app-login.tsx`).
- */
-export function authErrorMessage({ error, code }: { error?: string; code?: string }) {
+function authErrorMessage({ error, code }: { error?: string; code?: string }) {
   // U-02: el bloqueo por intentos viene en `code` (lib/auth/auth.ts); `error` dice «CredentialsSignin» igual que con una
   // contraseña mala.
   if (code === "ip_rate_limited") {
@@ -45,6 +42,23 @@ export function authErrorMessage({ error, code }: { error?: string; code?: strin
   }
 
   return GENERIC_LOGIN_ERROR
+}
+
+/**
+ * Entra con correo y contraseña sin salir de la pantalla. La usan el ingreso, el de la app del mecánico y el registro.
+ *
+ * Sin datos, `signIn` de Auth.js no avisa: si no alcanza a leer los proveedores manda la página a `/api/auth/error`, y
+ * con ella se van lo escrito y el enlace que se venía siguiendo. Por eso se leen antes.
+ */
+export async function signInWithPassword(email: string, password: string): Promise<LoginResult> {
+  try {
+    const result = await getProviders() && await signIn("credentials", { email, password, redirect: false })
+    if (!result) return { ok: false, error: NO_CONNECTION_MESSAGE }
+    return result.error ? { ok: false, error: authErrorMessage(result) } : { ok: true }
+  } catch (error) {
+    // `fetch` sin red rechaza con TypeError; lo demás es una respuesta que no se entiende.
+    return { ok: false, error: error instanceof TypeError ? NO_CONNECTION_MESSAGE : GENERIC_LOGIN_ERROR }
+  }
 }
 
 export type LoginErrorKind = "credentials" | "rate_limited" | "unknown"
@@ -73,19 +87,12 @@ export function useLogin() {
 
   return useMutation({
     mutationFn: async ({ email, password }: LoginInput): Promise<LoginResult> => {
-      const result = await signIn("credentials", {
-        email,
-        password,
-        redirect: false,
-      })
-
-      if (result?.error) {
-        return { ok: false, error: authErrorMessage(result) }
-      }
+      const result = await signInWithPassword(email, password)
+      if (!result.ok) return result
 
       router.push(callbackUrl)
       router.refresh()
-      return { ok: true }
+      return result
     },
   })
 }

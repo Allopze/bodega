@@ -279,6 +279,7 @@ RR. HH. invita por faena al correo personal, con el rol `trabajador` y la faena 
 - **Una persona, una invitación viva.** Volver a invitarla reemplaza la anterior, aunque haya ido a otro correo. Corregir el correo en la ficha anula la que salió al anterior: pudo llegarle a otro. Si el correo nuevo no sale, la invitación que reemplazaba vuelve a valer, siempre que fuera a la misma dirección.
 - **De a diez.** La pantalla las manda en grupos de diez y muestra el avance: con toda una faena de una vez se pasaría del tiempo de respuesta. Si se corta, lo enviado queda y la lista se puede recargar.
 - **Al registrarse,** el enlace usado, reemplazado, anulado o vencido lo dice con su nombre, y a quien invitó RR. HH. lo manda a pedir otro ahí y no al administrador.
+- **Crear la cuenta también entra con ella** (`createAccount`, en `/registro`). Si lo segundo falla, la pantalla dice que la cuenta quedó creada y por qué no entró. Un reintento sobre una invitación ya usada prueba entrar antes de rechazarla: puede ser el mismo envío, que llegó y perdió la respuesta.
 - **Reenviar** y **cuenta parecida** se marcan una a una, con el aviso a la vista (`confirmedIds`); «Marcar las listas» no las incluye. Cuenta parecida es una cuenta activa sin ficha con el mismo nombre: si es la misma persona, TI la vincula en Administración › Usuarios, para no darle una segunda cuenta.
 
 Administración › Usuarios usa el mismo núcleo (`createUserInvitation` en `lib/services/user-invitations.ts`). Al reenviar conserva la ficha.

@@ -3,16 +3,15 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useActionState, useEffect } from "react"
 import { CheckCircle } from "@phosphor-icons/react"
-import { signIn } from "next-auth/react"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
 import { normalizePassword } from "@/lib/auth/password-policy"
+import { submitWithoutReset, useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
+import { signInWithPassword } from "@/lib/hooks/use-login"
 import { registerUser } from "./actions"
 
 interface RegisterFormProps {
@@ -24,52 +23,53 @@ interface RegisterFormProps {
   inviteNotice?: string
 }
 
+/** Con `ok`, la cuenta quedó creada; `signInError` dice por qué además no se pudo entrar con ella. */
+type RegisterState = FormActionState & { signInError?: string }
+
+/** Crea la cuenta y entra con ella en el mismo envío: el botón sigue ocupado hasta saber cómo terminó. */
+async function createAccount(prev: RegisterState, formData: FormData): Promise<RegisterState> {
+  const result = await registerUser(prev, formData)
+  // Una invitación ya usada puede ser este mismo envío, que llegó y perdió la respuesta: la cuenta existe con esta clave.
+  if (!result.ok && !result.fieldErrors?.token) return result
+  const entered = await signInWithPassword(
+    String(formData.get("email") ?? "").trim().toLowerCase(),
+    normalizePassword(String(formData.get("password") ?? "")),
+  )
+  if (entered.ok) return { ok: true }
+  return result.ok ? { ok: true, signInError: entered.error } : result
+}
+
 export function RegisterForm({ token, mode, initialName, initialEmail, inviteError, inviteNotice }: RegisterFormProps) {
   const router = useRouter()
-  const [state, formAction] = useActionState<ActionState, FormData>(registerUser, INITIAL_STATE)
-  const isSuccess = state.ok
-  const tokenError = state.fieldErrors?.token?.[0] ?? inviteError
+  const [state, formAction, pending, fieldError] = useFormAction<RegisterState>(createAccount)
+  const entered = state.ok && !state.signInError
+  const tokenError = fieldError("token") ?? inviteError
   const disabledByInvite = mode === "invite" && (!!inviteError || !!inviteNotice)
   const [showPassword, setShowPassword] = React.useState(false)
 
-  // Credenciales capturadas antes del submit para auto-login
-  const credentialsRef = React.useRef<{ email: string; password: string } | null>(null)
+  React.useEffect(() => {
+    if (!entered) return
+    // `/` elige el destino según el rol, igual que el ingreso.
+    router.push("/")
+    router.refresh()
+  }, [entered, router])
 
-  // Auto-login después de registro exitoso
-  useEffect(() => {
-    if (!isSuccess || !credentialsRef.current) return
-    const { email, password } = credentialsRef.current
-    signIn("credentials", { email, password, redirect: false }).then((result) => {
-      if (result?.ok) {
-        // `/` elige el destino según el rol, igual que el ingreso.
-        router.push("/")
-        router.refresh()
-      }
-    })
-  }, [isSuccess, router])
-
-  if (isSuccess) {
+  if (state.ok) {
     return (
       <div className="flex flex-col items-center gap-4 py-4 text-center">
         <CheckCircle size={40} weight="fill" className="text-success" />
-        <p className="text-sm text-text-subtle">Cuenta creada. Iniciando sesión automáticamente...</p>
-        <Link href="/login" className="text-sm text-[var(--color-primary-ink)] hover:underline">
+        <p className="text-sm text-text-subtle">{entered ? "Cuenta creada. Entrando…" : "Tu cuenta quedó creada."}</p>
+        {state.signInError && <Callout tone="warning" role="alert" className="w-full text-left">{state.signInError}</Callout>}
+        <Link href="/login" className="text-sm font-medium text-[var(--color-primary-ink)] hover:underline">
           Ir al inicio de sesión
         </Link>
       </div>
     )
   }
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    const formData = new FormData(e.currentTarget)
-    credentialsRef.current = {
-      email: String(formData.get("email") ?? "").trim().toLowerCase(),
-      password: normalizePassword(String(formData.get("password") ?? "")),
-    }
-  }
-
   return (
-    <form action={formAction} noValidate onSubmit={handleSubmit}>
+    // `action` cubre a quien toca antes de que cargue la página: React guarda ese envío y lo repite.
+    <form action={formAction} onSubmit={submitWithoutReset(formAction)} noValidate>
       <input type="hidden" name="token" value={token} />
 
       {tokenError && (
@@ -84,7 +84,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
       )}
 
       <FieldGroup>
-        <Field label="Nombre completo" htmlFor="name" error={state.fieldErrors?.name?.[0]}>
+        <Field label="Nombre completo" htmlFor="name" error={fieldError("name")}>
           <Input
             id="name"
             name="name"
@@ -92,7 +92,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
             autoComplete="name"
             required
             placeholder="Nombre Apellido"
-            error={!!state.fieldErrors?.name}
+            error={!!fieldError("name")}
             disabled={disabledByInvite}
           />
         </Field>
@@ -102,7 +102,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
           label="Correo electrónico"
           htmlFor="email"
           helper={initialEmail ? "Con este correo vas a entrar." : undefined}
-          error={state.fieldErrors?.email?.[0]}
+          error={fieldError("email")}
         >
           <Input
             id="email"
@@ -113,20 +113,19 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
             required
             placeholder="nombre@chome.cl"
             readOnly={!!initialEmail}
-            error={!!state.fieldErrors?.email}
+            error={!!fieldError("email")}
             disabled={disabledByInvite}
           />
         </Field>
 
-        <Field label="Contraseña" htmlFor="password" error={state.fieldErrors?.password?.[0]}>
+        <Field label="Contraseña" htmlFor="password" helper="Mínimo 8 caracteres." error={fieldError("password")}>
           <Input
             id="password"
             name="password"
             type={showPassword ? "text" : "password"}
             autoComplete="new-password"
             required
-            placeholder="Mínimo 8 caracteres"
-            error={!!state.fieldErrors?.password}
+            error={!!fieldError("password")}
             disabled={disabledByInvite}
           />
         </Field>
@@ -134,7 +133,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
         <Field
           label="Confirmar contraseña"
           htmlFor="confirmPassword"
-          error={state.fieldErrors?.confirmPassword?.[0]}
+          error={fieldError("confirmPassword")}
         >
           <Input
             id="confirmPassword"
@@ -142,8 +141,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
             type={showPassword ? "text" : "password"}
             autoComplete="new-password"
             required
-            placeholder="Repite tu contraseña"
-            error={!!state.fieldErrors?.confirmPassword}
+            error={!!fieldError("confirmPassword")}
             disabled={disabledByInvite}
           />
         </Field>
@@ -158,8 +156,8 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
         </Callout>
       )}
 
-      <Button type="submit" className="mt-5 w-full" size="lg" disabled={disabledByInvite}>
-        {mode === "bootstrap" ? "Crear administrador" : "Crear cuenta"}
+      <Button type="submit" className="mt-5 w-full" size="lg" loading={pending} disabled={disabledByInvite}>
+        {pending ? "Creando…" : mode === "bootstrap" ? "Crear administrador" : "Crear cuenta"}
       </Button>
 
       {mode === "bootstrap" && (

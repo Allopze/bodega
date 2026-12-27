@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useFormAction } from "@/lib/hooks/use-form-action"
+import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
 import Link from "next/link"
 
 import { WarningCircle, CheckCircle } from "@phosphor-icons/react"
@@ -15,7 +15,7 @@ import { resetPasswordAction } from "./actions"
 const initialState = { ok: false as boolean, message: undefined as string | undefined }
 
 export function ResetPasswordForm({ token, origin = null }: { token: string; origin?: RecoveryOrigin | null }) {
-  const [state, formAction, isPending] = useFormAction(resetPasswordAction, { initialState: initialState })
+  const [state, formAction, isPending, fieldError] = useFormAction(resetPasswordAction, { initialState: initialState })
 
   if (state.ok) {
     return (
@@ -32,16 +32,15 @@ export function ResetPasswordForm({ token, origin = null }: { token: string; ori
     )
   }
 
-  const fieldErrors = (state as { fieldErrors?: Record<string, string[]> }).fieldErrors ?? {}
-
   return (
-    <form action={formAction} noValidate>
+    <form action={formAction} onSubmit={submitWithoutReset(formAction)} noValidate>
       <input type="hidden" name="token" value={token} />
       <FieldGroup>
         <Field
           label="Nueva contraseña"
           htmlFor="password"
-          error={fieldErrors["password"]?.[0]}
+          helper="Mínimo 8 caracteres."
+          error={fieldError("password")}
         >
           <Input
             id="password"
@@ -50,13 +49,12 @@ export function ResetPasswordForm({ token, origin = null }: { token: string; ori
             autoComplete="new-password"
             autoFocus
             required
-            placeholder="Mínimo 8 caracteres"
           />
         </Field>
         <Field
           label="Confirmar contraseña"
           htmlFor="confirmPassword"
-          error={fieldErrors["confirmPassword"]?.[0]}
+          error={fieldError("confirmPassword")}
         >
           <Input
             id="confirmPassword"
@@ -64,7 +62,6 @@ export function ResetPasswordForm({ token, origin = null }: { token: string; ori
             type="password"
             autoComplete="new-password"
             required
-            placeholder="Repite la contraseña"
           />
         </Field>
       </FieldGroup>

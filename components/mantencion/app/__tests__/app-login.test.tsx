@@ -4,7 +4,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const signIn = vi.fn()
-vi.mock("next-auth/react", () => ({ signIn: (...args: unknown[]) => signIn(...args) }))
+const getProviders = vi.fn(async (): Promise<object | null> => ({ credentials: {} }))
+vi.mock("next-auth/react", () => ({ signIn: (...args: unknown[]) => signIn(...args), getProviders: () => getProviders() }))
 
 const { AppLogin } = await import("../app-login")
 
@@ -30,6 +31,16 @@ describe("AppLogin (login propio de la app del mecánico)", () => {
     render(<AppLogin />)
     fill("mecanico@chome.cl", "buena")
     expect(await screen.findByRole("alert")).toHaveTextContent("Espera 15 minutos")
+  })
+
+  it("sin señal lo dice y conserva lo escrito", async () => {
+    getProviders.mockResolvedValueOnce(null)
+    render(<AppLogin />)
+    fill("mecanico@chome.cl", "buena")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Revisa la señal")
+    expect(signIn).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("Contraseña")).toHaveValue("buena")
+    expect(screen.getByRole("button", { name: "Entrar" })).toBeEnabled()
   })
 
   it("al entrar recarga la app, nunca el escritorio de la plataforma", async () => {
