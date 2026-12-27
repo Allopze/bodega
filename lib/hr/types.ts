@@ -43,7 +43,12 @@ export interface HrActor {
   /** Ficha vinculada a la cuenta; nula en cuentas que no son de un trabajador. */
   workerId: string | null
   permissions: readonly string[]
+  /** Faenas cuyas ausencias alcanza. Todas sólo con `rrhh:absences:manage`; si no, las asignadas a la cuenta. */
   scope: WorksiteScope
+  /** Su ficha ya no está activa: no es jefatura de nadie ni aprueba en ninguna faena. */
+  retired?: boolean
+  /** La cuenta no tiene ficha y se llama igual que estas personas. Sólo sirve para prohibir (`mayBeSelf`). */
+  lookalikeWorkerIds?: readonly string[]
 }
 
 /** Lo mínimo para contar días y detectar choques. */
@@ -65,8 +70,9 @@ export interface AbsenceDays {
 }
 
 /**
- * Una ausencia tal como la puede ver quien pregunta. Los servicios entregan esto y nunca la fila: si es de salud
- * y el lector no tiene `rrhh:health:view`, `type`, `legalKind` y `comment` vienen nulos y `label` dice «Ausente».
+ * Una ausencia tal como la puede ver quien pregunta. Los servicios entregan esto y nunca la fila: si es reservada
+ * (`isReservedAbsence`) y el lector no tiene `rrhh:health:view`, `type`, `legalKind` y `comment` vienen nulos y `label`
+ * dice «Ausente».
  */
 export interface AbsenceView {
   id: string

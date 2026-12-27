@@ -23,23 +23,33 @@ Lo que decide es `hr_people.absences_source` de **la persona**, no el origen de 
 | --- | --- |
 | `rrhh:self:use` | Lo propio en `/mi`. Lo tienen todos los roles |
 | Jefatura directa (no es permiso: lo dice `hr_people.manager_*`) | Las ausencias de su equipo, y resolver las que le tocan |
-| `rrhh:absences:approve` | Las ausencias de sus faenas, y resolver las que no tienen jefatura disponible |
+| `rrhh:absences:approve` | Las ausencias de las faenas asignadas a la cuenta, y resolver las que no tienen jefatura disponible. Un rol global de más no las amplía: todas es de `rrhh:absences:manage` |
 | `rrhh:absences:manage` | Todas: registrar, corregir, resolver, anular y ajustar saldos |
-| `rrhh:health:view` | Saber que una ausencia es de salud |
+| `rrhh:health:view` | Saber de qué es una ausencia reservada |
 | `rrhh:people:manage` | Ficha y contratos de todos, e invitar |
 | `rrhh:documents:view` | Abrir, subir y anular documentos de todos |
 | `rrhh:transfer:manage` | Traslado, faenas abiertas y envíos a Talana |
 
 La faena de una ausencia es la **actual** del trabajador (`workers.worksite_id`). Lo que está fuera de alcance responde `HR_NOT_FOUND`, igual que lo que no existe.
 
-**Nadie resuelve, registra ni anula lo suyo con un permiso.** Se compara `absence.workerId` con `actor.workerId`. La excepción es retirar una solicitud propia que nadie ha resuelto.
+**Nadie resuelve, registra ni anula lo suyo con un permiso.** La excepción es retirar una solicitud propia que nadie ha resuelto. «Lo suyo» (`mayBeSelf`) es:
 
-**Datos de salud.** Una ausencia es de salud según `isHealthAbsence`: licencias, permisos por salud, exámenes preventivos, vacunación y muerte de un hijo en gestación. La ven con su nombre la propia persona y quien tiene `rrhh:health:view`. Para el resto:
+- lo de la ficha vinculada a la cuenta;
+- lo de una persona con su mismo nombre, si la cuenta no tiene ficha: puede ser ella. Se arregla vinculándola en Administración › Usuarios. Nunca da acceso: para ver lo propio hay que estar vinculado;
+- una solicitud que se pidió desde esa misma cuenta.
+
+Tampoco cambia su jefatura, su antigüedad ni sus años acreditados, y no anula sus documentos: lo hace otra persona de RR. HH.
+
+**Quien ya no trabaja** (su ficha está inactiva) no es jefatura de nadie ni aprueba en ninguna faena, aunque su cuenta siga activa.
+
+**Ausencias reservadas.** Son las de salud (`isHealthAbsence`: licencias, permisos por salud, exámenes preventivos, vacunación y muerte de un hijo en gestación) y los demás permisos de ley (`isReservedAbsence`). Un matrimonio no es secreto, pero si se viera con su nombre, «Ausente» querría decir «salud». Las ven con su nombre la propia persona y quien tiene `rrhh:health:view`. Para el resto:
 
 - `label` es «Ausente», y `type`, `legalKind`, `bucket`, `comment`, `decisionReason`, `cancelReason`, `approverLevel`, `approverName` y `certificateDocumentId` van nulos, y `needsCertificate` en falso;
 - un filtro por tipo no la devuelve nunca: aparecer o no aparecer también lo contaría;
 - ningún aviso, correo, fila de la cola ni registro de auditoría dice de qué es. Esto vale para todos, también para RR. HH.: se enteran al abrirla;
-- la exportación de derechos del titular (Prevención › Privacidad) sale sin el tipo ni el certificado, y la planilla lo declara para que complete la entrega quien sí puede verlos.
+- la exportación de derechos del titular (Prevención › Privacidad) sale sin el tipo, la clasificación ni el certificado, y la planilla lo declara para que complete la entrega quien sí puede verlos.
+
+De una ausencia de salud, además, no se guarda ningún texto: ni comentario ni el motivo que traía Talana.
 
 ## 3. Ausencias
 
@@ -48,6 +58,7 @@ Estados: `solicitada` → `aprobada` o `rechazada`; `solicitada` o `aprobada` �
 ### Pedir
 
 - Sólo la propia persona, con su faena abierta. Licencias no: las registra RR. HH.
+- **Motivo de salud** (una hora médica): la persona elige fechas u horas y si es con goce, sin escribir nada. Va directo a RR. HH., que puede rechazarlo: la ley no lo da. Está para que nadie lo cuente en «otro motivo», que lo lee su jefatura.
 - **Permisos de ley** (`isStatutoryKind`): el servidor fija que es con goce, la unidad y el último día según `LEGAL_KIND_RULES`, sin mirar lo que mandó el teléfono. El de nacimiento se puede partir: la suma de los pedidos y aprobados en 30 días no pasa de 5 hábiles.
 - **Fechas:** vacaciones y «otro motivo», desde hoy. Permisos de ley, hasta 30 días atrás, porque muchas veces se avisa después. Nada a más de 18 meses.
 - Vacaciones sin ningún día hábil: error. Medio día en un día no hábil: error.
@@ -57,7 +68,7 @@ Estados: `solicitada` → `aprobada` o `rechazada`; `solicitada` o `aprobada` �
 
 ### Quién resuelve
 
-`routeApproval` (`lib/hr/routing.ts`), en este orden: permisos de ley, saldo negativo o sin saldo inicial → RR. HH.; jefatura directa con cuenta activa, que no sea quien pide ni esté ausente hoy; quien aprueba en la faena (`getWorksiteAbsenceApproverIds`, sin roles globales); RR. HH.
+`routeApproval` (`lib/hr/routing.ts`), en este orden: ausencias reservadas, saldo negativo o sin saldo inicial → RR. HH.; jefatura directa que sigue trabajando, con cuenta activa, que no sea quien pide ni esté ausente hoy; quien aprueba en la faena (`getWorksiteAbsenceApproverIds`: asignado a ella, y no es RR. HH.); RR. HH. A ninguna cuenta de quien pide (`accountIdsOf`) se le manda lo suyo.
 
 Puede resolver una `solicitada` quien no es la propia persona y además:
 
@@ -68,19 +79,23 @@ El nivel `rrhh` lo resuelve sólo `rrhh:absences:manage`. Al aprobar se vuelve a
 
 **Los permisos de ley no se rechazan, tampoco RR. HH.:** «Este permiso lo da la ley y no se rechaza. Si fue un error, anúlalo con el motivo.» RR. HH. los confirma con o sin certificado; si falta, sigue marcado como pendiente.
 
-`reroutePendingAbsences` recalcula cuando cambia la jefatura y cada mañana. En la revisión diaria sólo mueve lo que quien lo tiene ya no puede resolver (sin cuenta, ausente, dejó de ser jefatura): si la jefatura vuelve, no se lo quita a la faena. Las solicitudes de quien ya no trabaja se anulan con ese motivo.
+`reroutePendingAbsences` recalcula cuando cambia la jefatura y cada mañana. En la revisión diaria sólo mueve lo que quien lo tiene ya no puede resolver (sin cuenta, ausente, dejó de ser jefatura o de trabajar): si la jefatura vuelve, no se lo quita a la faena. Lo que está en manos de un grupo se vuelve a avisar, y sólo lo recibe quien se sumó a él. Las solicitudes de quien ya no trabaja se anulan con ese motivo.
+
+«Mis pendientes» y la bandeja usan la misma condición (`resolvableBy`), que es el espejo en SQL de `absenceRights().approve`.
 
 ### Registrar, anular y cambiar fechas
 
-- **Registrar** (RR. HH. por otra persona): queda aprobada, con quién la ingresó. Acepta fechas de hasta un año atrás. Las licencias piden además `rrhh:health:view` y no llevan comentario. Saldo negativo: se avisa y se permite.
+- **Registrar** (RR. HH. por otra persona): queda aprobada, con quién la ingresó. Acepta fechas de hasta un año atrás. Las de salud piden además `rrhh:health:view` y no llevan comentario. Saldo negativo: se avisa y se permite.
 - **Licencia sobre vacaciones aprobadas:** error que lo explica: la licencia suspende las vacaciones, así que primero se acortan o anulan. Si las vacaciones están sólo pedidas, se avisa y sigue.
 - **Anular una solicitada:** la propia persona, sin motivo; RR. HH., con motivo.
-- **Anular una aprobada:** RR. HH. siempre, con motivo. La jefatura directa y quien aprueba en la faena, con motivo, si todavía no parte y no es de ley ni de salud.
-- **Cambiar fechas:** sólo RR. HH., sólo aprobadas y por días completos. Anula la anterior y crea otra que la reemplaza (`replaces_absence_id`), en la misma transacción.
+- **Anular una aprobada:** RR. HH. siempre, con motivo. La jefatura directa y quien aprueba en la faena, con motivo, si todavía no parte y no es reservada.
+- **Cambiar fechas:** sólo RR. HH., sólo aprobadas y por días completos. Anula la anterior y crea otra que la reemplaza (`replaces_absence_id`), en la misma transacción. El certificado pasa a la nueva.
 
 ### Certificados
 
 `needsCertificate` es verdadero cuando el motivo lo pide (`LEGAL_KIND_RULES[..].certificate`), está solicitada o aprobada y no tiene documento vigente. Lo adjunta la persona o RR. HH. En una licencia no se adjunta nada: se guardan sólo el tipo y las fechas.
+
+Un permiso tiene un solo certificado vigente, y uno nuevo anula el anterior. Ya aprobado con su certificado, la persona no lo cambia: se lo pide a RR. HH. Una ausencia rechazada o anulada no admite certificado.
 
 ### `AbsenceView.can`
 
@@ -92,7 +107,7 @@ Lo calcula el servicio con estas mismas reglas y la pantalla no lo recalcula. To
 
 - **Sin saldo inicial** (`known: false`) no se muestra un número: se dice que falta.
 - **Ajustes:** sólo RR. HH., con motivo, y sólo con la persona ya en Chome. En Talana se corrige allá.
-- **Días progresivos** (art. 68): `grantProgressiveDays` abona los de cada aniversario de `seniority_on` posterior al saldo inicial. Una vez por fecha, aunque la tarea se salte días o se repita.
+- **Días progresivos** (art. 68): `grantProgressiveDays` abona los de cada aniversario de `seniority_on` posterior al saldo inicial. Uno por año calendario (lo impide la base), aunque la tarea se salte días o se repita. Si cambian la antigüedad o los años acreditados, los abonos ya hechos se corrigen, se mueven o se quitan (`reconcileProgressiveDays`), y cada cambio queda en la auditoría.
 - **Más de dos períodos** (30 días normales, art. 70): aviso a RR. HH. No bloquea.
 - Anular unas vacaciones que ya venían descontadas en el saldo inicial (`in_opening`) crea un `ajuste` que devuelve los días, ligado a esa ausencia.
 
@@ -205,7 +220,7 @@ Campana y correo, sin aviso al teléfono. Todos con `dedupeKey`.
 
 | Tipo | A quién | Lleva a |
 | --- | --- | --- |
-| `hr_absence_requested` | A quien le toca resolver. Si cambia de manos, a quien lo recibe | `/mi/equipo/<id>` a la jefatura; `/rrhh/ausencias/<id>` al resto |
+| `hr_absence_requested` | A quien le toca resolver. Si cambia de manos, a quien lo recibe; si es de un grupo, también a quien se suma a él | `/mi/equipo/<id>` a la jefatura; `/rrhh/ausencias/<id>` al resto |
 | `hr_absence_approved`, `hr_absence_rejected` | A la persona | `/mi/solicitudes/<id>` |
 | `hr_absence_registered` | A la persona, y a su jefatura cuando no fue ella quien la aprobó | Según quién la recibe |
 | `hr_absence_cancelled` | A la persona y a quien la había aprobado, menos a quien anuló | Según quién la recibe |
@@ -220,7 +235,7 @@ RR. HH. es `getHrRecipientIds`: quienes tienen el permiso por su cargo, y el adm
 
 El archivo va cifrado al almacén de `prevention_sensitive_files` con dominio `hr`; `hr_documents` guarda qué es. Toda lectura queda en `prevention_sensitive_access_audit` como `read_hr_document`, también la denegada.
 
-Lo abre la propia persona si `visible_to_worker`, o quien tiene `rrhh:documents:view`. El certificado de una ausencia de salud pide además `rrhh:health:view`. Una jefatura no abre documentos de su equipo. Un documento no se borra: se anula con motivo y deja de verse en el teléfono.
+Lo abre la propia persona si `visible_to_worker`, o quien tiene `rrhh:documents:view`. El certificado de una ausencia reservada pide además `rrhh:health:view`, y sin ese permiso ni se lista. Una jefatura no abre documentos de su equipo. Un documento no se borra: se anula con motivo y deja de verse en el teléfono.
 
 ## 12. Invitaciones
 
@@ -231,6 +246,10 @@ RR. HH. invita por faena al correo personal, con el rol `trabajador` y la faena 
 
 Administración › Usuarios usa el mismo núcleo (`createUserInvitation` en `lib/services/user-invitations.ts`). Al reenviar conserva la ficha.
 
+**Vincular una cuenta a una ficha abre lo de esa persona:** su saldo, sus documentos y lo de su equipo. Lo hacen sólo quien administra administradores y quien tiene `rrhh:people:manage` (`lib/auth/worker-account-link.ts`). También son los únicos que cambian el correo de una cuenta con ficha, porque ahí llega la clave nueva, y que ven su enlace de invitación. El correo de una cuenta con permisos de RR. HH. lo cambia sólo quien administra administradores.
+
+**Una cuenta con sólo el rol `trabajador` no trabaja en la plataforma.** Los selectores de responsables, técnicos y destinatarios usan `operatingAccount` (`lib/auth/self-service-accounts.ts`) y no la ofrecen. Que alguien tenga cuenta tampoco dice que pueda abrir algo: la firma de la cuadrilla y los recordatorios de acuse de Prevención miran si puede.
+
 ## 13. Auditoría
 
-`recordAudit` en toda escritura, con las entidades `hr_*` de `components/admin/audit-labels.ts`. De una ausencia de salud se registran fechas y estado, nunca el tipo ni el motivo. De la ficha, qué campos cambiaron, sin sus valores.
+`recordAudit` en toda escritura, con las entidades `hr_*` de `components/admin/audit-labels.ts`. De una ausencia reservada se registran fechas y estado, nunca el tipo; de una de salud, tampoco el motivo escrito. De la ficha, qué campos cambiaron, sin sus valores.

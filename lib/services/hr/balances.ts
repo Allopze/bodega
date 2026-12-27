@@ -1,14 +1,14 @@
 /** Saldos de vacaciones. El cálculo puro está en `lib/hr/balance.ts`; reglas en `docs/rrhh/contrato.md`, § 4. */
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm"
-import { db } from "@/db"
+import { and, desc, eq, inArray } from "drizzle-orm"
+import { db, type Tx } from "@/db"
 import { hrAbsences, hrPeople, hrVacationEntries, users, workers } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
-import { computeVacationBalance, progressiveDaysPerYear } from "@/lib/hr/balance"
+import { computeVacationBalance, progressiveCredits } from "@/lib/hr/balance"
 import { adjustVacationSchema, type AdjustVacationInput } from "@/lib/hr/schemas"
 import type { HrActor, VacationBalance, VacationBucket } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { todayInChile } from "@/lib/utils"
-import { HR_NOT_FOUND, HrError, hrCan, type HrClient } from "./actor"
+import { assertNotSelf, HR_NOT_FOUND, HrError, hrCan, type HrClient } from "./actor"
 
 const TALANA_MESSAGE = "Las ausencias de esta persona todavía se registran en Talana."
 
@@ -86,9 +86,7 @@ export async function adjustVacationBalance(actor: HrActor, input: AdjustVacatio
   const parsed = adjustVacationSchema.safeParse(input)
   if (!parsed.success) throw new HrError(parsed.error.issues[0]!.message)
   const data = parsed.data
-  if (data.workerId === actor.workerId) {
-    throw new HrError("No puedes ajustar tu propio saldo: pídele a otra persona de Recursos Humanos.", "forbidden")
-  }
+  assertNotSelf(actor, data.workerId, "No puedes ajustar tu propio saldo: pídele a otra persona de Recursos Humanos.")
   await db.transaction(async (tx) => {
     const [person] = await tx.select({ source: hrPeople.absencesSource }).from(hrPeople)
       .where(eq(hrPeople.workerId, data.workerId)).for("update")
@@ -108,54 +106,65 @@ export async function adjustVacationBalance(actor: HrActor, input: AdjustVacatio
   return getVacationBalance(data.workerId)
 }
 
-/** Aniversario en un año dado. Quien entró un 29 de febrero cumple el 1 de marzo en los años comunes, igual que `completedYears`. */
-function anniversaryIn(year: number, since: string): string {
-  const monthDay = since.slice(5)
-  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
-  return `${year}-${monthDay === "02-29" && !leap ? "03-01" : monthDay}`
+/**
+ * Deja los abonos progresivos de una persona como los pide hoy su antigüedad: agrega los que faltan, corrige los que
+ * cambiaron y quita los que sobran. Va un abono por año, así que corregir la fecha de ingreso mueve el de ese año y no
+ * suma otro. Se llama con los datos nuevos ya escritos.
+ */
+export async function reconcileProgressiveDays(
+  tx: Tx, workerId: string, options: { today: string; actorUserId: string | null },
+): Promise<{ granted: number; corrected: number }> {
+  const [person] = await tx.select({
+    source: hrPeople.absencesSource, seniorityOn: hrPeople.seniorityOn, priorYears: hrPeople.priorYears,
+  }).from(hrPeople).where(eq(hrPeople.workerId, workerId)).for("update")
+  const [worker] = await tx.select({ worksiteId: workers.worksiteId, isActive: workers.isActive }).from(workers).where(eq(workers.id, workerId))
+  const entries = await tx.select().from(hrVacationEntries)
+    .where(and(eq(hrVacationEntries.workerId, workerId), inArray(hrVacationEntries.kind, ["apertura", "progresivo_anual"])))
+  const opening = entries.find((entry) => entry.kind === "apertura" && entry.bucket === "normal")
+  const result = { granted: 0, corrected: 0 }
+  // Mientras Talana manda, los calcula Talana.
+  if (person?.source !== "chome" || !worker?.isActive || !opening) return result
+
+  const due = new Map(progressiveCredits({ ...person, from: opening.effectiveOn, to: options.today })
+    .map((credit) => [credit.effectiveOn.slice(0, 4), credit]))
+  const audit = { userId: options.actorUserId, entityType: "hr_vacation_entry", worksiteId: worker.worksiteId }
+  const state = (credit: { days: number; effectiveOn: string }) =>
+    ({ workerId, kind: "progresivo_anual", days: credit.days, effectiveOn: credit.effectiveOn })
+  const reason = "Cambió la antigüedad o los años acreditados"
+
+  for (const entry of entries.filter((row) => row.kind === "progresivo_anual")) {
+    const year = entry.effectiveOn.slice(0, 4)
+    const credit = due.get(year)
+    due.delete(year)
+    if (credit && credit.days === entry.days && credit.effectiveOn === entry.effectiveOn) continue
+    if (credit) {
+      await tx.update(hrVacationEntries).set({ ...credit, updatedAt: new Date().toISOString() }).where(eq(hrVacationEntries.id, entry.id))
+      await recordAudit({ ...audit, action: "update", entityId: entry.id, oldState: state(entry), newState: state(credit), reason }, tx)
+    } else {
+      await tx.delete(hrVacationEntries).where(eq(hrVacationEntries.id, entry.id))
+      await recordAudit({ ...audit, action: "delete", entityId: entry.id, oldState: state(entry), reason }, tx)
+    }
+    result.corrected++
+  }
+  for (const credit of due.values()) {
+    const id = `hrvac-${nanoid()}`
+    await tx.insert(hrVacationEntries).values({ id, workerId, bucket: "progresivo", kind: "progresivo_anual", ...credit })
+    await recordAudit({ ...audit, action: "create", entityId: id, newState: state(credit) }, tx)
+    result.granted++
+  }
+  return result
 }
 
-/** Días progresivos de quienes cumplen años de trabajo hoy (o desde la última corrida). Repetirla no duplica. */
-export async function grantProgressiveDays(today: string): Promise<{ granted: number }> {
-  const people = await db.select({
-    workerId: hrPeople.workerId, worksiteId: workers.worksiteId, seniorityOn: hrPeople.seniorityOn,
-    priorYears: hrPeople.priorYears, openingOn: hrVacationEntries.effectiveOn,
-  }).from(hrPeople)
+/** Días progresivos de quienes cumplen años de trabajo hoy (o desde la última corrida). Repetirla no cambia nada. */
+export async function grantProgressiveDays(today: string): Promise<{ granted: number; corrected: number }> {
+  const people = await db.select({ workerId: hrPeople.workerId }).from(hrPeople)
     .innerJoin(workers, and(eq(workers.id, hrPeople.workerId), eq(workers.isActive, true)))
-    .innerJoin(hrVacationEntries, and(
-      eq(hrVacationEntries.workerId, hrPeople.workerId), eq(hrVacationEntries.kind, "apertura"), eq(hrVacationEntries.bucket, "normal"),
-    ))
-    .where(and(eq(hrPeople.absencesSource, "chome"), gt(sql`${today}`, hrVacationEntries.effectiveOn)))
-
-  let granted = 0
-  for (const person of people) {
-    const since = person.seniorityOn
-    if (!since) continue
-    const due: { effectiveOn: string; days: number }[] = []
-    for (let year = Number(person.openingOn.slice(0, 4)); year <= Number(today.slice(0, 4)); year++) {
-      const effectiveOn = anniversaryIn(year, since)
-      if (effectiveOn <= person.openingOn || effectiveOn > today || effectiveOn <= since) continue
-      const days = progressiveDaysPerYear({ seniorityOn: since, priorYears: person.priorYears, asOf: effectiveOn })
-      if (days > 0) due.push({ effectiveOn, days })
-    }
-    if (due.length === 0) continue
-    granted += await db.transaction(async (tx) => {
-      const [locked] = await tx.select({ source: hrPeople.absencesSource }).from(hrPeople)
-        .where(eq(hrPeople.workerId, person.workerId)).for("update")
-      if (locked?.source !== "chome") return 0
-      // La unicidad (persona, fecha) de la base evita abonar dos veces el mismo aniversario.
-      const inserted = await tx.insert(hrVacationEntries).values(due.map((entry) => ({
-        id: `hrvac-${nanoid()}`, workerId: person.workerId, bucket: "progresivo", kind: "progresivo_anual",
-        days: entry.days, effectiveOn: entry.effectiveOn,
-      }))).onConflictDoNothing().returning({ id: hrVacationEntries.id, days: hrVacationEntries.days, effectiveOn: hrVacationEntries.effectiveOn })
-      for (const entry of inserted) {
-        await recordAudit({
-          userId: null, action: "create", entityType: "hr_vacation_entry", entityId: entry.id, worksiteId: person.worksiteId,
-          newState: { workerId: person.workerId, kind: "progresivo_anual", days: entry.days, effectiveOn: entry.effectiveOn },
-        }, tx)
-      }
-      return inserted.length
-    })
+    .where(eq(hrPeople.absencesSource, "chome"))
+  const total = { granted: 0, corrected: 0 }
+  for (const { workerId } of people) {
+    const { granted, corrected } = await db.transaction((tx) => reconcileProgressiveDays(tx, workerId, { today, actorUserId: null }))
+    total.granted += granted
+    total.corrected += corrected
   }
-  return { granted }
+  return total
 }

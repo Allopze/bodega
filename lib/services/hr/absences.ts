@@ -9,7 +9,7 @@ import { db, type Tx } from "@/db"
 import { hrAbsences, hrPeople, hrVacationEntries, workers } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { roundDays } from "@/lib/hr/balance"
-import { isHealthAbsence, isStatutoryKind, LEGAL_KIND_RULES, visibleAbsenceLabel } from "@/lib/hr/catalog"
+import { absenceLabel, isHealthAbsence, isReservedAbsence, isStatutoryKind, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
 import { absencesOverlap, calendarDaysBetween, countAbsenceDays, legalKindEndsOn } from "@/lib/hr/days"
 import { absencePeriod, daysText } from "@/lib/hr/format"
 import {
@@ -23,13 +23,14 @@ import { nanoid } from "@/lib/id"
 import { notifyManyUser } from "@/lib/services/notification-create"
 import { addDaysToPlainDate, formatDate, todayInChile } from "@/lib/utils"
 import { isCivilDate } from "@/lib/validation/dates"
-import { HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan, type HrClient } from "./actor"
-import { activeAccountIds, getAbsence } from "./absence-queries"
+import { assertNotSelf, HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan, type HrClient } from "./actor"
+import { activeAccountIds, getAbsence, OWN_ABSENCE_MESSAGE } from "./absence-queries"
 import {
-  absenceRights, canViewAbsence, isHealthRecord, selectAbsences, toAbsenceViews, type AbsenceRecord,
+  absenceRights, canViewAbsence, isHealthRecord, isReservedRecord, selectAbsences, toAbsenceViews, type AbsenceRecord,
 } from "./absence-view"
 import { absenceNoun, absenceWhen, managerAccount, notifyAbsenceRequested, resolveApprover } from "./approvals"
 import { getVacationBalance } from "./balances"
+import { moveCertificate } from "./documents"
 import { enqueueTalanaOutbox } from "./talana-outbox"
 
 export * from "./absence-queries"
@@ -176,7 +177,7 @@ async function evaluate(
     startsOn: row.startsOn, endsOn: row.endsOn, unit: row.unit as AbsenceUnit,
     halfDayPart: row.halfDayPart as HalfDayPart | null, startTime: row.startTime, endTime: row.endTime,
   }))
-  const health = own || hrCan(actor, "rrhh:health:view")
+  const seesKind = own || hrCan(actor, "rrhh:health:view")
   for (const clash of clashes) {
     const type = clash.type as AbsenceType
     const period = absencePeriod({ ...clash, unit: clash.unit as AbsenceUnit, halfDayPart: clash.halfDayPart as HalfDayPart | null })
@@ -188,9 +189,9 @@ async function evaluate(
       errors.push(conflict(`La licencia suspende las vacaciones aprobadas (${period}): primero acórtalas o anúlalas.`))
     } else {
       const legalKind = clash.legalKind as LegalKind | null
-      // De una ausencia de salud que no puede saber, ni el nombre: «una ausencia».
-      const label = !health && isHealthAbsence({ type, legalKind })
-        ? "" : `${visibleAbsenceLabel({ type, legalKind, vacationBucket: clash.vacationBucket }, true)}, `
+      // De una reservada que no puede saber, ni el nombre: «una ausencia».
+      const label = !seesKind && isReservedAbsence({ type, legalKind })
+        ? "" : `${absenceLabel({ type, legalKind, vacationBucket: clash.vacationBucket })}, `
       const state = clash.status === "aprobada" ? "aprobada" : "sin resolver"
       errors.push(conflict(`Ya ${own ? "tienes" : "tiene"} una ausencia ${state} en esas fechas (${label}${period}).`))
     }
@@ -283,13 +284,13 @@ export async function previewAbsence(actor: HrActor, input: RequestAbsenceInput)
   return toPreview(evaluation, { level: approver.level, name: approver.name })
 }
 
-/** Datos que sí van a la auditoría: de una ausencia de salud, sólo fechas y estado. */
+/** Datos que sí van a la auditoría: de una ausencia reservada, sólo fechas y estado. */
 function auditState(
   absence: { type: string; legalKind: string | null; status: string; startsOn: string; endsOn: string },
 ): Record<string, unknown> {
   const state = { status: absence.status, startsOn: absence.startsOn, endsOn: absence.endsOn }
-  const health = isHealthAbsence({ type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null })
-  return health ? state : { ...state, type: absence.type, legalKind: absence.legalKind }
+  const reserved = isReservedAbsence({ type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null })
+  return reserved ? state : { ...state, type: absence.type, legalKind: absence.legalKind }
 }
 
 export async function requestAbsence(actor: HrActor, input: RequestAbsenceInput): Promise<AbsenceView> {
@@ -322,11 +323,9 @@ export async function requestAbsence(actor: HrActor, input: RequestAbsenceInput)
 
 /** Comprueba quién puede registrar y deja el formulario como lo exige la ley. */
 function registerDraft(actor: HrActor, data: z.output<typeof registerAbsenceSchema>): Draft {
-  if (data.workerId === actor.workerId) {
-    throw new HrError("No puedes registrar tus propias ausencias: pídele a otra persona de Recursos Humanos.", "forbidden")
-  }
-  if (isLicense(data.type) && !hrCan(actor, "rrhh:health:view")) {
-    throw new HrError("No tienes permiso para registrar licencias.", "forbidden")
+  assertNotSelf(actor, data.workerId, OWN_ABSENCE_MESSAGE)
+  if (isHealthAbsence(data) && !hrCan(actor, "rrhh:health:view")) {
+    throw new HrError("No tienes permiso para registrar ausencias de salud.", "forbidden")
   }
   const draft = toDraft(data)
   return isStatutoryKind(draft.legalKind) ? { ...draft, type: "permiso_con_goce" } : draft
@@ -404,7 +403,7 @@ async function notifyPerson(
   ))
 }
 
-/** La jefatura se entera de lo que no aprobó ella: un permiso de ley o lo que registró RR. HH. */
+/** La jefatura se entera de lo que no aprobó ella: un permiso reservado o lo que registró RR. HH. */
 async function notifyManagerAway(actor: HrActor, record: AbsenceRecord) {
   const manager = await managerAccount(db, record)
   if (!manager || manager.userId === actor.userId) return
@@ -434,7 +433,7 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
     const record = await lockAbsence(tx, actor, data.absenceId, data.expectedVersion)
     const { absence } = record
     if (absence.status !== "solicitada") throw new HrError("Esta solicitud ya no está por resolver.", "conflict")
-    if (absence.workerId === actor.workerId) throw new HrError("No puedes resolver tu propia solicitud.", "forbidden")
+    assertNotSelf(actor, absence.workerId, "No puedes resolver tu propia solicitud.")
     const rights = absenceRights(actor, record)
     if (!rights.approve) throw new HrError("No te toca resolver esta solicitud.", "forbidden")
     if (!approving && !rights.reject) throw new HrError(STATUTORY_REJECT_MESSAGE, "conflict")
@@ -494,7 +493,7 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
   await notifyPerson(record!, approving
     ? { type: "hr_absence_approved", title: `Aprobaron ${mine}` }
     : { type: "hr_absence_rejected", title: `Rechazaron ${mine}`, reason: data.reason })
-  if (approving && isStatutoryKind(record!.absence.legalKind as LegalKind | null)) await notifyManagerAway(actor, record!)
+  if (approving && isReservedRecord(record!)) await notifyManagerAway(actor, record!)
   return getAbsence(actor, data.absenceId)
 }
 
@@ -530,9 +529,8 @@ export async function cancelAbsence(actor: HrActor, input: CancelAbsenceInput): 
     const { status, workerId } = record.absence
     if (status !== "solicitada" && status !== "aprobada") throw new HrError("Esta ausencia ya no se puede anular.", "conflict")
     if (!absenceRights(actor, record).cancel) {
-      throw new HrError(workerId === actor.workerId
-        ? "No puedes anular tu propia ausencia: pídelo a Recursos Humanos."
-        : "Esta ausencia sólo la puede anular Recursos Humanos.", "forbidden")
+      assertNotSelf(actor, workerId, "No puedes anular tu propia ausencia: pídelo a Recursos Humanos.")
+      throw new HrError("Esta ausencia sólo la puede anular Recursos Humanos.", "forbidden")
     }
     const withdrawing = status === "solicitada" && workerId === actor.workerId
     if (!withdrawing && (data.reason ?? "").length < 3) throw new HrError("Escribe el motivo")
@@ -563,8 +561,9 @@ export async function changeAbsenceDates(actor: HrActor, input: ChangeAbsenceDat
   const id = await db.transaction(async (tx) => {
     const record = await lockAbsence(tx, actor, data.absenceId, data.expectedVersion)
     const { absence } = record
+    assertNotSelf(actor, absence.workerId, "Las fechas de tu propia ausencia las cambia otra persona de Recursos Humanos.")
     if (!absenceRights(actor, record).changeDates) {
-      throw new HrError("Sólo se cambian las fechas de una ausencia aprobada, por días completos y que no sea tuya.", "forbidden")
+      throw new HrError("Sólo se cambian las fechas de una ausencia aprobada y por días completos.", "forbidden")
     }
     const draft: Draft = {
       type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null,
@@ -575,7 +574,9 @@ export async function changeAbsenceDates(actor: HrActor, input: ChangeAbsenceDat
     const evaluation = await evaluate(tx, actor, person, draft, "register", record)
     throwFirst(evaluation)
     await voidAbsence(tx, actor, record, data.reason)
-    return insertApproved(tx, actor, person, draft, evaluation.days, absence.id)
+    const nextId = await insertApproved(tx, actor, person, draft, evaluation.days, absence.id)
+    await moveCertificate(tx, { fromAbsenceId: absence.id, toAbsenceId: nextId, actorUserId: actor.userId, worksiteId: record.worksiteId })
+    return nextId
   })
 
   const [record] = await selectAbsences().where(eq(hrAbsences.id, id))

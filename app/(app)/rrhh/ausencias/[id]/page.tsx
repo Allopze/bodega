@@ -11,7 +11,7 @@ import { APPROVER_LEVEL_LABELS, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
 import { absenceLength, absencePeriod, daysText } from "@/lib/hr/format"
 import type { AbsenceView, HrActor } from "@/lib/hr/types"
 import { getAbsence } from "@/lib/services/hr/absences"
-import { HrError, hrCan, loadHrActor } from "@/lib/services/hr/actor"
+import { HrError, hrCan, loadHrActor, selfBlock } from "@/lib/services/hr/actor"
 import { getVacationBalance } from "@/lib/services/hr/balances"
 import { formatDate, formatDateTime } from "@/lib/utils"
 import { AskCertificateButton, DetailActions } from "../absence-actions"
@@ -36,6 +36,7 @@ export default async function HrAbsencePage({ params }: { params: Promise<{ id: 
   const noActions = !Object.values(absence.can).some(Boolean)
   // `source` es el de la persona: con Talana el servicio no deja hacer nada.
   const inTalana = absence.source === "talana"
+  const block = absence.status === "solicitada" ? selfBlock(actor, absence.workerId, "Es tu solicitud: la resuelve otra persona.") : null
   // El saldo de otra persona sólo lo ve RR. HH.
   const balance = canManage && absence.type === "vacaciones" ? await balanceLines(actor, absence) : null
   const certificate = absence.legalKind ? LEGAL_KIND_RULES[absence.legalKind].certificate : null
@@ -52,6 +53,7 @@ export default async function HrAbsencePage({ params }: { params: Promise<{ id: 
       />
 
       {inTalana && <Callout tone="info" className="mb-4">Las ausencias de esta persona todavía se registran en Talana.</Callout>}
+      {block && !inTalana && <Callout tone="info" className="mb-4">{block}</Callout>}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Block title="Qué es">

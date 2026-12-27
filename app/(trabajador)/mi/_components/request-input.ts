@@ -11,7 +11,7 @@ export type DayMode = "completo" | "manana" | "tarde" | "horas"
 export interface RequestDraft {
   what: "vacaciones" | "permiso" | null
   legalKind: LegalKind | null
-  /** Sólo con «Otro motivo»: en los permisos de ley siempre es con goce. */
+  /** Sólo en los motivos que no fija la ley: los de ley siempre son con goce. */
   paid: "con" | "sin" | null
   comment: string
   bucket: VacationBucket
@@ -29,12 +29,24 @@ export const EMPTY_DRAFT: RequestDraft = {
   startsOn: "", endsOn: "", splitDays: false, dayMode: "completo", startTime: "", endTime: "",
 }
 
-export const SELECTABLE_KINDS = LEGAL_KINDS.filter((kind) => LEGAL_KIND_RULES[kind].selectable)
+/** Lo que se pide a menudo, en este orden. Lo demás (los duelos) va después. */
+const COMMON_KINDS: readonly LegalKind[] = ["salud", "otro", "examenes_preventivos", "vacunacion", "matrimonio", "nacimiento"]
+const kindRank = (kind: LegalKind) => COMMON_KINDS.includes(kind) ? COMMON_KINDS.indexOf(kind) : COMMON_KINDS.length
+
+export const SELECTABLE_KINDS = LEGAL_KINDS
+  .filter((kind) => LEGAL_KIND_RULES[kind].selectable)
+  .sort((a, b) => kindRank(a) - kindRank(b))
+
+/** No lo fija la ley: la persona elige las fechas, las horas y si es con goce. */
+export function isFreeKind(kind: LegalKind | null): boolean {
+  return kind === "otro" || kind === "salud"
+}
 
 /** Cuánto da cada motivo, dicho junto a su nombre. */
 export function legalKindHint(kind: LegalKind): string {
+  if (kind === "salud") return "Una hora médica, por ejemplo. Lo ve sólo Recursos Humanos"
   const length = LEGAL_KIND_RULES[kind].length
-  if (!length) return "Tú eliges las fechas"
+  if (!length) return "Un trámite, por ejemplo. Tú eliges las fechas"
   if (length.counting === "medio_dia") return "Medio día"
   return `${length.count} días ${length.counting === "corridos" ? "corridos" : "hábiles"}`
 }
@@ -51,10 +63,10 @@ export function buildRequest(draft: RequestDraft): BuiltRequest {
   if (!draft.what) return missing("Elige qué vas a pedir")
   const kind = draft.what === "permiso" ? draft.legalKind : null
   if (draft.what === "permiso" && !kind) return missing("Elige el motivo")
-  if (kind === "otro" && !draft.paid) return missing("Elige con o sin goce de sueldo")
+  if (isFreeKind(kind) && !draft.paid) return missing("Elige con o sin goce de sueldo")
   if (!draft.startsOn) return missing("Elige el primer día")
 
-  const type = draft.what === "vacaciones" ? "vacaciones" : kind === "otro" && draft.paid === "sin" ? "permiso_sin_goce" : "permiso_con_goce"
+  const type = draft.what === "vacaciones" ? "vacaciones" : isFreeKind(kind) && draft.paid === "sin" ? "permiso_sin_goce" : "permiso_con_goce"
   const base = {
     type,
     startsOn: draft.startsOn,
@@ -80,7 +92,7 @@ export function buildRequest(draft: RequestDraft): BuiltRequest {
   const single = draft.startsOn === draft.endsOn
   const rest = { ...base, endsOn: draft.endsOn, ...(comment ? { comment } : {}) }
   if (single && half) return { ok: true, input: { ...rest, unit: "medio_dia", halfDayPart: half } }
-  if (single && draft.dayMode === "horas" && kind === "otro") {
+  if (single && draft.dayMode === "horas" && isFreeKind(kind)) {
     if (!draft.startTime || !draft.endTime) return missing("Indica desde y hasta qué hora")
     return { ok: true, input: { ...rest, unit: "horas", startTime: draft.startTime, endTime: draft.endTime } }
   }

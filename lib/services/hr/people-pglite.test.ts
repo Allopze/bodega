@@ -6,9 +6,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as schema from "@/db/schema"
 import { hrActor, hrUserId, hrWorkerId, seedHrFixture } from "@/lib/testing/hr-fixture"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
+import { todayInChile } from "@/lib/utils"
 
 const reroute = vi.hoisted(() => vi.fn())
 vi.mock("./approvals", () => ({ reroutePendingAbsences: reroute }))
+vi.mock("@/lib/utils", async (original) => {
+  const utils = await original<typeof import("@/lib/utils")>()
+  return { ...utils, todayInChile: vi.fn(utils.todayInChile) }
+})
+const realToday = (await vi.importActual<typeof import("@/lib/utils")>("@/lib/utils")).todayInChile
 
 const pg = new PGlite()
 const testDb = drizzle(pg, { schema })
@@ -122,6 +128,41 @@ describe("fichas de Recursos Humanos", () => {
     await testDb.update(schema.hrPeople).set({ managerWorkerId: hrWorkerId("pedro") }).where(eq(schema.hrPeople.workerId, hrWorkerId("tomas")))
     await updatePerson(paula, { ...await form("tomas"), commune: "Comuna de prueba" })
     expect(await row("tomas")).toMatchObject({ managerWorkerId: hrWorkerId("pedro"), commune: "Comuna de prueba" })
+  })
+
+  it("nadie se cambia la jefatura ni la antigüedad, tampoco desde una cuenta sin vincular; lo demás de su ficha sí", async () => {
+    const { updatePerson, OWN_PERSON_MESSAGE } = await people()
+    const paula = hrActor("paula")
+    for (const change of [{ manager: `user:${hrUserId("bruno")}` }, { seniorityOn: "2001-01-01" }, { priorYears: 10 }]) {
+      await expect(updatePerson(paula, { ...await form("paula"), ...change })).rejects.toThrow(OWN_PERSON_MESSAGE)
+      const unlinked = { ...hrActor("admin"), lookalikeWorkerIds: [hrWorkerId("paula")] }
+      await expect(updatePerson(unlinked, { ...await form("paula"), ...change })).rejects.toThrow("se llama igual")
+    }
+    await updatePerson(paula, { ...await form("paula"), commune: "Comuna propia" })
+    expect(await row("paula")).toMatchObject({ commune: "Comuna propia", seniorityOn: "2019-07-01", managerUserId: null })
+  })
+
+  it("al corregir la antigüedad, los días progresivos ya abonados quedan como corresponde", async () => {
+    const { updatePerson } = await people()
+    const { grantProgressiveDays } = await import("./balances")
+    const granted = () => testDb.select({ on: schema.hrVacationEntries.effectiveOn, days: schema.hrVacationEntries.days }).from(schema.hrVacationEntries)
+      .where(and(eq(schema.hrVacationEntries.workerId, hrWorkerId("luis")), eq(schema.hrVacationEntries.kind, "progresivo_anual")))
+    await updatePerson(hrActor("paula"), { ...await form("luis"), priorYears: 0 })
+    vi.mocked(todayInChile).mockReturnValue("2027-06-01")
+    await grantProgressiveDays("2027-06-01")
+    expect(await granted()).toEqual([{ on: "2027-05-15", days: 2 }])
+    await updatePerson(hrActor("paula"), { ...await form("luis"), seniorityOn: "2010-03-01" })
+    expect(await granted()).toEqual([{ on: "2027-03-01", days: 2 }])
+    vi.mocked(todayInChile).mockReset().mockImplementation(realToday)
+  })
+
+  it("avisa cuando la jefatura ya no trabaja, aunque su cuenta siga activa", async () => {
+    const { getPerson } = await people()
+    await testDb.update(schema.hrPeople).set({ managerWorkerId: hrWorkerId("marta"), managerUserId: null }).where(eq(schema.hrPeople.workerId, hrWorkerId("pedro")))
+    expect((await getPerson(hrActor("paula"), hrWorkerId("pedro"))).gaps).not.toContain("jefatura_se_fue")
+    await testDb.update(schema.workers).set({ isActive: false }).where(eq(schema.workers.id, hrWorkerId("marta")))
+    expect((await getPerson(hrActor("paula"), hrWorkerId("pedro"))).gaps).toContain("jefatura_se_fue")
+    await testDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, hrWorkerId("marta")))
   })
 
   it("«Mis datos» toca sólo la ficha propia y nunca el correo", async () => {

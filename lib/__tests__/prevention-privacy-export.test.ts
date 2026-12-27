@@ -10,7 +10,7 @@ vi.mock("@/lib/services/prevention-privacy", () => ({
 
 import { buildPreventionPrivacySubjectExport } from "@/lib/services/prevention-privacy-export"
 
-function dataset(includesClinical: boolean, includesFitness = true, includesHrHealth = true) {
+function dataset(includesClinical: boolean, includesFitness = true, includesHrReserved = true) {
   return {
     request: {
       id: "ppr-1",
@@ -46,7 +46,7 @@ function dataset(includesClinical: boolean, includesFitness = true, includesHrHe
       person: null,
       contracts: [],
       absences: [{
-        type: includesHrHealth ? "licencia_medica" : null, health: true, legalKind: null, vacationBucket: null,
+        type: includesHrReserved ? "licencia_medica" : null, reserved: true, legalKind: null, vacationBucket: null,
         startsOn: "2026-03-02", endsOn: "2026-03-06", unit: "dias", businessDays: 5, calendarDays: 5, status: "aprobada",
         comment: null, sourceReason: null, decisionReason: null, cancelReason: null,
       }],
@@ -55,7 +55,7 @@ function dataset(includesClinical: boolean, includesFitness = true, includesHrHe
     },
     includesClinical,
     includesFitness,
-    includesHrHealth,
+    includesHrReserved,
     purpose: "respuesta a derecho de acceso",
   }
 }

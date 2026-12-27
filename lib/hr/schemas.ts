@@ -35,6 +35,9 @@ function checkAbsence(value: AbsenceFields, ctx: z.RefinementCtx) {
   const isPermit = value.type === "permiso_con_goce" || value.type === "permiso_sin_goce"
   if (value.endsOn < value.startsOn) issue("endsOn", "El último día no puede ser anterior al primero")
   if (value.legalKind && !isPermit) issue("legalKind", "El motivo sólo va en un permiso")
+  if ((value.type === "licencia_medica" || value.type === "licencia_maternal" || value.legalKind === "salud") && value.comment) {
+    issue("comment", "En una ausencia de salud no se guarda el motivo ni el diagnóstico")
+  }
   if (value.unit !== "dias" && value.startsOn !== value.endsOn) issue("endsOn", "Medio día y por horas son de un solo día")
   if (value.unit === "medio_dia" && !value.halfDayPart) issue("halfDayPart", "Elige mañana o tarde")
   if (value.unit === "horas") {
@@ -58,13 +61,7 @@ export const requestAbsenceSchema = z.object({
 export type RequestAbsenceInput = z.input<typeof requestAbsenceSchema>
 
 /** Lo que registra RR. HH. a nombre de alguien: queda aprobado de inmediato. */
-export const registerAbsenceSchema = z.object({ ...absenceFields, workerId: id }).superRefine((value, ctx) => {
-  checkAbsence(value, ctx)
-  const isHealth = value.type === "licencia_medica" || value.type === "licencia_maternal" || value.legalKind === "salud"
-  if (isHealth && value.comment) {
-    ctx.addIssue({ code: "custom", path: ["comment"], message: "En una ausencia de salud no se guarda el motivo ni el diagnóstico" })
-  }
-})
+export const registerAbsenceSchema = z.object({ ...absenceFields, workerId: id }).superRefine(checkAbsence)
 export type RegisterAbsenceInput = z.input<typeof registerAbsenceSchema>
 
 export const decideAbsenceSchema = z.object({

@@ -193,6 +193,7 @@ export const hrAbsences = pgTable("hr_absences", {
   index("hr_absences_worker_dates_idx").on(table.workerId, table.startsOn, table.endsOn),
   index("hr_absences_dates_idx").on(table.startsOn, table.endsOn).where(sql`${table.status} = 'aprobada'`),
   index("hr_absences_pending_idx").on(table.approverLevel, table.approverUserId).where(sql`${table.status} = 'solicitada'`),
+  uniqueIndex("hr_absences_replaces_unique").on(table.replacesAbsenceId).where(sql`${table.replacesAbsenceId} IS NOT NULL`),
   check("hr_absences_type_valid", sql`${table.type} IN ('vacaciones', 'permiso_con_goce', 'permiso_sin_goce', 'licencia_medica', 'licencia_maternal')`),
   check("hr_absences_legal_kind_valid", sql`${table.legalKind} IS NULL OR (
     ${table.type} IN ('permiso_con_goce', 'permiso_sin_goce') AND ${table.legalKind} IN (
@@ -212,7 +213,7 @@ export const hrAbsences = pgTable("hr_absences", {
   check("hr_absences_half_day_valid", sql`${table.halfDayPart} IS NULL OR (${table.unit} = 'medio_dia' AND ${table.halfDayPart} IN ('manana', 'tarde'))`),
   check("hr_absences_times_valid", sql`
     (${table.startTime} IS NULL AND ${table.endTime} IS NULL)
-    OR (${table.unit} = 'horas' AND ${table.startTime} IS NOT NULL AND ${table.endTime} IS NOT NULL AND ${table.startTime} ~ '^[0-2][0-9]:[0-5][0-9]$' AND ${table.endTime} ~ '^[0-2][0-9]:[0-5][0-9]$' AND ${table.endTime} > ${table.startTime})
+    OR (${table.unit} = 'horas' AND ${table.startTime} IS NOT NULL AND ${table.endTime} IS NOT NULL AND ${table.startTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND ${table.endTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND ${table.endTime} > ${table.startTime})
   `),
   check("hr_absences_days_valid", sql`${table.businessDays} >= 0 AND ${table.calendarDays} >= 1`),
   check("hr_absences_status_valid", sql`${table.status} IN ('solicitada', 'aprobada', 'rechazada', 'anulada')`),
@@ -256,7 +257,10 @@ export const hrVacationEntries = pgTable("hr_vacation_entries", {
 }, (table) => [
   index("hr_vacation_entries_worker_idx").on(table.workerId, table.effectiveOn),
   uniqueIndex("hr_vacation_entries_opening_unique").on(table.workerId, table.bucket).where(sql`${table.kind} = 'apertura'`),
-  uniqueIndex("hr_vacation_entries_progressive_unique").on(table.workerId, table.effectiveOn).where(sql`${table.kind} = 'progresivo_anual'`),
+  // Un abono por año: corregir la fecha de ingreso mueve el aniversario, y no puede sumar otro.
+  uniqueIndex("hr_vacation_entries_progressive_unique").on(table.workerId, sql`left(${table.effectiveOn}, 4)`).where(sql`${table.kind} = 'progresivo_anual'`),
+  // Anular vacaciones ya descontadas en el saldo inicial devuelve los días una sola vez.
+  uniqueIndex("hr_vacation_entries_refund_unique").on(table.absenceId).where(sql`${table.kind} = 'ajuste' AND ${table.absenceId} IS NOT NULL`),
   check("hr_vacation_entries_bucket_valid", sql`${table.bucket} IN ('normal', 'progresivo')`),
   check("hr_vacation_entries_kind_valid", sql`${table.kind} IN ('apertura', 'ajuste', 'progresivo_anual')`),
   check("hr_vacation_entries_progressive_bucket", sql`${table.kind} <> 'progresivo_anual' OR ${table.bucket} = 'progresivo'`),
@@ -288,6 +292,8 @@ export const hrDocuments = pgTable("hr_documents", {
 }, (table) => [
   index("hr_documents_worker_idx").on(table.workerId, table.createdAt),
   index("hr_documents_absence_idx").on(table.absenceId).where(sql`${table.absenceId} IS NOT NULL`),
+  uniqueIndex("hr_documents_certificate_unique").on(table.absenceId)
+    .where(sql`${table.kind} = 'certificado' AND ${table.status} = 'vigente' AND ${table.absenceId} IS NOT NULL`),
   check("hr_documents_kind_valid", sql`${table.kind} IN ('comprobante_vacaciones', 'certificado', 'contrato', 'anexo', 'liquidacion', 'otro')`),
   check("hr_documents_title_valid", sql`length(trim(${table.title})) BETWEEN 1 AND 200`),
   check("hr_documents_period_valid", sql`${table.period} IS NULL OR ${table.period} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),

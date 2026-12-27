@@ -6,6 +6,7 @@ export const GAP_LABELS: Record<HrPersonGap, string> = {
   correo: "Falta su correo personal",
   correo_empresa: "Su correo es de la empresa: anota el personal",
   jefatura: "No tiene jefatura: resuelve quien aprueba en la faena",
+  jefatura_se_fue: "Su jefatura ya no trabaja en la empresa: elige otra",
   jefatura_sin_cuenta: "Su jefatura no tiene una cuenta vinculada a su ficha: mientras tanto resuelve la faena",
   saldo: "Falta el saldo inicial de vacaciones",
   anios_acreditados: "Tiene días progresivos y la antigüedad anotada no los explica",

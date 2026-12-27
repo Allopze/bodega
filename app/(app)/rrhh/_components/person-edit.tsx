@@ -15,7 +15,14 @@ import type { HrPersonDetail } from "@/lib/services/hr/people"
 import { toast } from "@/lib/toast"
 import { updatePersonAction } from "../actions"
 
-export function PersonEdit({ person, managers }: { person: HrPersonDetail; managers: ComboboxOption[] }) {
+interface PersonEditProps {
+  person: HrPersonDetail
+  managers: ComboboxOption[]
+  /** Por qué esta cuenta no cambia la jefatura ni la antigüedad de esta ficha (es la suya). */
+  locked: string | null
+}
+
+export function PersonEdit({ person, managers, locked }: PersonEditProps) {
   const [open, setOpen] = React.useState(false)
   const close = React.useCallback(() => setOpen(false), [])
   return (
@@ -34,14 +41,14 @@ export function PersonEdit({ person, managers }: { person: HrPersonDetail; manag
             <SheetCloseButton />
           </SheetHeader>
           {/* Se monta al abrir: así cada vez parte de lo guardado. */}
-          {open && <PersonForm person={person} managers={managers} onSaved={close} />}
+          {open && <PersonForm person={person} managers={managers} locked={locked} onSaved={close} />}
         </SheetContent>
       </Sheet>
     </>
   )
 }
 
-function PersonForm({ person, managers, onSaved }: { person: HrPersonDetail; managers: ComboboxOption[]; onSaved: () => void }) {
+function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { onSaved: () => void }) {
   const [state, action, pending, fieldError] = useFormAction(updatePersonAction)
   // La versión con que se abrió el formulario: si la página se refresca detrás, no se pisa lo que cambió otro.
   const [version] = React.useState(person.version)
@@ -73,9 +80,17 @@ function PersonForm({ person, managers, onSaved }: { person: HrPersonDetail; man
       <input type="hidden" name="manager" value={manager} />
       <SheetBody className="space-y-4">
         {!state.ok && state.message && <Callout tone="danger" role="alert">{state.message}</Callout>}
-        <Field label="Jefatura directa" htmlFor="hr-manager" helper="Sólo aparecen personas con cuenta. Si no hay, resuelve quien aprueba en la faena.">
-          <Combobox id="hr-manager" options={options} value={manager} onChange={setManager} clearLabel="Sin jefatura" placeholder="Buscar por nombre" />
-        </Field>
+        {locked ? (
+          <>
+            <Callout tone="info">{locked}</Callout>
+            <input type="hidden" name="seniorityOn" value={seniorityOn} />
+            <input type="hidden" name="priorYears" value={person.priorYears ?? ""} />
+          </>
+        ) : (
+          <Field label="Jefatura directa" htmlFor="hr-manager" helper="Sólo aparecen personas con cuenta. Si no hay, resuelve quien aprueba en la faena.">
+            <Combobox id="hr-manager" options={options} value={manager} onChange={setManager} clearLabel="Sin jefatura" placeholder="Buscar por nombre" />
+          </Field>
+        )}
         {text("personalEmail", "Correo personal", "email")}
         <div className="grid gap-4 sm:grid-cols-2">
           {text("mobile", "Celular", "tel")}
@@ -89,12 +104,16 @@ function PersonForm({ person, managers, onSaved }: { person: HrPersonDetail; man
         <Field label="Fecha de nacimiento" htmlFor="hr-birth" error={fieldError("birthDate")}>
           <ClearableDatePicker id="hr-birth" name="birthDate" value={birthDate} onChange={setBirthDate} />
         </Field>
-        <Field label="Antigüedad reconocida desde" htmlFor="hr-seniority" error={fieldError("seniorityOn")}>
-          <ClearableDatePicker id="hr-seniority" name="seniorityOn" value={seniorityOn} onChange={setSeniorityOn} />
-        </Field>
-        <Field label="Años acreditados con otros empleadores" htmlFor="hr-prior" helper="Hasta 10. Déjalo vacío si no se sabe." error={fieldError("priorYears")}>
-          <Input id="hr-prior" name="priorYears" type="number" min={0} max={10} defaultValue={person.priorYears ?? ""} className="max-w-32" />
-        </Field>
+        {!locked && (
+          <>
+            <Field label="Antigüedad reconocida desde" htmlFor="hr-seniority" error={fieldError("seniorityOn")}>
+              <ClearableDatePicker id="hr-seniority" name="seniorityOn" value={seniorityOn} onChange={setSeniorityOn} />
+            </Field>
+            <Field label="Años acreditados con otros empleadores" htmlFor="hr-prior" helper="Hasta 10. Déjalo vacío si no se sabe." error={fieldError("priorYears")}>
+              <Input id="hr-prior" name="priorYears" type="number" min={0} max={10} defaultValue={person.priorYears ?? ""} className="max-w-32" />
+            </Field>
+          </>
+        )}
       </SheetBody>
       <SheetFooter>
         <SubmitButton label="Guardar cambios" pending={pending} variant="primary" />

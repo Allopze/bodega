@@ -64,6 +64,8 @@ beforeAll(async () => {
     absence("a-nac", "ana", { legalKind: "nacimiento" }),
     absence("a-exam", "ana", { legalKind: "examenes_preventivos", startsOn: "2026-12-21", endsOn: "2026-12-21", businessDays: 1, calendarDays: 1 }),
     absence("a-lic", "ana", { type: "licencia_medica", startsOn: "2026-11-02", endsOn: "2026-11-06" }),
+    absence("a-boda", "ana", { legalKind: "matrimonio", startsOn: "2027-02-01", endsOn: "2027-02-05" }),
+    absence("a-anulada", "ana", { legalKind: "matrimonio", startsOn: "2027-03-01", endsOn: "2027-03-05", status: "anulada", cancelledAt: "2026-12-20T12:00:00Z" }),
     absence("a-tomas", "tomas", { legalKind: "matrimonio" }),
   ])
 })
@@ -107,6 +109,14 @@ describe("quién abre un documento laboral", () => {
     await expect(readHrDocument(hrActor("paula"), id, CONTEXT)).resolves.toBeDefined()
     await expect(readHrDocument(hrActor("paula"), hidden, CONTEXT)).resolves.toBeDefined()
     await expect(voidHrDocument(hrActor("paula"), { documentId: id, reason: "Otra vez" })).rejects.toMatchObject({ code: "conflict" })
+  })
+
+  it("Recursos Humanos no anula un documento propio", async () => {
+    const id = await upload("paula")
+    const { listWorkerDocuments, voidHrDocument } = await documents()
+    await expect(voidHrDocument(hrActor("paula"), { documentId: id, reason: "No corresponde" })).rejects.toMatchObject({ code: "forbidden" })
+    expect((await listWorkerDocuments(hrActor("paula"), hrWorkerId("paula")))[0]).toMatchObject({ id, canVoid: false })
+    expect((await listWorkerDocuments(hrActor("admin"), hrWorkerId("paula")))[0]).toMatchObject({ id, canVoid: true })
   })
 
   it("el certificado de una ausencia de salud pide además ver datos de salud", async () => {
@@ -214,6 +224,35 @@ describe("qué queda guardado", () => {
 })
 
 describe("certificados", () => {
+  it("el de un permiso de ley pide el mismo permiso que el de salud", async () => {
+    const { attachAbsenceCertificate, listWorkerDocuments, readHrDocument, uploadHrDocument } = await documents()
+    const { documentId } = await attachAbsenceCertificate(hrActor("ana"), "a-boda", pdf(), CONTEXT)
+    await expect(readHrDocument(withoutHealth(), documentId, CONTEXT)).rejects.toMatchObject({ code: "not_found" })
+    expect((await listWorkerDocuments(withoutHealth(), hrWorkerId("ana"))).map((row) => row.id)).not.toContain(documentId)
+    // Ni un error distinto le dice que existe.
+    await expect(attachAbsenceCertificate(withoutHealth(), "a-boda", pdf(), CONTEXT)).rejects.toMatchObject({ code: "not_found" })
+    await expect(uploadHrDocument(withoutHealth(), { workerId: hrWorkerId("ana"), kind: "certificado", title: "Licencia", absenceId: "a-lic" }, pdf(), CONTEXT))
+      .rejects.toMatchObject({ code: "not_found" })
+  })
+
+  it("con el permiso ya aprobado la persona no cambia el certificado que se revisó; Recursos Humanos sí", async () => {
+    const { attachAbsenceCertificate, certificatesByAbsence } = await documents()
+    const reviewed = (await certificatesByAbsence(["a-boda"])).get("a-boda")
+    await expect(attachAbsenceCertificate(hrActor("ana"), "a-boda", pdf("otro"), CONTEXT)).rejects.toThrow("ya se aprobó con su certificado")
+    expect((await certificatesByAbsence(["a-boda"])).get("a-boda")).toBe(reviewed)
+    await attachAbsenceCertificate(hrActor("paula"), "a-boda", pdf("otro"), CONTEXT)
+    expect((await certificatesByAbsence(["a-boda"])).get("a-boda")).not.toBe(reviewed)
+  })
+
+  it("una ausencia anulada no admite certificado, por ningún camino", async () => {
+    const { attachAbsenceCertificate, uploadHrDocument } = await documents()
+    const before = await storedFiles()
+    await expect(attachAbsenceCertificate(hrActor("ana"), "a-anulada", pdf(), CONTEXT)).rejects.toMatchObject({ code: "conflict" })
+    await expect(uploadHrDocument(hrActor("paula"), { workerId: hrWorkerId("ana"), kind: "certificado", title: "Tarde", absenceId: "a-anulada" }, pdf(), CONTEXT))
+      .rejects.toMatchObject({ code: "conflict" })
+    expect(await storedFiles()).toEqual(before)
+  })
+
   it("adjuntar otro anula el anterior", async () => {
     const { attachAbsenceCertificate, certificatesByAbsence } = await documents()
     const first = await attachAbsenceCertificate(hrActor("ana"), "a-nac", pdf(), CONTEXT)
@@ -240,7 +279,7 @@ describe("certificados", () => {
 })
 
 describe("exportación de datos de una persona", () => {
-  it("trae lo suyo y nada de otra; el tipo de sus licencias, sólo si quien exporta ve datos de salud", async () => {
+  it("trae lo suyo y nada de otra; de qué es una ausencia reservada, sólo si quien exporta puede saberlo", async () => {
     await upload("ana", { title: "Contrato de Ana" })
     await upload("tomas", { title: "Contrato de Tomás" })
     const NOW = "2026-12-27T12:00:00.000Z"
@@ -255,18 +294,19 @@ describe("exportación de datos de una persona", () => {
     })
 
     const masked = await exportWith([])
-    expect(masked.includesHrHealth).toBe(false)
-    expect(masked.hr.absences.filter((row) => row.type === null)).toHaveLength(2)
-    expect(JSON.stringify(masked.hr)).not.toMatch(/licencia|examenes|"Certificado"/)
+    expect(masked.includesHrReserved).toBe(false)
+    expect(masked.hr.absences).toHaveLength(5)
+    expect(masked.hr.absences.every((row) => row.type === null && row.legalKind === null)).toBe(true)
+    expect(JSON.stringify(masked.hr)).not.toMatch(/licencia|examenes|matrimonio|nacimiento|"Certificado/)
 
-    const { hr, includesHrHealth } = await exportWith(["rrhh:health:view"])
-    expect(includesHrHealth).toBe(true)
+    const { hr, includesHrReserved } = await exportWith(["rrhh:health:view"])
+    expect(includesHrReserved).toBe(true)
     expect(hr.person?.personalEmail).toBe("ana@correo.test")
-    expect(hr.absences.map((row) => row.type).sort()).toEqual(["licencia_medica", "permiso_con_goce", "permiso_con_goce"])
+    expect(hr.absences.map((row) => row.type).sort()).toEqual(["licencia_medica", ...Array(4).fill("permiso_con_goce")])
     expect(hr.vacationEntries).toHaveLength(2)
     expect(hr.documents.map((row) => row.title)).toContain("Contrato de Ana")
     const all = JSON.stringify(hr)
-    expect(all).not.toMatch(/Tomás|tomas@|matrimonio/)
+    expect(all).not.toMatch(/Tomás|tomas@|a-tomas/)
     expect(all).not.toContain(SECRET)
   })
 })

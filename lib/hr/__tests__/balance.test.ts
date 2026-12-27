@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  accruedVacationDays, completedYears, computeVacationBalance, progressiveDaysPerYear,
+  accruedVacationDays, completedYears, computeVacationBalance, progressiveCredits, progressiveDaysPerYear,
   type BalanceAbsenceInput, type BalanceEntryInput,
 } from "../balance"
 
@@ -63,6 +63,24 @@ describe("días progresivos (art. 68)", () => {
   it("los años se cumplen en el aniversario, también el 29 de febrero", () => {
     expect(completedYears("2024-02-29", "2025-02-28")).toBe(0)
     expect(completedYears("2024-02-29", "2025-03-01")).toBe(1)
+  })
+})
+
+describe("abonos progresivos", () => {
+  const credits = (seniorityOn: string | null, from: string, to: string, priorYears = 0) =>
+    progressiveCredits({ seniorityOn, priorYears, from, to }).map((credit) => [credit.effectiveOn, credit.days])
+
+  it("uno por año, el día del aniversario, después del saldo inicial y hasta hoy", () => {
+    expect(credits("2010-05-15", "2026-12-01", "2028-05-15")).toEqual([["2027-05-15", 2], ["2028-05-15", 2]])
+    // El del mismo día del saldo inicial ya venía en él, y el que todavía no llega no se abona.
+    expect(credits("2010-05-15", "2027-05-15", "2028-05-14")).toEqual([])
+  })
+  it("no abona ceros ni a quien no tiene antigüedad anotada", () => {
+    expect(credits("2020-05-15", "2026-12-01", "2030-01-01")).toEqual([])
+    expect(credits(null, "2026-12-01", "2030-01-01")).toEqual([])
+  })
+  it("quien entró un 29 de febrero cumple el 1 de marzo, salvo en los bisiestos", () => {
+    expect(credits("2012-02-29", "2026-12-01", "2028-12-31")).toEqual([["2027-03-01", 1], ["2028-02-29", 2]])
   })
 })
 

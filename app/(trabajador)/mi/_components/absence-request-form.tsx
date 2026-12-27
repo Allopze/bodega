@@ -19,7 +19,7 @@ import { addDaysToPlainDate, formatDate } from "@/lib/utils"
 import { previewAbsenceAction, requestAbsenceAction } from "../actions"
 import { MiCard } from "./mi-screen"
 import {
-  buildRequest, EMPTY_DRAFT, fieldErrorsOf, isHalfDayKind, latestOnly, legalKindHint, previewInput, SELECTABLE_KINDS,
+  buildRequest, EMPTY_DRAFT, fieldErrorsOf, isFreeKind, isHalfDayKind, latestOnly, legalKindHint, previewInput, SELECTABLE_KINDS,
   type DayMode, type RequestDraft,
 } from "./request-input"
 
@@ -41,12 +41,13 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
 
   const kind = draft.what === "permiso" ? draft.legalKind : null
   const statutory = isStatutoryKind(kind)
+  const free = isFreeKind(kind)
   const halfDayKind = isHalfDayKind(kind)
   const splittable = !!kind && !!LEGAL_KIND_RULES[kind].splittable
-  const picksRange = draft.what === "vacaciones" || kind === "otro" || (splittable && draft.splitDays)
+  const picksRange = draft.what === "vacaciones" || free || (splittable && draft.splitDays)
   const single = !!draft.startsOn && draft.startsOn === draft.endsOn
   const showDayMode = halfDayKind ? !!draft.startsOn : !statutory && single
-  const showTimes = showDayMode && kind === "otro" && draft.dayMode === "horas"
+  const showTimes = showDayMode && free && draft.dayMode === "horas"
   const hasProgressive = (balance?.progressive.available ?? 0) > 0
 
   const built = buildRequest(draft)
@@ -92,7 +93,7 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
     ...(halfDayKind ? [] : [{ value: "completo" as const, title: "Día completo" }]),
     { value: "manana", title: "Sólo la mañana" },
     { value: "tarde", title: "Sólo la tarde" },
-    ...(kind === "otro" ? [{ value: "horas" as const, title: "Unas horas" }] : []),
+    ...(free ? [{ value: "horas" as const, title: "Unas horas" }] : []),
   ]
 
   return (
@@ -121,7 +122,7 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
             />
           </div>
         )}
-        {kind === "otro" && (
+        {free && (
           <div className="mt-4 flex flex-col gap-4">
             <div>
               <p id="goce" className="mb-2 text-sm font-medium text-(--color-text)">¿Con o sin goce de sueldo?</p>
@@ -133,9 +134,11 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
                 className="grid-cols-2 sm:grid-cols-2"
               />
             </div>
-            <Field label="¿Para qué es?" htmlFor="comment" error={fieldError("comment")}>
-              <Textarea id="comment" value={draft.comment} maxLength={HR_TEXT_MAX} rows={2} onChange={(event) => set({ comment: event.target.value })} />
-            </Field>
+            {kind === "otro" && (
+              <Field label="¿Para qué es?" htmlFor="comment" helper="Lo lee quien lo aprueba. Si es por salud, elige «Motivo de salud»." error={fieldError("comment")}>
+                <Textarea id="comment" value={draft.comment} maxLength={HR_TEXT_MAX} rows={2} onChange={(event) => set({ comment: event.target.value })} />
+              </Field>
+            )}
           </div>
         )}
       </MiCard>

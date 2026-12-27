@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import * as schema from "@/db/schema"
-import { HR_OPENING_ON, hrActor, hrWorkerId, seedHrFixture } from "@/lib/testing/hr-fixture"
+import { HR_OPENING_ON, hrActor, hrUserId, hrWorkerId, seedHrFixture } from "@/lib/testing/hr-fixture"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 
 const pg = new PGlite()
@@ -37,9 +37,9 @@ describe("días progresivos", () => {
   it("abona cada aniversario una sola vez, aunque la tarea se salte días o se repita", async () => {
     await seniority("luis", "2010-05-15", 0)
     await seniority("tomas", "2010-05-15", 0)
-    expect(await balances.grantProgressiveDays("2027-05-14")).toEqual({ granted: 0 })
-    await balances.grantProgressiveDays("2028-07-01")
-    await balances.grantProgressiveDays("2028-07-02")
+    expect(await balances.grantProgressiveDays("2027-05-14")).toEqual({ granted: 0, corrected: 0 })
+    expect(await balances.grantProgressiveDays("2028-07-01")).toEqual({ granted: 2, corrected: 0 })
+    expect(await balances.grantProgressiveDays("2028-07-02")).toEqual({ granted: 0, corrected: 0 })
     // 17 y 18 años cumplidos en 2027 y 2028: 2 días cada vez.
     expect((await grants("luis")).map((entry) => [entry.effectiveOn, entry.days]).sort())
       .toEqual([["2027-05-15", 2], ["2028-05-15", 2]])
@@ -53,6 +53,42 @@ describe("días progresivos", () => {
     expect(await grants("ana")).toEqual([])
     await balances.grantProgressiveDays("2027-03-01")
     expect((await grants("ana")).map((entry) => entry.effectiveOn)).toEqual(["2027-03-01"])
+  })
+})
+
+describe("corregir la antigüedad", () => {
+  const reconcile = (today: string) => testDb.transaction((tx) => balances.reconcileProgressiveDays(
+    tx as unknown as Parameters<typeof balances.reconcileProgressiveDays>[0], hrWorkerId("luis"), { today, actorUserId: hrUserId("paula") },
+  ))
+  const rows = async () => (await grants("luis")).map((entry) => [entry.effectiveOn, entry.days]).sort()
+
+  it("mueve el abono de ese año en vez de sumar otro, y queda en la auditoría", async () => {
+    await seniority("luis", "2010-05-15", 0)
+    await balances.grantProgressiveDays("2027-06-01")
+    await seniority("luis", "2010-03-01", 0)
+    expect(await reconcile("2027-06-01")).toEqual({ granted: 0, corrected: 1 })
+    expect(await rows()).toEqual([["2027-03-01", 2]])
+    const [entry] = await grants("luis")
+    const [logged] = await testDb.select().from(schema.auditLog)
+      .where(and(eq(schema.auditLog.entityId, entry!.id), eq(schema.auditLog.action, "update")))
+    expect(logged).toMatchObject({ userId: hrUserId("paula"), entityType: "hr_vacation_entry" })
+  })
+
+  it("al acreditar años ajusta los días ya abonados y agrega los que faltaban", async () => {
+    await seniority("luis", "2012-05-15", 0)
+    await balances.grantProgressiveDays("2028-06-01")
+    expect(await rows()).toEqual([["2027-05-15", 1], ["2028-05-15", 2]])
+    await seniority("luis", "2012-05-15", 10)
+    expect(await reconcile("2028-06-01")).toEqual({ granted: 0, corrected: 2 })
+    expect(await rows()).toEqual([["2027-05-15", 5], ["2028-05-15", 5]])
+  })
+
+  it("quita los que ya no corresponden", async () => {
+    await seniority("luis", "2012-05-15", 0)
+    await balances.grantProgressiveDays("2027-06-01")
+    await seniority("luis", "2020-05-15", 0)
+    expect(await reconcile("2027-06-01")).toEqual({ granted: 0, corrected: 1 })
+    expect(await rows()).toEqual([])
   })
 })
 

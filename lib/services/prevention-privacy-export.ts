@@ -88,7 +88,7 @@ function addHrSheets(workbook: ExcelJS.Workbook, hr: Dataset["hr"]) {
           row.businessDays, row.calendarDays, ABSENCE_STATUS_LABELS[row.status as AbsenceStatus], row.comment,
           row.sourceReason, row.decisionReason, row.cancelReason,
         ],
-        classification: row.health ? "sensitive_preventive" : "personal",
+        classification: row.reserved ? "sensitive_preventive" : "personal",
       })))
   }
   if (hr.vacationEntries.length > 0) {
@@ -136,7 +136,7 @@ export async function buildPreventionPrivacySubjectExport(args: {
     ["Aptitud y restricciones incluidas", dataset.includesFitness
       ? "Sí"
       : "No: requiere permiso de aptitud ocupacional. Completar la entrega con quien lo tenga.", "sensitive_preventive"],
-    ["Tipo de las ausencias de salud incluido", dataset.includesHrHealth
+    ["Motivo de las ausencias de salud y de los permisos de ley incluido", dataset.includesHrReserved
       ? "Sí"
       : "No: requiere permiso de Recursos Humanos sobre datos de salud. Completar la entrega con quien lo tenga.", "sensitive_preventive"],
     ["Custodia", "Archivo confidencial. Entregar sólo al titular cuya identidad fue validada y por canal autorizado.", "personal"],

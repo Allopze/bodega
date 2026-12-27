@@ -13,11 +13,11 @@ import { HR_CONTRACT_STATUS_LABELS, HR_CONTRACT_TYPE_LABELS } from "@/lib/hr/cat
 import { absenceLength, absencePeriod, daysText, formatDays } from "@/lib/hr/format"
 import type { VacationBucketBalance } from "@/lib/hr/types"
 import { listAbsences } from "@/lib/services/hr/absences"
-import { HrError, hrCan, loadHrActor } from "@/lib/services/hr/actor"
+import { HrError, hrCan, loadHrActor, selfBlock } from "@/lib/services/hr/actor"
 import { listVacationEntries, type VacationEntryView } from "@/lib/services/hr/balances"
 import { listWorkerContracts } from "@/lib/services/hr/contracts"
 import { listWorkerDocuments } from "@/lib/services/hr/documents"
-import { getPerson, searchManagers, type HrPersonDetail } from "@/lib/services/hr/people"
+import { getPerson, OWN_PERSON_MESSAGE, searchManagers, type HrPersonDetail } from "@/lib/services/hr/people"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { AdjustBalance } from "../../_components/adjust-balance"
 import { WorkerDocuments } from "../../_components/documents"
@@ -44,7 +44,8 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
   const manages = hrCan(actor, "rrhh:absences:manage")
   const canSeeAbsences = manages || hrCan(actor, "rrhh:absences:approve")
   // Nadie registra ni ajusta lo suyo con un permiso.
-  const canChangeAbsences = manages && actor.workerId !== id && person.source === "chome"
+  const block = manages ? selfBlock(actor, id, "Tus ausencias y tu saldo los anota otra persona de Recursos Humanos.") : null
+  const canChangeAbsences = manages && !block && person.source === "chome"
   const [contracts, managers, entries, absences, documents] = await Promise.all([
     listWorkerContracts(id),
     searchManagers(actor, ""),
@@ -63,6 +64,7 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
           <PersonEdit
             person={person}
             managers={managers.map((option) => ({ value: option.value, label: option.label, hint: option.hint ?? undefined }))}
+            locked={selfBlock(actor, id, OWN_PERSON_MESSAGE)}
           />
         )}
       />
@@ -132,6 +134,8 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
             <div className="mt-3">
               {person.source === "talana" ? (
                 <p className="text-sm text-[var(--color-text-subtle)]">Sus ausencias todavía se registran en Talana: el saldo se corrige allá.</p>
+              ) : block ? (
+                <p className="text-sm text-[var(--color-text-subtle)]">{block}</p>
               ) : canChangeAbsences && <AdjustBalance workerId={id} today={todayInChile()} />}
             </div>
           </Section>

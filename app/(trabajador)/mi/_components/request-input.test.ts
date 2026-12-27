@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { buildRequest, certificateProblem, EMPTY_DRAFT, latestOnly, previewInput, type RequestDraft } from "./request-input"
+import { LEGAL_KIND_RULES } from "@/lib/hr/catalog"
+import { buildRequest, certificateProblem, EMPTY_DRAFT, latestOnly, previewInput, SELECTABLE_KINDS, type RequestDraft } from "./request-input"
 
 const draft = (changes: Partial<RequestDraft>): RequestDraft => ({ ...EMPTY_DRAFT, startsOn: "2027-01-04", endsOn: "2027-01-04", ...changes })
 const input = (changes: Partial<RequestDraft>) => {
@@ -43,9 +44,24 @@ describe("qué se envía al pedir", () => {
     expect(input({ ...other, paid: "con", dayMode: "horas", endsOn: "2027-01-06" })).toMatchObject({ unit: "dias" })
   })
 
+  it("motivo de salud: se piden fechas, horas y goce, y nunca viaja un texto", () => {
+    const health = { what: "permiso", legalKind: "salud", comment: "lumbago" } as const
+    expect(buildRequest(draft(health))).toEqual({ ok: false, missing: "Elige con o sin goce de sueldo" })
+    expect(input({ ...health, paid: "con", dayMode: "horas", startTime: "09:00", endTime: "11:00" })).toEqual({
+      type: "permiso_con_goce", legalKind: "salud", startsOn: "2027-01-04", endsOn: "2027-01-04", unit: "horas", startTime: "09:00", endTime: "11:00",
+    })
+    expect(input({ ...health, paid: "sin", endsOn: "2027-01-05" })).not.toHaveProperty("comment")
+  })
+
   it("para calcular no viaja lo escrito", () => {
     expect(previewInput(draft({ what: "permiso", legalKind: "otro", paid: "con", comment: "algo privado" }))).toMatchObject({ comment: "Por escribir" })
   })
+})
+
+it("los motivos parten por lo que se pide a menudo y terminan en los duelos", () => {
+  expect(SELECTABLE_KINDS.slice(0, 2)).toEqual(["salud", "otro"])
+  const bereavement = SELECTABLE_KINDS.map((kind) => LEGAL_KIND_RULES[kind].article === "66")
+  expect(bereavement).toEqual([...bereavement].sort((a, b) => Number(a) - Number(b)))
 })
 
 describe("vistas previas viejas", () => {

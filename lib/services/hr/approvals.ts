@@ -3,14 +3,14 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import { hrAbsences, hrPeople, users, workers } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
-import { isHealthAbsence } from "@/lib/hr/catalog"
+import { isReservedAbsence } from "@/lib/hr/catalog"
 import { absenceLength, absencePeriod } from "@/lib/hr/format"
 import { routeApproval } from "@/lib/hr/routing"
 import type { AbsenceType, AbsenceUnit, ApproverLevel, HalfDayPart, HrActor, LegalKind, VacationBucket } from "@/lib/hr/types"
 import { notifyManyUser } from "@/lib/services/notification-create"
 import { roundDays } from "@/lib/hr/balance"
 import { todayInChile } from "@/lib/utils"
-import { getHrRecipientIds, getWorksiteAbsenceApproverIds, type HrClient } from "./actor"
+import { accountIdsOf, accountStillWorks, getHrRecipientIds, getWorksiteAbsenceApproverIds, mayBeSelf, type HrClient } from "./actor"
 import { getVacationBalance } from "./balances"
 
 export interface ResolvedApprover { level: ApproverLevel; userId: string | null; name: string }
@@ -21,13 +21,13 @@ const GONE_REASON = "La persona ya no trabaja en la empresa."
 
 type ManagerRef = { managerWorkerId: string | null; managerUserId: string | null }
 
-/** Cuenta activa de la jefatura directa, sea ella una ficha o una cuenta sin ficha. */
+/** Cuenta activa de la jefatura directa, sea ella una ficha o una cuenta sin ficha. Nula si ya no trabaja. */
 export async function managerAccount(client: HrClient, ref: ManagerRef) {
   const match = ref.managerUserId ? eq(users.id, ref.managerUserId)
     : ref.managerWorkerId ? eq(users.workerId, ref.managerWorkerId) : null
   if (!match) return null
   const [row] = await client.select({ userId: users.id, name: users.name, workerId: users.workerId }).from(users)
-    .where(and(match, eq(users.isActive, true))).orderBy(users.id).limit(1)
+    .where(and(match, eq(users.isActive, true), accountStillWorks)).orderBy(users.id).limit(1)
   return row ? { userId: row.userId, name: row.name, workerId: ref.managerWorkerId ?? row.workerId } : null
 }
 
@@ -40,11 +40,6 @@ async function absentToday(client: HrClient, workerId: string | null): Promise<b
     sql`${hrAbsences.startsOn} <= ${today} AND ${hrAbsences.endsOn} >= ${today}`,
   )).limit(1)
   return !!row
-}
-
-async function accountIdsOf(client: HrClient, workerId: string): Promise<string[]> {
-  const rows = await client.select({ id: users.id }).from(users).where(eq(users.workerId, workerId))
-  return rows.map((row) => row.id)
 }
 
 export async function resolveApprover(
@@ -76,9 +71,9 @@ export async function approverRecipientIds(approver: ResolvedApprover, worksiteI
   return ids.filter((id) => !requesterUserIds.includes(id))
 }
 
-/** Cómo se nombra en un aviso. De una ausencia de salud nunca se dice qué es, a nadie. */
+/** Cómo se nombra en un aviso. De una ausencia reservada nunca se dice qué es, a nadie. */
 export function absenceNoun(absence: { type: string; legalKind: string | null }): "vacaciones" | "un permiso" | "una ausencia" {
-  if (isHealthAbsence({ type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null })) return "una ausencia"
+  if (isReservedAbsence({ type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null })) return "una ausencia"
   return absence.type === "vacaciones" ? "vacaciones" : "un permiso"
 }
 
@@ -154,10 +149,12 @@ async function pendingBalanceAfter(tx: Tx, absence: typeof hrAbsences.$inferSele
 
 /**
  * Recalcula a quién le toca lo pendiente. Con `workerIds` (cambió una jefatura, dentro de esa transacción), lo de esas
- * personas; sin ellos (cada mañana), sólo lo que quien lo tiene ya no puede resolver.
+ * personas; sin ellos (cada mañana), sólo lo que quien lo tiene ya no puede resolver. Lo que no se mueve y es de un
+ * grupo se vuelve a avisar: quien ya recibió ese aviso no lo recibe otra vez, y quien se sumó a la faena sí.
  */
 export async function reroutePendingAbsences(client: HrClient, workerIds?: string[]): Promise<RerouteResult> {
   const moved: string[] = []
+  const shared: string[] = []
   let count = 0
   const pendingPeople = workerIds?.length === 0 ? [] : await client.selectDistinct({ workerId: hrAbsences.workerId }).from(hrAbsences)
     .where(and(eq(hrAbsences.status, "solicitada"), workerIds ? inArray(hrAbsences.workerId, workerIds) : undefined))
@@ -184,7 +181,10 @@ export async function reroutePendingAbsences(client: HrClient, workerIds?: strin
           continue
         }
         if (person.absencesSource !== "chome") continue
-        if (!workerIds && !await holderLost(tx, absence, person, worker.worksiteId)) continue
+        if (!workerIds && !await holderLost(tx, absence, person, worker.worksiteId)) {
+          if (!absence.approverUserId) shared.push(absence.id)
+          continue
+        }
         const next = await resolveApprover(tx, {
           workerId, legalKind: absence.legalKind as LegalKind | null, requesterUserIds: [], ...await pendingBalanceAfter(tx, absence),
         })
@@ -201,18 +201,19 @@ export async function reroutePendingAbsences(client: HrClient, workerIds?: strin
     })
   }
 
-  return { moved: count, notify: async () => { for (const id of moved) await notifyAbsenceRequested(id) } }
+  return { moved: count, notify: async () => { for (const id of [...moved, ...shared]) await notifyAbsenceRequested(id) } }
 }
 
 /** Es la jefatura directa de esa persona según su ficha. */
 export async function isDirectManager(actor: HrActor, workerId: string, client: HrClient = db): Promise<boolean> {
-  if (workerId === actor.workerId) return false
+  if (mayBeSelf(actor, workerId)) return false
   const [person] = await client.select({ managerWorkerId: hrPeople.managerWorkerId, managerUserId: hrPeople.managerUserId })
     .from(hrPeople).where(eq(hrPeople.workerId, workerId))
   return !!person && managesPerson(actor, person)
 }
 
-/** La única definición de «es su jefatura directa» sobre una fila ya leída. */
+/** La única definición de «es su jefatura directa» sobre una fila ya leída. Quien ya no trabaja no lo es de nadie. */
 export function managesPerson(actor: HrActor, person: ManagerRef): boolean {
+  if (actor.retired) return false
   return person.managerUserId === actor.userId || (actor.workerId !== null && person.managerWorkerId === actor.workerId)
 }

@@ -11,7 +11,9 @@ import { safeActionMessage } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { generateInvitationToken, hashInvitationToken } from "@/lib/auth/bootstrap"
 import { isInvitationUsable, parseInvitationJson } from "@/lib/auth/invitations"
+import { SELF_SERVICE_ROLE } from "@/lib/auth/self-service-accounts"
 import { getAppBaseUrl, sendInvitationEmail } from "@/lib/email/smtp"
+import { mayBeSamePerson, nameTokens } from "@/lib/hr/names"
 import type { HrActor } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
@@ -120,7 +122,6 @@ const PUBLIC_MAIL_DOMAINS = new Set([
   "gmail.com", "hotmail.com", "hotmail.es", "hotmail.cl", "outlook.com", "outlook.es", "outlook.cl", "live.com", "live.cl",
   "yahoo.com", "yahoo.es", "icloud.com", "proton.me",
 ])
-const WORKER_ROLE = "trabajador"
 const EXPIRES_IN_DAYS = 30
 
 const domainOf = (email: string) => email.slice(email.lastIndexOf("@") + 1).toLowerCase()
@@ -203,18 +204,8 @@ const usableEmail = (value: string | null) => {
   return email && /^[^\s@•]+@[^\s@•]+\.[^\s@•]+$/.test(email) ? email : null
 }
 
-const nameTokens = (name: string) => new Set(
-  name.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().split(/[^a-z]+/).filter((token) => token.length > 2),
-)
-
-/** «Luis Campos» y «Luis Alberto Campos Pérez» pueden ser la misma persona: el nombre corto cabe entero en el largo. */
-function mayBeSamePerson(a: Set<string>, b: Set<string>): boolean {
-  const [short, long] = a.size <= b.size ? [a, b] : [b, a]
-  return short.size >= 2 && [...short].every((token) => long.has(token))
-}
-
 async function workerRoleId(): Promise<string> {
-  const [role] = await db.select({ id: roles.id }).from(roles).where(eq(roles.name, WORKER_ROLE)).limit(1)
+  const [role] = await db.select({ id: roles.id }).from(roles).where(eq(roles.name, SELF_SERVICE_ROLE)).limit(1)
   if (!role) throw new HrError("Falta el rol de trabajador en el sistema. Avisa a TI.", "conflict")
   return role.id
 }

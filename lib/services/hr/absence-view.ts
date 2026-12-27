@@ -1,17 +1,19 @@
 /**
  * Qué puede ver y hacer una sesión con una ausencia, y cómo se arma `AbsenceView` (`docs/rrhh/contrato.md`, § 2 y 3).
- * Las escrituras y la vista usan `absenceRights`: no pueden contradecirse. El ocultamiento de salud está sólo aquí.
+ * Las escrituras y la vista usan `absenceRights`: no pueden contradecirse. Lo reservado se oculta sólo aquí.
  */
 import { eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { hrAbsences, hrPeople, users, workers, worksites } from "@/db/schema"
 import { countAbsenceDays } from "@/lib/hr/days"
-import { absenceLabel, HIDDEN_ABSENCE_LABEL, isHealthAbsence, isStatutoryKind, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
+import {
+  absenceLabel, HIDDEN_ABSENCE_LABEL, isHealthAbsence, isReservedAbsence, isStatutoryKind, LEGAL_KIND_RULES,
+} from "@/lib/hr/catalog"
 import type {
   AbsenceStatus, AbsenceType, AbsenceUnit, AbsenceView, ApproverLevel, HalfDayPart, HrActor, LegalKind, VacationBucket,
 } from "@/lib/hr/types"
 import { todayInChile } from "@/lib/utils"
-import { hrCan, scopeAllows, type HrClient } from "./actor"
+import { hrCan, mayBeSelf, scopeAllows, type HrClient } from "./actor"
 import { managesPerson } from "./approvals"
 import { certificatesByAbsence } from "./documents"
 
@@ -37,9 +39,12 @@ export function selectAbsences(client: HrClient = db) {
 export type AbsenceRecord = Awaited<ReturnType<typeof selectAbsences>>[number]
 
 function relation(actor: HrActor, record: AbsenceRecord) {
-  const own = actor.workerId !== null && record.absence.workerId === actor.workerId
+  const { absence } = record
+  const own = actor.workerId !== null && absence.workerId === actor.workerId
   return {
     own,
+    /** No la resuelve: es suya, puede serlo, o la pidió desde esta misma cuenta. */
+    barred: mayBeSelf(actor, absence.workerId) || (absence.status === "solicitada" && absence.requestedByUserId === actor.userId),
     manage: hrCan(actor, "rrhh:absences:manage"),
     manager: !own && managesPerson(actor, record),
     faena: hrCan(actor, "rrhh:absences:approve") && scopeAllows(actor.scope, record.worksiteId),
@@ -52,13 +57,14 @@ export function canViewAbsence(actor: HrActor, record: AbsenceRecord): boolean {
   return own || manage || manager || faena
 }
 
-export function isHealthRecord({ absence }: AbsenceRecord): boolean {
-  return isHealthAbsence({ type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null })
-}
+const kindOf = ({ absence }: AbsenceRecord) => ({ type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null })
 
-/** La ausencia es de salud y quien mira no puede saberlo. */
-export function hidesHealth(actor: HrActor, record: AbsenceRecord): boolean {
-  return !relation(actor, record).own && !hrCan(actor, "rrhh:health:view") && isHealthRecord(record)
+export const isHealthRecord = (record: AbsenceRecord) => isHealthAbsence(kindOf(record))
+export const isReservedRecord = (record: AbsenceRecord) => isReservedAbsence(kindOf(record))
+
+/** La ausencia es reservada y quien mira no puede saber de qué es. */
+export function hidesKind(actor: HrActor, record: AbsenceRecord): boolean {
+  return !relation(actor, record).own && !hrCan(actor, "rrhh:health:view") && isReservedRecord(record)
 }
 
 /** Motivo pide certificado, la ausencia sigue viva y no hay documento vigente. */
@@ -74,18 +80,17 @@ export function absenceRights(
   const none = { approve: false, reject: false, cancel: false, changeDates: false, attachCertificate: false }
   if (record.personSource !== "chome") return none
   const { absence } = record
-  const { own, manage, manager, faena } = relation(actor, record)
-  const statutory = isStatutoryKind(absence.legalKind as LegalKind | null)
+  const { own, barred, manage, manager, faena } = relation(actor, record)
   const pending = absence.status === "solicitada"
   const approved = absence.status === "aprobada"
-  const approve = pending && !own && (manage || (absence.approverLevel !== "rrhh" && (manager || faena)))
-  const local = !own && (manager || faena) && absence.startsOn > (options.today ?? todayInChile()) && !statutory && !isHealthRecord(record)
+  const approve = pending && !barred && (manage || (absence.approverLevel !== "rrhh" && (manager || faena)))
+  const local = (manager || faena) && absence.startsOn > (options.today ?? todayInChile()) && !isReservedRecord(record)
   return {
     approve,
-    reject: approve && !statutory,
-    cancel: (pending && (own || manage)) || (approved && !own && (manage || local)),
-    changeDates: approved && !own && manage && absence.unit === "dias" && !hidesHealth(actor, record),
-    attachCertificate: (own || manage) && !hidesHealth(actor, record) && lacksCertificate(record, options.certificateId ?? null),
+    reject: approve && !isStatutoryKind(absence.legalKind as LegalKind | null),
+    cancel: (pending && (own || manage)) || (approved && !barred && (manage || local)),
+    changeDates: approved && !barred && manage && absence.unit === "dias" && !hidesKind(actor, record),
+    attachCertificate: (own || manage) && !hidesKind(actor, record) && lacksCertificate(record, options.certificateId ?? null),
   }
 }
 
@@ -97,17 +102,14 @@ export async function toAbsenceViews(actor: HrActor, records: AbsenceRecord[], c
   const accounts = userIds.length === 0 ? [] : await client
     .select({ id: users.id, name: users.name, workerId: users.workerId }).from(users).where(inArray(users.id, userIds))
   const accountById = new Map(accounts.map((account) => [account.id, account]))
-  // Al cambiar las fechas, el certificado queda en la ausencia reemplazada: no se vuelve a pedir.
-  const certificates = await certificatesByAbsence(
-    records.flatMap(({ absence }) => [absence.id, ...(absence.replacesAbsenceId ? [absence.replacesAbsenceId] : [])]), client,
-  )
+  const certificates = await certificatesByAbsence(records.map(({ absence }) => absence.id), client)
   const today = todayInChile()
 
   return records.map((record) => {
     const { absence } = record
-    const hidden = hidesHealth(actor, record)
+    const hidden = hidesKind(actor, record)
     const own = relation(actor, record).own
-    const certificateId = certificates.get(absence.id) ?? certificates.get(absence.replacesAbsenceId ?? "") ?? null
+    const certificateId = certificates.get(absence.id) ?? null
     const pending = absence.status === "solicitada"
     const level = pending && !hidden ? absence.approverLevel as ApproverLevel | null : null
     const requester = accountById.get(absence.requestedByUserId ?? "")

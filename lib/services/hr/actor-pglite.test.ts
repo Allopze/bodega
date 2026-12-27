@@ -1,10 +1,11 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { eq } from "drizzle-orm"
+import type { Session } from "next-auth"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as schema from "@/db/schema"
-import { HR_CLOSED_WORKSITE, HR_OPEN_WORKSITE, hrActor, hrSession, hrUserId, hrWorkerId, seedHrFixture } from "@/lib/testing/hr-fixture"
+import { HR_CLOSED_WORKSITE, HR_OPEN_WORKSITE, hrActor, hrSession, hrUserId, hrWorkerId, seedHrFixture, type HrCastKey } from "@/lib/testing/hr-fixture"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 
 const pg = new PGlite()
@@ -23,6 +24,14 @@ afterAll(async () => {
 })
 
 const actor = () => import("./actor")
+
+/** La misma cuenta con un rol global de más, que no es de Recursos Humanos. */
+function withGlobalRole(key: "marta"): Session {
+  const session = hrSession(key)
+  return { ...session, user: { ...session.user, roles: [...session.user.roles, "aprobador_np"], isGlobal: true } }
+}
+const works = (key: HrCastKey, isActive: boolean) =>
+  testDb.update(schema.workers).set({ isActive }).where(eq(schema.workers.id, hrWorkerId(key)))
 
 describe("quién ejecuta y a quién se avisa en Recursos Humanos", () => {
   it("la cuenta trae su ficha, que la sesión no lleva", async () => {
@@ -44,6 +53,41 @@ describe("quién ejecuta y a quién se avisa en Recursos Humanos", () => {
     expect(await getWorksiteAbsenceApproverIds(HR_CLOSED_WORKSITE)).toEqual([hrUserId("bruno")])
   })
 
+  it("un rol global de más no amplía las faenas donde se aprueba, ni saca a quien aprueba de la suya", async () => {
+    const { getWorksiteAbsenceApproverIds, loadHrActor } = await actor()
+    expect((await loadHrActor(withGlobalRole("marta"))).scope).toEqual({ mode: "some", ids: [HR_OPEN_WORKSITE] })
+    expect((await loadHrActor(hrSession("paula"))).scope).toEqual({ mode: "all", ids: [] })
+    await testDb.insert(schema.userRoles).values({ userId: hrUserId("marta"), roleId: "rol-aprobador-np" })
+    // Paula asignada a la faena sigue siendo Recursos Humanos, no quien conoce el turno.
+    await testDb.insert(schema.worksiteUsers).values({ userId: hrUserId("paula"), worksiteId: HR_OPEN_WORKSITE })
+    expect(await getWorksiteAbsenceApproverIds(HR_OPEN_WORKSITE)).toEqual([hrUserId("marta")])
+  })
+
+  it("quien ya no trabaja no aprueba en ninguna parte aunque su cuenta siga activa", async () => {
+    const { getWorksiteAbsenceApproverIds, loadHrActor } = await actor()
+    await works("marta", false)
+    expect(await loadHrActor(hrSession("marta"))).toMatchObject({ retired: true, scope: { mode: "none" } })
+    expect(await getWorksiteAbsenceApproverIds(HR_OPEN_WORKSITE)).toEqual([])
+    await works("marta", true)
+    expect((await loadHrActor(hrSession("marta"))).retired).toBeUndefined()
+  })
+
+  it("una cuenta sin ficha que se llama como una persona puede ser ella; vinculada a otra ficha, no", async () => {
+    const { accountIdsOf, loadHrActor, mayBeSelf } = await actor()
+    await testDb.insert(schema.workers).values({ id: "w-hr-tocayo", firstName: "Brúno Andrés", lastName: "Mora Pinto", worksiteId: HR_OPEN_WORKSITE })
+    const bruno = await loadHrActor(hrSession("bruno"))
+    expect(bruno.lookalikeWorkerIds).toEqual(["w-hr-tocayo"])
+    expect(mayBeSelf(bruno, "w-hr-tocayo")).toBe(true)
+    expect(mayBeSelf(bruno, hrWorkerId("ana"))).toBe(false)
+    expect(await accountIdsOf(testDb as never, "w-hr-tocayo")).toEqual([hrUserId("bruno")])
+    expect(await accountIdsOf(testDb as never, hrWorkerId("ana"))).toEqual([hrUserId("ana")])
+    // Vinculada a una ficha, el nombre deja de importar.
+    await testDb.update(schema.users).set({ workerId: "w-hr-tocayo" }).where(eq(schema.users.id, hrUserId("bruno")))
+    expect(await loadHrActor(hrSession("bruno"))).not.toHaveProperty("lookalikeWorkerIds")
+    await testDb.update(schema.users).set({ workerId: null }).where(eq(schema.users.id, hrUserId("bruno")))
+    await testDb.delete(schema.workers).where(eq(schema.workers.id, "w-hr-tocayo"))
+  })
+
   it("el menú ofrece /mi a quien tiene su faena abierta o es jefatura de alguien en una abierta", async () => {
     const { hasMyHr } = await actor()
     expect(await hasMyHr(hrUserId("ana"))).toBe(true)
@@ -51,5 +95,9 @@ describe("quién ejecuta y a quién se avisa en Recursos Humanos", () => {
     expect(await hasMyHr(hrUserId("bruno"))).toBe(false)
     await testDb.update(schema.hrPeople).set({ managerWorkerId: null, managerUserId: hrUserId("bruno") }).where(eq(schema.hrPeople.workerId, hrWorkerId("pedro")))
     expect(await hasMyHr(hrUserId("bruno"))).toBe(true)
+    // La jefatura que ya no trabaja no tiene equipo; lo suyo, mientras su ficha siga ahí, tampoco se lo ofrece.
+    await works("luis", false)
+    expect(await hasMyHr(hrUserId("luis"))).toBe(false)
+    await works("luis", true)
   })
 })

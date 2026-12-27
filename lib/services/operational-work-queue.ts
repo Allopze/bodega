@@ -1534,7 +1534,6 @@ function operationalSourceBranches(session: Session, scope: WorksiteScope): Oper
   branches.push(...permitsSourceBranches(session, inScope))
   branches.push(...cphsSourceBranches(session, inScope))
   branches.push(...reservedCasesSourceBranches(session, inScope))
-  branches.push(...rrhhSourceBranches(session, inScope))
 
   return branches
 }
@@ -1903,10 +1902,19 @@ interface OperationalQueueContext {
  * de Mantención, que ejecuta OT de cualquier faena y no depende de la suya.
  */
 async function loadOperationalQueueContext(session: Session, scope: WorksiteScope): Promise<OperationalQueueContext> {
-  // Sin faenas queda lo que no depende de una: las ausencias de quienes tienen a esta cuenta como jefatura directa.
-  const generalBranches = scope.mode === "none" ? rrhhSourceBranches(session, () => sql`false`) : operationalSourceBranches(session, scope)
+  const generalBranches = scope.mode === "none" ? [] : operationalSourceBranches(session, scope)
   let ownership: MantencionQueueOwnership = EMPTY_OWNERSHIP
   const sourceErrors: OperationalQueueResult["sourceErrors"] = []
+  // Aparte y también sin faenas: las ausencias de quienes tienen a esta cuenta como jefatura directa no dependen de una.
+  try {
+    generalBranches.push(...await rrhhSourceBranches(session))
+  } catch (error) {
+    logger.warn("Operational queue could not resolve the HR account", {
+      event: "operational_queue_rrhh_actor_failed",
+      error: error instanceof Error ? error.message : String(error),
+    })
+    sourceErrors.push({ module: "rrhh", message: `No fue posible cargar las tareas de ${moduleNameForMessage("rrhh")}. El resto de la cola permanece disponible.` })
+  }
   if (scope.mode !== "none") {
     try {
       ownership = await loadMantencionQueueOwnership(session)

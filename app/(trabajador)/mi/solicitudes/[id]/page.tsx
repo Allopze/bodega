@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
-import { LEGAL_KIND_RULES, isHealthAbsence, isStatutoryKind } from "@/lib/hr/catalog"
+import { LEGAL_KIND_RULES, isReservedAbsence } from "@/lib/hr/catalog"
 import type { AbsenceView } from "@/lib/hr/types"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { AbsenceSummary } from "../../_components/absence-summary"
@@ -56,8 +56,8 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
 
 /** La jefatura anula lo aprobado que todavía no parte y no es de ley ni de salud (contrato § 3). */
 function canAskManager(absence: AbsenceView): boolean {
-  const health = !!absence.type && isHealthAbsence({ type: absence.type, legalKind: absence.legalKind })
-  return !health && !isStatutoryKind(absence.legalKind) && absence.startsOn > todayInChile()
+  const reserved = !!absence.type && isReservedAbsence({ type: absence.type, legalKind: absence.legalKind })
+  return !reserved && absence.startsOn > todayInChile()
 }
 
 /** Qué está pasando y con quién. */

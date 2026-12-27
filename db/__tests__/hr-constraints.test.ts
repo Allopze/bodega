@@ -1,10 +1,11 @@
 /**
- * Recursos Humanos (2026-12-26, migración 0440): lo que la base impide aunque el servicio se equivoque o escriba un
+ * Recursos Humanos (migraciones 0440 y 0441): lo que la base impide aunque el servicio se equivoque o escriba un
  * importador, un script o una versión vieja de la app. Las que más pesan:
  *
  * - de una licencia no se guarda texto: ahí cabría un diagnóstico;
  * - una ausencia rechazada en Chome lleva motivo;
- * - un saldo inicial por persona y tipo de vacaciones, y un solo abono progresivo por fecha;
+ * - un saldo inicial por persona y tipo de vacaciones, y un solo abono progresivo por año;
+ * - una ausencia se reemplaza, se devuelve al saldo y se respalda con un certificado una sola vez;
  * - lo trasladado lleva su id de Talana, y `vac:` y `aus:` no se confunden;
  * - un archivo de RR. HH. entra al almacén cifrado con su dominio propio.
  */
@@ -118,6 +119,15 @@ describe("hr_absences · forma", () => {
     expect(await violation(insertAbsence({ ...permit, unit: "horas", businessDays: 0, startTime: "09:00" }))).toContain("hr_absences_times_valid")
     expect(await violation(insertAbsence({ ...permit, unit: "horas", businessDays: 0, startTime: "11:00", endTime: "09:00" }))).toContain("hr_absences_times_valid")
     expect(await violation(insertAbsence({ ...permit, startTime: "09:00", endTime: "11:00" }))).toContain("hr_absences_times_valid")
+    await insertAbsence({ ...permit, unit: "horas", businessDays: 0, startTime: "20:00", endTime: "23:59" })
+    expect(await violation(insertAbsence({ ...permit, unit: "horas", businessDays: 0, startTime: "20:00", endTime: "24:30" }))).toContain("hr_absences_times_valid")
+  })
+
+  it("a una ausencia la reemplaza una sola", async () => {
+    const old = absence({ status: "anulada" })
+    await testDb.insert(schema.hrAbsences).values(old)
+    await insertAbsence({ replacesAbsenceId: old.id })
+    expect(await violation(insertAbsence({ replacesAbsenceId: old.id }))).toContain("hr_absences_replaces_unique")
   })
 
   it("lo pendiente dice a quién le toca y un rechazo en Chome dice por qué", async () => {
@@ -149,9 +159,10 @@ describe("hr_vacation_entries", () => {
     expect(rows.find((row) => row.id === "e1")?.days).toBe(12.4583)
   })
 
-  it("los días progresivos se abonan una vez por fecha y en su saldo", async () => {
+  it("los días progresivos se abonan una vez por año, aunque cambie el aniversario, y en su saldo", async () => {
     await entry("p1", { bucket: "progresivo", kind: "progresivo_anual", days: 2, effectiveOn: "2027-03-01" })
-    expect(await violation(entry("p2", { bucket: "progresivo", kind: "progresivo_anual", days: 2, effectiveOn: "2027-03-01" }))).toContain("hr_vacation_entries_progressive_unique")
+    expect(await violation(entry("p2", { bucket: "progresivo", kind: "progresivo_anual", days: 2, effectiveOn: "2027-05-15" }))).toContain("hr_vacation_entries_progressive_unique")
+    await entry("p2", { bucket: "progresivo", kind: "progresivo_anual", days: 2, effectiveOn: "2028-03-01" })
     expect(await violation(entry("p3", { kind: "progresivo_anual", days: 2, effectiveOn: "2028-03-01" }))).toContain("hr_vacation_entries_progressive_bucket")
   })
 
@@ -159,6 +170,14 @@ describe("hr_vacation_entries", () => {
     expect(await violation(entry("a1", { kind: "ajuste", days: 1 }))).toContain("hr_vacation_entries_adjustment_valid")
     expect(await violation(entry("a2", { kind: "ajuste", days: 0, reason: "Corrección" }))).toContain("hr_vacation_entries_adjustment_valid")
     await entry("a3", { kind: "ajuste", days: -0.5, reason: "Medio día mal contado" })
+  })
+
+  it("los días de una ausencia anulada vuelven una sola vez", async () => {
+    const voided = absence({ status: "anulada", inOpening: true })
+    await testDb.insert(schema.hrAbsences).values(voided)
+    const refund = { kind: "ajuste", days: 5, reason: "Devolución", absenceId: voided.id }
+    await entry("r1", refund)
+    expect(await violation(entry("r2", refund))).toContain("hr_vacation_entries_refund_unique")
   })
 })
 
@@ -179,6 +198,16 @@ describe("hr_documents y almacén cifrado", () => {
     expect(await violation(document("d2", {}))).toContain("hr_documents_external_id_unique")
     expect(await violation(document("d3", { externalId: "vac:78" }))).toContain("hr_documents_external_id_valid")
     expect(await violation(document("d4", { externalId: "cvac:79", status: "anulado" }))).toContain("hr_documents_void_valid")
+  })
+
+  it("una ausencia tiene un solo certificado vigente", async () => {
+    const permit = absence({ type: "permiso_con_goce", vacationBucket: null, legalKind: "matrimonio" })
+    await testDb.insert(schema.hrAbsences).values(permit)
+    const certificate = (id: string, extra: Partial<typeof schema.hrDocuments.$inferInsert> = {}) => testDb.insert(schema.hrDocuments)
+      .values({ id, workerId: ANA, kind: "certificado", title: "Certificado", fileId: "f1", source: "chome", absenceId: permit.id, ...extra })
+    await certificate("c1", { status: "anulado", voidedAt: NOW })
+    await certificate("c2")
+    expect(await violation(certificate("c3"))).toContain("hr_documents_certificate_unique")
   })
 })
 

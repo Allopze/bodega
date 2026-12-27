@@ -54,7 +54,7 @@ export const HR_DOCUMENT_KIND_LABELS: Record<HrDocumentKind, string> = {
   otro: "Otro documento",
 }
 
-/** Lo que ve quien no puede saber que una ausencia es de salud. */
+/** Lo que ve quien no puede saber de qué es una ausencia reservada. */
 export const HIDDEN_ABSENCE_LABEL = "Ausente"
 
 export interface LegalKindRule {
@@ -111,12 +111,12 @@ export const LEGAL_KIND_RULES: Record<LegalKind, LegalKindRule> = {
     certificate: "Comprobante de vacunación", noticeDays: 2, selectable: true,
   },
   administrativo: { label: "Día administrativo", article: null, length: null, certificate: null, noticeDays: null, selectable: false },
-  // Permisos que en Talana traen un motivo médico: se guarda que es de salud, no cuál.
-  salud: { label: "Motivo de salud", article: null, length: null, certificate: null, noticeDays: null, selectable: false },
+  // Una hora médica, o lo que en Talana trae un motivo médico: se guarda que es de salud, no cuál.
+  salud: { label: "Motivo de salud", article: null, length: null, certificate: null, noticeDays: null, selectable: true },
   otro: { label: "Otro motivo", article: null, length: null, certificate: null, noticeDays: null, selectable: true },
 }
 
-/** Permiso que da la ley: no se rechaza. Va directo a RR. HH., que revisa el certificado. */
+/** Permiso que da la ley: no se rechaza. RR. HH. revisa el certificado. */
 export function isStatutoryKind(kind: LegalKind | null | undefined): boolean {
   return !!kind && LEGAL_KIND_RULES[kind].article !== null
 }
@@ -124,9 +124,17 @@ export function isStatutoryKind(kind: LegalKind | null | undefined): boolean {
 const HEALTH_TYPES: ReadonlySet<AbsenceType> = new Set(["licencia_medica", "licencia_maternal"])
 const HEALTH_KINDS: ReadonlySet<LegalKind> = new Set(["salud", "examenes_preventivos", "vacunacion", "muerte_hijo_gestacion"])
 
-/** Dato de salud: sin `rrhh:health:view` se muestra «Ausente» y nada más. */
+/** Dato de salud. Manda en qué se guarda y en qué documentos se abren. */
 export function isHealthAbsence(absence: { type: AbsenceType; legalKind?: LegalKind | null }): boolean {
   return HEALTH_TYPES.has(absence.type) || (!!absence.legalKind && HEALTH_KINDS.has(absence.legalKind))
+}
+
+/**
+ * Sin `rrhh:health:view` se muestra «Ausente» y nada más: lo de salud y los permisos que da la ley. Si sólo se ocultara
+ * lo de salud, «Ausente» querría decir «salud».
+ */
+export function isReservedAbsence(absence: { type: AbsenceType; legalKind?: LegalKind | null }): boolean {
+  return isHealthAbsence(absence) || isStatutoryKind(absence.legalKind)
 }
 
 /** Nombre completo de una ausencia para quien puede saber de qué es. */
@@ -141,7 +149,7 @@ export function visibleAbsenceLabel(
   absence: { type: AbsenceType; legalKind?: LegalKind | null; vacationBucket?: string | null },
   canSeeHealth: boolean,
 ): string {
-  return !canSeeHealth && isHealthAbsence(absence) ? HIDDEN_ABSENCE_LABEL : absenceLabel(absence)
+  return !canSeeHealth && isReservedAbsence(absence) ? HIDDEN_ABSENCE_LABEL : absenceLabel(absence)
 }
 
 function lowerFirst(text: string): string {

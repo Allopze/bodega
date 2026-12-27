@@ -11,9 +11,9 @@ import type { HrActor, HrContractType, HrSource, VacationBalance } from "@/lib/h
 import { cleanRut } from "@/lib/rut"
 import { cancelInvitationsTo, companyEmailDomain, isCompanyEmail } from "@/lib/services/user-invitations"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
-import { HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan } from "./actor"
+import { assertNotSelf, HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan } from "./actor"
 import { reroutePendingAbsences } from "./approvals"
-import { getVacationBalance, getVacationBalances } from "./balances"
+import { getVacationBalance, getVacationBalances, reconcileProgressiveDays } from "./balances"
 import { currentContracts } from "./contracts"
 
 export type HrAccountStatus = "sin_cuenta" | "invitada" | "activa"
@@ -33,7 +33,8 @@ export interface HrPeopleFilters {
 }
 
 /** Qué le falta a una ficha para poder pedir y resolver ausencias en Chome. */
-export type HrPersonGap = "correo" | "correo_empresa" | "jefatura" | "jefatura_sin_cuenta" | "saldo" | "anios_acreditados"
+export type HrPersonGap =
+  | "correo" | "correo_empresa" | "jefatura" | "jefatura_se_fue" | "jefatura_sin_cuenta" | "saldo" | "anios_acreditados"
 
 export interface HrPersonListItem {
   workerId: string
@@ -111,20 +112,24 @@ function selectPeople(where: ReturnType<typeof and>) {
 }
 type PeopleRow = Awaited<ReturnType<typeof selectPeople>>[number]
 
-/** Nombre y si puede resolver (tiene cuenta activa) de cada jefatura, indexadas como `worker:<id>` o `user:<id>`. */
+/** Nombre de cada jefatura y si puede resolver: sigue trabajando y tiene cuenta activa. Claves `worker:<id>` y `user:<id>`. */
 async function loadManagers(people: HrPersonRow[]) {
   const workerIds = [...new Set(people.flatMap((person) => person.managerWorkerId ?? []))]
   const userIds = [...new Set(people.flatMap((person) => person.managerUserId ?? []))]
-  const managers = new Map<string, { name: string; hasAccount: boolean }>()
+  const managers = new Map<string, { name: string; works: boolean; hasAccount: boolean }>()
   if (workerIds.length > 0) {
-    const rows = await db.select({ id: workers.id, firstName: workers.firstName, lastName: workers.lastName, userId: users.id }).from(workers)
+    const rows = await db.select({
+      id: workers.id, firstName: workers.firstName, lastName: workers.lastName, works: workers.isActive, userId: users.id,
+    }).from(workers)
       .leftJoin(users, and(eq(users.workerId, workers.id), eq(users.isActive, true)))
       .where(inArray(workers.id, workerIds))
-    for (const row of rows) managers.set(`worker:${row.id}`, { name: fullName(row), hasAccount: !!row.userId })
+    for (const row of rows) managers.set(`worker:${row.id}`, { name: fullName(row), works: row.works, hasAccount: !!row.userId })
   }
   if (userIds.length > 0) {
-    const rows = await db.select({ id: users.id, name: users.name, isActive: users.isActive }).from(users).where(inArray(users.id, userIds))
-    for (const row of rows) managers.set(`user:${row.id}`, { name: row.name, hasAccount: row.isActive })
+    const rows = await db.select({ id: users.id, name: users.name, isActive: users.isActive, works: workers.isActive }).from(users)
+      .leftJoin(workers, eq(workers.id, users.workerId))
+      .where(inArray(users.id, userIds))
+    for (const row of rows) managers.set(`user:${row.id}`, { name: row.name, works: row.works ?? true, hasAccount: row.isActive })
   }
   return managers
 }
@@ -175,6 +180,7 @@ async function buildItems(actor: HrActor, rows: PeopleRow[]) {
     if (!person.personalEmail) gaps.push("correo")
     else if (isCompanyEmail(person.personalEmail, domain)) gaps.push("correo_empresa")
     if (!manager) gaps.push("jefatura")
+    else if (!manager.works) gaps.push("jefatura_se_fue")
     else if (!manager.hasAccount) gaps.push("jefatura_sin_cuenta")
     if (!balance?.known) gaps.push("saldo")
     if (progressive && (progressive.opening > 0 || progressive.available > 0)
@@ -274,6 +280,9 @@ const PERSON_FIELDS = [
   "personalEmail", "mobile", "phone", "address", "commune", "birthDate", "nationality", "seniorityOn", "priorYears",
 ] as const
 const CONTACT_FIELDS = ["mobile", "phone", "address", "commune"] as const
+/** Deciden quién le aprueba y cuántos días tiene: los propios los cambia otra persona. */
+const DECIDING_FIELDS = ["seniorityOn", "priorYears", "manager"]
+export const OWN_PERSON_MESSAGE = "Tu jefatura y tu antigüedad las cambia otra persona de Recursos Humanos."
 
 /** La jefatura nueva tiene que poder resolver: una persona con cuenta activa, o una cuenta sin ficha. */
 async function managerColumns(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], workerId: string, manager: string | null) {
@@ -293,7 +302,10 @@ async function managerColumns(tx: Parameters<Parameters<typeof db.transaction>[0
   return { managerWorkerId, managerUserId: null }
 }
 
-/** Si cambia la jefatura, reasigna lo pendiente en la misma transacción (`reroutePendingAbsences`) y avisa al confirmar. */
+/**
+ * Si cambia la jefatura, reasigna lo pendiente en la misma transacción (`reroutePendingAbsences`) y avisa al confirmar.
+ * Si cambia la antigüedad, deja los días progresivos como corresponden a la nueva.
+ */
 export async function updatePerson(actor: HrActor, input: UpdateHrPersonInput): Promise<void> {
   requirePeopleManager(actor)
   const data = updateHrPersonSchema.parse(input)
@@ -308,6 +320,9 @@ export async function updatePerson(actor: HrActor, input: UpdateHrPersonInput): 
     const manager = managerChanged ? await managerColumns(tx, data.workerId, data.manager) : null
     if (managerChanged) changed.push("manager")
     if (changed.length === 0) return null
+    if (changed.some((field) => DECIDING_FIELDS.includes(field))) {
+      assertNotSelf(actor, data.workerId, OWN_PERSON_MESSAGE)
+    }
 
     await tx.update(hrPeople).set({
       ...Object.fromEntries(PERSON_FIELDS.map((field) => [field, data[field]])),
@@ -324,6 +339,9 @@ export async function updatePerson(actor: HrActor, input: UpdateHrPersonInput): 
       await cancelInvitationsTo(tx, {
         workerId: data.workerId, email: person.personalEmail, userId: actor.userId, reason: "Cambió su correo personal",
       })
+    }
+    if (changed.includes("seniorityOn") || changed.includes("priorYears")) {
+      await reconcileProgressiveDays(tx, data.workerId, { today: todayInChile(), actorUserId: actor.userId })
     }
     return managerChanged ? (await reroutePendingAbsences(tx, [data.workerId])).notify : null
   })

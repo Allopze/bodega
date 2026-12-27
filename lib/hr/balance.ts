@@ -51,6 +51,27 @@ export function progressiveDaysPerYear(input: { seniorityOn: string; priorYears:
   return Math.max(0, Math.floor((years - 10) / 3))
 }
 
+/** Aniversario en un año dado. Quien entró un 29 de febrero cumple el 1 de marzo en los años comunes, igual que `completedYears`. */
+function anniversaryIn(year: number, since: string): string {
+  const monthDay = since.slice(5)
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  return `${year}-${monthDay === "02-29" && !leap ? "03-01" : monthDay}`
+}
+
+/** Los abonos progresivos que corresponden después de `from` y hasta `to`: a lo más uno por año, el día del aniversario. */
+export function progressiveCredits({ seniorityOn, priorYears, from, to }: {
+  seniorityOn: string | null; priorYears: number | null; from: string; to: string
+}): { effectiveOn: string; days: number }[] {
+  const credits: { effectiveOn: string; days: number }[] = []
+  for (let year = Number(from.slice(0, 4)); seniorityOn && year <= Number(to.slice(0, 4)); year++) {
+    const effectiveOn = anniversaryIn(year, seniorityOn)
+    if (effectiveOn <= from || effectiveOn > to) continue
+    const days = progressiveDaysPerYear({ seniorityOn, priorYears, asOf: effectiveOn })
+    if (days > 0) credits.push({ effectiveOn, days })
+  }
+  return credits
+}
+
 export interface BalanceEntryInput {
   bucket: VacationBucket
   kind: "apertura" | "ajuste" | "progresivo_anual"

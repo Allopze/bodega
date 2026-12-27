@@ -1,15 +1,15 @@
 /** Consultas de ausencias: bandeja, calendario, equipo y `/mi`. Todo sale como `AbsenceView`. */
-import { and, asc, count, countDistinct, desc, eq, gte, inArray, lte, ne, not, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, count, countDistinct, desc, eq, gte, inArray, lte, ne, not, notInArray, or, sql, type SQL } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import { hrAbsences, hrPeople, users, workers, worksites } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
-import { isHealthAbsence } from "@/lib/hr/catalog"
+import { isReservedAbsence } from "@/lib/hr/catalog"
 import { ABSENCE_TYPES, LEGAL_KINDS } from "@/lib/hr/types"
 import type { AbsenceStatus, AbsenceType, AbsenceView, HrActor, HrSource, VacationBalance } from "@/lib/hr/types"
 import { chileHolidays } from "@/lib/prevention/miper/business-days"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
-import { HR_NOT_FOUND, HrError, hrCan } from "./actor"
+import { assertNotSelf, HR_NOT_FOUND, HrError, hrCan } from "./actor"
 import { canViewAbsence, selectAbsences, toAbsenceViews } from "./absence-view"
 import { getVacationBalance } from "./balances"
 
@@ -82,8 +82,13 @@ export interface AbsenceWorkerOption {
   source: HrSource
 }
 
-const HEALTH_TYPES = ABSENCE_TYPES.filter((type) => isHealthAbsence({ type }))
-const HEALTH_KINDS = LEGAL_KINDS.filter((legalKind) => isHealthAbsence({ type: "permiso_con_goce", legalKind }))
+const RESERVED_TYPES = ABSENCE_TYPES.filter((type) => isReservedAbsence({ type }))
+const RESERVED_KINDS = LEGAL_KINDS.filter((legalKind) => isReservedAbsence({ type: "permiso_con_goce", legalKind }))
+
+/** El espejo en SQL de `isReservedAbsence`. */
+export const isReservedSql: SQL = or(
+  inArray(hrAbsences.type, RESERVED_TYPES), inArray(sql`coalesce(${hrAbsences.legalKind}, '')`, RESERVED_KINDS),
+)!
 
 function scopeSql(scope: WorksiteScope, column: AnyPgColumn): SQL {
   if (scope.mode === "all") return sql`true`
@@ -91,17 +96,25 @@ function scopeSql(scope: WorksiteScope, column: AnyPgColumn): SQL {
 }
 
 /** El espejo en SQL de `managesPerson`. */
-function managedBy(actor: HrActor): SQL {
+export function managedBy(actor: HrActor): SQL {
+  if (actor.retired) return sql`false`
   return or(
     eq(hrPeople.managerUserId, actor.userId),
     actor.workerId ? eq(hrPeople.managerWorkerId, actor.workerId) : undefined,
   )!
 }
 
-const notMine = (actor: HrActor) => actor.workerId ? ne(hrAbsences.workerId, actor.workerId) : undefined
+/** El espejo en SQL de `mayBeSelf`, para una solicitud: tampoco la que pidió esta cuenta. */
+function notMine(actor: HrActor): SQL {
+  const mine = [...(actor.workerId ? [actor.workerId] : []), ...(actor.lookalikeWorkerIds ?? [])]
+  return and(
+    mine.length > 0 ? notInArray(hrAbsences.workerId, mine) : undefined,
+    sql`${hrAbsences.requestedByUserId} IS DISTINCT FROM ${actor.userId}`,
+  )!
+}
 
-/** El espejo en SQL de `absenceRights().approve`. */
-function resolvableBy(actor: HrActor): SQL {
+/** El espejo en SQL de `absenceRights().approve`. Lo usan la bandeja y «Mis pendientes». */
+export function resolvableBy(actor: HrActor): SQL {
   return and(
     eq(hrAbsences.status, "solicitada"),
     eq(hrPeople.absencesSource, "chome"),
@@ -143,12 +156,12 @@ export async function getAbsence(actor: HrActor, absenceId: string): Promise<Abs
 export async function listAbsences(actor: HrActor, filters: AbsenceFilters): Promise<AbsencePage> {
   const scope = sessionScope(actor)
   const inbox = filters.view === "por_resolver"
-  // Aparecer en un filtro por tipo también diría de qué es: las de salud no vuelven para quien no puede saberlo.
+  // Aparecer en un filtro por tipo también diría de qué es: las reservadas no vuelven para quien no puede saberlo.
   const visibleType = filters.type ? and(
     eq(hrAbsences.type, filters.type),
     hrCan(actor, "rrhh:health:view") ? undefined : or(
       actor.workerId ? eq(hrAbsences.workerId, actor.workerId) : undefined,
-      not(or(inArray(hrAbsences.type, HEALTH_TYPES), inArray(sql`coalesce(${hrAbsences.legalKind}, '')`, HEALTH_KINDS))!),
+      not(isReservedSql),
     ),
   ) : undefined
   const where = and(
@@ -301,6 +314,8 @@ function requireManage(actor: HrActor) {
   if (!hrCan(actor, "rrhh:absences:manage")) throw new HrError("Sólo Recursos Humanos registra ausencias por otra persona.", "forbidden")
 }
 
+export const OWN_ABSENCE_MESSAGE = "No puedes registrar tus propias ausencias: pídele a otra persona de Recursos Humanos."
+
 /** Personas a quienes RR. HH. puede registrar una ausencia, por nombre o RUT. */
 export async function searchAbsenceWorkers(actor: HrActor, q: string): Promise<AbsenceWorkerOption[]> {
   requireManage(actor)
@@ -312,9 +327,7 @@ export async function searchAbsenceWorkers(actor: HrActor, q: string): Promise<A
 
 export async function getAbsenceWorker(actor: HrActor, workerId: string): Promise<AbsenceWorkerOption> {
   requireManage(actor)
-  if (workerId === actor.workerId) {
-    throw new HrError("No puedes registrar tus propias ausencias: pídele a otra persona de Recursos Humanos.", "forbidden")
-  }
+  assertNotSelf(actor, workerId, OWN_ABSENCE_MESSAGE)
   const [row] = await selectWorkerOptions().where(eq(workers.id, workerId))
   if (!row) throw new HrError(HR_NOT_FOUND, "not_found")
   return toWorkerOption(row)

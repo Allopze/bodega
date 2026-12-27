@@ -2,10 +2,11 @@
  * A quién le toca resolver una ausencia. Regla pura: quien la llama trae los datos.
  *
  * Aprueba la jefatura directa. Si falta, si es quien pide o si hoy está ausente, aprueba quien tenga el permiso en
- * la faena; si no hay nadie, Recursos Humanos. Van directo a RR. HH. los permisos que da la ley (se revisa el
- * certificado, no se discuten) y las vacaciones que dejarían el saldo negativo o de quien no tiene saldo inicial.
+ * la faena; si no hay nadie, Recursos Humanos. Van directo a RR. HH. los permisos reservados (los que da la ley y los
+ * de salud: la jefatura sólo se entera de que habrá una ausencia) y las vacaciones que dejarían el saldo negativo o de
+ * quien no tiene saldo inicial.
  */
-import { isStatutoryKind } from "./catalog"
+import { isReservedAbsence } from "./catalog"
 import type { ApproverLevel, LegalKind } from "./types"
 
 export interface ApprovalRouteInput {
@@ -18,7 +19,7 @@ export interface ApprovalRouteInput {
   requesterUserIds: readonly string[]
   /** Cuenta activa de la jefatura directa, si tiene. */
   manager: { userId: string; absentToday: boolean } | null
-  /** Cuentas con `rrhh:absences:approve` asignadas a la faena, sin contar los roles globales. */
+  /** Cuentas con `rrhh:absences:approve` asignadas a la faena, sin contar a Recursos Humanos. */
   worksiteApproverIds: readonly string[]
 }
 
@@ -29,7 +30,7 @@ export interface ApprovalRoute {
 }
 
 export function routeApproval(input: ApprovalRouteInput): ApprovalRoute {
-  if (isStatutoryKind(input.legalKind)) return { level: "rrhh", userId: null }
+  if (isReservedAbsence({ type: "permiso_con_goce", legalKind: input.legalKind })) return { level: "rrhh", userId: null }
   if (input.balanceMissing || (input.balanceAfter !== null && input.balanceAfter < 0)) return { level: "rrhh", userId: null }
   const requesters = new Set(input.requesterUserIds)
   if (input.manager && !input.manager.absentToday && !requesters.has(input.manager.userId)) {

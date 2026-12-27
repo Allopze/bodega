@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto"
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
-import { db } from "@/db"
+import { db, type Tx } from "@/db"
 import {
   hrAbsences,
   hrDocuments,
@@ -19,7 +19,7 @@ import {
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { validateFileBuffer } from "@/lib/file-validation"
-import { isHealthAbsence, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
+import { isHealthAbsence, isReservedAbsence, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
 import { uploadHrDocumentSchema, HR_TEXT_MAX, type UploadHrDocumentInput } from "@/lib/hr/schemas"
 import type { AbsenceType, HrActor, HrDocumentKind, HrSource, LegalKind } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
@@ -29,7 +29,7 @@ import {
   resolvePreventionSensitiveFile,
   resolvePreventionSensitiveFilesDir,
 } from "@/lib/storage/config"
-import { HR_NOT_FOUND, HrError, hrCan, type HrClient } from "./actor"
+import { assertNotSelf, HR_NOT_FOUND, HrError, hrCan, mayBeSelf, type HrClient } from "./actor"
 
 /** De dónde viene la petición: queda en el registro de accesos. */
 export interface HrRequestContext { ip?: string | null; userAgent?: string | null }
@@ -132,6 +132,8 @@ export async function storeHrDocument(input: {
   externalId?: string | null
   file: HrFile
   actorUserId: string
+  /** Lo sube la propia persona: el certificado con que ya se aprobó su permiso no lo cambia ella. */
+  own?: boolean
   context?: HrRequestContext
 }): Promise<{ documentId: string; created: boolean }> {
   const mimeType = detectMime(input.file.buffer)
@@ -154,9 +156,17 @@ export async function storeHrDocument(input: {
         .where(eq(workers.id, input.workerId)).limit(1)
       if (!worker) throw new HrError(HR_NOT_FOUND, "not_found")
       if (input.absenceId) {
-        const [absence] = await tx.select({ workerId: hrAbsences.workerId }).from(hrAbsences)
+        const [absence] = await tx.select({ workerId: hrAbsences.workerId, status: hrAbsences.status }).from(hrAbsences)
           .where(eq(hrAbsences.id, input.absenceId)).for("update").limit(1)
         if (absence?.workerId !== input.workerId) throw new HrError(HR_NOT_FOUND, "not_found")
+        if (input.kind === "certificado") {
+          if (absence.status !== "solicitada" && absence.status !== "aprobada") {
+            throw new HrError("Esta ausencia ya no está vigente, así que no admite certificado.", "conflict")
+          }
+          if (input.own && absence.status === "aprobada" && (await certificatesByAbsence([input.absenceId], tx)).size > 0) {
+            throw new HrError("Este permiso ya se aprobó con su certificado. Si hay que cambiarlo, pídelo a Recursos Humanos.", "conflict")
+          }
+        }
       }
 
       const encrypted = encryptPreventionBuffer(input.file.buffer, `sensitive-file:${fileId}`)
@@ -232,7 +242,6 @@ async function findAbsence(absenceId: string) {
     workerId: hrAbsences.workerId,
     type: hrAbsences.type,
     legalKind: hrAbsences.legalKind,
-    status: hrAbsences.status,
     absencesSource: hrPeople.absencesSource,
   }).from(hrAbsences)
     .leftJoin(hrPeople, eq(hrPeople.workerId, hrAbsences.workerId))
@@ -243,20 +252,25 @@ async function findAbsence(absenceId: string) {
 const isLicense = (type: AbsenceType) => type === "licencia_medica" || type === "licencia_maternal"
 const LICENSE_WITHOUT_FILE = "En una licencia no se adjunta ningún documento: se guardan sólo el tipo y las fechas."
 
+/** Para quien no puede saber de qué es, una ausencia reservada no existe: un error distinto ya se lo diría. */
+function seesAbsence(actor: HrActor, absence: { workerId: string; type: AbsenceType; legalKind: LegalKind | null }): boolean {
+  return absence.workerId === actor.workerId || hrCan(actor, "rrhh:health:view") || !isReservedAbsence(absence)
+}
+
 export async function uploadHrDocument(actor: HrActor, input: UploadHrDocumentInput, file: HrFile, context: HrRequestContext): Promise<{ documentId: string }> {
   if (!hrCan(actor, "rrhh:documents:view")) throw new HrError(HR_NOT_FOUND, "not_found")
   const data = uploadHrDocumentSchema.parse(input)
   let title = data.title
   if (data.absenceId) {
     const absence = await findAbsence(data.absenceId)
-    if (!absence || absence.workerId !== data.workerId) throw new HrError(HR_NOT_FOUND, "not_found")
-    if (isLicense(absence.type)) {
-      throw new HrError(hrCan(actor, "rrhh:health:view") ? LICENSE_WITHOUT_FILE : "En esta ausencia no se adjuntan documentos.")
-    }
+    if (!absence || absence.workerId !== data.workerId || !seesAbsence(actor, absence)) throw new HrError(HR_NOT_FOUND, "not_found")
+    if (isLicense(absence.type)) throw new HrError(LICENSE_WITHOUT_FILE)
     // Lo que se escriba como nombre no puede contar que la ausencia es de salud.
     if (isHealthAbsence(absence)) title = "Certificado"
   }
-  const { documentId } = await storeHrDocument({ ...data, title, source: "chome", file, actorUserId: actor.userId, context })
+  const { documentId } = await storeHrDocument({
+    ...data, title, source: "chome", file, actorUserId: actor.userId, own: mayBeSelf(actor, data.workerId), context,
+  })
   return { documentId }
 }
 
@@ -264,20 +278,15 @@ export async function uploadHrDocument(actor: HrActor, input: UploadHrDocumentIn
 export async function attachAbsenceCertificate(actor: HrActor, absenceId: string, file: HrFile, context: HrRequestContext): Promise<{ documentId: string }> {
   const absence = await findAbsence(absenceId)
   const own = !!absence && absence.workerId === actor.workerId && hrCan(actor, "rrhh:self:use")
-  if (!absence || (!own && !hrCan(actor, "rrhh:documents:view"))) throw new HrError(HR_NOT_FOUND, "not_found")
+  if (!absence || !seesAbsence(actor, absence) || (!own && !hrCan(actor, "rrhh:documents:view"))) throw new HrError(HR_NOT_FOUND, "not_found")
   const health = isHealthAbsence(absence)
-  if (isLicense(absence.type)) {
-    throw new HrError(own || hrCan(actor, "rrhh:health:view") ? LICENSE_WITHOUT_FILE : "En esta ausencia no se adjunta certificado.")
-  }
+  if (isLicense(absence.type)) throw new HrError(LICENSE_WITHOUT_FILE)
   const certificate = absence.legalKind ? LEGAL_KIND_RULES[absence.legalKind].certificate : null
   if (!certificate) throw new HrError("Este permiso no pide certificado.")
   if (absence.absencesSource !== "chome") throw new HrError("Las ausencias de esta persona todavía se registran en Talana.", "conflict")
-  if (absence.status !== "solicitada" && absence.status !== "aprobada") {
-    throw new HrError("Esta ausencia ya no está vigente, así que no admite certificado.", "conflict")
-  }
   const { documentId } = await storeHrDocument({
     workerId: absence.workerId, kind: "certificado", title: health ? "Certificado" : certificate, absenceId,
-    source: "chome", file, actorUserId: actor.userId, context,
+    source: "chome", file, actorUserId: actor.userId, own: mayBeSelf(actor, absence.workerId), context,
   })
   return { documentId }
 }
@@ -301,8 +310,9 @@ async function selectDocuments(workerId: string) {
 
 type DocumentRow = Awaited<ReturnType<typeof selectDocuments>>[number]
 
-function isHealthDocument(row: { absenceType: string | null; absenceKind: string | null }): boolean {
-  return !!row.absenceType && isHealthAbsence({ type: row.absenceType as AbsenceType, legalKind: row.absenceKind as LegalKind | null })
+/** Respaldo de una ausencia reservada: pide además `rrhh:health:view`. */
+function isReservedDocument(row: { absenceType: string | null; absenceKind: string | null }): boolean {
+  return !!row.absenceType && isReservedAbsence({ type: row.absenceType as AbsenceType, legalKind: row.absenceKind as LegalKind | null })
 }
 
 function toView(row: DocumentRow, canVoid: boolean): HrDocumentView {
@@ -330,9 +340,9 @@ function toView(row: DocumentRow, canVoid: boolean): HrDocumentView {
 export async function listWorkerDocuments(actor: HrActor, workerId: string): Promise<HrDocumentView[]> {
   if (!hrCan(actor, "rrhh:documents:view")) throw new HrError(HR_NOT_FOUND, "not_found")
   const rows = await selectDocuments(workerId)
-  // El certificado de salud ni se lista sin el permiso: un «Certificado» sin nombre también lo contaría.
-  const seesHealth = hrCan(actor, "rrhh:health:view") || workerId === actor.workerId
-  return rows.filter((row) => seesHealth || !isHealthDocument(row)).map((row) => toView(row, true))
+  // El certificado de una reservada ni se lista sin el permiso: un «Certificado» sin nombre también lo contaría.
+  const seesReserved = hrCan(actor, "rrhh:health:view") || workerId === actor.workerId
+  return rows.filter((row) => seesReserved || !isReservedDocument(row)).map((row) => toView(row, !mayBeSelf(actor, workerId)))
 }
 
 export async function listMyDocuments(actor: HrActor): Promise<HrDocumentView[]> {
@@ -361,7 +371,7 @@ export async function readHrDocument(actor: HrActor, documentId: string, context
   const { document, file } = row
   const own = document.workerId === actor.workerId && hrCan(actor, "rrhh:self:use")
     && document.visibleToWorker && document.status === "vigente"
-  const staff = hrCan(actor, "rrhh:documents:view") && (!isHealthDocument(row) || hrCan(actor, "rrhh:health:view"))
+  const staff = hrCan(actor, "rrhh:documents:view") && (!isReservedDocument(row) || hrCan(actor, "rrhh:health:view"))
   const access = {
     documentId: document.id, workerId: document.workerId, worksiteId: file.worksiteId, actorUserId: actor.userId,
     action: "read_hr_document" as const, context,
@@ -395,10 +405,9 @@ export async function voidHrDocument(actor: HrActor, input: { documentId: string
   if (reason.length > HR_TEXT_MAX) throw new HrError(`El motivo admite hasta ${HR_TEXT_MAX} caracteres.`)
   await db.transaction(async (tx) => {
     const row = await findDocument(input.documentId, tx)
-    const health = !!row && isHealthDocument(row)
-    if (!row || (health && !hrCan(actor, "rrhh:health:view") && row.document.workerId !== actor.workerId)) {
-      throw new HrError(HR_NOT_FOUND, "not_found")
-    }
+    const reserved = !!row && isReservedDocument(row)
+    if (!row || (reserved && !hrCan(actor, "rrhh:health:view"))) throw new HrError(HR_NOT_FOUND, "not_found")
+    assertNotSelf(actor, row.document.workerId, "Tus documentos los anula otra persona de Recursos Humanos.")
     const [voided] = await tx.update(hrDocuments)
       .set({ status: "anulado", voidedAt: new Date().toISOString(), voidedByUserId: actor.userId, voidReason: reason })
       .where(and(eq(hrDocuments.id, input.documentId), eq(hrDocuments.status, "vigente")))
@@ -406,13 +415,28 @@ export async function voidHrDocument(actor: HrActor, input: { documentId: string
     if (!voided) throw new HrError("Este documento ya estaba anulado.", "conflict")
     await recordAudit({
       userId: actor.userId, action: "cancel", entityType: "hr_document", entityId: voided.id, worksiteId: row.file.worksiteId,
-      // El motivo escrito podría nombrar la enfermedad: en salud no pasa a la auditoría.
-      reason: health ? undefined : reason, newState: { status: "anulado" },
+      // El motivo escrito podría nombrar la enfermedad: en una reservada no pasa a la auditoría.
+      reason: reserved ? undefined : reason, newState: { status: "anulado" },
     }, tx)
   })
 }
 
-/** Certificado vigente de cada ausencia. Lo usa `absences.ts` para `needsCertificate`. */
+/** Al cambiar las fechas de una ausencia, su certificado pasa a la que la reemplaza: no se vuelve a pedir. */
+export async function moveCertificate(
+  tx: Tx, input: { fromAbsenceId: string; toAbsenceId: string; actorUserId: string; worksiteId: string },
+): Promise<void> {
+  const moved = await tx.update(hrDocuments).set({ absenceId: input.toAbsenceId })
+    .where(and(eq(hrDocuments.absenceId, input.fromAbsenceId), eq(hrDocuments.kind, "certificado"), eq(hrDocuments.status, "vigente")))
+    .returning({ id: hrDocuments.id })
+  for (const { id } of moved) {
+    await recordAudit({
+      userId: input.actorUserId, action: "update", entityType: "hr_document", entityId: id, worksiteId: input.worksiteId,
+      oldState: { absenceId: input.fromAbsenceId }, newState: { absenceId: input.toAbsenceId },
+    }, tx)
+  }
+}
+
+/** Certificado vigente de cada ausencia. Lo usa `absence-view.ts` para `needsCertificate`. */
 export async function certificatesByAbsence(absenceIds: string[], client: HrClient = db): Promise<Map<string, string>> {
   if (absenceIds.length === 0) return new Map()
   const rows = await client.select({ id: hrDocuments.id, absenceId: hrDocuments.absenceId }).from(hrDocuments)

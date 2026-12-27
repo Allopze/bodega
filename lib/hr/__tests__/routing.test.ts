@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { absenceLabel, isHealthAbsence, isStatutoryKind, visibleAbsenceLabel } from "../catalog"
+import { absenceLabel, isHealthAbsence, isReservedAbsence, isStatutoryKind, visibleAbsenceLabel } from "../catalog"
 import { requestAbsenceSchema, registerAbsenceSchema } from "../schemas"
 import { routeApproval, type ApprovalRouteInput } from "../routing"
 
@@ -20,11 +20,13 @@ describe("a quién le toca resolver", () => {
     expect(routeApproval({ ...base, manager: null, worksiteApproverIds: ["yo"] })).toEqual({ level: "rrhh", userId: null })
     expect(routeApproval({ ...base, manager: null, worksiteApproverIds: ["yo", "admin1"] })).toEqual({ level: "faena", userId: "admin1" })
   })
-  it("saldo negativo y permisos de ley van a Recursos Humanos", () => {
+  it("saldo negativo y permisos de ley o de salud van a Recursos Humanos", () => {
     expect(routeApproval({ ...base, balanceAfter: -0.25 }).level).toBe("rrhh")
     expect(routeApproval({ ...base, balanceAfter: 0 }).level).toBe("jefatura")
     expect(routeApproval({ ...base, balanceAfter: null, balanceMissing: true }).level).toBe("rrhh")
     expect(routeApproval({ ...base, legalKind: "matrimonio", balanceAfter: null }).level).toBe("rrhh")
+    expect(routeApproval({ ...base, legalKind: "salud", balanceAfter: null }).level).toBe("rrhh")
+    expect(routeApproval({ ...base, legalKind: "otro", balanceAfter: null }).level).toBe("jefatura")
   })
 })
 
@@ -38,6 +40,16 @@ describe("qué se muestra", () => {
       expect(visibleAbsenceLabel(absence, false)).toBe("Ausente")
       expect(visibleAbsenceLabel(absence, true)).not.toBe("Ausente")
     }
+  })
+  it("un permiso de ley también es «Ausente»: si no, «Ausente» querría decir «salud»", () => {
+    for (const legalKind of ["matrimonio", "nacimiento", "muerte_hijo", "muerte_familiar"] as const) {
+      const absence = { type: "permiso_con_goce" as const, legalKind }
+      expect(isHealthAbsence(absence)).toBe(false)
+      expect(isReservedAbsence(absence)).toBe(true)
+      expect(visibleAbsenceLabel(absence, false)).toBe("Ausente")
+    }
+    expect(visibleAbsenceLabel({ type: "permiso_con_goce", legalKind: "otro" }, false)).toBe("Permiso con goce de sueldo")
+    expect(visibleAbsenceLabel({ type: "permiso_con_goce", legalKind: "administrativo" }, false)).toBe("Permiso: día administrativo")
   })
   it("nombra vacaciones y permisos en palabras", () => {
     expect(visibleAbsenceLabel({ type: "vacaciones", vacationBucket: "normal" }, false)).toBe("Vacaciones")
@@ -69,5 +81,8 @@ describe("entradas", () => {
     const leave = { workerId: "w1", type: "licencia_medica" as const, startsOn: "2027-01-04", endsOn: "2027-01-10" }
     expect(registerAbsenceSchema.safeParse(leave).success).toBe(true)
     expect(registerAbsenceSchema.safeParse({ ...leave, comment: "lumbago" }).success).toBe(false)
+    const doctor = { ...vacation, type: "permiso_con_goce" as const, legalKind: "salud" as const }
+    expect(requestAbsenceSchema.safeParse(doctor).success).toBe(true)
+    expect(requestAbsenceSchema.safeParse({ ...doctor, comment: "lumbago" }).success).toBe(false)
   })
 })
