@@ -10,7 +10,9 @@ const TODAY = "2026-12-14"
 const rutOf = (body: number) => `${body}-${computeRutDv(String(body))}`
 const RUT = rutOf(91000001)
 
-const directory: Directory = { workerIdsByRut: new Map([[RUT, ["w"]]]), workerIdByPerson: new Map(), worksiteIdFor: () => "ws" }
+const directory: Directory = {
+  workerIdsByRut: new Map([[RUT, ["w"]]]), workerIdByPerson: new Map(), workerIdByContract: new Map(), worksiteIdFor: () => "ws",
+}
 
 async function read(talana: FakeTalana, who: Directory = directory) {
   const client = talana.client()
@@ -147,21 +149,44 @@ describe("de quién es cada fila", () => {
 
   it("dos fichas de la misma persona son una: manda la del contrato vigente, y lo de la otra no se da por desaparecido", async () => {
     const talana = talanaWith({ vacations: [rawVacation(1, 1, RUT, "2026-12-07", "2026-12-07", 1), rawVacation(7, 7, RUT, "2025-02-03", "2025-02-03", 1)] })
-    talana.people.unshift(rawPerson({ id: 7, rut: RUT }))
     talana.contracts.push(rawContract(7, 7, RUT, { activo: false, finiquitado: true }))
     talana.balances.push(rawBalance(7, RUT, 3))
-    const { current, former, counts, items } = await read(talana)
-    expect(current).toMatchObject([{ workerId: "w", personId: 1, balance: { normal: 10 } }])
-    expect(current[0]!.contracts.map((contract) => contract.externalId)).toEqual(["con:1", "con:7"])
-    expect(current[0]!.absences.map((absence) => absence.externalId)).toEqual(["vac:1", "vac:7"])
-    expect([...former]).toEqual([])
-    expect(counts).toMatchObject({ personas: { current: 1, archived: 1 }, contratos: { current: 2 }, saldos: { current: 1, archived: 1 }, vacaciones: { current: 2 } })
-    // Los días que le quedaron en la antigua los revisa una persona.
-    expect(items).toMatchObject([{ reasonCode: "saldo_sin_contrato", externalId: "per:7" }])
+    const [person] = talana.people
+    // Es suya porque su contrato ya está en Chome, aunque en esa ficha el RUT cambie.
+    const known = { ...directory, workerIdByContract: new Map([["con:7", "w"]]) }
+    for (const rut of [RUT, rutOf(91000002)]) {
+      talana.people = [rawPerson({ id: 7, rut }), person!]
+      const { current, former, counts, items } = await read(talana, known)
+      expect(current).toMatchObject([{ workerId: "w", personId: 1, balance: { normal: 10 } }])
+      expect(current[0]!.contracts.map((contract) => contract.externalId)).toEqual(["con:1", "con:7"])
+      expect(current[0]!.absences.map((absence) => absence.externalId)).toEqual(["vac:1", "vac:7"])
+      expect([...former]).toEqual([])
+      expect(counts).toMatchObject({ personas: { current: 1, archived: 1 }, contratos: { current: 2 }, saldos: { current: 1, archived: 1 }, vacaciones: { current: 2 } })
+      // Los días que le quedaron en la antigua los revisa una persona.
+      expect(items).toMatchObject([{ reasonCode: "saldo_sin_contrato", externalId: "per:7" }])
+    }
     // Si ninguna tiene contrato, sigue la que ya estaba en Chome.
     talana.contracts = talana.contracts.map((contract) => ({ ...contract, activo: false }))
-    const left = await read(talana, { ...directory, workerIdByPerson: new Map([[1, "w"]]) })
+    const left = await read(talana, { ...known, workerIdByPerson: new Map([[1, "w"]]) })
     expect(left.former.get("w")).toMatchObject({ personId: 1, contracts: [{ externalId: "con:1" }, { externalId: "con:7" }] })
+  })
+
+  it("llevar su RUT no basta: lo de una ficha que nadie sabe de quién es no se le junta, y tampoco se da por desaparecido", async () => {
+    const talana = talanaWith({
+      absences: [rawAbsence(3, 7, RUT, "2026-09-01", "2026-09-03", 3), rawAbsence(4, 99, RUT, "2026-09-07", "2026-09-08", 2)],
+    })
+    talana.people.push(rawPerson({ id: 7, rut: RUT }))
+    talana.contracts.push(rawContract(7, 7, RUT, { activo: false, finiquitado: true }))
+    const { current, former, items, unreadable, knows } = await read(talana)
+    expect(current).toMatchObject([{ workerId: "w", personId: 1, contracts: [{ externalId: "con:1" }], absences: [] }])
+    expect([[...former], [...unreadable].sort(), knows(7)]).toEqual([[], ["aus:3", "aus:4", "con:7"], true])
+    expect(items).toMatchObject([
+      { entity: "persona", reasonCode: "persona_desconocida", workerId: null, externalId: "per:99" },
+      { entity: "persona", reasonCode: "rut_repetido", workerId: null, externalId: "per:7" },
+    ])
+    // Quien no está en el módulo sí se puede reconocer sólo por el RUT: no se le trae nada.
+    talana.contracts = talana.contracts.map((contract) => ({ ...contract, activo: false }))
+    expect((await read(talana)).items.map((item) => item.reasonCode)).toEqual(["persona_desconocida", "saldo_sin_contrato"])
   })
 
   it("quien ya se trasladó y no vino en la lista de personas no se da por ida: Talana sigue trayendo sus contratos", async () => {
@@ -363,6 +388,77 @@ describe("cuando sus ausencias ya están en Chome", () => {
       expect(result.rows.entries).toMatchObject([{ kind: "apertura", days: 0.5417, effectiveOn: today, reason: null }, { days: 0 }])
       state.absences.push(chomeAbsence("pedida", "2027-07-06", { status: "solicitada" }))
       expect((await plan(state, returns(), { today })).rows.person).toMatchObject({ absencesSource: "chome" })
+    })
+
+    it("lo que el finiquito dejó sin anotar vuelve a hacer falta si es de fechas del contrato nuevo", async () => {
+      const state = await before()
+      const settled = { status: "descartado", handledAt: "2027-04-02T10:00:00Z" }
+      state.absences.push(
+        chomeAbsence("de-antes", "2027-02-01"), chomeAbsence("aprobada", "2027-07-05"), chomeAbsence("nunca-llego", "2027-07-06", { status: "anulada" }),
+        chomeAbsence("anulada", "2027-07-07", { status: "anulada", externalId: "vac:9" }),
+      )
+      state.outbox.push(
+        send("de-antes", settled), send("aprobada", settled), send("nunca-llego", settled), send("anulada", { ...settled, operation: "anular", externalId: "vac:9" }),
+      )
+      const talana = returns({ vacations: [old, rawVacation(9, 1, RUT, "2027-07-07", "2027-07-07", 1)] })
+      // También si su faena no está abierta y ya habían vuelto a leerse de Talana, que no sabe de ellas.
+      const returned: PersonState = { ...state, worksiteIsOpen: false, person: { ...state.person!, absencesSource: "talana", absencesSwitchedAt: null } }
+      for (const known of [state, returned]) {
+        const result = await plan(known, talana, { today })
+        expect(statuses(result)).toEqual({
+          "out-crear-de-antes": "descartado", "out-crear-aprobada": "pendiente", "out-crear-nunca-llego": "descartado", "out-anular-anulada": "pendiente",
+        })
+        expect(result.rows.outbox[1]).toMatchObject({ handledAt: null })
+        expect(result.rows.person).toMatchObject({ absencesSource: "chome", absencesSwitchedAt: expect.any(String) })
+        expect(chomeBalance(result.rows, today)!.normal).toBeCloseTo(0.5417 - 1, 2)
+      }
+    })
+
+    it("lo del contrato anterior que falta en un lado se lista, y no hace distinto el saldo del nuevo", async () => {
+      const state = await before()
+      const { rows } = await plan(state, returns(), { today })
+      const deleted = await plan({ ...state, ...rows }, returns({ vacations: [] }), { today })
+      expect([reasons(deleted), deleted.balance]).toEqual([["solo_en_chome"], "equal"])
+      const added = await plan({ ...state, ...rows }, returns({ vacations: [old, rawVacation(2, 1, RUT, "2027-02-01", "2027-02-02", 2)] }), { today })
+      expect([reasons(added), added.balance]).toEqual([["solo_en_talana"], "equal"])
+    })
+
+    describe("y el contrato nuevo se anota después de leer el saldo", () => {
+      const noted = "2026-12-20"
+      const ended = rawContract(1, 1, RUT, { activo: false, hasta: "2026-11-30" })
+      const next = rawContract(2, 1, RUT, { fechaContratacion: "2026-12-01", desde: "2026-12-01" })
+      const late = (...contracts: ReturnType<typeof rawContract>[]) =>
+        Object.assign(talanaWith({ balances: [rawBalance(1, RUT, 0.7917, 0, noted)] }), { contracts })
+      const comesBack = (result: PersonPlan) => result.items.some((item) => item.reasonCode === "vuelve_a_entrar")
+
+      it("también le rige el saldo del contrato nuevo, una sola vez", async () => {
+        for (const state of [await inChome(), { ...newcomer, ...(await plan(newcomer, talanaWith())).rows }]) {
+          const result = await plan(state, late(ended, next), { today: noted })
+          expect([comesBack(result), reasons(result)]).toEqual([true, []])
+          expect(chomeBalance(result.rows, noted)!.normal).toBeCloseTo(0.7917, 2)
+          const repeated = await plan({ ...state, ...result.rows }, late(ended, next), { today: noted })
+          expect([comesBack(repeated), repeated.rows.entries, reasons(repeated)]).toEqual([false, result.rows.entries, []])
+        }
+      })
+
+      it("si primero se anota el nuevo y después se cierra el anterior, cuenta desde que se cierra", async () => {
+        const state = await inChome()
+        const both = await plan(state, late(rawContract(1, 1, RUT), next), { today: noted })
+        expect([comesBack(both), both.rows.entries]).toEqual([false, state.entries])
+        expect(comesBack(await plan({ ...state, ...both.rows }, late(ended, next), { today: noted }))).toBe(true)
+      })
+
+      it.each([
+        ["le corrigieron la fecha al mismo contrato", [rawContract(1, 1, RUT, { fechaContratacion: "2026-12-01", desde: "2026-12-01" })]],
+        ["lo borraron y lo hicieron de nuevo", [next]],
+        ["es un anexo", [rawContract(1, 1, RUT, { activo: false, hasta: "2026-11-30" }), rawContract(2, 1, RUT, { desde: "2026-12-01", documentoEsContratoOAnexo: "anexo" })]],
+        ["el anterior no dice cuándo terminó", [rawContract(1, 1, RUT, { activo: false }), next]],
+        ["el anterior terminó después de que empezara el nuevo", [rawContract(1, 1, RUT, { activo: false, hasta: "2026-12-10" }), next]],
+      ])("no es volver a entrar si %s", async (_name, contracts) => {
+        const state = await inChome()
+        const result = await plan(state, late(...contracts), { today: noted })
+        expect([comesBack(result), result.rows.entries]).toEqual([false, state.entries])
+      })
     })
 
     it("no es volver a entrar si le reconocen la antigüedad, si todavía no empieza o si sólo le corrigieron la fecha", async () => {

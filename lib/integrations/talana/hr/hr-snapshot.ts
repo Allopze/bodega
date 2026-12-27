@@ -82,6 +82,8 @@ export interface Directory {
   workerIdsByRut: ReadonlyMap<string, readonly string[]>
   /** Id de la persona en Talana → a quién se trasladó. */
   workerIdByPerson: ReadonlyMap<number, string>
+  /** Id de un contrato que ya está en Chome → de quién es. Así se reconoce la otra ficha de alguien. */
+  workerIdByContract: ReadonlyMap<string, string>
   worksiteIdFor: (costCenter: string | null) => string | null
 }
 
@@ -89,6 +91,8 @@ export type SnapshotCounts = Record<TransferKey, Pick<HrEntityCount, "received" 
 
 export interface GroupedSnapshot {
   current: TalanaPersonData[]
+  /** Trabajadores con una ficha activa en Talana, haya pasado o no: no se han ido. */
+  active: ReadonlySet<string>
   /** Personas de Chome sin contrato activo en Talana, por trabajador. */
   former: Map<string, TalanaPersonData>
   /** Lo que no es de nadie que pase al módulo. */
@@ -182,7 +186,7 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
   const unreadable = new Set<string>()
   const uncertain = new Set<string>()
 
-  /* De quién es cada fila: por el id de la persona o, si falta, por su RUT. */
+  /* De quién es cada fila: por el id de la persona o, si no viene, por su RUT. */
   const bundles = new Map<number, Bundle>()
   const byRut = new Map<string, number[]>()
   for (const person of snapshot.people.rows) {
@@ -196,8 +200,9 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
   counts.personas.rejected = snapshot.people.rejected
   for (const row of snapshot.people.unreadable) items.push(rejection("persona", "dato_ilegible", row.id === null ? null : `per:${row.id}`))
   const bundleOf = ({ personId, rut }: TalanaPersonRef): Bundle | undefined => {
-    const id = personId !== null && bundles.has(personId) ? personId : rut ? byRut.get(rut)?.[0] : undefined
-    return id === undefined ? undefined : bundles.get(id)
+    if (personId !== null) return bundles.get(personId)
+    const ids = (rut && byRut.get(rut)) || []
+    return ids.length === 1 ? bundles.get(ids[0]!) : undefined
   }
 
   for (const { list, key, entity, prefix } of LISTS) {
@@ -230,37 +235,58 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
   }
 
   /* Quién pasa, quién queda fuera y quién no se puede reconocer. */
-  const isActive = (bundle: Bundle) => bundle.contracts.some((contract) => contract.active)
-  // Con dos fichas de la misma persona, manda la que tiene contrato o, si ninguna, la que ya está en Chome. Dos con
-  // contrato no se pueden juntar: quedan rechazadas.
-  const merged = new Set<number>()
-  for (const ids of byRut.values()) {
-    const active = ids.filter((id) => isActive(bundles.get(id)!))
-    if (ids.length === 1 || active.length > 1) continue
-    const main = active[0] ?? ids.find((id) => directory.workerIdByPerson.has(id)) ?? ids[0]!
-    for (const id of ids) {
-      if (id === main) continue
-      moveRows(bundles.get(id)!, bundles.get(main)!)
-      merged.add(id)
-    }
+  const isActive = (id: number) => bundles.get(id)!.contracts.some((contract) => contract.active)
+  const workersWith = (rut: string | null) => (rut ? directory.workerIdsByRut.get(rut) ?? [] : [])
+  // De quién es una ficha sin mirar su RUT, que pudo quedar mal escrito: ya se trasladó, o trae un contrato que está en Chome.
+  const owners = new Map([...bundles].flatMap(([id, { contracts }]) => {
+    const owner = directory.workerIdByPerson.get(id)
+      ?? contracts.map((contract) => directory.workerIdByContract.get(`con:${contract.id}`)).find((workerId) => workerId !== undefined)
+    return owner ? [[id, owner] as const] : []
+  }))
+  const workerOf = (id: number): string | undefined => {
+    const workerIds = workersWith(bundles.get(id)!.person.rut)
+    return owners.get(id) ?? (workerIds.length === 1 ? workerIds[0] : undefined)
   }
-  const standingOf = (bundle: Bundle): Standing => {
-    const { rut } = bundle.person
-    const workerIds = rut ? directory.workerIdsByRut.get(rut) ?? [] : []
-    const known = directory.workerIdByPerson.get(bundle.person.id)
-    if (!isActive(bundle)) return { kind: "archived", workerId: known ?? (workerIds.length === 1 ? workerIds[0]! : null) }
-    if (!rut) return { kind: "rejected", reason: "rut_invalido", workerId: known }
-    const twins = byRut.get(rut)!.filter((id) => isActive(bundles.get(id)!))
-    if (twins.length > 1 || workerIds.length > 1) return { kind: "rejected", reason: "rut_repetido", workerId: known }
+  const active = new Set([...bundles.keys()].flatMap((id) => (isActive(id) && workerOf(id)) || []))
+  const inModule = new Set([...directory.workerIdByPerson.values(), ...active])
+
+  const standingOf = (id: number): Standing => {
+    const { rut } = bundles.get(id)!.person
+    const owner = owners.get(id)
+    const workerIds = workersWith(rut)
+    if (!isActive(id)) {
+      // Lleva el RUT de alguien que está en el módulo, y nada más dice que sea suya: puede ser de otra persona.
+      if (!owner && workerIds.some((workerId) => inModule.has(workerId))) return { kind: "rejected", reason: "rut_repetido" }
+      return { kind: "archived", workerId: workerOf(id) ?? null }
+    }
+    if (!rut) return { kind: "rejected", reason: "rut_invalido", workerId: owner }
+    if (byRut.get(rut)!.filter(isActive).length > 1 || workerIds.length > 1) return { kind: "rejected", reason: "rut_repetido", workerId: owner }
     // Es la misma persona con otro RUT: seguir la dejaría dos veces en Chome, o la mezclaría con otra.
-    if (known && known !== workerIds[0]) return { kind: "rejected", reason: "rut_cambiado", workerId: known }
+    if (owner && owner !== workerIds[0]) return { kind: "rejected", reason: "rut_cambiado", workerId: owner }
     return workerIds.length === 1 ? { kind: "current", workerId: workerIds[0]! } : { kind: "rejected", reason: "sin_trabajador" }
+  }
+  const standings = new Map([...bundles.keys()].map((id) => [id, standingOf(id)] as const))
+
+  // Si alguien tiene varias fichas manda la que pasa, luego otra con contrato y luego la que ya está en Chome. Lo de las demás
+  // se junta ahí, salvo que sólo compartan el RUT: las licencias de una persona no pueden quedar en la ficha de otra.
+  const mains = new Map<string, number>()
+  const priority = (id: number) =>
+    [owners.has(id), directory.workerIdByPerson.has(id), isActive(id), standings.get(id)!.kind === "current"].lastIndexOf(true)
+  for (const id of bundles.keys()) {
+    const workerId = workerOf(id)
+    if (!workerId) continue
+    const main = mains.get(workerId)
+    if (main === undefined || priority(id) > priority(main)) mains.set(workerId, id)
+  }
+  for (const [id, workerId] of owners) {
+    const main = mains.get(workerId)!
+    if (id !== main && !isActive(id)) moveRows(bundles.get(id)!, bundles.get(main)!)
   }
 
   const current: TalanaPersonData[] = []
   const former = new Map<string, TalanaPersonData>()
   for (const [personId, bundle] of bundles) {
-    const standing = standingOf(bundle)
+    const standing = standings.get(personId)!
     const total: Record<TransferKey, number> = {
       personas: 1, contratos: bundle.contracts.length, saldos: bundle.balances.length,
       vacaciones: bundle.vacations.length, ausencias: bundle.absences.length,
@@ -270,6 +296,10 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
       for (const key of TRANSFER_KEYS) counts[key][standing.kind] += total[key]
       if (standing.kind === "rejected") {
         items.push(rejection("persona", standing.reason, `per:${personId}`, standing.workerId))
+        // Talana la sigue trayendo: lo que ya esté en Chome no ha desaparecido.
+        for (const { id } of bundle.contracts) unreadable.add(`con:${id}`)
+        for (const { id } of bundle.vacations) unreadable.add(`vac:${id}`)
+        for (const { id } of bundle.absences) unreadable.add(`aus:${id}`)
         continue
       }
       const balance = bundle.balances[0]
@@ -280,7 +310,7 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
           externalId: `per:${personId}`, detail: days, fingerprint: fingerprintOf(days),
         })
       }
-      if (standing.workerId && !merged.has(personId)) former.set(standing.workerId, toPersonData(personId, bundle, standing.workerId, false))
+      if (standing.workerId && mains.get(standing.workerId) === personId) former.set(standing.workerId, toPersonData(personId, bundle, standing.workerId, false))
       continue
     }
     const data = toPersonData(personId, bundle, standing.workerId, true)
@@ -290,11 +320,9 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
     }
     current.push(data)
   }
-  // Una ficha antigua de alguien que hoy sí tiene contrato no lo convierte en quien ya no trabaja.
-  for (const { workerId } of current) former.delete(workerId)
   const knows = (personId: number) =>
     bundles.has(personId) || unreadablePeople.has(personId) || missingPeople.has(personId) || snapshot.people.unreadable.some((row) => row.id === null)
-  return { current, former, items, counts, unreadable, uncertain, knows }
+  return { current, active, former, items, counts, unreadable, uncertain, knows }
 
   function toPersonData(personId: number, bundle: Bundle, workerId: string, isCurrent: boolean): TalanaPersonData {
     const rejected = bundle.unreadable.map((row) => rejection(ENTITY[row.key], "dato_ilegible", row.externalId, workerId))

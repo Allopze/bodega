@@ -86,6 +86,18 @@ export interface BalanceAbsenceInput {
   inOpening: boolean
 }
 
+/**
+ * Vacaciones de un contrato anterior, cuando el saldo de éste partió en cero (la apertura dice por qué, en `reason`):
+ * registrarlas, aprobarlas o anularlas no lo cambia.
+ */
+export function isBeforeContract(
+  entries: ReadonlyArray<{ bucket: string; kind: string; effectiveOn: string; reason?: string | null }>,
+  absence: { vacationBucket?: string | null; startsOn: string },
+): boolean {
+  const opening = entries.find((entry) => entry.kind === "apertura" && entry.bucket === absence.vacationBucket)
+  return !!opening?.reason && absence.startsOn < opening.effectiveOn
+}
+
 /** Dos decimales: lo que se muestra y con lo que se decide si un saldo queda negativo. */
 export function roundDays(days: number): number {
   const rounded = Math.round((days + Number.EPSILON) * 100) / 100

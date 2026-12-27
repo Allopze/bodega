@@ -7,14 +7,15 @@
 import { isHealthAbsence } from "@/lib/hr/catalog"
 import { progressiveDaysPerYear } from "@/lib/hr/balance"
 import { nanoid } from "@/lib/id"
-import { compareWithTalana, isOpenSend, settleSends } from "./hr-compare"
+import { compareWithTalana, isOpenSend, isSettled, settleSends } from "./hr-compare"
 import { fingerprintOf, maskContact, PERSON_FIELDS } from "./hr-mapping"
 import {
   absenceChanges, absenceDetail, absenceEntity, absenceKey, addItem, BUCKETS, checkBalance, chomeBalance, daysBy, isGone, isTaken, newPlan,
   NO_DAYS, openingOf, personExternalId, sumDays,
-  type AbsenceRow, type Days, type EntryRow, type PersonPlan, type PersonRow, type PersonRows, type PersonState, type PlanContext, type Tally,
+  type AbsenceRow, type ContractRow, type Days, type EntryRow, type PersonPlan, type PersonRow, type PersonRows, type PersonState, type PlanContext,
+  type Tally,
 } from "./hr-plan"
-import type { TalanaPersonData } from "./hr-snapshot"
+import type { MappedContract, TalanaPersonData } from "./hr-snapshot"
 
 export const GONE_FROM_TALANA = "Ya no está en Talana"
 
@@ -26,11 +27,15 @@ export function planPerson(state: PersonState, data: TalanaPersonData, ctx: Plan
   plan.items.push(...data.rejected)
   if (data.current) planFicha(plan, data, ctx)
   planContracts(plan, data, ctx)
+  // Nadie la ha explicado: sigue en la lista, aunque hoy no se vuelva a sacar la cuenta.
+  const unexplained = ctx.unexplained.get(data.workerId)
   if (!data.current) {
     settleSends(plan, data, ctx)
+    // Estar un día sin contrato activo no es irse.
+    if (unexplained && !isSettled(data)) plan.items.push(unexplained)
     return plan
   }
-  const rehiredOn = rehireDate(plan.rows, data, ctx.today)
+  const rehiredOn = rehireDate(state.contracts, plan.rows, data, ctx.today)
   if (rehiredOn) startOver(plan, data, rehiredOn, state.worksiteIsOpen, ctx)
   const isInChome = plan.rows.person!.absencesSource === "chome"
   if (isInChome) {
@@ -42,8 +47,6 @@ export function planPerson(state: PersonState, data: TalanaPersonData, ctx: Plan
     renewBalance(state, plan, data, ctx)
     if (state.isActive && state.worksiteIsOpen) switchToChome(plan, data, ctx)
   }
-  // Nadie la ha explicado, y hoy no se volvió a sacar la cuenta: sigue en la lista.
-  const unexplained = ctx.unexplained.get(data.workerId)
   if (unexplained && !rehiredOn && (isInChome || plan.balance === null)) {
     plan.items.push(unexplained)
     plan.balance &&= "different"
@@ -216,27 +219,58 @@ function copyAbsences(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext
  * Desde cuándo rige el contrato de quien volvió a entrar después de uno que terminó: el saldo que hay en Chome es de ése.
  * Si el nuevo reconoce la antigüedad anterior, su saldo sigue y no es un reingreso.
  */
-function rehireDate({ entries }: PersonRows, { values, contracts }: TalanaPersonData, today: string): string | null {
+function rehireDate(known: ContractRow[], { entries }: PersonRows, { values, contracts }: TalanaPersonData, today: string): string | null {
   const openedOn = openingOf(entries, "normal")?.effectiveOn
   const since = values!.seniorityOn
-  if (!openedOn || !since || openedOn >= since || since > today) return null
+  if (!openedOn || !since || since > today) return null
+  if (openedOn >= since) return isLateRehire(known, contracts, since) ? since : null
   // Sin un contrato anterior no volvió: le corrigieron la fecha.
   const hasPrevious = contracts.some(({ values: { status, hiredOn } }) => status !== "vigente" && hiredOn !== null && hiredOn < since)
   return hasPrevious ? since : null
 }
 
+/** El día en que lo contrataron, como lo entiende `mapPerson`. */
+const hireOf = ({ hiredOn, startsOn }: Pick<ContractRow, "hiredOn" | "startsOn">) => hiredOn ?? startsOn ?? ""
+
+/**
+ * El contrato nuevo se anotó tarde: el saldo inicial es de después, pero se sacó mientras regía el anterior. Ése tiene que
+ * seguir en Talana y haber terminado antes; si no, le corrigieron la fecha al mismo contrato o lo hicieron de nuevo.
+ */
+function isLateRehire(known: ContractRow[], contracts: MappedContract[], since: string): boolean {
+  const earlier = known.filter((row) => hireOf(row) < since)
+  const lastHire = earlier.map(hireOf).sort().at(-1)
+  const previous = earlier.filter((row) => hireOf(row) === lastHire)
+  // Chome ya conocía el nuevo, y el anterior ya había terminado: ese saldo es del nuevo.
+  if (earlier.length < known.length && !previous.some((row) => row.status === "vigente")) return false
+  const now = contracts.filter(({ externalId }) => previous.some((row) => row.externalId === externalId))
+  return now.length > 0 && now.every(({ values: { status, endsOn } }) =>
+    status === "finiquitado" || (status === "terminado" && endsOn !== null && endsOn < since))
+}
+
 /**
  * Le rige el saldo del contrato nuevo, y los movimientos del anterior quedan en la auditoría. En una faena abierta parte en
- * cero y se le descuenta lo que ya haya pedido para este contrato. En otra vuelve a Talana, como el resto, salvo que le
- * quede algo por resolver o por anotar allá: el saldo que entrega Talana no lo contaría.
+ * cero y se le descuenta lo que ya haya pedido para este contrato. En otra lo que manda es Talana, como para el resto, salvo
+ * que le quede algo por resolver o por anotar allá: el saldo que entrega Talana no lo contaría.
  */
 function startOver(plan: PersonPlan, data: TalanaPersonData, since: string, worksiteIsOpen: boolean, ctx: PlanContext) {
   const { rows } = plan
   const person = rows.person!
+  // El finiquito cerró sus envíos. Los de fechas que ya son de este contrato vuelven a hacer falta.
+  for (const send of rows.outbox) {
+    const absence = rows.absences.find((row) => row.id === send.absenceId)!
+    const isDue = send.operation === "crear" ? absence.status === "aprobada" : absence.status === "anulada" && !!absence.externalId
+    if (send.status !== "descartado" || !isDue || absence.startsOn < since) continue
+    Object.assign(send, { status: "pendiente", handledByUserId: null, handledAt: null, lastError: null })
+  }
   const isWaiting = rows.outbox.some(isOpenSend) || rows.absences.some((absence) => absence.status === "solicitada")
+  const wasInChome = person.absencesSource === "chome"
   rows.entries = []
-  if (person.absencesSource === "chome" && (worksiteIsOpen || isWaiting)) startFromZero(rows, data.workerId, since, ctx.runId, "Contrato nuevo")
-  else Object.assign(person, { absencesSource: "talana", absencesSwitchedAt: null, absencesSwitchedByUserId: null })
+  if (isWaiting || (wasInChome && worksiteIsOpen)) {
+    startFromZero(rows, data.workerId, since, ctx.runId, "Contrato nuevo")
+    if (!wasInChome) Object.assign(person, { absencesSource: "chome", absencesSwitchedAt: ctx.now, absencesSwitchedByUserId: null })
+  } else {
+    Object.assign(person, { absencesSource: "talana", absencesSwitchedAt: null, absencesSwitchedByUserId: null })
+  }
   addItem(plan, data, {
     entity: "saldo", outcome: "actualizado", reason: "vuelve_a_entrar", externalId: personExternalId(data), detail: { desde: since, hasta: null },
   })
@@ -256,7 +290,8 @@ function renewBalance(state: PersonState, plan: PersonPlan, data: TalanaPersonDa
   }
 
   const { balance } = data
-  const openedOn = openingOf(entries, "normal")?.effectiveOn ?? null
+  const copied = openingOf(entries, "normal")
+  const openedOn = copied?.effectiveOn ?? null
   const isStale = balance !== null && openedOn !== null && balance.asOf < openedOn
   if (!balance || isStale) {
     plan.counts.saldos.unchanged += data.rows.saldos
@@ -271,8 +306,12 @@ function renewBalance(state: PersonState, plan: PersonPlan, data: TalanaPersonDa
   const calculated = chomeBalance(plan.rows, balance.asOf)
   if (calculated) {
     // Lo que no calzaba ayer y nadie explicó se suma a lo de hoy: si allá lo corrigieron, queda en nada.
-    const pending = (ctx.unexplained.get(data.workerId)?.detail.diferencia ?? NO_DAYS) as Days
-    checkBalance(plan, data, { chome: daysBy((bucket) => calculated[bucket] - pending[bucket]), talana: read, copied: true })
+    const pending = ctx.unexplained.get(data.workerId)?.detail as { diferencia: Days; comparadoCon: string } | undefined
+    const missing = pending?.diferencia ?? NO_DAYS
+    checkBalance(plan, data, {
+      chome: daysBy((bucket) => calculated[bucket] - missing[bucket]), talana: read,
+      comparedWith: pending?.comparadoCon ?? copied!.updatedAt ?? openedOn!,
+    })
   }
 
   let changed = false

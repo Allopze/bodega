@@ -6,9 +6,11 @@
  * 3. Planifica persona por persona con `hr-planner.ts`. Al aplicar, cada una va en su transacción, con su fila bloqueada
  *    y su estado vuelto a leer: si una falla, las demás siguen.
  * 4. Deja qué cambió, qué no pasó y qué no calza, y avisa si hay algo nuevo que mirar.
+ *
+ * Si se corta a la mitad, lo que cada persona alcanzó a guardar vale, y la corrida siguiente termina el trabajo.
  */
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm"
-import { db } from "@/db"
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm"
+import { db, type Tx } from "@/db"
 import {
   hrAbsences, hrContracts, hrPeople, hrTransferItems, hrTransferRuns, hrVacationEntries, talanaWorkerLinks, workers, worksites,
 } from "@/db/schema"
@@ -18,7 +20,7 @@ import type { HrTransferSummary } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { cleanRut, validateRut } from "@/lib/rut"
-import { getHrRecipientIds } from "@/lib/services/hr/actor"
+import { getHrRecipientIds, type HrClient } from "@/lib/services/hr/actor"
 import { reroutePendingAbsences } from "@/lib/services/hr/approvals"
 import { notifyManyUser } from "@/lib/services/notification-create"
 import { cancelInvitationsTo, companyEmailDomain, isCompanyEmail } from "@/lib/services/user-invitations"
@@ -86,14 +88,14 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
 
   try {
     const contacts = options.contacts ?? (await loadHrTransferSettings()).contacts
-    const client = options.client ?? await configuredTalanaClient()
-    const snapshot = await readSnapshot(client, today)
+    const talana = options.client ?? await configuredTalanaClient()
+    const snapshot = await readSnapshot(talana, today)
     const grouped = groupSnapshot(snapshot, await loadDirectory())
     const summary = startSummary(grouped, contacts)
-    const finish = async (status: HrTransferResult["status"], block: Block | null): Promise<HrTransferResult> => {
+    const finish = async (client: HrClient, status: HrTransferResult["status"], block: Block | null): Promise<HrTransferResult> => {
       const blockReason = block?.reason ?? null
-      Object.assign(summary, { requests: client.requestCount(), durationMs: Date.now() - startedMs, ...(block?.drop && { block: block.drop }) })
-      await db.update(hrTransferRuns).set({ status, blockReason, summary: { ...summary }, finishedAt: new Date().toISOString() })
+      Object.assign(summary, { requests: talana.requestCount(), durationMs: Date.now() - startedMs, ...(block?.drop && { block: block.drop }) })
+      await client.update(hrTransferRuns).set({ status, blockReason, summary: { ...summary }, finishedAt: new Date().toISOString() })
         .where(eq(hrTransferRuns.id, runId))
       return { runId, mode, status, blockReason, summary }
     }
@@ -101,7 +103,7 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
     const previous = await loadPreviousIssues()
     const block = await findBlock(snapshot, grouped, today, previous)
     if (block) {
-      const result = await finish("blocked", block)
+      const result = await finish(db, "blocked", block)
       if (trigger === "cron") {
         const body = [BLOCK_MESSAGES[block.reason].title, block.drop && missingText(block.drop), "No se cambió nada."].filter(Boolean).join(" ")
         await notifyProblem(runId, today, "El traslado desde Talana se detuvo", body)
@@ -145,7 +147,6 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
     // De quien hoy no se pudo leer o guardar, su diferencia de saldo sigue sin explicar.
     for (const [workerId, item] of previous.unexplained) if (!planned.has(workerId)) items.push(item)
 
-    const fresh = await saveItems(runId, items)
     if (mode === "apply") {
       await rerouteAfterNewManager(newManager)
       await recordAudit({
@@ -158,7 +159,10 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
     }
     await db.delete(hrTransferItems).where(inArray(hrTransferItems.runId, db.select({ id: hrTransferRuns.id }).from(hrTransferRuns)
       .where(lt(hrTransferRuns.startedAt, new Date(startedAt.getTime() - ITEM_RETENTION_DAYS * 86_400_000).toISOString()))))
-    const result = await finish(failed > 0 ? "partial" : "success", null)
+    // Las diferencias y el fin de la corrida, juntos: la siguiente parte de lo que dejó la última que terminó.
+    const { fresh, result } = await db.transaction(async (tx) => ({
+      fresh: await saveItems(tx, runId, items), result: await finish(tx, failed > 0 ? "partial" : "success", null),
+    }))
     if (trigger === "cron" && fresh > 0) {
       await notifyProblem(
         runId, today, fresh === 1 ? "Hay una diferencia nueva con Talana" : `Hay ${fresh} diferencias nuevas con Talana`,
@@ -171,7 +175,7 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
     const code = known ? error.code : "HR_TRANSFER_FAILED"
     if (!known) logger.error("[rrhh] el traslado falló", { runId, code: errorCodeOf(error) })
     await db.update(hrTransferRuns).set({ status: "failed", errorCode: code, finishedAt: new Date().toISOString() })
-      .where(eq(hrTransferRuns.id, runId)).catch(() => undefined)
+      .where(and(eq(hrTransferRuns.id, runId), eq(hrTransferRuns.status, "running"))).catch(() => undefined)
     if (trigger === "cron") await notifyProblem(runId, today, "El traslado desde Talana no terminó", transferErrorMessage(code))
     throw new HrTransferFailure(code)
   }
@@ -205,6 +209,7 @@ async function loadDirectory(): Promise<Directory> {
   const workerRows = await db.select({ id: workers.id, rut: workers.rut }).from(workers)
   const links = await db.select({ rut: talanaWorkerLinks.rut, workerId: talanaWorkerLinks.workerId }).from(talanaWorkerLinks)
   const people = await db.select({ workerId: hrPeople.workerId, personId: hrPeople.talanaPersonId }).from(hrPeople)
+  const contracts = await db.select({ workerId: hrContracts.workerId, externalId: hrContracts.externalId }).from(hrContracts)
   const worksiteRows = await db.select({ id: worksites.id, name: worksites.name, isActive: worksites.isActive }).from(worksites)
   const workerIdsByRut = new Map<string, string[]>()
   for (const { id, rut } of workerRows) {
@@ -216,14 +221,14 @@ async function loadDirectory(): Promise<Directory> {
   return {
     workerIdsByRut, worksiteIdFor: (costCenter) => resolveWorksite(costCenter)?.id ?? null,
     workerIdByPerson: new Map(people.flatMap(({ personId, workerId }) => (personId === null ? [] : [[personId, workerId] as const]))),
+    workerIdByContract: new Map(contracts.flatMap(({ externalId, workerId }) => (externalId === null ? [] : [[externalId, workerId] as const]))),
   }
 }
 
 /** Quienes tienen contrato, y quienes ya están en el módulo y dejaron de tenerlo. */
 async function peopleToPlan(grouped: GroupedSnapshot): Promise<TalanaPersonData[]> {
-  const current = new Set(grouped.current.map((person) => person.workerId))
   const known = await db.select({ workerId: hrPeople.workerId, personId: hrPeople.talanaPersonId }).from(hrPeople)
-  return [...grouped.current, ...known.filter((row) => !current.has(row.workerId)).flatMap(({ workerId, personId }) => {
+  return [...grouped.current, ...known.filter((row) => !grouped.active.has(row.workerId)).flatMap(({ workerId, personId }) => {
     const former = grouped.former.get(workerId)
     if (former) return [former]
     return personId !== null && !grouped.knows(personId) ? [removedPerson(workerId, personId)] : []
@@ -251,18 +256,24 @@ interface PreviousIssues {
   unexplained: PlanContext["unexplained"]
 }
 
-/** Lo que el último traslado aplicado dejó sin calzar. */
+/** Lo que quedó sin calzar en el último traslado aplicado y, del saldo que se copió, también en los que se cortaron después. */
 async function loadPreviousIssues(): Promise<PreviousIssues> {
   const applied = await lastCompletedRun(db, "apply")
-  const { entity, outcome, reasonCode, workerId, externalId, detail, fingerprint, explanation } = hrTransferItems
-  const rows = !applied ? [] : await db.select({ item: { entity, outcome, reasonCode, workerId, externalId, detail, fingerprint }, explanation }).from(hrTransferItems)
-    .where(and(eq(hrTransferItems.runId, applied.id), inArray(reasonCode, ["solo_en_chome", "saldo_ausente", "saldo_distinto"])))
+  const { runId, entity, outcome, reasonCode, workerId, externalId, detail, fingerprint, explanation } = hrTransferItems
+  const rows = await db.select({ runId, item: { entity, outcome, reasonCode, workerId, externalId, detail, fingerprint }, explanation }).from(hrTransferItems)
+    .innerJoin(hrTransferRuns, eq(hrTransferRuns.id, runId))
+    .where(and(
+      eq(hrTransferRuns.scope, "datos"), eq(hrTransferRuns.mode, "apply"), applied && gte(hrTransferRuns.startedAt, applied.startedAt),
+      inArray(reasonCode, ["solo_en_chome", "saldo_ausente", "saldo_distinto"]),
+    )).orderBy(asc(hrTransferRuns.startedAt))
+  // Por persona vale lo último que se guardó junto con su saldo.
+  const copied = new Map(rows.filter(({ item }) => "comparadoCon" in item.detail).map((row) => [row.item.workerId!, row]))
   return {
     appliedAt: applied?.startedAt ?? null,
-    missing: new Set(rows.flatMap(({ item }) =>
+    missing: new Set(rows.filter((row) => row.runId === applied?.id).flatMap(({ item }) =>
       (item.reasonCode === "solo_en_chome" ? [item.externalId] : item.reasonCode === "saldo_ausente" ? [item.workerId] : []))),
-    unexplained: new Map(rows.flatMap(({ item, explanation }) =>
-      (item.reasonCode === "saldo_distinto" && item.detail.copiado && !explanation ? [[item.workerId!, item as TransferItem] as const] : []))),
+    unexplained: new Map([...copied].flatMap(([worker, { item, explanation }]) =>
+      (item.detail.comparadoCon && !explanation ? [[worker, item as TransferItem] as const] : []))),
   }
 }
 
@@ -344,6 +355,7 @@ function applyPerson(data: TalanaPersonData, ctx: PlanContext): Promise<Planned>
     const state = await loadPersonState(tx, data.workerId, true)
     const plan = planPerson(state, data, ctx)
     await savePersonRows(tx, state, plan.rows, ctx.now)
+    await keepUnexplained(tx, data.workerId, plan, ctx)
     const previousEmail = state.person?.personalEmail
     const email = plan.rows.person?.personalEmail
     // Taparlo no es cambiarlo.
@@ -372,6 +384,16 @@ function applyPerson(data: TalanaPersonData, ctx: PlanContext): Promise<Planned>
     }
     return { state, plan }
   })
+}
+
+/**
+ * El saldo inicial ya se renovó con el de Talana: si la corrida se corta, la siguiente no vería la diferencia al restar. Se
+ * guarda con él, también cuando deja de haberla. `saveItems` lo reemplaza por la lista completa.
+ */
+async function keepUnexplained(tx: Tx, workerId: string, plan: PersonPlan, ctx: PlanContext): Promise<void> {
+  const before = ctx.unexplained.get(workerId)
+  const item = plan.items.find(({ detail }) => detail.comparadoCon) ?? (before && { ...before, detail: { comparadoCon: null } })
+  if (item) await tx.insert(hrTransferItems).values({ id: `hritem-${nanoid()}`, runId: ctx.runId, ...item })
 }
 
 /** Lo que tenía pendiente quien cambió de jefatura pasa a la nueva. Que falle no deshace el traslado: mañana se revisa otra vez. */
@@ -419,18 +441,18 @@ const sameItem = (item: { entity: string; externalId: string | null; workerId: s
   [item.entity, item.externalId ?? item.workerId, item.reasonCode, item.fingerprint].join("|")
 
 /** Guarda los ítems con la explicación que ya tuvieran. Devuelve cuántas diferencias no estaban en la corrida anterior. */
-async function saveItems(runId: string, items: TransferItem[]): Promise<number> {
+async function saveItems(tx: Tx, runId: string, items: TransferItem[]): Promise<number> {
   const { entity, externalId, workerId, reasonCode, fingerprint, explanation, explainedAt, explainedByUserId } = hrTransferItems
-  const explained = await db.selectDistinctOn([entity, externalId, workerId, reasonCode, fingerprint],
+  const explained = await tx.selectDistinctOn([entity, externalId, workerId, reasonCode, fingerprint],
     { entity, externalId, workerId, reasonCode, fingerprint, explanation, explainedAt, explainedByUserId })
     .from(hrTransferItems).where(isNotNull(explanation))
     .orderBy(entity, externalId, workerId, reasonCode, fingerprint, desc(explainedAt))
   const explanations = new Map(explained.map((row) => [sameItem(row), row]))
-  const [previous] = await db.select({ id: hrTransferRuns.id }).from(hrTransferRuns)
+  const [previous] = await tx.select({ id: hrTransferRuns.id }).from(hrTransferRuns)
     .where(and(eq(hrTransferRuns.scope, "datos"), ne(hrTransferRuns.id, runId), inArray(hrTransferRuns.status, ["success", "partial"])))
     .orderBy(desc(hrTransferRuns.startedAt)).limit(1)
   const seen = new Set(previous
-    ? (await db.select({ entity, externalId, workerId, reasonCode, fingerprint }).from(hrTransferItems).where(eq(hrTransferItems.runId, previous.id))).map(sameItem)
+    ? (await tx.select({ entity, externalId, workerId, reasonCode, fingerprint }).from(hrTransferItems).where(eq(hrTransferItems.runId, previous.id))).map(sameItem)
     : [])
 
   const rows = items.map((item) => {
@@ -440,7 +462,8 @@ async function saveItems(runId: string, items: TransferItem[]): Promise<number> 
       explanation: known?.explanation ?? null, explainedAt: known?.explainedAt ?? null, explainedByUserId: known?.explainedByUserId ?? null,
     }
   })
-  for (let start = 0; start < rows.length; start += CHUNK) await db.insert(hrTransferItems).values(rows.slice(start, start + CHUNK))
+  await tx.delete(hrTransferItems).where(eq(hrTransferItems.runId, runId))
+  for (let start = 0; start < rows.length; start += CHUNK) await tx.insert(hrTransferItems).values(rows.slice(start, start + CHUNK))
   return rows.filter((row) => (row.outcome === "diferencia" || row.outcome === "rechazado") && !row.explanation && !seen.has(sameItem(row))).length
 }
 

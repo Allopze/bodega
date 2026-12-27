@@ -4,6 +4,7 @@
  * A una persona que ya está en Chome no se le cambia ninguna ausencia. Se busca allá lo que RR. HH. tenía que anotar, y
  * lo que está en un solo lado queda como diferencia.
  */
+import { isBeforeContract } from "@/lib/hr/balance"
 import { todayInChile } from "@/lib/utils"
 import type { MappedAbsence } from "./hr-mapping"
 import {
@@ -17,7 +18,7 @@ export const OPEN_SEND_STATUSES = ["pendiente", "enviado", "manual", "fallido"] 
 export const isOpenSend = (send: OutboxRow) => OPEN_SEND_STATUSES.some((status) => status === send.status)
 
 /** Se fue y su último contrato tiene finiquito: ya no hay dónde anotarle nada. */
-function isSettled({ current, contracts }: TalanaPersonData): boolean {
+export function isSettled({ current, contracts }: TalanaPersonData): boolean {
   const startedOn = (contract: TalanaPersonData["contracts"][number]) => contract.values.startsOn ?? ""
   const last = [...contracts].sort((a, b) => startedOn(a).localeCompare(startedOn(b))).at(-1)
   return !current && last?.values.status === "finiquitado"
@@ -112,8 +113,9 @@ export function compareWithTalana(plan: PersonPlan, data: TalanaPersonData, ctx:
   const talana = approvedIn(data)
   /** Días que Talana descuenta y Chome no, por ausencias que ya salen como diferencia. */
   const listed: Days = { ...NO_DAYS }
-  const list = (absence: { vacationBucket?: string | null; businessDays: number }, sign: 1 | -1) => {
-    if (absence.vacationBucket) listed[absence.vacationBucket as keyof Days] += sign * absence.businessDays
+  const list = (absence: Pick<AbsenceRow, "vacationBucket" | "startsOn" | "businessDays">, sign: 1 | -1) => {
+    if (!absence.vacationBucket || isBeforeContract(plan.rows.entries, absence)) return
+    listed[absence.vacationBucket as keyof Days] += sign * absence.businessDays
   }
 
   const matched = new Set<string>()

@@ -3,7 +3,7 @@ import { and, desc, eq, inArray } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import { hrAbsences, hrPeople, hrVacationEntries, users, workers } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
-import { computeVacationBalance, progressiveCredits } from "@/lib/hr/balance"
+import { computeVacationBalance, isBeforeContract, progressiveCredits } from "@/lib/hr/balance"
 import { adjustVacationSchema, type AdjustVacationInput } from "@/lib/hr/schemas"
 import type { HrActor, VacationBalance, VacationBucket } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
@@ -60,6 +60,13 @@ export async function getVacationBalances(workerIds: string[], options: BalanceO
     }))
   }
   return balances
+}
+
+/** ¿Son de un contrato anterior al que rige su saldo? Ésas no se le descuentan ni se le devuelven (`isBeforeContract`). */
+export async function loadPreviousContractCheck(client: HrClient, workerId: string) {
+  const openings = await client.select().from(hrVacationEntries)
+    .where(and(eq(hrVacationEntries.workerId, workerId), eq(hrVacationEntries.kind, "apertura")))
+  return (absence: { vacationBucket: string | null; startsOn: string }) => isBeforeContract(openings, absence)
 }
 
 export async function listVacationEntries(actor: HrActor, workerId: string): Promise<VacationEntryView[]> {

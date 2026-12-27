@@ -6,7 +6,9 @@
  * aplicación son la misma función.
  */
 import type { hrAbsences, hrContracts, hrPeople, hrTalanaOutbox, hrVacationEntries } from "@/db/schema"
-import { BALANCE_TOLERANCE, computeVacationBalance, progressiveCredits, roundDays, type BalanceEntryInput } from "@/lib/hr/balance"
+import {
+  BALANCE_TOLERANCE, computeVacationBalance, isBeforeContract, progressiveCredits, roundDays, type BalanceEntryInput,
+} from "@/lib/hr/balance"
 import type { HrEntityCount, VacationBucket } from "@/lib/hr/types"
 import { fingerprintOf, type AbsenceValues, type ContactMode, type MappedAbsence } from "./hr-mapping"
 import { TRANSFER_KEYS, type TalanaPersonData, type TransferEntity, type TransferItem, type TransferKey, type TransferOutcome, type TransferReason } from "./hr-snapshot"
@@ -46,8 +48,8 @@ export interface PlanContext {
   unreadable: ReadonlySet<string>
   uncertain: ReadonlySet<string>
   /**
-   * Por trabajador, la diferencia de saldo que nadie ha explicado y que el saldo inicial ya copió de Talana en el último
-   * traslado aplicado. Sin ella, repetir el traslado la borraría.
+   * Por trabajador, la diferencia de saldo que nadie ha explicado y que el saldo inicial ya copió de Talana. Sin ella,
+   * repetir el traslado la borraría.
    */
   unexplained: ReadonlyMap<string, TransferItem>
 }
@@ -137,7 +139,7 @@ export const openingOf = (entries: EntryRow[], bucket: VacationBucket) =>
 export function isInOpening(entries: EntryRow[], { values, decidedAt }: Pick<MappedAbsence, "values" | "decidedAt">): boolean {
   const opening = values.vacationBucket && openingOf(entries, values.vacationBucket)
   if (!opening) return false
-  if (opening.reason) return values.startsOn < opening.effectiveOn
+  if (opening.reason) return isBeforeContract(entries, values)
   return !!decidedAt && !!opening.updatedAt && Date.parse(decidedAt) <= Date.parse(opening.updatedAt)
 }
 
@@ -164,13 +166,16 @@ export function chomeBalance(rows: PersonRows, asOf: string): Days | null {
 export const NO_DAYS: Days = { normal: 0, progresivo: 0 }
 
 /** Deja la diferencia de saldo, si la hay. */
-export function checkBalance(plan: PersonPlan, data: TalanaPersonData, { chome, talana, listed = NO_DAYS, copied = false }: {
+export function checkBalance(plan: PersonPlan, data: TalanaPersonData, { chome, talana, listed = NO_DAYS, comparedWith }: {
   chome: Days
   talana: Days
   /** Días que Talana descuenta y Chome no por ausencias que ya salen como diferencia: no se cuentan otra vez. */
   listed?: Days
-  /** El saldo inicial se renueva con el de Talana, y mañana esta diferencia ya no saldría al restar. */
-  copied?: boolean
+  /**
+   * Cuándo se copió el saldo inicial que no calzó, si se renueva con el de Talana. En la próxima corrida esta diferencia ya
+   * no saldría al restar, y otra de los mismos días sería otra: la explicación de ésta no le sirve.
+   */
+  comparedWith?: string
 }) {
   const gap = daysBy((bucket) => roundDays(talana[bucket] - chome[bucket] + listed[bucket]))
   plan.balance = BUCKETS.every((bucket) => Math.abs(gap[bucket]) <= BALANCE_TOLERANCE) ? "equal" : "different"
@@ -178,8 +183,8 @@ export function checkBalance(plan: PersonPlan, data: TalanaPersonData, { chome, 
   const rounded = (days: Days) => daysBy((bucket) => roundDays(days[bucket]))
   addItem(plan, data, {
     entity: "saldo", outcome: "diferencia", reason: "saldo_distinto", externalId: personExternalId(data),
-    detail: { chome: rounded(chome), talana: rounded(talana), diferencia: gap, ...(copied && { copiado: true }) },
+    detail: { chome: rounded(chome), talana: rounded(talana), diferencia: gap, ...(comparedWith && { comparadoCon: comparedWith }) },
     // A cuartos de día: un centésimo de redondeo no obliga a explicarla de nuevo.
-    identity: BUCKETS.map((bucket) => Math.round(gap[bucket] * 4) / 4),
+    identity: [...BUCKETS.map((bucket) => Math.round(gap[bucket] * 4) / 4), comparedWith ?? null],
   })
 }

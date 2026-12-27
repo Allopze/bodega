@@ -29,7 +29,7 @@ import {
   absenceRights, canViewAbsence, isHealthRecord, isReservedRecord, selectAbsences, toAbsenceViews, type AbsenceRecord,
 } from "./absence-view"
 import { absenceNoun, absenceWhen, managerAccount, notifyAbsenceRequested, resolveApprover } from "./approvals"
-import { getVacationBalance } from "./balances"
+import { getVacationBalance, loadPreviousContractCheck } from "./balances"
 import { moveCertificate } from "./documents"
 import { enqueueTalanaOutbox } from "./talana-outbox"
 
@@ -224,12 +224,16 @@ async function evaluate(
       : "A esta persona le falta el saldo inicial de vacaciones.")
     return result(days, { before: null, after: null, missing: true })
   }
-  const waiting = await client.select({ businessDays: hrAbsences.businessDays }).from(hrAbsences).where(and(
-    eq(hrAbsences.workerId, person.workerId), eq(hrAbsences.status, "solicitada"), eq(hrAbsences.vacationBucket, draft.bucket!),
-  ))
+  const isPrevious = await loadPreviousContractCheck(client, person.workerId)
+  if (isPrevious({ ...draft, vacationBucket: draft.bucket })) {
+    notices.push("Son de antes de su contrato actual: no se descuentan de su saldo.")
+    return result(days)
+  }
+  const cost = (absence: { vacationBucket: string | null; startsOn: string; businessDays: number }) =>
+    (absence.vacationBucket !== draft.bucket || isPrevious(absence) ? 0 : absence.businessDays)
+  const waiting = await client.select().from(hrAbsences).where(and(eq(hrAbsences.workerId, person.workerId), eq(hrAbsences.status, "solicitada")))
   const available = draft.bucket === "progresivo" ? balance.progressive.available : balance.normal.available
-  const before = roundDays(available - waiting.reduce((sum, row) => sum + row.businessDays, 0)
-    + (replacing?.absence.vacationBucket === draft.bucket ? replacing!.absence.businessDays : 0))
+  const before = roundDays(available - waiting.reduce((sum, row) => sum + cost(row), 0) + (replacing ? cost(replacing.absence) : 0))
   const after = roundDays(before - days.businessDays)
   if (after < 0) {
     notices.push(mode === "request"
@@ -349,9 +353,10 @@ async function insertApproved(
 ): Promise<string> {
   const now = new Date().toISOString()
   const { bucket, ...fields } = draft
+  const isPrevious = await loadPreviousContractCheck(tx, person.workerId)
   const row = {
     ...fields, id: newId(), workerId: person.workerId, vacationBucket: bucket, status: "aprobada", source: "chome",
-    businessDays: days.businessDays, calendarDays: days.calendarDays, replacesAbsenceId,
+    businessDays: days.businessDays, calendarDays: days.calendarDays, replacesAbsenceId, inOpening: isPrevious({ ...draft, vacationBucket: bucket }),
     requestedByUserId: actor.userId, requestedAt: now, decidedByUserId: actor.userId, decidedAt: now,
   }
   await tx.insert(hrAbsences).values(row)
@@ -440,6 +445,7 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
     const now = new Date().toISOString()
     const change = { version: absence.version + 1, updatedAt: now }
     const audit = { userId: actor.userId, entityType: "hr_absence", entityId: absence.id, worksiteId: record.worksiteId }
+    const isPrevious = (await loadPreviousContractCheck(tx, absence.workerId))(absence)
 
     if (approving) {
       if (!record.isActive) throw new HrError(GONE_MESSAGE, "conflict")
@@ -459,7 +465,7 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
         throw new HrError(`Ya tiene una ausencia aprobada en esas fechas (${formatDate(clash.startsOn)} al ${formatDate(clash.endsOn)}).`, "conflict")
       }
       // Entre que se pidió y hoy el saldo pudo bajar: dejarlo negativo sólo lo decide RR. HH.
-      if (absence.type === "vacaciones" && !hrCan(actor, "rrhh:absences:manage")) {
+      if (absence.type === "vacaciones" && !isPrevious && !hrCan(actor, "rrhh:absences:manage")) {
         const balance = await getVacationBalance(absence.workerId, { asOf: absence.startsOn, client: tx })
         const available = absence.vacationBucket === "progresivo" ? balance.progressive.available : balance.normal.available
         if (!balance.known || roundDays(available - absence.businessDays) < 0) {
@@ -472,7 +478,7 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
 
     const status = approving ? "aprobada" : "rechazada"
     await tx.update(hrAbsences).set({
-      ...change, status, decidedByUserId: actor.userId, decidedAt: now, decisionReason: data.reason ?? null,
+      ...change, status, inOpening: approving && isPrevious, decidedByUserId: actor.userId, decidedAt: now, decisionReason: data.reason ?? null,
     }).where(eq(hrAbsences.id, absence.id))
     if (approving) await enqueueTalanaOutbox(tx, { absenceId: absence.id, operation: "crear" })
     await recordAudit({
@@ -497,7 +503,7 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
   return getAbsence(actor, data.absenceId)
 }
 
-/** Anula en la base. Los días que el saldo inicial ya traía descontados vuelven como ajuste, una sola vez. */
+/** Anula en la base. Los días que el saldo inicial ya traía descontados vuelven como ajuste, una sola vez. Los de un contrato anterior, no. */
 async function voidAbsence(tx: Tx, actor: HrActor, record: AbsenceRecord, reason: string | null) {
   const { absence } = record
   const now = new Date().toISOString()
@@ -506,7 +512,8 @@ async function voidAbsence(tx: Tx, actor: HrActor, record: AbsenceRecord, reason
     version: absence.version + 1, updatedAt: now,
   }).where(eq(hrAbsences.id, absence.id))
   if (absence.status === "aprobada") {
-    if (absence.inOpening && absence.type === "vacaciones" && absence.businessDays > 0) {
+    const isPrevious = await loadPreviousContractCheck(tx, absence.workerId)
+    if (absence.inOpening && absence.type === "vacaciones" && absence.businessDays > 0 && !isPrevious(absence)) {
       await tx.insert(hrVacationEntries).values({
         id: `hrvac-${nanoid()}`, workerId: absence.workerId, bucket: absence.vacationBucket!, kind: "ajuste",
         days: absence.businessDays, effectiveOn: todayInChile(), absenceId: absence.id, createdByUserId: actor.userId,

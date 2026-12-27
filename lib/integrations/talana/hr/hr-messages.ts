@@ -78,7 +78,7 @@ export const REASON_MESSAGES: Record<TransferReason, { label: string; help: stri
     help: "Tiene contrato en Talana, pero no hay un trabajador con su RUT. Créalo en Trabajadores.",
   },
   rut_invalido: { label: "RUT inválido", help: "Corrige su RUT en Talana." },
-  rut_repetido: { label: "RUT repetido", help: "Hay dos personas con ese RUT, en Talana o en Trabajadores. Deja una sola." },
+  rut_repetido: { label: "RUT repetido", help: "Dos fichas llevan ese RUT, en Talana o en Trabajadores. Corrige el que esté mal, o deja una sola." },
   rut_cambiado: {
     label: "Su RUT cambió en Talana",
     help: "En Chome sigue con el anterior. Corrígelo en Trabajadores y, si quedó dos veces, deja una sola.",

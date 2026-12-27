@@ -9,7 +9,7 @@ import { logger } from "@/lib/logger"
 import { addBusinessDays } from "@/lib/prevention/miper/business-days"
 import { computeRutDv } from "@/lib/rut"
 import { HR_CLOSED_WORKSITE, HR_OPEN_WORKSITE, hrActor, hrUserId, hrWorkerId } from "@/lib/testing/hr-fixture"
-import { todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { FakeTalana, rawAbsence, rawBalance, rawContract, rawPermit, rawPerson, rawVacation } from "./__tests__/fake-talana"
 import { openHrDb, talanaLike } from "./__tests__/hr-db"
 import { TRANSFER_KEYS } from "./hr-snapshot"
@@ -26,7 +26,7 @@ const { receiptProgress, runHrReceipts } = await import("./hr-receipts")
 const { ISSUE_OUTCOMES, listTransferItems, loadTransferOverview } = await import("./hr-read")
 const review = await import("./hr-review")
 const { getVacationBalance } = await import("@/lib/services/hr/balances")
-const { decideAbsence, requestAbsence } = await import("@/lib/services/hr/absences")
+const { cancelAbsence, decideAbsence, getAbsence, previewRegisteredAbsence, registerAbsence, requestAbsence } = await import("@/lib/services/hr/absences")
 const { uploadHrDocument } = await import("@/lib/services/hr/documents")
 
 beforeAll(() => base.seed())
@@ -226,6 +226,39 @@ describe("traslado desde Talana", () => {
     const trail = await db.select({ state: schema.auditLog.newState }).from(schema.auditLog)
       .where(and(eq(schema.auditLog.entityType, "hr_person"), eq(schema.auditLog.entityId, ANA.workerId)))
     expect(trail.filter(({ state }) => String(state).includes('{"tipo":"apertura","bolsa":"normal","dias":20,"fecha":"2026-12-01"}'))).toHaveLength(1)
+  })
+
+  it("aprobar, registrar o anular vacaciones del contrato anterior no cambia el saldo del nuevo", async () => {
+    const today = todayInChile()
+    const since = addDaysToPlainDate(today, -3)
+    const oneDay = (daysAgo: number) => {
+      const day = addBusinessDays(addDaysToPlainDate(today, -daysAgo), 1)
+      return { workerId: ANA.workerId, type: "vacaciones" as const, startsOn: day, endsOn: day }
+    }
+    const saved = { vacationBucket: "normal", businessDays: 1, calendarDays: 1, source: "chome" }
+    await db.insert(schema.hrAbsences).values([
+      { id: "tomada", ...oneDay(60), ...saved, status: "aprobada", inOpening: true }, { id: "pedida", ...oneDay(40), ...saved, status: "solicitada", approverLevel: "rrhh" },
+    ])
+    const talana = await talanaLike(db)
+    talana.contracts = [
+      ...talana.contracts.map((row) => (row.id === ANA.id ? { ...row, activo: false, hasta: addDaysToPlainDate(since, -1) } : row)),
+      rawContract(9500, ANA.id, ANA.rut, { fechaContratacion: since, desde: since, centroCosto: { id: 1, nombre: "Faena A" } }),
+    ]
+    await db.update(schema.hrVacationEntries).set({ effectiveOn: addDaysToPlainDate(since, -90) }).where(eq(schema.hrVacationEntries.workerId, ANA.workerId))
+    talana.balances = talana.balances.filter((row) => row.empleado_id !== ANA.id)
+    expect(await reasonsOf((await run(talana, { now: new Date() })).runId, ANA.workerId)).toContain("vuelve_a_entrar")
+
+    const paula = hrActor("paula")
+    const available = async () => (await getVacationBalance(ANA.workerId, { asOf: today })).normal.available
+    const before = await available()
+    await decideAbsence(paula, { absenceId: "pedida", decision: "aprobar", expectedVersion: (await getAbsence(paula, "pedida")).version })
+    expect(await previewRegisteredAbsence(paula, oneDay(20))).toMatchObject({
+      balanceAfter: null, errors: [], notices: [expect.stringContaining("antes de su contrato actual")],
+    })
+    await registerAbsence(paula, oneDay(20))
+    expect(await absences(ANA.workerId)).toMatchObject([{ inOpening: true }, { status: "aprobada", inOpening: true }, { status: "aprobada", inOpening: true }])
+    await cancelAbsence(paula, { absenceId: "tomada", expectedVersion: (await getAbsence(paula, "tomada")).version, reason: "No la tomó" })
+    expect(await available()).toBe(before)
   })
 
   it("si choca con otra de Chome lo dice y no la crea; de una licencia no se cuenta nada a quien no puede saberlo", async () => {
@@ -443,6 +476,25 @@ describe("cuando algo no anda bien", () => {
     await db.update(schema.workers).set({ rut: TOMAS.rut }).where(eq(schema.workers.id, TOMAS.workerId))
   })
 
+  it("si el RUT de alguien queda en la ficha de otra persona que ya no trabaja, no recibe sus licencias", async () => {
+    await db.update(schema.hrPeople).set({ absencesSource: "talana" })
+    await db.update(schema.hrWorksites).set({ absencesSource: "talana" })
+    const talana = await talanaLike(db)
+    const left = { id: 1, rut: extraRut(1) }
+    talana.people.push(rawPerson(left))
+    talana.contracts.push(rawContract(1, 1, left.rut, { activo: false, finiquitado: true, hasta: "2026-10-31" }))
+    talana.absences = [rawAbsence(3, 1, left.rut, "2026-09-01", "2026-09-03", 3), rawAbsence(4, TOMAS.id, TOMAS.rut, "2026-09-07", "2026-09-09", 3)]
+    await run(talana)
+    // Tomás también se fue, y a las dos fichas les escriben el RUT de Ana.
+    talana.contracts = talana.contracts.map((row) => (row.id === TOMAS.id ? { ...row, activo: false, finiquitado: true, hasta: "2026-12-10" } : row))
+    talana.people = talana.people.map((row) => (row.id === 1 || row.id === TOMAS.id ? { ...row, rut: ANA.rut } : row))
+    const { status, runId } = await run(talana)
+    expect(status).toBe("success")
+    expect(await absences(ANA.workerId)).toEqual([])
+    expect(await absences(TOMAS.workerId)).toMatchObject([{ externalId: "aus:4", status: "aprobada" }])
+    expect((await itemsOf(runId)).filter((item) => item.outcome === "rechazado")).toMatchObject([{ reasonCode: "rut_repetido", workerId: null, externalId: "per:1" }])
+  })
+
   it("si Talana responde mal, la corrida termina con su código y el aviso llega una vez al día", async () => {
     const talana = await talanaLike(db)
     talana.override = (path) => (path.startsWith("/absentism") ? new Response("SENSIBLE", { status: 500 }) : undefined)
@@ -481,6 +533,65 @@ describe("cuando algo no anda bien", () => {
     const later = await run(talana, { now: at("2026-12-16") })
     expect(await differencesOf(later.runId, ANA.workerId)).toMatchObject([{ reasonCode: "saldo_distinto", explanation: null }])
     expect(await db.select().from(schema.notifications)).toHaveLength(1)
+  })
+})
+
+describe("una diferencia de saldo que nadie ha explicado", () => {
+  const gaps = async (runId: string) => (await differencesOf(runId, TOMAS.workerId)).map((item) => [(item.detail.diferencia as { normal: number }).normal, item.explanation])
+  const explain = async (runId: string) =>
+    review.explainTransferItem(hrActor("paula"), { itemId: (await differencesOf(runId, TOMAS.workerId))[0]!.id, explanation: "Se pagó un día" })
+
+  it("explicar una no explica la siguiente, aunque sea de los mismos días", async () => {
+    const talana = await talanaLike(db)
+    await run(talana)
+    setBalance(talana, TOMAS, 19)
+    await explain((await run(talana)).runId)
+    expect(await gaps((await run(talana)).runId)).toEqual([])
+    setBalance(talana, TOMAS, 18)
+    const { runId } = await run(talana)
+    expect(await gaps(runId)).toEqual([[-1, null]])
+    await explain(runId)
+    expect(await gaps((await run(talana)).runId)).toEqual([])
+  })
+
+  it("no se pierde si la corrida se corta después de copiar el saldo, ni vuelve si en ésa ya calzaba", async () => {
+    const talana = await talanaLike(db)
+    await run(talana)
+    // Guarda a cada persona y muere antes de terminar.
+    const cutOff = async () => {
+      await base.pg.exec(`
+        CREATE FUNCTION cut_off() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cortada'; END $$;
+        CREATE TRIGGER cut_off BEFORE UPDATE ON hr_transfer_runs FOR EACH ROW WHEN (NEW.status = 'success') EXECUTE FUNCTION cut_off();
+      `)
+      await expect(run(talana)).rejects.toMatchObject({ code: "HR_TRANSFER_FAILED" })
+      await base.pg.exec("DROP TRIGGER cut_off ON hr_transfer_runs; DROP FUNCTION cut_off()")
+    }
+    const available = async () => (await getVacationBalance(TOMAS.workerId, { asOf: "2026-12-01" })).normal.available
+    const errors = vi.spyOn(logger, "error").mockImplementation(() => undefined)
+    setBalance(talana, TOMAS, 12)
+    await cutOff()
+    expect(await available()).toBe(12)
+    expect(await gaps((await run(talana)).runId)).toEqual([[-8, null]])
+    setBalance(talana, TOMAS, 20)
+    await cutOff()
+    expect(await available()).toBe(20)
+    expect(await gaps((await run(talana)).runId)).toEqual([])
+    errors.mockRestore()
+  })
+
+  it("sigue en la lista si un día figura sin contrato, y deja de estarlo con el finiquito", async () => {
+    const talana = await talanaLike(db)
+    await run(talana)
+    setBalance(talana, TOMAS, 12)
+    await run(talana)
+    const { contracts } = talana
+    const without = (finiquitado: boolean) => contracts.map((row) => (row.id === TOMAS.id ? { ...row, activo: false, finiquitado } : row))
+    talana.contracts = without(false)
+    expect(await gaps((await run(talana)).runId)).toEqual([[-8, null]])
+    talana.contracts = contracts
+    expect(await gaps((await run(talana)).runId)).toEqual([[-8, null]])
+    talana.contracts = without(true)
+    expect(await gaps((await run(talana)).runId)).toEqual([])
   })
 })
 
