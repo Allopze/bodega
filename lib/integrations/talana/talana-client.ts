@@ -96,24 +96,24 @@ export interface TalanaClientOptions {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/* ── Lectura defensiva de campos ──────────────────────────────────────────── */
+/* ── Lectura defensiva de campos (la comparte `hr/hr-client.ts`) ──────────── */
 
-type Json = Record<string, unknown>
+export type Json = Record<string, unknown>
 
-const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value)
+export const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value)
 
-function str(value: unknown, max = 300): string | null {
+export function str(value: unknown, max = 300): string | null {
   if (typeof value !== "string") return null
   const out = value.replace(/\s+/g, " ").trim()
   return out ? out.slice(0, max) : null
 }
 
-function int(value: unknown): number | null {
+export function int(value: unknown): number | null {
   const n = typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN
   return Number.isSafeInteger(n) ? n : null
 }
 
-function bool(value: unknown): boolean | null {
+export function bool(value: unknown): boolean | null {
   if (typeof value === "boolean") return value
   if (value === "true" || value === "True") return true
   if (value === "false" || value === "False") return false
@@ -121,13 +121,13 @@ function bool(value: unknown): boolean | null {
 }
 
 /** Fecha civil `YYYY-MM-DD` (acepta un datetime y se queda con la fecha). */
-function civilDate(value: unknown): string | null {
+export function civilDate(value: unknown): string | null {
   if (typeof value !== "string") return null
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim())
   return match ? match[1]! : null
 }
 
-function timestamp(value: unknown): string | null {
+export function timestamp(value: unknown): string | null {
   if (typeof value !== "string") return null
   return Number.isNaN(Date.parse(value)) ? null : new Date(value).toISOString()
 }
@@ -138,7 +138,7 @@ function personName(person: Json | null): string | null {
   return parts.length ? parts.join(" ") : null
 }
 
-function canonicalRut(value: unknown): { rut: string; valid: boolean } | null {
+export function canonicalRut(value: unknown): { rut: string; valid: boolean } | null {
   const raw = str(value, 20)
   if (!raw) return null
   return validateRut(raw) ? { rut: cleanRut(raw), valid: true } : { rut: raw, valid: false }
@@ -222,23 +222,29 @@ export function safeNextUrl(next: unknown): string | null {
   return url.toString()
 }
 
-export function createTalanaClient(options: TalanaClientOptions) {
+/**
+ * Lo que comparten los clientes de Talana: espaciado, tiempo límite, errores sin cuerpo y listas paginadas.
+ * Sólo sabe leer: no recibe método ni cuerpo, así que ningún cliente puede escribir en Talana.
+ */
+export function createTalanaTransport(options: TalanaClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch
   const sleep = options.sleep ?? defaultSleep
   const now = options.now ?? Date.now
   const spacingMs = options.spacingMs ?? TALANA_REQUEST_SPACING_MS
   let lastRequestAt: number | null = null
+  let requests = 0
 
-  async function get(url: string): Promise<unknown> {
+  async function request(url: string, accept: string): Promise<Response> {
     if (lastRequestAt !== null) {
       const wait = lastRequestAt + spacingMs - now()
       if (wait > 0) await sleep(wait)
     }
     lastRequestAt = now()
+    requests++
     let response: Response
     try {
       response = await fetchImpl(url, {
-        headers: { Authorization: `Token ${options.token}`, Accept: "application/json" },
+        headers: { Authorization: `Token ${options.token}`, Accept: accept },
         redirect: "manual",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
@@ -252,18 +258,30 @@ export function createTalanaClient(options: TalanaClientOptions) {
     if (response.status === 401 || response.status === 403) throw new TalanaClientError("TALANA_AUTH_FAILED", response.status)
     if (response.status === 429) throw new TalanaClientError("TALANA_RATE_LIMITED", 429)
     if (!response.ok) throw new TalanaClientError("TALANA_HTTP_ERROR", response.status)
+    return response
+  }
+
+  async function get(url: string): Promise<unknown> {
+    const response = await request(url, "application/json")
     const body = await response.json().catch(() => undefined)
     if (body === undefined) throw new TalanaClientError("TALANA_BAD_RESPONSE")
     return body
   }
 
-  async function list<T>(firstUrl: string, parse: (raw: unknown) => T | null): Promise<TalanaListResult<T>> {
+  async function getFile(url: string, accept: string): Promise<Buffer> {
+    const response = await request(url, accept)
+    const body = await response.arrayBuffer().catch(() => null)
+    if (!body) throw new TalanaClientError("TALANA_BAD_RESPONSE")
+    return Buffer.from(body)
+  }
+
+  async function list<T>(firstUrl: string, parse: (raw: unknown) => T | null, maxPages = MAX_PAGES): Promise<TalanaListResult<T>> {
     const rows: T[] = []
     let rejected = 0
     let declaredCount: number | null = null
     let pages = 0
     let url: string | null = firstUrl
-    while (url && pages < MAX_PAGES) {
+    while (url && pages < maxPages) {
       const body = await get(url)
       pages++
       let items: unknown[]
@@ -286,6 +304,11 @@ export function createTalanaClient(options: TalanaClientOptions) {
     return { rows, rejected, declaredCount, pages, truncated: url !== null }
   }
 
+  return { get, getFile, list, requestCount: () => requests }
+}
+
+export function createTalanaClient(options: TalanaClientOptions) {
+  const { get, list } = createTalanaTransport(options)
   return {
     /**
      * Comprobación de credenciales para «Probar conexión»: UNA petición por

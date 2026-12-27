@@ -1,0 +1,282 @@
+/**
+ * Qué cambia en Chome para una persona (`docs/rrhh/contrato.md`, § 5). Puro.
+ *
+ * Primero la ficha y los contratos, para todos. Después, si sus ausencias siguen en Talana, se copian y se renueva el
+ * saldo inicial; si ya mandan en Chome, sólo se comparan (`hr-compare.ts`).
+ */
+import { isHealthAbsence } from "@/lib/hr/catalog"
+import { progressiveDaysPerYear } from "@/lib/hr/balance"
+import { nanoid } from "@/lib/id"
+import { compareWithTalana, settleSends } from "./hr-compare"
+import { fingerprintOf, maskContact, PERSON_FIELDS } from "./hr-mapping"
+import {
+  absenceChanges, absenceDetail, absenceEntity, absenceKey, addItem, BUCKETS, checkBalance, chomeBalance, daysBy, isGone, isTaken, newPlan,
+  openingOf, personExternalId, sumDays,
+  type AbsenceRow, type EntryRow, type PersonPlan, type PersonRow, type PersonRows, type PersonState, type PlanContext,
+} from "./hr-plan"
+import type { TalanaPersonData } from "./hr-snapshot"
+
+export const GONE_FROM_TALANA = "Ya no está en Talana"
+
+/** Cuatro decimales, como la columna: con más, la lectura de mañana parecería un cambio. */
+const round4 = (days: number) => Math.round(days * 10_000) / 10_000
+
+export function planPerson(state: PersonState, data: TalanaPersonData, ctx: PlanContext): PersonPlan {
+  const plan = newPlan(state)
+  plan.items.push(...data.rejected)
+  if (data.current) planFicha(plan, data, ctx)
+  planContracts(plan, data, ctx)
+  if (!data.current) {
+    settleSends(plan, data, ctx)
+    return plan
+  }
+  if (wasRehired(plan.rows, data, ctx.today)) startOver(plan.rows)
+  if (plan.rows.person!.absencesSource === "chome") {
+    compareWithTalana(plan, data, ctx)
+  } else {
+    settleSends(plan, data, ctx)
+    copyAbsences(plan, data, ctx)
+    renewBalance(state, plan, data, ctx)
+    if (state.isActive && state.worksiteIsOpen) switchToChome(plan, data, ctx)
+  }
+  return plan
+}
+
+/* ── Ficha y jefatura ─────────────────────────────────────────────────────── */
+
+/**
+ * Fusión a tres bandas de un campo. `forms` son las huellas con que el valor de hoy pudo quedar guardado (real y
+ * enmascarado): si la base es una de ellas, Talana no cambió, aunque ahora se guarde de la otra manera.
+ */
+export function mergeField<V extends string | number>(current: V | null, talana: V | null, base: string | undefined, forms: string[]) {
+  // Que Talana lo traiga vacío no es una corrección: no borra nada.
+  if (talana === null) return { value: current, base, conflict: false }
+  const next = fingerprintOf(talana)
+  if (current === talana) return { value: current, base: next, conflict: false }
+  const untouched = current === null ? base === undefined : base === fingerprintOf(current)
+  if (untouched) return { value: talana, base: next, conflict: false }
+  return { value: current, base: next, conflict: base === undefined || !forms.includes(base) }
+}
+
+const managerKey = (person: PersonRow) =>
+  person.managerWorkerId ? `worker:${person.managerWorkerId}` : person.managerUserId ? `user:${person.managerUserId}` : null
+
+function planFicha(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
+  const isNew = plan.rows.person === null
+  const person: PersonRow = plan.rows.person ??= { workerId: data.workerId, absencesSource: "talana", talanaBase: {} }
+  const base = { ...person.talanaBase }
+  const changed: string[] = []
+  const conflicts: string[] = []
+  const merge = <V extends string | number>(field: string, current: V | null, talana: V | null, forms: Array<V | null>) => {
+    const result = mergeField(current, talana, base[field], forms.map(fingerprintOf))
+    if (result.base !== undefined) base[field] = result.base
+    if (result.conflict) conflicts.push(field)
+    if (result.value !== current) changed.push(field)
+    return result.value
+  }
+
+  for (const field of PERSON_FIELDS) {
+    const real = data.values![field]
+    const masked = maskContact(field, real)
+    Object.assign(person, { [field]: merge(field, person[field] ?? null, ctx.contacts === "masked" ? masked : real, [real, masked]) })
+  }
+  // Quien ya no tiene contrato no resuelve nada: esa jefatura no se copia.
+  const manager = data.manager.workerId && !ctx.former.has(data.manager.workerId) ? `worker:${data.manager.workerId}` : null
+  if (merge("manager", managerKey(person), manager, [manager]) !== managerKey(person)) {
+    Object.assign(person, { managerWorkerId: data.manager.workerId, managerUserId: null })
+  }
+  if (changed.length > 0) person.updatedByUserId = null
+  if (changed.length > 0 || JSON.stringify(base) !== JSON.stringify(person.talanaBase)) person.talanaSyncedAt = ctx.now
+  person.talanaPersonId = data.personId
+  person.talanaBase = base
+
+  const externalId = personExternalId(data)
+  plan.counts.personas[isNew ? "created" : changed.length > 0 ? "updated" : "unchanged"]++
+  if (isNew) addItem(plan, data, { entity: "persona", outcome: "creado", externalId })
+  else if (changed.length > 0) addItem(plan, data, { entity: "persona", outcome: "actualizado", externalId, detail: { campos: changed } })
+  if (conflicts.length > 0) {
+    addItem(plan, data, { entity: "persona", outcome: "conflicto", reason: "cambio_manual_en_chome", externalId, detail: { campos: conflicts } })
+  }
+
+  /* Lo que tiene que completar una persona. */
+  const unresolved = (reason: "sin_jefatura" | "jefatura_sin_contrato" | "sin_correo" | "correo_empresa" | "progresivos_sin_anios_acreditados") =>
+    addItem(plan, data, { entity: "persona", outcome: "por_resolver", reason, externalId })
+  if (!managerKey(person)) unresolved(data.manager.named ? "jefatura_sin_contrato" : "sin_jefatura")
+  else if (person.managerWorkerId && ctx.former.has(person.managerWorkerId)) unresolved("jefatura_sin_contrato")
+  if (!person.personalEmail) unresolved("sin_correo")
+  else if (ctx.isCompanyEmail(person.personalEmail)) unresolved("correo_empresa")
+  const { seniorityOn, priorYears = null } = person
+  if ((data.balance?.progressive ?? 0) > 0 && (!seniorityOn || progressiveDaysPerYear({ seniorityOn, priorYears, asOf: ctx.today }) === 0)) {
+    unresolved("progresivos_sin_anios_acreditados")
+  }
+}
+
+/* ── Contratos ────────────────────────────────────────────────────────────── */
+
+function planContracts(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
+  const counts = plan.counts.contratos
+  const rows = new Map(plan.rows.contracts.flatMap((row) => (row.externalId ? [[row.externalId, row] as const] : [])))
+  for (const { externalId, values, fingerprint } of data.contracts) {
+    const row = rows.get(externalId)
+    rows.delete(externalId)
+    const detail = { desde: values.startsOn, hasta: values.endsOn }
+    if (!row) {
+      plan.rows.contracts.push({ id: `hrcon-${nanoid()}`, workerId: data.workerId, source: "talana", externalId, ...values, fingerprint, lastSeenRunId: ctx.runId })
+      counts.created++
+      addItem(plan, data, { entity: "contrato", outcome: "creado", externalId, detail })
+    } else if (row.fingerprint !== fingerprint || row.missingSince) {
+      Object.assign(row, values, { fingerprint, missingSince: null, lastSeenRunId: ctx.runId })
+      counts.updated++
+      addItem(plan, data, { entity: "contrato", outcome: "actualizado", externalId, detail })
+    } else counts.unchanged++
+    if (data.current && values.status === "vigente" && values.contractType === "indefinido" && values.endsOn) {
+      addItem(plan, data, { entity: "contrato", outcome: "por_resolver", reason: "indefinido_con_termino", externalId, detail })
+    }
+  }
+  for (const [externalId, row] of rows) {
+    if (row.missingSince || !isGone(externalId, ctx)) continue
+    Object.assign(row, { missingSince: ctx.now, status: row.status === "vigente" ? "terminado" : row.status })
+    counts.voided++
+    addItem(plan, data, { entity: "contrato", outcome: "anulado", externalId, detail: { desde: row.startsOn, hasta: row.endsOn } })
+  }
+}
+
+/* ── Ausencias que manda Talana ───────────────────────────────────────────── */
+
+function copyAbsences(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
+  const rows = new Map(plan.rows.absences.flatMap((row) => (row.externalId ? [[row.externalId, row] as const] : [])))
+  for (const absence of data.absences) {
+    const { externalId, values, fingerprint, requestedAt, decidedAt, mismatch } = absence
+    const entity = absenceEntity(values)
+    const counts = plan.counts[absenceKey(values)]
+    const row = rows.get(externalId)
+    rows.delete(externalId)
+    if (!row) {
+      plan.rows.absences.push({
+        id: `hrabs-${nanoid()}`, workerId: data.workerId, source: "talana", externalId, ...values, fingerprint, requestedAt, decidedAt,
+        inOpening: false, lastSeenRunId: ctx.runId,
+      })
+      counts.created++
+      addItem(plan, data, { entity, outcome: "creado", externalId, detail: absenceDetail(values) })
+    } else if (row.fingerprint !== fingerprint || row.status !== values.status) {
+      const changes = absenceChanges(row, values)
+      // Se había anulado en Chome y allá sigue vigente. Los días que devolvió quedan como un ajuste cualquiera: la base
+      // admite una devolución por ausencia, y puede que haya que anularla otra vez.
+      if (row.status === "anulada") for (const entry of plan.rows.entries) if (entry.absenceId === row.id) entry.absenceId = null
+      Object.assign(row, values, {
+        fingerprint, lastSeenRunId: ctx.runId, missingSince: null, cancelledAt: null, cancelledByUserId: null, cancelReason: null,
+      })
+      // Lo que se escribió en Chome mientras la faena estuvo abierta, y que ya no calza con lo que dice Talana.
+      if (values.unit !== "horas") Object.assign(row, { startTime: null, endTime: null })
+      if (isHealthAbsence(values)) row.comment = null
+      if (row.source === "talana") Object.assign(row, { requestedAt, decidedAt })
+      else if (values.status === "rechazada") row.decisionReason ??= "Rechazada en Talana"
+      counts[changes.length > 0 ? "updated" : "unchanged"]++
+      if (changes.length > 0) addItem(plan, data, { entity, outcome: "actualizado", externalId, detail: { ...absenceDetail(values), campos: changes } })
+    } else counts.unchanged++
+    if (mismatch) {
+      addItem(plan, data, {
+        entity, outcome: "diferencia", reason: "dias_distintos", externalId, detail: { desde: values.startsOn, hasta: values.endsOn, ...mismatch },
+      })
+    }
+  }
+  for (const [externalId, row] of rows) {
+    if (row.status === "anulada" || !isGone(externalId, ctx)) continue
+    // Sin huella: si Talana la vuelve a traer, se repone.
+    Object.assign(row, { status: "anulada", cancelledAt: ctx.now, cancelReason: GONE_FROM_TALANA, missingSince: ctx.now, fingerprint: null })
+    plan.counts[absenceKey(row)].voided++
+    addItem(plan, data, {
+      entity: absenceEntity(row), outcome: "anulado", externalId, detail: { desde: row.startsOn, hasta: row.endsOn, dias: row.businessDays },
+    })
+  }
+}
+
+/* ── Quien vuelve a entrar ────────────────────────────────────────────────── */
+
+/** Lo contrataron de nuevo después de un contrato que terminó: el saldo que hay en Chome es de ése. */
+function wasRehired({ entries, absences }: PersonRows, { hiredOn, contracts }: TalanaPersonData, today: string): boolean {
+  const openedOn = openingOf(entries, "normal")?.effectiveOn
+  if (!openedOn || !hiredOn || openedOn >= hiredOn || hiredOn > today) return false
+  if (absences.some((absence) => absence.status === "solicitada")) return false
+  // Sin un contrato anterior no volvió: le corrigieron la fecha.
+  return contracts.some(({ values }) => values.status !== "vigente" && values.hiredOn !== null && values.hiredOn < hiredOn)
+}
+
+/** Entra como cualquiera que llega, con el saldo de su contrato nuevo. Los movimientos del anterior quedan en la auditoría. */
+function startOver(rows: PersonRows) {
+  rows.entries = []
+  Object.assign(rows.person!, { absencesSource: "talana", absencesSwitchedAt: null, absencesSwitchedByUserId: null })
+}
+
+/* ── Saldo que manda Talana ───────────────────────────────────────────────── */
+
+function renewBalance(state: PersonState, plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
+  const { entries, absences } = plan.rows
+  /* El saldo inicial tenía descontadas las vacaciones de ayer. Las de ésas que cambiaron o ya no están lo corrigen. */
+  const discounted = (rows: AbsenceRow[]) => daysBy((bucket) => sumDays(rows.filter((row) => isTaken(row) && row.inOpening && row.vacationBucket === bucket)))
+  const before = discounted(state.absences)
+  const after = discounted(absences)
+  for (const bucket of BUCKETS) {
+    const opening = openingOf(entries, bucket)
+    if (opening) opening.days = round4(opening.days + before[bucket] - after[bucket])
+  }
+
+  const { balance } = data
+  const openedOn = openingOf(entries, "normal")?.effectiveOn ?? null
+  const isStale = balance !== null && openedOn !== null && balance.asOf < openedOn
+  if (!balance || isStale) {
+    plan.counts.saldos.unchanged += data.rows.saldos
+    // De un saldo ilegible ya se avisó entre los rechazados.
+    if (!balance && openedOn && !hasUnreadableBalance(data)) {
+      addItem(plan, data, { entity: "saldo", outcome: "diferencia", reason: "saldo_ausente", externalId: personExternalId(data) })
+    }
+    return
+  }
+
+  const read = { normal: balance.normal, progresivo: balance.progressive }
+  const calculated = chomeBalance(plan.rows, balance.asOf)
+  if (calculated) checkBalance(plan, data, calculated, read)
+
+  let changed = false
+  for (const bucket of BUCKETS) {
+    // Lo que se ajustó en Chome ya está en lo que lee Talana o dejó de valer: así no se cuenta dos veces.
+    const adjusted = sumDays(entries.filter((entry) => entry.kind === "ajuste" && entry.bucket === bucket && entry.effectiveOn <= balance.asOf))
+    const next = { days: round4(read[bucket] - adjusted), effectiveOn: balance.asOf }
+    const opening = openingOf(entries, bucket)
+    if (!opening) entries.push({ id: `hrvac-${nanoid()}`, workerId: data.workerId, bucket, kind: "apertura", ...next, runId: ctx.runId })
+    else if (opening.days !== next.days || opening.effectiveOn !== next.effectiveOn) Object.assign(opening, next, { runId: ctx.runId })
+    else continue
+    changed = true
+  }
+  for (const absence of absences) if (isTaken(absence)) absence.inOpening = true
+  // Los progresivos que se abonaron en Chome vienen en ese mismo saldo. Si la faena se vuelve a abrir, se abonan los siguientes.
+  plan.rows.entries = entries.filter((entry) => entry.kind !== "progresivo_anual" || entry.effectiveOn > balance.asOf)
+
+  plan.counts.saldos[!openedOn ? "created" : changed ? "updated" : "unchanged"]++
+  if (!openedOn) addItem(plan, data, { entity: "saldo", outcome: "creado", externalId: personExternalId(data), detail: { talana: read, al: balance.asOf } })
+}
+
+const hasUnreadableBalance = (data: TalanaPersonData) => data.rejected.some((item) => item.entity === "saldo")
+
+/* ── Paso a Chome ─────────────────────────────────────────────────────────── */
+
+/** Quien no tiene saldo en Talana parte en cero el día de su contratación, y se le descuenta lo tomado desde entonces. */
+export function startFromZero(rows: PersonRows, workerId: string, hiredOn: string, runId: string | null): void {
+  rows.entries.push(...BUCKETS.map((bucket): EntryRow => (
+    { id: `hrvac-${nanoid()}`, workerId, bucket, kind: "apertura", days: 0, effectiveOn: hiredOn, runId }
+  )))
+  for (const absence of rows.absences) if (isTaken(absence)) absence.inOpening = absence.startsOn < hiredOn
+}
+
+/** Trabaja en una faena abierta y sus ausencias seguían en Talana: entró, o lo trasladaron. */
+function switchToChome(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
+  if (!openingOf(plan.rows.entries, "normal")) {
+    // Talana sí tiene un saldo suyo y no se pudo leer: partir en cero sería inventarlo. Pasa cuando se lea.
+    if (hasUnreadableBalance(data)) return
+    startFromZero(plan.rows, data.workerId, data.hiredOn ?? ctx.today, ctx.runId)
+  }
+  Object.assign(plan.rows.person!, { absencesSource: "chome", absencesSwitchedAt: ctx.now, absencesSwitchedByUserId: null })
+  const { personas } = plan.counts
+  if (personas.unchanged > 0) Object.assign(personas, { unchanged: 0, updated: 1 })
+  addItem(plan, data, { entity: "persona", outcome: "actualizado", reason: "pasa_a_chome", externalId: personExternalId(data) })
+}
