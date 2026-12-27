@@ -64,26 +64,34 @@ const audits = (key: Parameters<typeof hrWorkerId>[0]) => testDb.select().from(s
 
 describe("fichas de Recursos Humanos", () => {
   it("sin rrhh:people:manage no se lista ni se abre ni se edita nada", async () => {
-    const { listPeople, getPerson, updatePerson, searchManagers } = await people()
+    const { listPeople, getPerson, updatePerson, listManagers } = await people()
     const marta = hrActor("marta")
     const denied = { code: "forbidden" }
-    await expect(listPeople(marta, { page: 1, pageSize: 10 })).rejects.toMatchObject(denied)
+    await expect(listPeople(marta)).rejects.toMatchObject(denied)
     await expect(getPerson(marta, hrWorkerId("ana"))).rejects.toMatchObject(denied)
-    await expect(searchManagers(marta, "")).rejects.toMatchObject(denied)
+    await expect(listManagers(marta)).rejects.toMatchObject(denied)
     await expect(updatePerson(marta, await form("ana"))).rejects.toMatchObject(denied)
   })
 
-  it("lista sólo personas activas con ficha, busca por RUT con o sin puntos y dice qué falta", async () => {
+  it("lista sólo personas activas con ficha y dice qué falta", async () => {
     const { listPeople } = await people()
-    const paula = hrActor("paula")
-    const all = await listPeople(paula, { page: 1, pageSize: 100 })
-    expect(all.total).toBe(6)
+    const all = await listPeople(hrActor("paula"))
+    expect(all.counts.total).toBe(6)
+    expect(all.rows).toHaveLength(6)
     const luis = all.rows.find((item) => item.workerId === hrWorkerId("luis"))!
     expect(luis.gaps).toEqual(["jefatura"])
-    const [{ rut }] = await testDb.select({ rut: schema.workers.rut }).from(schema.workers).where(eq(schema.workers.id, hrWorkerId("luis"))) as [{ rut: string }]
-    const dotted = `${rut.slice(0, 2)}.${rut.slice(2, 5)}.${rut.slice(5)}`
-    const found = await listPeople(paula, { q: dotted, page: 1, pageSize: 10 })
-    expect(found.rows.map((item) => item.workerId)).toEqual([hrWorkerId("luis")])
+  })
+
+  it("ofrece como jefatura a quien tiene cuenta activa, con o sin ficha, y a nadie que se haya ido", async () => {
+    const { listManagers } = await people()
+    const values = async () => (await listManagers(hrActor("paula"))).map((option) => option.value)
+    const before = await values()
+    expect(before).toContain(`worker:${hrWorkerId("luis")}`)
+    expect(before).toContain(`user:${hrUserId("bruno")}`)
+    expect(before).not.toContain(`worker:${hrWorkerId("pedro")}`)
+    await testDb.update(schema.workers).set({ isActive: false }).where(eq(schema.workers.id, hrWorkerId("luis")))
+    expect(await values()).toEqual(before.filter((value) => value !== `worker:${hrWorkerId("luis")}`))
+    await testDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, hrWorkerId("luis")))
   })
 
   it("rechaza una versión vieja sin escribir", async () => {
@@ -187,7 +195,7 @@ describe("fichas de Recursos Humanos", () => {
     await testDb.update(schema.workers).set({ isActive: false }).where(eq(schema.workers.id, hrWorkerId("luis")))
     try {
       expect(await getPerson(hrActor("paula"), hrWorkerId("luis"))).toMatchObject({ isActive: false, gaps: [], name: "Luis Rojas" })
-      expect((await listPeople(hrActor("paula"), { page: 1, pageSize: 100 })).rows.map((row) => row.workerId)).not.toContain(hrWorkerId("luis"))
+      expect((await listPeople(hrActor("paula"))).rows.map((row) => row.workerId)).not.toContain(hrWorkerId("luis"))
     } finally {
       await testDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, hrWorkerId("luis")))
     }

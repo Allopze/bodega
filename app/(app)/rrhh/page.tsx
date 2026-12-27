@@ -12,9 +12,6 @@ import { PeopleList, type PeopleView } from "./_components/people-list"
 
 export const metadata = { title: "Personas" }
 
-/** Van todas al navegador: la búsqueda de la barra superior filtra ahí y la tabla pagina. */
-const EVERYONE = 10_000
-
 export default async function HrPeoplePage({ searchParams }: {
   searchParams: Promise<{ faena?: string; contrato?: string; ver?: string; vacaciones?: string }>
 }) {
@@ -31,8 +28,6 @@ export default async function HrPeoplePage({ searchParams }: {
       incomplete: view === "por-completar",
       ending: view === "por-terminar",
       accumulated: view === "acumuladas",
-      page: 1,
-      pageSize: EVERYONE,
     }),
     listInviteWorksites(actor),
     companyEmailDomain(actor.userId),

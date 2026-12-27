@@ -17,7 +17,7 @@ import { HrError, hrCan, loadHrActor, selfBlock } from "@/lib/services/hr/actor"
 import { listVacationEntries, type VacationEntryView } from "@/lib/services/hr/balances"
 import { listWorkerContracts } from "@/lib/services/hr/contracts"
 import { listVacationsWithoutReceipt, listWorkerDocuments } from "@/lib/services/hr/documents"
-import { getPerson, OWN_PERSON_MESSAGE, searchManagers, type HrPersonDetail } from "@/lib/services/hr/people"
+import { getPerson, OWN_PERSON_MESSAGE, listManagers, type HrPersonDetail } from "@/lib/services/hr/people"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { AdjustBalance } from "../../_components/adjust-balance"
 import { WorkerDocuments } from "../../_components/documents"
@@ -49,7 +49,7 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
   const canSeeDocuments = hrCan(actor, "rrhh:documents:view")
   const [contracts, managers, entries, absences, documents, vacations] = await Promise.all([
     listWorkerContracts(id),
-    searchManagers(actor, ""),
+    listManagers(actor),
     listVacationEntries(actor, id),
     canSeeAbsences ? listAbsences(actor, { view: "todas", workerId: id, page: 1, pageSize: 10 }) : null,
     canSeeDocuments ? listWorkerDocuments(actor, id) : null,

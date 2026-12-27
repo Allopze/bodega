@@ -10,7 +10,6 @@ import { progressiveDaysPerYear } from "@/lib/hr/balance"
 import { updateHrPersonSchema, updateMyContactSchema, type UpdateHrPersonInput, type UpdateMyContactInput } from "@/lib/hr/schemas"
 import { isMaskedContact } from "@/lib/hr/text"
 import type { HrActor, HrContractType, HrSource, VacationBalance } from "@/lib/hr/types"
-import { cleanRut } from "@/lib/rut"
 import { cancelInvitationsTo, companyEmailDomain, isCompanyEmail } from "@/lib/services/user-invitations"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { assertNotSelf, HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan } from "./actor"
@@ -21,7 +20,6 @@ import { currentContracts } from "./contracts"
 export type HrAccountStatus = "sin_cuenta" | "invitada" | "activa"
 
 export interface HrPeopleFilters {
-  q?: string
   worksiteId?: string
   contractType?: HrContractType
   /** Sólo quienes tienen algo por completar. */
@@ -30,8 +28,6 @@ export interface HrPeopleFilters {
   ending?: boolean
   /** Más de dos períodos de vacaciones sin tomar. */
   accumulated?: boolean
-  page: number
-  pageSize: number
 }
 
 /** Qué le falta a una ficha para poder pedir y resolver ausencias en Chome. */
@@ -213,16 +209,8 @@ async function buildItems(actor: HrActor, rows: PeopleRow[]) {
   return { items, accumulated }
 }
 
-const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
-
-function matches(item: HrPersonListItem, q: string): boolean {
-  const needle = normalize(q.trim())
-  if (normalize(item.name).includes(needle)) return true
-  // Como RUT sólo si lo escrito parece uno: «ana 2» no debe traer a todos los que tienen un 2.
-  return /^[\d.\-\sk]+$/.test(needle) && !!item.rut && cleanRut(item.rut).toLowerCase().includes(cleanRut(needle).toLowerCase())
-}
-
-export async function listPeople(actor: HrActor, filters: HrPeopleFilters): Promise<{ rows: HrPersonListItem[]; total: number; counts: { total: number; incomplete: number; ending: number; accumulated: number } }> {
+/** Van todas: la pantalla busca y pagina en el navegador. */
+export async function listPeople(actor: HrActor, filters: HrPeopleFilters = {}): Promise<{ rows: HrPersonListItem[]; counts: { total: number; incomplete: number; ending: number; accumulated: number } }> {
   requirePeopleManager(actor)
   const rows = await selectPeople(and(
     eq(workers.isActive, true),
@@ -230,7 +218,6 @@ export async function listPeople(actor: HrActor, filters: HrPeopleFilters): Prom
   )).orderBy(workers.lastName, workers.firstName)
   const built = await buildItems(actor, rows)
   let items = built.items
-  if (filters.q?.trim()) items = items.filter((item) => matches(item, filters.q!))
   if (filters.contractType) items = items.filter((item) => item.contractType === filters.contractType)
 
   // Los accesos («Por completar», etc.) cuentan sobre lo que dejan los filtros, no sobre sí mismos.
@@ -250,8 +237,7 @@ export async function listPeople(actor: HrActor, filters: HrPeopleFilters): Prom
   if (filters.ending) items = items.filter(isEnding).sort((a, b) => a.contractEndsOn!.localeCompare(b.contractEndsOn!))
   if (filters.accumulated) items = items.filter(isAccumulated).sort((a, b) => (b.vacationDays ?? 0) - (a.vacationDays ?? 0))
 
-  const start = (Math.max(1, filters.page) - 1) * filters.pageSize
-  return { rows: items.slice(start, start + filters.pageSize), total: items.length, counts }
+  return { rows: items, counts }
 }
 
 export async function getPerson(actor: HrActor, workerId: string): Promise<HrPersonDetail> {
@@ -365,7 +351,7 @@ export async function updatePerson(actor: HrActor, input: UpdateHrPersonInput): 
 }
 
 /** Trabajadores con cuenta y cuentas sin ficha que pueden ser jefatura. */
-export async function searchManagers(actor: HrActor, q: string): Promise<Array<{ value: string; label: string; hint: string | null }>> {
+export async function listManagers(actor: HrActor): Promise<Array<{ value: string; label: string; hint: string | null }>> {
   requirePeopleManager(actor)
   const rows = await db.select({
     userId: users.id, userName: users.name, linkedWorkerId: users.workerId,
@@ -375,17 +361,14 @@ export async function searchManagers(actor: HrActor, q: string): Promise<Array<{
     .leftJoin(workers, eq(workers.id, users.workerId))
     .leftJoin(worksites, eq(worksites.id, workers.worksiteId))
     .where(eq(users.isActive, true))
-  const needle = normalize(q.trim())
   return rows.flatMap((row) => {
-    if (row.linkedWorkerId && !row.workerActive) return []
-    const option = row.linkedWorkerId
-      ? {
-          value: `worker:${row.linkedWorkerId}`,
-          label: fullName({ firstName: row.firstName!, lastName: row.lastName! }),
-          hint: [row.positionText, row.worksiteName].filter(Boolean).join(" · ") || null,
-        }
-      : { value: `user:${row.userId}`, label: row.userName, hint: "Cuenta sin ficha" }
-    return !needle || normalize(option.label).includes(needle) ? [option] : []
+    if (!row.linkedWorkerId) return [{ value: `user:${row.userId}`, label: row.userName, hint: "Cuenta sin ficha" }]
+    if (!row.workerActive) return []
+    return [{
+      value: `worker:${row.linkedWorkerId}`,
+      label: fullName({ firstName: row.firstName!, lastName: row.lastName! }),
+      hint: [row.positionText, row.worksiteName].filter(Boolean).join(" · ") || null,
+    }]
   }).sort((a, b) => a.label.localeCompare(b.label, "es"))
 }
 
