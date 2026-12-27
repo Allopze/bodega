@@ -65,7 +65,9 @@ export class FakeTalana {
   /** Cambia la respuesta de una ruta: para listas cortadas y errores. */
   override: ((path: string) => Response | undefined) | null = null
 
-  readonly fetch = vi.fn<typeof fetch>(async (input) => {
+  readonly fetch = vi.fn<typeof fetch>(async (input, init) => {
+    // Como la de verdad: sólo ofrece JSON, así que a quien le pide «application/pdf» le contesta 406, también en un comprobante.
+    if (!/\*\/\*|application\/json/.test(new Headers(init?.headers).get("accept") ?? "*/*")) return new Response("SENSIBLE-error", { status: 406 })
     const { pathname, search } = new URL(String(input))
     const path = pathname.replace("/es/api", "")
     const changed = this.override?.(path + search)

@@ -268,8 +268,7 @@ export function createTalanaHrClient(options: TalanaClientOptions) {
     listAbsences: () => read(`/absentism-resumed/?show_all=True&absent_since=${SINCE}`, parseHrAbsence),
     listBalances: () => read("/saldo-vacaciones-empresa/", parseHrBalance),
     /** Comprobante firmado de unas vacaciones, en PDF. */
-    vacationReceipt: (vacationId: number) =>
-      transport.getFile(`${TALANA_API_BASE_URL}/vacacionesSolicitud/${vacationId}/documento/`, "application/pdf"),
+    vacationReceipt: (vacationId: number) => transport.getFile(`${TALANA_API_BASE_URL}/vacacionesSolicitud/${vacationId}/documento/`),
     requestCount: transport.requestCount,
   }
 }

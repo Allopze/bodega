@@ -268,8 +268,9 @@ export function createTalanaTransport(options: TalanaClientOptions) {
     return body
   }
 
-  async function getFile(url: string, accept: string): Promise<Buffer> {
-    const response = await request(url, accept)
+  /** Acepta cualquier tipo: si se le pide «application/pdf» por su nombre, Talana contesta 406 y no lo entrega. */
+  async function getFile(url: string): Promise<Buffer> {
+    const response = await request(url, "*/*")
     const body = await response.arrayBuffer().catch(() => null)
     if (!body) throw new TalanaClientError("TALANA_BAD_RESPONSE")
     return Buffer.from(body)
