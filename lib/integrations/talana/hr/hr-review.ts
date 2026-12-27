@@ -20,8 +20,16 @@ import { isInOpening } from "./hr-plan"
 import type { TransferOutcome } from "./hr-snapshot"
 import type { HrTransferMode } from "./hr-transfer"
 
-/** Lo que puede estar bien aunque no calce. Un cambio o un conflicto ya quedó resuelto en la misma corrida. */
-export const EXPLAINABLE_OUTCOMES = ["diferencia", "rechazado", "por_resolver"] as const satisfies readonly TransferOutcome[]
+type ItemRow = typeof hrTransferItems.$inferSelect
+
+const EXPLAINABLE_OUTCOMES: readonly TransferOutcome[] = ["diferencia", "rechazado", "por_resolver"]
+
+/**
+ * Lo que puede estar bien aunque no calce. Un cambio o un conflicto ya quedó resuelto en la misma corrida, y lo que no se
+ * pudo guardar no se explica: hay que aplicar el traslado otra vez.
+ */
+export const isExplainable = ({ outcome, reasonCode, fingerprint }: Pick<ItemRow, "outcome" | "reasonCode" | "fingerprint">) =>
+  EXPLAINABLE_OUTCOMES.some((other) => other === outcome) && reasonCode !== null && reasonCode !== "error_al_guardar" && fingerprint !== null
 
 const STALE_RUN = "Hay un traslado más nuevo. Actualiza la página."
 export const OWN_ITEM_MESSAGE = "Es tuyo: lo revisa otra persona de Recursos Humanos."
@@ -35,38 +43,46 @@ export async function lastCompletedRun(client: HrClient, mode?: HrTransferMode) 
   return run
 }
 
-async function loadItem(client: HrClient, itemId: string) {
+async function loadItem(client: HrClient, itemId: string): Promise<ItemRow> {
   const [item] = await client.select().from(hrTransferItems).where(eq(hrTransferItems.id, itemId))
   if (!item) throw new HrError(HR_NOT_FOUND, "not_found")
   return item
 }
 
-/** La explicación vale para esa misma diferencia en todas las corridas: también en las que vengan (`saveItems`). */
-export async function explainTransferItem(actor: HrActor, input: { itemId: string; explanation: string }): Promise<void> {
+/** La explicación vale para esa misma diferencia en todas las corridas: también en las que vengan (`saveItems`). Nula la quita. */
+async function setExplanation(actor: HrActor, itemId: string, explanation: string | null): Promise<void> {
   requireTransferManager(actor)
-  const explanation = input.explanation.trim()
-  if (explanation.length < 3) throw new HrError("Escribe por qué está bien así.")
-  if (explanation.length > HR_TEXT_MAX) throw new HrError(`Usa hasta ${HR_TEXT_MAX} caracteres.`)
   await db.transaction(async (tx) => {
-    const item = await loadItem(tx, input.itemId)
-    if (!EXPLAINABLE_OUTCOMES.some((outcome) => outcome === item.outcome) || !item.reasonCode || !item.fingerprint) {
-      throw new HrError("Esto no necesita explicación.", "conflict")
-    }
+    const item = await loadItem(tx, itemId)
+    if (!isExplainable(item)) throw new HrError("Esto no necesita explicación.", "conflict")
     if (item.workerId) assertNotSelf(actor, item.workerId, OWN_ITEM_MESSAGE)
+    if (explanation === null && item.explanation === null) throw new HrError("Ya no tiene explicación. Actualiza la página.", "conflict")
     await tx.update(hrTransferItems)
-      .set({ explanation, explainedAt: new Date().toISOString(), explainedByUserId: actor.userId })
+      .set(explanation === null
+        ? { explanation, explainedAt: null, explainedByUserId: null }
+        : { explanation, explainedAt: new Date().toISOString(), explainedByUserId: actor.userId })
       .where(and(
-        eq(hrTransferItems.entity, item.entity), eq(hrTransferItems.reasonCode, item.reasonCode), eq(hrTransferItems.fingerprint, item.fingerprint),
+        eq(hrTransferItems.entity, item.entity), eq(hrTransferItems.reasonCode, item.reasonCode!), eq(hrTransferItems.fingerprint, item.fingerprint!),
         item.externalId ? eq(hrTransferItems.externalId, item.externalId)
           : and(isNull(hrTransferItems.externalId), item.workerId ? eq(hrTransferItems.workerId, item.workerId) : isNull(hrTransferItems.workerId)),
       ))
     // El texto queda en la diferencia: es libre, y en la bitácora lo leería quien no puede saber de salud.
     await recordAudit({
       userId: actor.userId, action: "update", entityType: "hr_transfer_item", entityId: item.id,
-      newState: { dato: item.entity, motivo: item.reasonCode, explicada: true },
+      newState: { dato: item.entity, motivo: item.reasonCode, explicada: explanation !== null },
     }, tx)
   })
 }
+
+export async function explainTransferItem(actor: HrActor, input: { itemId: string; explanation: string }): Promise<void> {
+  const explanation = input.explanation.trim()
+  if (explanation.length < 3) throw new HrError("Escribe por qué está bien así.")
+  if (explanation.length > HR_TEXT_MAX) throw new HrError(`Usa hasta ${HR_TEXT_MAX} caracteres.`)
+  await setExplanation(actor, input.itemId, explanation)
+}
+
+/** Se explicó por error: vuelve a la lista de lo pendiente. */
+export const withdrawExplanation = (actor: HrActor, itemId: string) => setExplanation(actor, itemId, null)
 
 /** Alguien miró en Talana y la caída es cierta: la próxima corrida pasa. Vale sólo para la última y una vez. */
 export async function acceptTransferBlock(actor: HrActor, runId: string): Promise<void> {

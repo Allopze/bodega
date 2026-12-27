@@ -132,13 +132,28 @@ describe("traslado desde Talana", () => {
     const both = await run(talana)
     expect(await itemsOf(both.runId, TOMAS.workerId)).toMatchObject([{ outcome: "conflicto", reasonCode: "cambio_manual_en_chome", detail: { campos: ["mobile"] } }])
     expect((await person(TOMAS.workerId)).mobile).toBe("+56933334444")
-    expect(await reasonsOf((await run(talana)).runId, TOMAS.workerId)).toEqual([])
+    expect(await reasonsOf((await run(talana, { now: at("2026-12-15") })).runId, TOMAS.workerId)).toEqual([])
+    // Mañana ya no sale: el aviso lleva a la corrida que lo encontró.
+    expect(await db.select().from(schema.notifications)).toMatchObject([
+      { userId: hrUserId("paula"), title: "1 ficha cambió en Talana y en Chome", entityHref: `/rrhh/traslado?vista=historial&traslado=${both.runId}` },
+    ])
 
     // Lo que nadie tocó en Chome sí se actualiza, y vence a quien tenía la ficha abierta.
     await db.update(schema.hrPeople).set({ mobile: "+56955556666" }).where(eq(schema.hrPeople.workerId, TOMAS.workerId))
     phoneIs("+56977778888")
     await run(talana)
     expect(await person(TOMAS.workerId)).toMatchObject({ mobile: "+56977778888", version: 8 })
+  })
+
+  it("si Talana nombra una jefatura que no está en Chome queda la anterior y se dice; si la eligió Recursos Humanos, no", async () => {
+    const talana = await talanaLike(db)
+    await run(talana)
+    talana.contracts = talana.contracts.map((row) => (row.id === TOMAS.id ? { ...row, jefe: { id: 1, rut: extraRut(9) } } : row))
+    const pending = async () => (await itemsOf((await run(talana)).runId, TOMAS.workerId)).filter((item) => item.outcome === "por_resolver").map((item) => item.reasonCode)
+    expect(await pending()).toEqual(["jefatura_sin_contrato"])
+    expect((await person(TOMAS.workerId)).managerWorkerId).toBe(hrWorkerId("luis"))
+    await db.update(schema.hrPeople).set({ managerWorkerId: hrWorkerId("marta") }).where(eq(schema.hrPeople.workerId, TOMAS.workerId))
+    expect(await pending()).toEqual([])
   })
 
   it("de enmascarado a real se reemplaza sin conflicto, y lo corregido entre medio se queda", async () => {
@@ -454,6 +469,9 @@ describe("cuando algo no anda bien", () => {
     const result = await run(talana)
     expect(result).toMatchObject({ status: "partial", summary: { personas: { received: 6, current: 5, rejected: 1 } } })
     expect(await reasonsOf(result.runId, TOMAS.workerId)).toEqual(["error_al_guardar"])
+    // Explicarlo lo callaría para siempre, y su ficha seguiría sin guardarse.
+    const [unsaved] = await itemsOf(result.runId, TOMAS.workerId)
+    await expect(review.explainTransferItem(hrActor("paula"), { itemId: unsaved!.id, explanation: "Lo vio TI" })).rejects.toMatchObject({ code: "conflict" })
     expect((await person(TOMAS.workerId)).talanaSyncedAt).toBeNull()
     expect((await person(ANA.workerId)).talanaSyncedAt).not.toBeNull()
     expect(JSON.stringify(errors.mock.calls)).not.toMatch(/tomas|Tomás|91000006|correo\.test/i)
@@ -528,6 +546,13 @@ describe("cuando algo no anda bien", () => {
     const next = await run(talana, { now: at("2026-12-15") })
     expect(await differencesOf(next.runId, ANA.workerId)).toMatchObject([{ reasonCode: "saldo_distinto", explanation: "Se pagaron cinco días en 2025", explainedByUserId: hrUserId("paula") }])
     expect(await db.select().from(schema.notifications)).toEqual([])
+    // Si se explicó por error, se quita y vuelve a estar pendiente, también en las que vienen.
+    const [explained] = await differencesOf(next.runId, ANA.workerId)
+    await expect(review.withdrawExplanation(hrActor("marta"), explained!.id)).rejects.toMatchObject({ code: "forbidden" })
+    await review.withdrawExplanation(hrActor("paula"), explained!.id)
+    await expect(review.withdrawExplanation(hrActor("paula"), explained!.id)).rejects.toMatchObject({ code: "conflict" })
+    const withdrawn = await run(talana, { now: at("2026-12-15") })
+    expect(await differencesOf(withdrawn.runId, ANA.workerId)).toMatchObject([{ explanation: null, explainedAt: null, explainedByUserId: null }])
     // Otra diferencia del mismo saldo no queda explicada con lo de antes.
     talana.balances = talana.balances.map((row) => (row.empleado_id === ANA.id ? rawBalance(ANA.id, ANA.rut, 27, 2) : row))
     const later = await run(talana, { now: at("2026-12-16") })
@@ -593,6 +618,16 @@ describe("una diferencia de saldo que nadie ha explicado", () => {
     talana.contracts = without(true)
     expect(await gaps((await run(talana)).runId)).toEqual([])
   })
+})
+
+it("lo de hace más de seis meses se borra, salvo cuántas noches se pidió cada comprobante", async () => {
+  const old = { trigger: "cron", mode: "apply", status: "success", startedAt: "2026-05-01T13:00:00Z" }
+  await db.insert(schema.hrTransferRuns).values([{ id: "datos", scope: "datos", ...old }, { id: "comprobantes", scope: "comprobantes", ...old }])
+  await db.insert(schema.hrTransferItems).values([
+    { id: "dato", runId: "datos", entity: "persona", outcome: "creado" }, { id: "pedido", runId: "comprobantes", entity: "comprobante", outcome: "rechazado" },
+  ])
+  await run(await talanaLike(db))
+  expect(await db.select({ id: schema.hrTransferItems.id }).from(schema.hrTransferItems).where(inArray(schema.hrTransferItems.id, ["dato", "pedido"]))).toEqual([{ id: "pedido" }])
 })
 
 describe("lo que ve quien lleva el traslado", () => {

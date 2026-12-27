@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
+import { accruedVacationDays } from "@/lib/hr/balance"
 import { computeRutDv } from "@/lib/rut"
+import { addDaysToPlainDate } from "@/lib/utils"
 import { fingerprintOf } from "../hr-mapping"
 import { chomeBalance, type AbsenceRow, type OutboxRow, type PersonPlan, type PersonState, type PlanContext } from "../hr-plan"
 import { mergeField, planPerson } from "../hr-planner"
@@ -31,7 +33,7 @@ async function plan(state: PersonState, talana: FakeTalana, extra: Partial<PlanC
   const { current, former, unreadable, uncertain } = await read(talana)
   return planPerson(state, (current[0] ?? former.get(state.workerId))!, {
     runId: "run", now: `${TODAY}T10:00:00Z`, today: TODAY, contacts: "real", isCompanyEmail: () => false,
-    former: new Set(former.keys()), unreadable, uncertain, unexplained: new Map(), ...extra,
+    former: new Set(former.keys()), unreadable, uncertain, unexplained: new Map(), explainedWithoutBalance: new Set(), ...extra,
   })
 }
 
@@ -245,6 +247,33 @@ describe("mientras sus ausencias siguen en Talana", () => {
     const state = { ...newcomer, ...(await plan(newcomer, talana)).rows }
     talana.balances = [rawBalance(1, RUT, 12.5, 1, "2027-02-14")]
     expect((await plan(state, talana)).balance).toBe("equal")
+  })
+
+  it("corregir la antigüedad en Chome no hace distinto el saldo ningún día: Talana sigue contando con la suya", async () => {
+    const talana = talanaWith()
+    const state = { ...newcomer, ...(await plan(newcomer, talana)).rows }
+    state.person!.seniorityOn = "2022-02-17"
+    for (let day = 1; day <= 95; day++) {
+      const asOf = addDaysToPlainDate(TODAY, day)
+      talana.balances = [rawBalance(1, RUT, 10 + accruedVacationDays({ since: "2022-02-01", from: TODAY, to: asOf }), 0, asOf)]
+      expect([asOf, (await plan(state, talana)).balance]).toEqual([asOf, "equal"])
+    }
+  })
+
+  it("a quien lleva años y Talana no le trae saldo no se le inventa uno: pasa a la faena abierta cuando alguien lo explica", async () => {
+    const talana = talanaWith({ balances: [] })
+    const arrived = { ...newcomer, worksiteIsOpen: true }
+    const waiting = await plan(arrived, talana)
+    expect(reasons(waiting)).toEqual(["saldo_ausente"])
+    expect(waiting.rows).toMatchObject({ person: { absencesSource: "talana" }, entries: [] })
+
+    const explained = await plan(arrived, talana, { explainedWithoutBalance: new Set(["w"]) })
+    expect(explained.rows).toMatchObject({ person: { absencesSource: "chome" }, entries: [{ days: 0, effectiveOn: "2022-02-01" }, { days: 0 }] })
+    // Recién contratada, es normal que todavía no tenga.
+    talana.contracts = [rawContract(1, 1, RUT, { fechaContratacion: "2026-12-01", desde: "2026-12-01" })]
+    const hired = await plan(arrived, talana)
+    expect(reasons(hired)).toEqual([])
+    expect(hired.rows).toMatchObject({ person: { absencesSource: "chome" }, entries: [{ days: 0, effectiveOn: "2026-12-01" }, { days: 0 }] })
   })
 
   it("quien usó más progresivos de los que tiene queda por resolver", async () => {

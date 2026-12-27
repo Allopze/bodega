@@ -24,7 +24,7 @@ import { getHrRecipientIds, type HrClient } from "@/lib/services/hr/actor"
 import { reroutePendingAbsences } from "@/lib/services/hr/approvals"
 import { notifyManyUser } from "@/lib/services/notification-create"
 import { cancelInvitationsTo, companyEmailDomain, isCompanyEmail } from "@/lib/services/user-invitations"
-import { todayInChile } from "@/lib/utils"
+import { pluralize, todayInChile } from "@/lib/utils"
 import { TALANA_SYSTEM_EMAIL } from "../talana-apply"
 import { TalanaClientError } from "../talana-client"
 import { buildPlannerLookups } from "../talana-planner"
@@ -115,6 +115,7 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
       runId, now: startedAt.toISOString(), today, contacts,
       isCompanyEmail: await companyEmailCheck(actorUserId),
       former: new Set(grouped.former.keys()), unreadable: grouped.unreadable, uncertain: grouped.uncertain, unexplained: previous.unexplained,
+      explainedWithoutBalance: previous.explainedWithoutBalance,
     }
     const items = [...grouped.items]
     const planned = new Set<string>()
@@ -157,18 +158,15 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
         })),
       })
     }
-    await db.delete(hrTransferItems).where(inArray(hrTransferItems.runId, db.select({ id: hrTransferRuns.id }).from(hrTransferRuns)
-      .where(lt(hrTransferRuns.startedAt, new Date(startedAt.getTime() - ITEM_RETENTION_DAYS * 86_400_000).toISOString()))))
+    // Los de comprobantes se quedan: dicen cuántas veces se pidió cada uno.
+    await db.delete(hrTransferItems).where(inArray(hrTransferItems.runId, db.select({ id: hrTransferRuns.id }).from(hrTransferRuns).where(and(
+      eq(hrTransferRuns.scope, "datos"), lt(hrTransferRuns.startedAt, new Date(startedAt.getTime() - ITEM_RETENTION_DAYS * 86_400_000).toISOString()),
+    ))))
     // Las diferencias y el fin de la corrida, juntos: la siguiente parte de lo que dejó la última que terminó.
     const { fresh, result } = await db.transaction(async (tx) => ({
       fresh: await saveItems(tx, runId, items), result: await finish(tx, failed > 0 ? "partial" : "success", null),
     }))
-    if (trigger === "cron" && fresh > 0) {
-      await notifyProblem(
-        runId, today, fresh === 1 ? "Hay una diferencia nueva con Talana" : `Hay ${fresh} diferencias nuevas con Talana`,
-        "Revísalas en Recursos Humanos › Traslado: corrígelas donde corresponda o explica por qué están bien.",
-      )
-    }
+    if (trigger === "cron" && fresh.differences + fresh.conflicts > 0) await notifyNews(runId, today, fresh)
     return result
   } catch (error) {
     const known = error instanceof TalanaClientError || error instanceof HrTransferFailure
@@ -254,6 +252,7 @@ interface PreviousIssues {
   /** Ausencias (por id de Talana) y saldos (por trabajador) que ya se sabía que Talana no trae: no son una caída nueva. */
   missing: ReadonlySet<string | null>
   unexplained: PlanContext["unexplained"]
+  explainedWithoutBalance: PlanContext["explainedWithoutBalance"]
 }
 
 /** Lo que quedó sin calzar en el último traslado aplicado y, del saldo que se copió, también en los que se cortaron después. */
@@ -266,6 +265,7 @@ async function loadPreviousIssues(): Promise<PreviousIssues> {
       eq(hrTransferRuns.scope, "datos"), eq(hrTransferRuns.mode, "apply"), applied && gte(hrTransferRuns.startedAt, applied.startedAt),
       inArray(reasonCode, ["solo_en_chome", "saldo_ausente", "saldo_distinto"]),
     )).orderBy(asc(hrTransferRuns.startedAt))
+  const withoutBalance = await db.selectDistinct({ workerId }).from(hrTransferItems).where(and(eq(reasonCode, "saldo_ausente"), isNotNull(explanation)))
   // Por persona vale lo último que se guardó junto con su saldo.
   const copied = new Map(rows.filter(({ item }) => "comparadoCon" in item.detail).map((row) => [row.item.workerId!, row]))
   return {
@@ -274,6 +274,7 @@ async function loadPreviousIssues(): Promise<PreviousIssues> {
       (item.reasonCode === "solo_en_chome" ? [item.externalId] : item.reasonCode === "saldo_ausente" ? [item.workerId] : []))),
     unexplained: new Map([...copied].flatMap(([worker, { item, explanation }]) =>
       (item.detail.comparadoCon && !explanation ? [[worker, item as TransferItem] as const] : []))),
+    explainedWithoutBalance: new Set(withoutBalance.map((row) => row.workerId!)),
   }
 }
 
@@ -440,8 +441,11 @@ function addToSummary(summary: HrTransferSummary, data: TalanaPersonData, plan: 
 const sameItem = (item: { entity: string; externalId: string | null; workerId: string | null; reasonCode: string | null; fingerprint: string | null }) =>
   [item.entity, item.externalId ?? item.workerId, item.reasonCode, item.fingerprint].join("|")
 
-/** Guarda los ítems con la explicación que ya tuvieran. Devuelve cuántas diferencias no estaban en la corrida anterior. */
-async function saveItems(tx: Tx, runId: string, items: TransferItem[]): Promise<number> {
+/** Lo que no estaba en la corrida anterior. Un conflicto se ve sólo en la suya: si no se avisa, nadie se entera. */
+interface FreshItems { differences: number; conflicts: number }
+
+/** Guarda los ítems con la explicación que ya tuvieran. */
+async function saveItems(tx: Tx, runId: string, items: TransferItem[]): Promise<FreshItems> {
   const { entity, externalId, workerId, reasonCode, fingerprint, explanation, explainedAt, explainedByUserId } = hrTransferItems
   const explained = await tx.selectDistinctOn([entity, externalId, workerId, reasonCode, fingerprint],
     { entity, externalId, workerId, reasonCode, fingerprint, explanation, explainedAt, explainedByUserId })
@@ -464,12 +468,31 @@ async function saveItems(tx: Tx, runId: string, items: TransferItem[]): Promise<
   })
   await tx.delete(hrTransferItems).where(eq(hrTransferItems.runId, runId))
   for (let start = 0; start < rows.length; start += CHUNK) await tx.insert(hrTransferItems).values(rows.slice(start, start + CHUNK))
-  return rows.filter((row) => (row.outcome === "diferencia" || row.outcome === "rechazado") && !row.explanation && !seen.has(sameItem(row))).length
+  const fresh = rows.filter((row) => !row.explanation && !seen.has(sameItem(row)))
+  return {
+    differences: fresh.filter((row) => row.outcome === "diferencia" || row.outcome === "rechazado").length,
+    conflicts: fresh.filter((row) => row.outcome === "conflicto").length,
+  }
 }
 
-async function notifyProblem(runId: string, today: string, title: string, body: string): Promise<void> {
+async function notifyNews(runId: string, today: string, { differences, conflicts }: FreshItems): Promise<void> {
+  const changed = `${conflicts} ${pluralize(conflicts, "ficha cambió", "fichas cambiaron")} en Talana y en Chome`
+  if (differences === 0) {
+    await notifyProblem(
+      runId, today, changed, "Chome conserva lo suyo. Si lo correcto es lo de Talana, corrige la ficha.", `/rrhh/traslado?vista=historial&traslado=${runId}`,
+    )
+    return
+  }
+  await notifyProblem(
+    runId, today, differences === 1 ? "Hay una diferencia nueva con Talana" : `Hay ${differences} diferencias nuevas con Talana`,
+    "Revísalas en Recursos Humanos › Traslado: corrígelas donde corresponda o explica por qué están bien."
+      + (conflicts > 0 ? ` Además, ${changed}: Chome conserva lo suyo.` : ""),
+    "/rrhh/traslado?vista=diferencias",
+  )
+}
+
+async function notifyProblem(runId: string, today: string, title: string, body: string, entityHref = "/rrhh/traslado"): Promise<void> {
   await notifyManyUser(await getHrRecipientIds("rrhh:transfer:manage"), {
-    type: "hr_transfer_problem", title, body, entityType: "hr_transfer", entityId: runId, entityHref: "/rrhh/traslado",
-    dedupeKey: `hr-transfer-problem:${today}`,
+    type: "hr_transfer_problem", title, body, entityType: "hr_transfer", entityId: runId, entityHref, dedupeKey: `hr-transfer-problem:${today}`,
   })
 }

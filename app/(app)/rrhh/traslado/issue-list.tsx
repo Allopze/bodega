@@ -23,7 +23,7 @@ import type { TransferReason } from "@/lib/integrations/talana/hr/hr-snapshot"
 import { rutSearchText } from "@/lib/rut"
 import { toast } from "@/lib/toast"
 import { formatDate } from "@/lib/utils"
-import { bringAbsenceAction, explainItemAction } from "./actions"
+import { bringAbsenceAction, explainItemAction, withdrawExplanationAction } from "./actions"
 import { viewHref } from "./labels"
 import { PersonCell } from "./person-cell"
 
@@ -169,8 +169,14 @@ function IssueActions({ item, onExplain }: { item: TransferItemView; onExplain: 
         )}
         <RowActions
           label={`${item.label.toLowerCase()} de ${item.name}`}
-          inlineLimit={item.canBring || opensFile ? 0 : 1}
-          actions={[{ label: item.explanation ? "Cambiar explicación" : "Explicar", hidden: !item.canExplain, onSelect: onExplain }]}
+          inlineLimit={item.canBring || opensFile || item.explanation ? 0 : 1}
+          actions={[
+            { label: item.explanation ? "Cambiar explicación" : "Explicar", hidden: !item.canExplain, onSelect: onExplain },
+            {
+              label: "Quitar explicación", hidden: !item.canExplain || !item.explanation, disabled: op.pending,
+              onSelect: () => op.run(() => withdrawExplanationAction(item.id), (result) => toast.success(result.message ?? "Explicación quitada.")),
+            },
+          ]}
         />
       </div>
       {op.message && <p role="alert" className="max-w-xs text-xs text-[var(--color-danger-ink)]">{op.message}</p>}

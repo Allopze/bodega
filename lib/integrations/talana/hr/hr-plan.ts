@@ -52,6 +52,8 @@ export interface PlanContext {
    * repetir el traslado la borraría.
    */
   unexplained: ReadonlyMap<string, TransferItem>
+  /** Trabajadores sin saldo en Talana de quienes alguien ya explicó por qué: pueden partir en cero. */
+  explainedWithoutBalance: ReadonlySet<string>
 }
 
 export type Tally = Pick<HrEntityCount, "created" | "updated" | "unchanged" | "voided">
@@ -144,14 +146,16 @@ export function isInOpening(entries: EntryRow[], { values, decidedAt }: Pick<Map
 }
 
 /**
- * Saldo que calcula Chome a esa fecha. Los progresivos van por regla y no por lo abonado: el abono de un aniversario se
- * hace después del traslado (`grantProgressiveDays`) y Talana ya lo trae, así que ese día parecería una diferencia.
+ * Saldo que calcula Chome a esa fecha, para compararlo con el de Talana. Los progresivos van por regla y no por lo
+ * abonado: el abono de un aniversario se hace después del traslado (`grantProgressiveDays`) y Talana ya lo trae, así que
+ * ese día parecería una diferencia. Por lo mismo cuenta con la antigüedad de Talana: si en Chome se corrigió, el mes de
+ * cada lado parte otro día y sin eso faltarían unos centésimos varios días al mes.
  */
-export function chomeBalance(rows: PersonRows, asOf: string): Days | null {
+export function chomeBalance(rows: PersonRows, asOf: string, talanaSeniorityOn: string | null = null): Days | null {
   const { person, entries, absences } = rows
   const openedOn = openingOf(entries, "normal")?.effectiveOn
   if (!openedOn) return null
-  const seniorityOn = person?.seniorityOn ?? null
+  const seniorityOn = talanaSeniorityOn ?? person?.seniorityOn ?? null
   const balance = computeVacationBalance({
     workerId: person?.workerId ?? "", asOf, source: "chome", seniorityOn,
     entries: entries.filter((entry) => entry.kind !== "progresivo_anual") as BalanceEntryInput[],

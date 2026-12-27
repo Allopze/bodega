@@ -7,6 +7,7 @@
 import { isHealthAbsence } from "@/lib/hr/catalog"
 import { progressiveDaysPerYear } from "@/lib/hr/balance"
 import { nanoid } from "@/lib/id"
+import { addDaysToPlainDate } from "@/lib/utils"
 import { compareWithTalana, isOpenSend, isSettled, settleSends } from "./hr-compare"
 import { fingerprintOf, maskContact, PERSON_FIELDS } from "./hr-mapping"
 import {
@@ -18,6 +19,8 @@ import {
 import type { MappedContract, TalanaPersonData } from "./hr-snapshot"
 
 export const GONE_FROM_TALANA = "Ya no está en Talana"
+/** A quien lleva menos que esto contratado puede faltarle el saldo en Talana sin que sea raro. */
+const NEW_HIRE_DAYS = 60
 
 /** Cuatro decimales, como la columna: con más, la lectura de mañana parecería un cambio. */
 const round4 = (days: number) => Math.round(days * 10_000) / 10_000
@@ -118,8 +121,11 @@ function planFicha(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
   /* Lo que tiene que completar una persona. */
   const unresolved = (reason: "sin_jefatura" | "jefatura_sin_contrato" | "sin_correo" | "correo_empresa" | "progresivos_sin_anios_acreditados") =>
     addItem(plan, data, { entity: "persona", outcome: "por_resolver", reason, externalId })
-  if (!managerKey(person)) unresolved(data.manager.named ? "jefatura_sin_contrato" : "sin_jefatura")
+  const kept = managerKey(person)
+  if (!kept) unresolved(data.manager.named ? "jefatura_sin_contrato" : "sin_jefatura")
   else if (person.managerWorkerId && ctx.former.has(person.managerWorkerId)) unresolved("jefatura_sin_contrato")
+  // Talana ya nombra a otra que no se reconoce, y la guardada sigue siendo la que había puesto Talana, no RR. HH.
+  else if (data.manager.named && !manager && base.manager === fingerprintOf(kept)) unresolved("jefatura_sin_contrato")
   if (!person.personalEmail) unresolved("sin_correo")
   else if (ctx.isCompanyEmail(person.personalEmail)) unresolved("correo_empresa")
   const { seniorityOn, priorYears = null } = person
@@ -296,14 +302,14 @@ function renewBalance(state: PersonState, plan: PersonPlan, data: TalanaPersonDa
   if (!balance || isStale) {
     plan.counts.saldos.unchanged += data.rows.saldos
     // De un saldo ilegible ya se avisó entre los rechazados.
-    if (!balance && openedOn && !hasUnreadableBalance(data)) {
+    if (!balance && !hasUnreadableBalance(data) && (openedOn || !isNewHire(data, ctx))) {
       addItem(plan, data, { entity: "saldo", outcome: "diferencia", reason: "saldo_ausente", externalId: personExternalId(data) })
     }
     return
   }
 
   const read = { normal: balance.normal, progresivo: balance.progressive }
-  const calculated = chomeBalance(plan.rows, balance.asOf)
+  const calculated = chomeBalance(plan.rows, balance.asOf, data.values?.seniorityOn)
   if (calculated) {
     // Lo que no calzaba ayer y nadie explicó se suma a lo de hoy: si allá lo corrigieron, queda en nada.
     const pending = ctx.unexplained.get(data.workerId)?.detail as { diferencia: Days; comparadoCon: string } | undefined
@@ -334,6 +340,7 @@ function renewBalance(state: PersonState, plan: PersonPlan, data: TalanaPersonDa
 }
 
 const hasUnreadableBalance = (data: TalanaPersonData) => data.rejected.some((item) => item.entity === "saldo")
+const isNewHire = ({ hiredOn }: TalanaPersonData, ctx: PlanContext) => hiredOn === null || hiredOn >= addDaysToPlainDate(ctx.today, -NEW_HIRE_DAYS)
 
 /* ── Paso a Chome ─────────────────────────────────────────────────────────── */
 
@@ -348,8 +355,9 @@ export function startFromZero(rows: PersonRows, workerId: string, hiredOn: strin
 /** Trabaja en una faena abierta y sus ausencias seguían en Talana: entró, o lo trasladaron. */
 function switchToChome(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
   if (!openingOf(plan.rows.entries, "normal")) {
-    // Talana sí tiene un saldo suyo y no se pudo leer: partir en cero sería inventarlo. Pasa cuando se lea.
-    if (hasUnreadableBalance(data)) return
+    // Talana tiene un saldo suyo que no se pudo leer, o debería tenerlo: partir en cero sería inventarlo. Pasa cuando se
+    // lea, o cuando alguien explique por qué no tiene.
+    if (hasUnreadableBalance(data) || (!isNewHire(data, ctx) && !ctx.explainedWithoutBalance.has(data.workerId))) return
     startFromZero(plan.rows, data.workerId, data.hiredOn ?? ctx.today, ctx.runId)
   }
   Object.assign(plan.rows.person!, { absencesSource: "chome", absencesSwitchedAt: ctx.now, absencesSwitchedByUserId: null })

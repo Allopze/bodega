@@ -79,7 +79,9 @@ function Name({ worksite }: { worksite: HrWorksiteView }) {
 
 function Missing({ worksite }: { worksite: HrWorksiteView }) {
   if (worksite.source === "chome") {
+    const inTalana = worksite.people - worksite.inChome
     const waiting = list([
+      inTalana > 0 && `${people(inTalana)} ${pluralize(inTalana, "sigue", "siguen")} en Talana hasta que se lea o se explique su saldo`,
       worksite.pendingRequests > 0 && `${worksite.pendingRequests} ${pluralize(worksite.pendingRequests, "solicitud")} por resolver`,
       worksite.unconfirmedOutbox > 0 && `${worksite.unconfirmedOutbox} sin confirmar en Talana`,
     ])
@@ -89,6 +91,7 @@ function Missing({ worksite }: { worksite: HrWorksiteView }) {
   const gaps = list([
     worksite.withoutManager > 0 && `${worksite.withoutManager} sin jefatura`,
     worksite.withoutBalance > 0 && `${worksite.withoutBalance} sin saldo de vacaciones`,
+    worksite.unreadableBalance > 0 && `${worksite.unreadableBalance} con el saldo ilegible en Talana`,
     worksite.withoutEmail > 0 && `${worksite.withoutEmail} sin correo personal`,
   ])
   return (
@@ -169,8 +172,8 @@ function ReturnWorksite({ worksite, sends }: { worksite: HrWorksiteView; sends: 
 
 function OpenWorksite({ worksite, sends }: { worksite: HrWorksiteView; sends: boolean }) {
   const { ask, confirm, dialog } = useConfirmed()
-  const { worksiteId, name, withoutManager, withoutBalance } = worksite
-  const moving = worksite.people - worksite.inChome
+  const { worksiteId, name, withoutManager, withoutBalance, unreadableBalance } = worksite
+  const moving = worksite.people - worksite.inChome - unreadableBalance
   const withoutAccount = worksite.people - worksite.withAccount
   return (
     <>
@@ -189,6 +192,9 @@ function OpenWorksite({ worksite, sends }: { worksite: HrWorksiteView; sends: bo
             ...(withoutAccount > 0 ? [`${people(withoutAccount)} sin cuenta: para pedir, primero hay que invitarlas desde Personas.`] : []),
             ...(withoutManager > 0 ? [`${people(withoutManager)} sin jefatura: resuelve quien aprueba en la faena.`] : []),
             ...(withoutBalance > 0 ? [`${people(withoutBalance)} sin saldo en Talana: Chome lo cuenta desde su ingreso.`] : []),
+            ...(unreadableBalance > 0
+              ? [`${people(unreadableBalance)} ${pluralize(unreadableBalance, "sigue", "siguen")} en Talana: su saldo de allá no se pudo leer. ${pluralize(unreadableBalance, "Pasa", "Pasan")} a Chome cuando se lea.`]
+              : []),
           ]}
         />
       </ConfirmDialog>

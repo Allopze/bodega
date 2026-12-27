@@ -89,6 +89,14 @@ const CHANGE_COLUMNS: ColumnDef<ChangeRow>[] = [
   { key: "detail", label: "Detalle" },
 ]
 
+/** Por qué no hay cambios que mostrar. Uno que se cortó a la mitad pudo alcanzar a guardar algo: no se afirma lo contrario. */
+function emptyText({ status, mode }: TransferRunView): string {
+  if (status === "running") return "Todavía no termina."
+  if (status === "blocked") return "Se detuvo antes de cambiar algo."
+  if (status === "failed") return mode === "simulate" ? "Se cortó antes de terminar." : "Se cortó. Lo que alcanzó a guardar quedó, y el próximo traslado termina el trabajo."
+  return "Chome ya estaba igual que Talana."
+}
+
 export function RunChanges({ run, items }: { run: TransferRunView; items: TransferItemView[] }) {
   const simulated = run.mode === "simulate"
   const why = whyOf(run)
@@ -111,7 +119,7 @@ export function RunChanges({ run, items }: { run: TransferRunView; items: Transf
         pageSize={25}
         explainEmptySearch
         emptyTitle="Sin cambios"
-        emptyDescription={run.status === "running" ? "Todavía no termina." : why ? "Se cortó antes de cambiar algo." : "Chome ya estaba igual que Talana."}
+        emptyDescription={emptyText(run)}
         renderRow={(item) => (
           <TableRow key={item.id}>
             <TableCell className="align-top"><PersonCell name={item.name} rut={item.rut} workerId={item.hasFile ? item.workerId : null} /></TableCell>

@@ -19,7 +19,7 @@ import { loadTalanaConfig } from "../talana-settings"
 import type { AbsenceValues } from "./hr-mapping"
 import { CHANGE_LABELS, ENTITY_LABELS, FIELD_LABELS, REASON_MESSAGES, type TransferBlock } from "./hr-messages"
 import { BUCKETS, type Days } from "./hr-plan"
-import { EXPLAINABLE_OUTCOMES, lastCompletedRun, OWN_ITEM_MESSAGE, RESERVED_ITEM_MESSAGE } from "./hr-review"
+import { isExplainable, lastCompletedRun, OWN_ITEM_MESSAGE, RESERVED_ITEM_MESSAGE } from "./hr-review"
 import { loadHrTransferSettings, type HrTransferSettings } from "./hr-settings"
 import type { TransferEntity, TransferOutcome, TransferReason } from "./hr-snapshot"
 import { HR_TRANSFER_JOB, type HrTransferMode } from "./hr-transfer"
@@ -151,8 +151,8 @@ export async function listTransferItems(actor: HrActor, runId: string, outcomes:
     const reason = item.reasonCode as TransferReason | null
     const number = personNumber(item)
     const inTalana = number === null ? undefined : unknown.get(number)
-    // Las mismas reglas de `explainTransferItem` y `bringAbsenceToChome`: lo que no se puede hacer no se ofrece, y se dice quién puede.
-    const explainable = item.fingerprint !== null && EXPLAINABLE_OUTCOMES.some((other) => other === outcome)
+    // Las mismas reglas de `hr-review.ts`: lo que no se puede hacer no se ofrece, y se dice quién puede.
+    const explainable = isExplainable(item)
     const own = explainable && item.workerId ? selfBlock(actor, item.workerId, OWN_ITEM_MESSAGE) : null
     const missing = reason === "solo_en_talana" ? (item.detail as { ausencia: AbsenceValues }).ausencia : null
     const reserved = missing && !canSeeReserved && isReservedAbsence(missing) ? RESERVED_ITEM_MESSAGE : null

@@ -168,6 +168,6 @@ export function compareWithTalana(plan: PersonPlan, data: TalanaPersonData, ctx:
 
   // Con envíos sin confirmar el saldo de Talana no puede ser el mismo.
   if (!data.balance || outbox.some(isOpenSend)) return
-  const chome = chomeBalance(plan.rows, data.balance.asOf)
+  const chome = chomeBalance(plan.rows, data.balance.asOf, data.values?.seniorityOn)
   if (chome) checkBalance(plan, data, { chome, talana: { normal: data.balance.normal, progresivo: data.balance.progressive }, listed })
 }

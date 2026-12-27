@@ -46,7 +46,8 @@ describe("acciones del traslado", () => {
     const results = await Promise.all([
       actions.startTransferAction("simulate"), actions.transferProgressAction(), actions.exportTransferAction(),
       actions.saveTransferSettingsAction({ mode: "apply", sending: "manual", contacts: "real" }),
-      actions.acceptBlockAction("run"), actions.explainItemAction({ ok: false }, new FormData()), actions.bringAbsenceAction("item"),
+      actions.acceptBlockAction("run"), actions.explainItemAction({ ok: false }, new FormData()), actions.withdrawExplanationAction("item"),
+      actions.bringAbsenceAction("item"),
       actions.markOutboxHandledAction("envio"), actions.openWorksiteAction("faena"), actions.returnWorksiteAction({ worksiteId: "faena", reason: "porque sí" }),
     ])
 

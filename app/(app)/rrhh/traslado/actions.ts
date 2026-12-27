@@ -10,7 +10,7 @@ import {
   CHANGE_OUTCOMES, ISSUE_OUTCOMES, listTransferItems, loadTransferOverview, transferProgress,
 } from "@/lib/integrations/talana/hr/hr-read"
 import { receiptProgress } from "@/lib/integrations/talana/hr/hr-receipts"
-import { acceptTransferBlock, bringAbsenceToChome, explainTransferItem } from "@/lib/integrations/talana/hr/hr-review"
+import { acceptTransferBlock, bringAbsenceToChome, explainTransferItem, withdrawExplanation } from "@/lib/integrations/talana/hr/hr-review"
 import {
   CONTACT_MODES, loadHrTransferSettings, saveHrTransferSettings, SENDING_MODES, TRANSFER_MODES, type HrTransferSettings,
 } from "@/lib/integrations/talana/hr/hr-settings"
@@ -22,7 +22,7 @@ import { startCronJobInBackground } from "@/lib/services/cron-lock"
 import { HrError, loadHrActor } from "@/lib/services/hr/actor"
 import { markOutboxHandled } from "@/lib/services/hr/talana-outbox"
 import { openHrWorksite, returnHrWorksite } from "@/lib/services/hr/worksites"
-import { todayInChile } from "@/lib/utils"
+import { pluralize, todayInChile } from "@/lib/utils"
 import type { ActionState } from "@/lib/validation/masters"
 import { TRANSFER_PATH } from "./labels"
 import { reportNotes, transferReport } from "./report"
@@ -95,6 +95,13 @@ export async function explainItemAction(_prev: ActionState, formData: FormData):
   })
 }
 
+export async function withdrawExplanationAction(itemId: string): Promise<ActionState> {
+  return manage(async (actor) => {
+    await withdrawExplanation(actor, itemId)
+    return "Explicación quitada: vuelve a estar pendiente."
+  })
+}
+
 export async function bringAbsenceAction(itemId: string): Promise<ActionState> {
   return manage(async (actor) => {
     await bringAbsenceToChome(actor, itemId)
@@ -111,8 +118,9 @@ export async function markOutboxHandledAction(outboxId: string): Promise<ActionS
 
 export async function openWorksiteAction(worksiteId: string): Promise<ActionState> {
   return manage(async (actor) => {
-    const { switched } = await openHrWorksite(actor, worksiteId)
-    return `Faena abierta: ${switched} ${switched === 1 ? "persona pasó" : "personas pasaron"} a Chome.`
+    const { switched, waiting } = await openHrWorksite(actor, worksiteId)
+    return `Faena abierta: ${switched} ${pluralize(switched, "persona pasó", "personas pasaron")} a Chome.`
+      + (waiting > 0 ? ` ${waiting} ${pluralize(waiting, "sigue", "siguen")} en Talana hasta que se lea su saldo.` : "")
   })
 }
 

@@ -2,8 +2,9 @@ import { and, eq, inArray } from "drizzle-orm"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import { accruedVacationDays } from "@/lib/hr/balance"
-import { FakeTalana, rawBalance, rawVacation } from "@/lib/integrations/talana/hr/__tests__/fake-talana"
+import { FakeTalana, rawBalance, rawContract, rawPerson, rawVacation } from "@/lib/integrations/talana/hr/__tests__/fake-talana"
 import { openHrDb, talanaLike } from "@/lib/integrations/talana/hr/__tests__/hr-db"
+import { logger } from "@/lib/logger"
 import { addBusinessDays } from "@/lib/prevention/miper/business-days"
 import { computeRutDv } from "@/lib/rut"
 import { HR_CLOSED_WORKSITE, HR_OPENING_ON, HR_OPEN_WORKSITE, hrActor, hrWorkerId } from "@/lib/testing/hr-fixture"
@@ -39,6 +40,17 @@ function setBalance(talana: FakeTalana, who: typeof ANA, days: number, progressi
   talana.balances = [...talana.balances.filter((row) => row.empleado_id !== who.id), rawBalance(who.id, who.rut, days + accrued, progressive, TODAY)]
 }
 const view = async (worksiteId: string) => (await listHrWorksites(paula)).find((row) => row.worksiteId === worksiteId)!
+/** Alguien más en la faena que sigue en Talana, contratado en 2022. */
+async function newWorker(talana: FakeTalana) {
+  const who = { workerId: "w-extra-1", id: 1, rut: rut(92000001) }
+  await db.insert(schema.workers).values({ id: who.workerId, rut: who.rut, firstName: "Otra", lastName: "Persona", position: "Cargo", worksiteId: HR_CLOSED_WORKSITE })
+  talana.people.push(rawPerson(who))
+  talana.contracts.push(rawContract(who.id, who.id, who.rut))
+  return who
+}
+const itemOf = async (runId: string, workerId: string, reason: string) => (await db.select().from(schema.hrTransferItems).where(and(
+  eq(schema.hrTransferItems.runId, runId), eq(schema.hrTransferItems.workerId, workerId), eq(schema.hrTransferItems.reasonCode, reason),
+)))[0]!
 const openings = (workerId: string) => db.select().from(schema.hrVacationEntries)
   .where(and(eq(schema.hrVacationEntries.workerId, workerId), eq(schema.hrVacationEntries.kind, "apertura"))).orderBy(schema.hrVacationEntries.bucket)
 const sourceOf = async (workerId: string) =>
@@ -66,7 +78,7 @@ describe("abrir una faena", () => {
       .where(and(eq(schema.hrTransferItems.runId, runId), eq(schema.hrTransferItems.outcome, "diferencia")))
     await explainTransferItem(paula, { itemId: item!.id, explanation: "Días que se le debían" })
     expect((await view(HR_CLOSED_WORKSITE)).openBlockers).toEqual([])
-    expect(await openHrWorksite(paula, HR_CLOSED_WORKSITE)).toEqual({ switched: 1 })
+    expect(await openHrWorksite(paula, HR_CLOSED_WORKSITE)).toEqual({ switched: 1, waiting: 0 })
     await expect(openHrWorksite(paula, HR_CLOSED_WORKSITE)).rejects.toThrow("ya está abierta")
   })
 
@@ -82,7 +94,7 @@ describe("abrir una faena", () => {
     talana.vacations = [rawVacation(1, TOMAS.id, TOMAS.rut, "2027-01-04", "2027-01-08", 5)]
     setBalance(talana, TOMAS, 15)
     await run(talana)
-    expect(await openHrWorksite(paula, HR_CLOSED_WORKSITE)).toEqual({ switched: 2 })
+    expect(await openHrWorksite(paula, HR_CLOSED_WORKSITE)).toEqual({ switched: 2, waiting: 0 })
 
     const fixed = await openings(TOMAS.workerId)
     expect(fixed).toMatchObject([{ bucket: "normal", effectiveOn: TODAY }, { bucket: "progresivo", days: 0 }])
@@ -95,6 +107,48 @@ describe("abrir una faena", () => {
     expect(await openings(TOMAS.workerId)).toEqual(fixed)
     const items = await db.select().from(schema.hrTransferItems).where(and(eq(schema.hrTransferItems.runId, runId), eq(schema.hrTransferItems.workerId, TOMAS.workerId)))
     expect(items).toMatchObject([{ reasonCode: "saldo_distinto", detail: { diferencia: { normal: expect.closeTo(3, 1), progresivo: 0 } } }])
+  })
+})
+
+describe("quien no tiene con qué saldo partir", () => {
+  it("si el de Talana no se pudo leer sigue allá, aunque se explique, y pasa con él el día en que se lee", async () => {
+    const talana = await talanaLike(db)
+    const who = await newWorker(talana)
+    talana.balances.push(rawBalance(who.id, who.rut, 12, 0, TODAY, { saldo: { diasNormales: 12, diasProgresivos: 0, diasZonaExtrema: 3 } }))
+    const { runId } = await run(talana)
+    await explainTransferItem(paula, { itemId: (await itemOf(runId, who.workerId, "dato_ilegible")).id, explanation: "En Talana sí se ve" })
+    expect(await view(HR_CLOSED_WORKSITE)).toMatchObject({ people: 2, withoutBalance: 0, unreadableBalance: 1, openBlockers: [] })
+    expect(await openHrWorksite(paula, HR_CLOSED_WORKSITE)).toEqual({ switched: 1, waiting: 1 })
+    await run(talana)
+    expect([await sourceOf(who.workerId), await openings(who.workerId)]).toEqual(["talana", []])
+
+    talana.balances = [...talana.balances.filter((row) => row.empleado_id !== who.id), rawBalance(who.id, who.rut, 12, 0, TODAY)]
+    await run(talana)
+    expect(await sourceOf(who.workerId)).toBe("chome")
+    expect((await getVacationBalance(who.workerId, { asOf: TODAY })).normal.available).toBe(12)
+  })
+
+  it("si lleva años y Talana no le tiene ninguno, primero alguien explica por qué; después parte en cero", async () => {
+    const talana = await talanaLike(db)
+    const who = await newWorker(talana)
+    const { runId } = await run(talana)
+    expect(await view(HR_CLOSED_WORKSITE)).toMatchObject({ withoutBalance: 1, unreadableBalance: 0, openBlockers: ["Hay 1 diferencia sin explicar en su gente."] })
+    await explainTransferItem(paula, { itemId: (await itemOf(runId, who.workerId, "saldo_ausente")).id, explanation: "Nunca se le cargó" })
+    expect(await openHrWorksite(paula, HR_CLOSED_WORKSITE)).toEqual({ switched: 2, waiting: 0 })
+    expect(await openings(who.workerId)).toMatchObject([{ days: 0, effectiveOn: "2022-02-01" }, { days: 0 }])
+  })
+
+  it("quien no se pudo guardar no es una diferencia que explicar: hay que aplicar el traslado otra vez", async () => {
+    // Su contrato lo tiene tomado otra ficha.
+    await db.insert(schema.hrContracts).values({
+      id: "ajeno", workerId: hrWorkerId("pedro"), contractType: "otro", status: "terminado", source: "talana", externalId: `con:${TOMAS.id}`,
+    })
+    const errors = vi.spyOn(logger, "error").mockImplementation(() => undefined)
+    await run(await talanaLike(db))
+    errors.mockRestore()
+    expect(await view(HR_CLOSED_WORKSITE)).toMatchObject({
+      unexplainedDifferences: 0, cleanDays: 0, openBlockers: ["1 persona no se pudo guardar en el último traslado: aplícalo otra vez."],
+    })
   })
 })
 
