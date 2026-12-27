@@ -9,6 +9,7 @@ const mockCanManageUserInAdminScope = vi.hoisted(() => vi.fn(() => true))
 const mockUserHasAdministratorRole = vi.hoisted(() => vi.fn(() => false))
 const mockCanManageAdministratorRole = vi.hoisted(() => vi.fn(() => true))
 const mockCanAccessWorksite = vi.hoisted(() => vi.fn(() => true))
+const mockAccountPermissionNames = vi.hoisted(() => vi.fn<() => Promise<string[]>>(async () => []))
 const mockFindFirstUser = vi.hoisted(() => vi.fn())
 const mockFindFirstInvitation = vi.hoisted(() => vi.fn())
 const mockFindManyRoles = vi.hoisted(() => vi.fn<() => Array<{ id: string; name: string; label: string }>>(() => []))
@@ -69,6 +70,7 @@ vi.mock("@/lib/id", () => ({ nanoid: vi.fn(() => `uid-${Math.random().toString(3
 vi.mock("@/app/(app)/admin/usuarios/actions.helpers", () => ({
   SELF_ACCOUNT_GUARD_MESSAGE: "No puedes desactivar tu propia cuenta. Pídeselo a otro administrador.",
   SELF_EDIT_GUARD_MESSAGE: "Tu propia ficha la edita otro administrador. Tu contraseña y tus avisos se cambian en Mi perfil.",
+  accountPermissionNames: mockAccountPermissionNames,
   buildWorksiteAssignments: vi.fn(() => [{ worksiteId: "ws-1", isPrimary: true }]),
   validateWorksiteAssignmentScope: vi.fn(() => null),
   validateRoleWorksiteRules: vi.fn(() => null),
