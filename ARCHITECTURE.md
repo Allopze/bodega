@@ -131,9 +131,11 @@ plataforma-chome/
 │   │   ├── mantencion/               # Mantención preventiva y correctiva de equipos
 │   │   ├── prevencion/               # SST: evaluaciones, documentación, PDTP, PPA, indicadores
 │   │   ├── soporte/                  # Feedback / soporte interno
+│   │   ├── rrhh/                     # Recursos Humanos: personas, ausencias y traslado desde Talana
 │   │   ├── perfil/                   # Perfil de usuario
 │   │   ├── admin/                    # Usuarios, faenas, trabajadores, productos, proveedores, config, auditoría
 │   │   └── forbidden/                # Página 403
+│   ├── (trabajador)/mi/              # Lo propio desde el teléfono: vacaciones, permisos y documentos, sin AppShell
 │   ├── (print)/                      # Rutas de impresión A4 (OC, acta SST, comprobante de entrega,
 │   │                                 #   guía de despacho interna), con auth check, sin AppShell
 │   └── api/                          # API routes (ver abajo)
