@@ -80,7 +80,7 @@ export interface TalanaHrBalance extends TalanaPersonRef {
   progressive: number
 }
 
-/** Fila que no trae lo mínimo. Se sabe cuál es para no darla por desaparecida. */
+/** Fila que no trae lo mínimo, o que no dice de quién es. Se sabe cuál es para no darla por desaparecida. */
 export interface UnreadableRow extends TalanaPersonRef { id: number | null }
 
 export interface TalanaHrList<T> extends TalanaListResult<T> { unreadable: UnreadableRow[] }
@@ -130,6 +130,8 @@ const personRef = (raw: Json): TalanaPersonRef => {
   return { personId: int(person ? person.id : null) ?? int(raw.empleado), rut: validRut(person?.rut) }
 }
 
+const isOwned = ({ personId, rut }: TalanaPersonRef) => personId !== null || rut !== null
+
 /** El detalle que rige hoy: el más reciente que ya partió. */
 function currentDetail(details: unknown, today: string): Json {
   const rows = (Array.isArray(details) ? details : []).filter(isObject)
@@ -166,12 +168,13 @@ export function parseHrPerson(raw: unknown, today: string): TalanaHrPerson | nul
 export function parseHrContract(raw: unknown): TalanaHrContract | null {
   if (!isObject(raw)) return null
   const id = int(raw.id)
+  const person = personRef(raw)
   const active = bool(raw.activo)
   const finiquitado = bool(raw.finiquitado)
-  if (id === null || active === null || finiquitado === null) return null
+  if (id === null || !isOwned(person) || active === null || finiquitado === null) return null
   return {
     id,
-    ...personRef(raw),
+    ...person,
     kind: textKey(str(raw.documentoEsContratoOAnexo)) === "ANEXO" ? "anexo" : "contrato",
     typeName: named(raw.tipoContratoDetails, 120),
     active,
@@ -189,15 +192,16 @@ export function parseHrContract(raw: unknown): TalanaHrContract | null {
   }
 }
 
-/** Lo común a vacaciones y ausencias. Sin id, fechas o días no hay nada que guardar. */
+/** Lo común a vacaciones y ausencias. Sin id, persona, fechas o días no hay nada que guardar. */
 function parseSpan(raw: Json, from: string, to: string): TalanaHrSpan | null {
   const id = int(raw.id)
+  const person = personRef(raw)
   const startsOn = day(raw[from])
   const endsOn = day(raw[to])
   const days = decimal(raw.numeroDias)
-  if (id === null || !startsOn || !endsOn || endsOn < startsOn || days === null || days < 0) return null
+  if (id === null || !isOwned(person) || !startsOn || !endsOn || endsOn < startsOn || days === null || days < 0) return null
   return {
-    id, ...personRef(raw), startsOn, endsOn, days, halfDay: bool(raw.mediosDias) === true,
+    id, ...person, startsOn, endsOn, days, halfDay: bool(raw.mediosDias) === true,
     requestedAt: instant(raw.fechaCreacion), decidedAt: instant(raw.fechaAprobacion),
   }
 }
@@ -234,7 +238,7 @@ export function parseHrBalance(raw: unknown): TalanaHrBalance | null {
   const progressive = decimal(balance?.diasProgresivos)
   // La empresa no tiene días por zona extrema: si aparecen, copiar sólo los otros dos dejaría un saldo menor que el real.
   const extremeZone = decimal(balance?.diasZonaExtrema) ?? 0
-  if ((person.personId === null && !person.rut) || raw.error || !asOf || normal === null || progressive === null || extremeZone !== 0) return null
+  if (!isOwned(person) || raw.error || !asOf || normal === null || progressive === null || extremeZone !== 0) return null
   return { ...person, asOf, normal, progressive }
 }
 

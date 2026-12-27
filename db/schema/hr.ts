@@ -247,6 +247,7 @@ export const hrVacationEntries = pgTable("hr_vacation_entries", {
   days:            numeric("days", { precision: 8, scale: 4, mode: "number" }).notNull(),
   /** En la apertura, el día al que corresponde el saldo: el devengo corre desde ahí. */
   effectiveOn:     text("effective_on").notNull(),
+  /** En la apertura, por qué parte en cero en vez de traer el saldo de Talana. */
   reason:          text("reason"),
   /** Ajuste nacido de anular vacaciones que el saldo inicial ya traía descontadas. */
   absenceId:       text("absence_id").references(() => hrAbsences.id, { onDelete: "restrict" }),

@@ -116,8 +116,10 @@ export async function seedHrFixture(db: PgliteDatabase<typeof schema>): Promise<
       absencesSource: open ? "chome" : "talana", absencesSwitchedAt: open ? CREATED_AT : null, absencesSwitchedByUserId: open ? hrUserId("paula") : null,
     }
   }))
+  // Se leyeron de Talana la mañana de ese día.
+  const opening = { kind: "apertura", effectiveOn: HR_OPENING_ON, createdAt: `${HR_OPENING_ON}T09:45:00Z`, updatedAt: `${HR_OPENING_ON}T09:45:00Z` }
   await db.insert(schema.hrVacationEntries).values(withWorker.flatMap((key) => [
-    { id: `open-n-${key}`, workerId: hrWorkerId(key), bucket: "normal", kind: "apertura", days: 20, effectiveOn: HR_OPENING_ON },
-    { id: `open-p-${key}`, workerId: hrWorkerId(key), bucket: "progresivo", kind: "apertura", days: key === "ana" ? 2 : 0, effectiveOn: HR_OPENING_ON },
+    { id: `open-n-${key}`, workerId: hrWorkerId(key), bucket: "normal", days: 20, ...opening },
+    { id: `open-p-${key}`, workerId: hrWorkerId(key), bucket: "progresivo", days: key === "ana" ? 2 : 0, ...opening },
   ]))
 }

@@ -210,7 +210,7 @@ describeIf("Recursos Humanos con dos personas a la vez, sobre Postgres real", ()
     const talana = await talanaLike(db as never)
     await run(talana)
     // Unas vacaciones que se aprobaron allá después del último traslado.
-    talana.vacations.push(rawVacation(1, 9005, TOMAS_RUT, "2027-01-04", "2027-01-08", 5))
+    talana.vacations.push(rawVacation(1, 9005, TOMAS_RUT, "2027-01-04", "2027-01-08", 5, { fechaAprobacion: new Date().toISOString() }))
     talana.balances = [...talana.balances.filter((row) => row.empleado_id !== 9005), rawBalance(9005, TOMAS_RUT, 15)]
     const open = () => worksites.openHrWorksite(paula, HR_CLOSED_WORKSITE)
     const outcomes = await cross("tomas", ...ordered<() => Promise<unknown>>(order === "el traslado primero", () => run(talana), open))

@@ -13,6 +13,7 @@ import {
   hrAbsences, hrContracts, hrPeople, hrTransferItems, hrTransferRuns, hrVacationEntries, talanaWorkerLinks, workers, worksites,
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
+import { isMaskedContact } from "@/lib/hr/schemas"
 import type { HrTransferSummary } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
@@ -30,13 +31,13 @@ import { FUSIBLE_DROP_RATIO, FUSIBLE_MIN_BASE } from "../talana-snapshot"
 import { createTalanaHrClient, type TalanaHrClient } from "./hr-client"
 import { errorCodeOf, HrTransferFailure } from "./hr-failure"
 import { fingerprintOf, type ContactMode } from "./hr-mapping"
-import { BLOCK_MESSAGES, transferErrorMessage, type TransferBlock } from "./hr-messages"
+import { BLOCK_MESSAGES, missingText, transferErrorMessage, type TransferBlock } from "./hr-messages"
 import { isGone, type PersonPlan, type PersonState, type PlanContext } from "./hr-plan"
 import { planPerson } from "./hr-planner"
 import { lastCompletedRun } from "./hr-review"
 import { loadHrTransferSettings } from "./hr-settings"
 import {
-  groupSnapshot, isIncomplete, removedPerson, sameVacations, TRANSFER_KEYS,
+  groupSnapshot, isEmpty, isIncomplete, removedPerson, sameVacations, TRANSFER_KEYS,
   type Directory, type GroupedSnapshot, type HrSnapshot, type TalanaPersonData, type TransferItem,
 } from "./hr-snapshot"
 import { loadPersonState, savePersonRows } from "./hr-store"
@@ -89,31 +90,38 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
     const snapshot = await readSnapshot(client, today)
     const grouped = groupSnapshot(snapshot, await loadDirectory())
     const summary = startSummary(grouped, contacts)
-    const finish = async (status: HrTransferResult["status"], blockReason: TransferBlock | null): Promise<HrTransferResult> => {
-      Object.assign(summary, { requests: client.requestCount(), durationMs: Date.now() - startedMs })
+    const finish = async (status: HrTransferResult["status"], block: Block | null): Promise<HrTransferResult> => {
+      const blockReason = block?.reason ?? null
+      Object.assign(summary, { requests: client.requestCount(), durationMs: Date.now() - startedMs, ...(block?.drop && { block: block.drop }) })
       await db.update(hrTransferRuns).set({ status, blockReason, summary: { ...summary }, finishedAt: new Date().toISOString() })
         .where(eq(hrTransferRuns.id, runId))
       return { runId, mode, status, blockReason, summary }
     }
 
-    const block = await findBlock(snapshot, grouped, today)
+    const previous = await loadPreviousIssues()
+    const block = await findBlock(snapshot, grouped, today, previous)
     if (block) {
       const result = await finish("blocked", block)
-      if (trigger === "cron") await notifyProblem(runId, today, "El traslado desde Talana se detuvo", `${BLOCK_MESSAGES[block].title} No se cambió nada.`)
+      if (trigger === "cron") {
+        const body = [BLOCK_MESSAGES[block.reason].title, block.drop && missingText(block.drop), "No se cambió nada."].filter(Boolean).join(" ")
+        await notifyProblem(runId, today, "El traslado desde Talana se detuvo", body)
+      }
       return result
     }
 
     const ctx: PlanContext = {
       runId, now: startedAt.toISOString(), today, contacts,
       isCompanyEmail: await companyEmailCheck(actorUserId),
-      former: new Set(grouped.former.keys()), unreadable: grouped.unreadable, uncertain: grouped.uncertain,
+      former: new Set(grouped.former.keys()), unreadable: grouped.unreadable, uncertain: grouped.uncertain, unexplained: previous.unexplained,
     }
     const items = [...grouped.items]
+    const planned = new Set<string>()
     const newManager: string[] = []
     let failed = 0
     for (const data of await peopleToPlan(grouped)) {
       try {
         const { state, plan } = mode === "apply" ? await applyPerson(data, ctx) : await simulatePerson(data, ctx)
+        planned.add(data.workerId)
         addToSummary(summary, data, plan)
         items.push(...plan.items)
         const { person } = plan.rows
@@ -133,6 +141,9 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
         })
       }
     }
+
+    // De quien hoy no se pudo leer o guardar, su diferencia de saldo sigue sin explicar.
+    for (const [workerId, item] of previous.unexplained) if (!planned.has(workerId)) items.push(item)
 
     const fresh = await saveItems(runId, items)
     if (mode === "apply") {
@@ -230,13 +241,38 @@ async function companyEmailCheck(actorUserId: string | null): Promise<(email: st
 
 /* ── Controles ────────────────────────────────────────────────────────────── */
 
+/** `drop`: cuánto falta de lo que ya tenía Chome. */
+interface Block { reason: TransferBlock; drop?: { missing: number; before: number } }
+
+interface PreviousIssues {
+  appliedAt: string | null
+  /** Ausencias (por id de Talana) y saldos (por trabajador) que ya se sabía que Talana no trae: no son una caída nueva. */
+  missing: ReadonlySet<string | null>
+  unexplained: PlanContext["unexplained"]
+}
+
+/** Lo que el último traslado aplicado dejó sin calzar. */
+async function loadPreviousIssues(): Promise<PreviousIssues> {
+  const applied = await lastCompletedRun(db, "apply")
+  const { entity, outcome, reasonCode, workerId, externalId, detail, fingerprint, explanation } = hrTransferItems
+  const rows = !applied ? [] : await db.select({ item: { entity, outcome, reasonCode, workerId, externalId, detail, fingerprint }, explanation }).from(hrTransferItems)
+    .where(and(eq(hrTransferItems.runId, applied.id), inArray(reasonCode, ["solo_en_chome", "saldo_ausente", "saldo_distinto"])))
+  return {
+    appliedAt: applied?.startedAt ?? null,
+    missing: new Set(rows.flatMap(({ item }) =>
+      (item.reasonCode === "solo_en_chome" ? [item.externalId] : item.reasonCode === "saldo_ausente" ? [item.workerId] : []))),
+    unexplained: new Map(rows.flatMap(({ item, explanation }) =>
+      (item.reasonCode === "saldo_distinto" && item.detail.copiado && !explanation ? [[item.workerId!, item as TransferItem] as const] : []))),
+  }
+}
+
 /** Lo que detiene la corrida antes de escribir. Una anomalía pasajera se despeja sola al día siguiente. */
-async function findBlock(snapshot: HrSnapshot, grouped: GroupedSnapshot, today: string): Promise<TransferBlock | null> {
-  if (isIncomplete(snapshot)) return "lista_incompleta"
-  if (!snapshot.contracts.rows.some((contract) => contract.active)) return "sin_contratos_activos"
-  const accepted = await acceptedBlocks()
-  const drops = (block: TransferBlock, before: number, missing: number, ratio: number) =>
-    !accepted.has(block) && before >= FUSIBLE_MIN_BASE && missing > before * ratio
+async function findBlock(snapshot: HrSnapshot, grouped: GroupedSnapshot, today: string, previous: PreviousIssues): Promise<Block | null> {
+  if (isIncomplete(snapshot)) return { reason: "lista_incompleta" }
+  if (!snapshot.contracts.rows.some((contract) => contract.active)) return { reason: "sin_contratos_activos" }
+  const accepted = await acceptedDrops(previous.appliedAt)
+  const findDrop = (reason: TransferBlock, before: number, missing: number, ratio: number): Block | null =>
+    (before >= FUSIBLE_MIN_BASE && missing > before * ratio && missing > (accepted.get(reason) ?? 0) ? { reason, drop: { missing, before } } : null)
   const current = new Map(grouped.current.map((person) => [person.workerId, person]))
 
   const contracts = await db.select({ workerId: hrContracts.workerId, externalId: hrContracts.externalId }).from(hrContracts)
@@ -247,29 +283,45 @@ async function findBlock(snapshot: HrSnapshot, grouped: GroupedSnapshot, today: 
     const values = grouped.former.get(workerId)?.contracts.find((contract) => contract.externalId === externalId)?.values
     return !values || (values.status !== "finiquitado" && !(values.endsOn !== null && values.endsOn < today))
   })
-  if (drops("caida_de_personas", contracts.length, left.length, FUSIBLE_DROP_RATIO)) return "caida_de_personas"
+  const countPeople = (rows: Array<{ workerId: string }>) => new Set(rows.map((row) => row.workerId)).size
+  const people = findDrop("caida_de_personas", countPeople(contracts), countPeople(left), FUSIBLE_DROP_RATIO)
+  if (people) return people
 
   const absences = (await db.select({ workerId: hrAbsences.workerId, externalId: hrAbsences.externalId }).from(hrAbsences)
-    .where(and(eq(hrAbsences.status, "aprobada"), isNotNull(hrAbsences.externalId)))).filter((row) => current.has(row.workerId))
+    .where(and(eq(hrAbsences.status, "aprobada"), isNotNull(hrAbsences.externalId))))
+    .filter((row) => current.has(row.workerId) && !previous.missing.has(row.externalId))
   const brought = new Set(grouped.current.flatMap((person) => person.absences.map((absence) => absence.externalId)))
-  const missing = absences.filter(({ externalId }) => !brought.has(externalId!) && isGone(externalId!, grouped))
-  if (drops("caida_de_ausencias", absences.length, missing.length, MAX_MISSING_ABSENCES)) return "caida_de_ausencias"
+  // Por separado: que falten todas las licencias no se nota entre las vacaciones, que son más.
+  for (const { reason, prefix, list } of [
+    { reason: "caida_de_vacaciones", prefix: "vac:", list: snapshot.vacations },
+    { reason: "caida_de_ausencias", prefix: "aus:", list: snapshot.absences },
+  ] as const) {
+    const before = absences.filter(({ externalId }) => externalId!.startsWith(prefix))
+    if (before.length > 0 && isEmpty(list)) return { reason: "lista_incompleta" }
+    const missing = before.filter(({ externalId }) => !brought.has(externalId!) && isGone(externalId!, grouped))
+    const drop = findDrop(reason, before.length, missing.length, MAX_MISSING_ABSENCES)
+    if (drop) return drop
+  }
 
-  const openings = (await db.select({ workerId: hrVacationEntries.workerId }).from(hrVacationEntries)
-    .innerJoin(hrPeople, and(eq(hrPeople.workerId, hrVacationEntries.workerId), eq(hrPeople.absencesSource, "talana")))
+  const openings = (await db.select({ workerId: hrVacationEntries.workerId, source: hrPeople.absencesSource }).from(hrVacationEntries)
+    .innerJoin(hrPeople, eq(hrPeople.workerId, hrVacationEntries.workerId))
     .where(and(eq(hrVacationEntries.kind, "apertura"), eq(hrVacationEntries.bucket, "normal")))).filter((row) => current.has(row.workerId))
-  const withoutBalance = openings.filter((row) => !current.get(row.workerId)!.balance)
-  if (drops("caida_de_saldos", openings.length, withoutBalance.length, FUSIBLE_DROP_RATIO)) return "caida_de_saldos"
-  return null
+  if (openings.length > 0 && isEmpty(snapshot.balances)) return { reason: "lista_incompleta" }
+  const renewed = openings.filter(({ workerId, source }) => source === "talana" && !previous.missing.has(workerId))
+  return findDrop("caida_de_saldos", renewed.length, renewed.filter((row) => !current.get(row.workerId)!.balance).length, FUSIBLE_DROP_RATIO)
 }
 
-/** Lo que una persona revisó y aceptó. Vale hasta que una corrida aplique, y sólo para eso: otra caída se vuelve a detener. */
-async function acceptedBlocks(): Promise<ReadonlySet<string | null>> {
-  const applied = await lastCompletedRun(db, "apply")
-  const rows = await db.select({ reason: hrTransferRuns.blockReason }).from(hrTransferRuns).where(and(
-    eq(hrTransferRuns.scope, "datos"), isNotNull(hrTransferRuns.blockAcceptedAt), applied && gt(hrTransferRuns.startedAt, applied.startedAt),
+/** Las caídas que una persona revisó y aceptó, y cuánto faltaba. Valen hasta que una corrida aplique: si falta más, se detiene otra vez. */
+async function acceptedDrops(appliedAt: string | null): Promise<ReadonlyMap<string | null, number>> {
+  const rows = await db.select({ reason: hrTransferRuns.blockReason, summary: hrTransferRuns.summary }).from(hrTransferRuns).where(and(
+    eq(hrTransferRuns.scope, "datos"), isNotNull(hrTransferRuns.blockAcceptedAt), appliedAt === null ? undefined : gt(hrTransferRuns.startedAt, appliedAt),
   ))
-  return new Set(rows.map((row) => row.reason))
+  const accepted = new Map<string | null, number>()
+  for (const { reason, summary } of rows) {
+    const { block } = summary as Partial<HrTransferSummary>
+    accepted.set(reason, Math.max(accepted.get(reason) ?? 0, block?.missing ?? 0))
+  }
+  return accepted
 }
 
 /** El proceso murió a mitad de una corrida: que no figure corriendo para siempre. */
@@ -293,16 +345,19 @@ function applyPerson(data: TalanaPersonData, ctx: PlanContext): Promise<Planned>
     const plan = planPerson(state, data, ctx)
     await savePersonRows(tx, state, plan.rows, ctx.now)
     const previousEmail = state.person?.personalEmail
-    if (previousEmail && plan.rows.person?.personalEmail !== previousEmail) {
+    const email = plan.rows.person?.personalEmail
+    // Taparlo no es cambiarlo.
+    if (previousEmail && email !== previousEmail && !(email && isMaskedContact(email))) {
       await cancelInvitationsTo(tx, { workerId: data.workerId, email: previousEmail, userId: null, reason: "Cambió su correo personal" })
     }
     const changes = plan.items.filter((item) => item.outcome === "creado" || item.outcome === "actualizado" || item.outcome === "anulado")
-    // Los movimientos de saldo que se quitan no salen como un cambio: aquí queda de quién eran.
+    // Los movimientos de saldo que se quitan no salen como un cambio ni quedan en su ficha: aquí se pueden leer.
     const kept = new Set(plan.rows.entries.map((entry) => entry.id))
-    const dropped = state.entries.filter((entry) => !kept.has(entry.id)).length
+    const dropped = state.entries.filter((entry) => !kept.has(entry.id))
+      .map(({ kind, bucket, days, effectiveOn }) => ({ tipo: kind, bolsa: bucket, dias: days, fecha: effectiveOn }))
     const source = plan.rows.person?.absencesSource ?? "talana"
     const switched = source !== (state.person?.absencesSource ?? "talana")
-    if (changes.length > 0 || plan.confirmed > 0 || dropped > 0 || switched) {
+    if (changes.length > 0 || plan.confirmed > 0 || dropped.length > 0 || switched) {
       const changed = (entity: TransferItem["entity"]) => changes.filter((item) => item.entity === entity).length || undefined
       await recordAudit({
         userId: null, userEmail: TALANA_SYSTEM_EMAIL, action: state.person ? "update" : "create", entityType: "hr_person", entityId: data.workerId,
@@ -310,7 +365,7 @@ function applyPerson(data: TalanaPersonData, ctx: PlanContext): Promise<Planned>
         newState: {
           campos: changes.find((item) => item.entity === "persona" && item.detail.campos)?.detail.campos,
           contratos: changed("contrato"), vacaciones: changed("vacaciones"), ausencias: changed("ausencia"),
-          enviosConfirmados: plan.confirmed || undefined, movimientosDeSaldoQuitados: dropped || undefined,
+          enviosConfirmados: plan.confirmed || undefined, movimientosDeSaldoQuitados: dropped.length > 0 ? dropped : undefined,
           ausenciasEn: switched ? source : undefined,
         },
       }, tx)

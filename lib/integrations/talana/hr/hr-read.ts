@@ -19,7 +19,7 @@ import { loadTalanaConfig } from "../talana-settings"
 import type { AbsenceValues } from "./hr-mapping"
 import { CHANGE_LABELS, ENTITY_LABELS, FIELD_LABELS, REASON_MESSAGES, type TransferBlock } from "./hr-messages"
 import { BUCKETS, type Days } from "./hr-plan"
-import { EXPLAINABLE_OUTCOMES, lastCompletedRun } from "./hr-review"
+import { EXPLAINABLE_OUTCOMES, lastCompletedRun, OWN_ITEM_MESSAGE, RESERVED_ITEM_MESSAGE } from "./hr-review"
 import { loadHrTransferSettings, type HrTransferSettings } from "./hr-settings"
 import type { TransferEntity, TransferOutcome, TransferReason } from "./hr-snapshot"
 import { HR_TRANSFER_JOB, type HrTransferMode } from "./hr-transfer"
@@ -35,6 +35,8 @@ export interface TransferRunView {
   scheduled: boolean
   requestedBy: string | null
   block: TransferBlock | null
+  /** Cuánto faltaba, si se detuvo por eso. */
+  drop: { missing: number; before: number } | null
   blockAccepted: boolean
   errorCode: string | null
   /** Cuántas cosas cambió, o cambiaría. */
@@ -81,7 +83,7 @@ export async function loadTransferOverview(actor: HrActor): Promise<TransferOver
       return {
         id: run.id, mode: run.mode as HrTransferMode, status: abandoned ? "failed" : run.status as TransferRunView["status"],
         startedAt: run.startedAt, scheduled: run.trigger === "cron", requestedBy,
-        block: run.blockReason as TransferBlock | null, blockAccepted: run.blockAcceptedAt !== null,
+        block: run.blockReason as TransferBlock | null, drop: summaryOf(run).block ?? null, blockAccepted: run.blockAcceptedAt !== null,
         errorCode: abandoned ? "HR_RUN_ABANDONED" : run.errorCode, changes: changes.get(run.id) ?? 0,
       }
     }),
@@ -149,13 +151,16 @@ export async function listTransferItems(actor: HrActor, runId: string, outcomes:
     const reason = item.reasonCode as TransferReason | null
     const number = personNumber(item)
     const inTalana = number === null ? undefined : unknown.get(number)
-    const bringing = reason === "solo_en_talana" ? whyNotBring(actor, item, canSeeReserved) : null
+    // Las mismas reglas de `explainTransferItem` y `bringAbsenceToChome`: lo que no se puede hacer no se ofrece, y se dice quién puede.
+    const explainable = item.fingerprint !== null && EXPLAINABLE_OUTCOMES.some((other) => other === outcome)
+    const own = explainable && item.workerId ? selfBlock(actor, item.workerId, OWN_ITEM_MESSAGE) : null
+    const missing = reason === "solo_en_talana" ? (item.detail as { ausencia: AbsenceValues }).ausencia : null
+    const reserved = missing && !canSeeReserved && isReservedAbsence(missing) ? RESERVED_ITEM_MESSAGE : null
     return {
       id: item.id, outcome, entity: item.entity as TransferEntity, reason,
       label: reason ? REASON_MESSAGES[reason].label : CHANGE_LABELS[outcome] ?? "",
-      help: bringing ?? (reason && REASON_MESSAGES[reason].help),
-      subject: reason === "solo_en_talana"
-        ? visibleAbsenceLabel((item.detail as { ausencia: AbsenceValues }).ausencia, canSeeReserved) : ENTITY_LABELS[item.entity as TransferEntity],
+      help: own ?? reserved ?? (reason && REASON_MESSAGES[reason].help),
+      subject: missing ? visibleAbsenceLabel(missing, canSeeReserved) : ENTITY_LABELS[item.entity as TransferEntity],
       detail: detailText(item),
       workerId: item.workerId,
       hasFile: fileOf !== null,
@@ -163,8 +168,8 @@ export async function listTransferItems(actor: HrActor, runId: string, outcomes:
       rut: item.workerId ? rut : inTalana?.rut ?? null,
       worksiteName,
       explanation: item.explanation && item.explainedAt ? { text: item.explanation, by: explainedBy, at: item.explainedAt } : null,
-      canExplain: item.fingerprint !== null && EXPLAINABLE_OUTCOMES.some((explainable) => explainable === outcome),
-      canBring: reason === "solo_en_talana" && bringing === null,
+      canExplain: explainable && own === null,
+      canBring: missing !== null && own === null && reserved === null,
     }
   })
 }
@@ -181,14 +186,6 @@ async function namesInTalana(personIds: number[]) {
 }
 
 const personNumber = (item: ItemRow) => (item.externalId?.startsWith("per:") ? Number(item.externalId.slice("per:".length)) : null)
-
-/** Las mismas reglas de `bringAbsenceToChome`: lo que no se puede hacer no se ofrece, y se dice quién puede. */
-function whyNotBring(actor: HrActor, item: ItemRow, canSeeReserved: boolean): string | null {
-  const own = item.workerId && selfBlock(actor, item.workerId, "Es tuya: pídele a otra persona de Recursos Humanos que la traiga.")
-  if (own) return own
-  const { ausencia } = item.detail as { ausencia: AbsenceValues }
-  return isReservedAbsence(ausencia) && !canSeeReserved ? "Es una ausencia reservada: la trae alguien que pueda ver de qué es." : null
-}
 
 /* ── El detalle, en palabras ──────────────────────────────────────────────── */
 

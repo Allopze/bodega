@@ -4,7 +4,7 @@
  */
 import { and, desc, eq, gte, inArray, isNull, lte, ne } from "drizzle-orm"
 import { db } from "@/db"
-import { hrAbsences, hrPeople, hrTransferItems, hrTransferRuns, workers } from "@/db/schema"
+import { hrAbsences, hrPeople, hrTransferItems, hrTransferRuns, hrVacationEntries, workers } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { absenceLabel, isReservedAbsence } from "@/lib/hr/catalog"
 import { absencesOverlap } from "@/lib/hr/days"
@@ -16,6 +16,7 @@ import { assertNotSelf, HR_NOT_FOUND, HrError, hrCan, type HrClient } from "@/li
 import { requireTransferManager } from "@/lib/services/hr/talana-outbox"
 import type { AbsenceValues, MappedAbsence } from "./hr-mapping"
 import { BLOCK_MESSAGES, type TransferBlock } from "./hr-messages"
+import { isInOpening } from "./hr-plan"
 import type { TransferOutcome } from "./hr-snapshot"
 import type { HrTransferMode } from "./hr-transfer"
 
@@ -23,6 +24,8 @@ import type { HrTransferMode } from "./hr-transfer"
 export const EXPLAINABLE_OUTCOMES = ["diferencia", "rechazado", "por_resolver"] as const satisfies readonly TransferOutcome[]
 
 const STALE_RUN = "Hay un traslado más nuevo. Actualiza la página."
+export const OWN_ITEM_MESSAGE = "Es tuyo: lo revisa otra persona de Recursos Humanos."
+export const RESERVED_ITEM_MESSAGE = "Es una ausencia reservada: la trae alguien que pueda ver de qué es."
 
 /** La última corrida que llegó al final: con lo que encontró se trabaja, aunque después otra se haya detenido. */
 export async function lastCompletedRun(client: HrClient, mode?: HrTransferMode) {
@@ -49,6 +52,7 @@ export async function explainTransferItem(actor: HrActor, input: { itemId: strin
     if (!EXPLAINABLE_OUTCOMES.some((outcome) => outcome === item.outcome) || !item.reasonCode || !item.fingerprint) {
       throw new HrError("Esto no necesita explicación.", "conflict")
     }
+    if (item.workerId) assertNotSelf(actor, item.workerId, OWN_ITEM_MESSAGE)
     await tx.update(hrTransferItems)
       .set({ explanation, explainedAt: new Date().toISOString(), explainedByUserId: actor.userId })
       .where(and(
@@ -89,7 +93,7 @@ const spanOf = (row: typeof hrAbsences.$inferSelect): AbsenceSpan => ({
   startTime: row.startTime, endTime: row.endTime,
 })
 
-/** Se aprobó en Talana cuando la persona ya estaba en Chome. Entra aprobada y se descuenta de su saldo. */
+/** Está aprobada en Talana y falta en Chome. Entra aprobada, y se descuenta de su saldo si el inicial no la traía. */
 export async function bringAbsenceToChome(actor: HrActor, itemId: string): Promise<void> {
   requireTransferManager(actor)
   await db.transaction(async (tx) => {
@@ -98,9 +102,9 @@ export async function bringAbsenceToChome(actor: HrActor, itemId: string): Promi
     if ((await lastCompletedRun(tx))?.id !== item.runId) throw new HrError(STALE_RUN, "conflict")
     const { workerId, externalId } = item
     const { ausencia: values, requestedAt, decidedAt } = item.detail as unknown as { ausencia: AbsenceValues } & Pick<MappedAbsence, "requestedAt" | "decidedAt">
-    assertNotSelf(actor, workerId, "No puedes traer tus propias ausencias: pídele a otra persona de Recursos Humanos.")
+    assertNotSelf(actor, workerId, OWN_ITEM_MESSAGE)
     const canSeeReserved = hrCan(actor, "rrhh:health:view")
-    if (isReservedAbsence(values) && !canSeeReserved) throw new HrError("Es una ausencia reservada: la trae alguien que pueda ver de qué es.", "forbidden")
+    if (isReservedAbsence(values) && !canSeeReserved) throw new HrError(RESERVED_ITEM_MESSAGE, "forbidden")
 
     const [person] = await tx.select({ source: hrPeople.absencesSource }).from(hrPeople).where(eq(hrPeople.workerId, workerId)).for("update")
     if (person?.source !== "chome") throw new HrError("Las ausencias de esta persona todavía se registran en Talana.", "conflict")
@@ -129,7 +133,9 @@ export async function bringAbsenceToChome(actor: HrActor, itemId: string): Promi
       }).where(eq(hrAbsences.id, previous.id))
     }
     const id = `hrabs-${nanoid()}`
-    await tx.insert(hrAbsences).values({ id, workerId, source: "talana", externalId, ...values, requestedAt, decidedAt, inOpening: false, lastSeenRunId: item.runId })
+    // Si se había aprobado antes de fijar el saldo inicial, ya viene descontada ahí.
+    const inOpening = isInOpening(await tx.select().from(hrVacationEntries).where(eq(hrVacationEntries.workerId, workerId)), { values, decidedAt })
+    await tx.insert(hrAbsences).values({ id, workerId, source: "talana", externalId, ...values, requestedAt, decidedAt, inOpening, lastSeenRunId: item.runId })
     // Deja de ser una diferencia. No se explica: si algún día vuelve a estar sólo en Talana, tiene que verse.
     await tx.update(hrTransferItems).set({ outcome: "creado", reasonCode: null }).where(eq(hrTransferItems.id, item.id))
     const [worker] = await tx.select({ worksiteId: workers.worksiteId }).from(workers).where(eq(workers.id, workerId))

@@ -25,7 +25,7 @@ export const RUN_STATUS_META = {
 /** Todavía hay que pasarla a Talana. Las demás ya se anotaron y falta que el traslado lo vea. */
 export const isToNote = ({ status }: OutboxItemView) => status === "pendiente" || status === "fallido"
 
-type SummaryKey = Exclude<keyof HrTransferSummary, "balanceCheck" | "comparison" | "contactMasked" | "requests" | "durationMs">
+type SummaryKey = Exclude<keyof HrTransferSummary, "balanceCheck" | "comparison" | "contactMasked" | "block" | "requests" | "durationMs">
 
 /** Los cinco datos que se trasladan, en el orden en que se leen. */
 export const SUMMARY_ROWS: ReadonlyArray<{ key: SummaryKey; label: string }> = [

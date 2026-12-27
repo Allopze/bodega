@@ -7,12 +7,12 @@
 import { isHealthAbsence } from "@/lib/hr/catalog"
 import { progressiveDaysPerYear } from "@/lib/hr/balance"
 import { nanoid } from "@/lib/id"
-import { compareWithTalana, settleSends } from "./hr-compare"
+import { compareWithTalana, isOpenSend, settleSends } from "./hr-compare"
 import { fingerprintOf, maskContact, PERSON_FIELDS } from "./hr-mapping"
 import {
   absenceChanges, absenceDetail, absenceEntity, absenceKey, addItem, BUCKETS, checkBalance, chomeBalance, daysBy, isGone, isTaken, newPlan,
-  openingOf, personExternalId, sumDays,
-  type AbsenceRow, type EntryRow, type PersonPlan, type PersonRow, type PersonRows, type PersonState, type PlanContext,
+  NO_DAYS, openingOf, personExternalId, sumDays,
+  type AbsenceRow, type Days, type EntryRow, type PersonPlan, type PersonRow, type PersonRows, type PersonState, type PlanContext, type Tally,
 } from "./hr-plan"
 import type { TalanaPersonData } from "./hr-snapshot"
 
@@ -30,16 +30,30 @@ export function planPerson(state: PersonState, data: TalanaPersonData, ctx: Plan
     settleSends(plan, data, ctx)
     return plan
   }
-  if (wasRehired(plan.rows, data, ctx.today)) startOver(plan.rows)
-  if (plan.rows.person!.absencesSource === "chome") {
+  const rehiredOn = rehireDate(plan.rows, data, ctx.today)
+  if (rehiredOn) startOver(plan, data, rehiredOn, state.worksiteIsOpen, ctx)
+  const isInChome = plan.rows.person!.absencesSource === "chome"
+  if (isInChome) {
     compareWithTalana(plan, data, ctx)
+    if (rehiredOn) countAsUpdated(plan.counts.saldos)
   } else {
     settleSends(plan, data, ctx)
     copyAbsences(plan, data, ctx)
     renewBalance(state, plan, data, ctx)
     if (state.isActive && state.worksiteIsOpen) switchToChome(plan, data, ctx)
   }
+  // Nadie la ha explicado, y hoy no se volvió a sacar la cuenta: sigue en la lista.
+  const unexplained = ctx.unexplained.get(data.workerId)
+  if (unexplained && !rehiredOn && (isInChome || plan.balance === null)) {
+    plan.items.push(unexplained)
+    plan.balance &&= "different"
+  }
   return plan
+}
+
+/** La fila de Talana es la misma, pero lo suyo cambió en Chome. */
+function countAsUpdated(counts: Tally) {
+  if (counts.unchanged > 0) Object.assign(counts, { unchanged: 0, updated: 1 })
 }
 
 /* ── Ficha y jefatura ─────────────────────────────────────────────────────── */
@@ -106,8 +120,13 @@ function planFicha(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
   if (!person.personalEmail) unresolved("sin_correo")
   else if (ctx.isCompanyEmail(person.personalEmail)) unresolved("correo_empresa")
   const { seniorityOn, priorYears = null } = person
-  if ((data.balance?.progressive ?? 0) > 0 && (!seniorityOn || progressiveDaysPerYear({ seniorityOn, priorYears, asOf: ctx.today }) === 0)) {
+  const { normal, progressive } = data.balance ?? { normal: 0, progressive: 0 }
+  if (progressive > 0 && (!seniorityOn || progressiveDaysPerYear({ seniorityOn, priorYears, asOf: ctx.today }) === 0)) {
     unresolved("progresivos_sin_anios_acreditados")
+  } else if (progressive < 0) {
+    addItem(plan, data, {
+      entity: "saldo", outcome: "por_resolver", reason: "progresivos_en_contra", externalId, detail: { normal, progresivo: progressive }, identity: progressive,
+    })
   }
 }
 
@@ -193,19 +212,34 @@ function copyAbsences(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext
 
 /* ── Quien vuelve a entrar ────────────────────────────────────────────────── */
 
-/** Lo contrataron de nuevo después de un contrato que terminó: el saldo que hay en Chome es de ése. */
-function wasRehired({ entries, absences }: PersonRows, { hiredOn, contracts }: TalanaPersonData, today: string): boolean {
+/**
+ * Desde cuándo rige el contrato de quien volvió a entrar después de uno que terminó: el saldo que hay en Chome es de ése.
+ * Si el nuevo reconoce la antigüedad anterior, su saldo sigue y no es un reingreso.
+ */
+function rehireDate({ entries }: PersonRows, { values, contracts }: TalanaPersonData, today: string): string | null {
   const openedOn = openingOf(entries, "normal")?.effectiveOn
-  if (!openedOn || !hiredOn || openedOn >= hiredOn || hiredOn > today) return false
-  if (absences.some((absence) => absence.status === "solicitada")) return false
+  const since = values!.seniorityOn
+  if (!openedOn || !since || openedOn >= since || since > today) return null
   // Sin un contrato anterior no volvió: le corrigieron la fecha.
-  return contracts.some(({ values }) => values.status !== "vigente" && values.hiredOn !== null && values.hiredOn < hiredOn)
+  const hasPrevious = contracts.some(({ values: { status, hiredOn } }) => status !== "vigente" && hiredOn !== null && hiredOn < since)
+  return hasPrevious ? since : null
 }
 
-/** Entra como cualquiera que llega, con el saldo de su contrato nuevo. Los movimientos del anterior quedan en la auditoría. */
-function startOver(rows: PersonRows) {
+/**
+ * Le rige el saldo del contrato nuevo, y los movimientos del anterior quedan en la auditoría. En una faena abierta parte en
+ * cero y se le descuenta lo que ya haya pedido para este contrato. En otra vuelve a Talana, como el resto, salvo que le
+ * quede algo por resolver o por anotar allá: el saldo que entrega Talana no lo contaría.
+ */
+function startOver(plan: PersonPlan, data: TalanaPersonData, since: string, worksiteIsOpen: boolean, ctx: PlanContext) {
+  const { rows } = plan
+  const person = rows.person!
+  const isWaiting = rows.outbox.some(isOpenSend) || rows.absences.some((absence) => absence.status === "solicitada")
   rows.entries = []
-  Object.assign(rows.person!, { absencesSource: "talana", absencesSwitchedAt: null, absencesSwitchedByUserId: null })
+  if (person.absencesSource === "chome" && (worksiteIsOpen || isWaiting)) startFromZero(rows, data.workerId, since, ctx.runId, "Contrato nuevo")
+  else Object.assign(person, { absencesSource: "talana", absencesSwitchedAt: null, absencesSwitchedByUserId: null })
+  addItem(plan, data, {
+    entity: "saldo", outcome: "actualizado", reason: "vuelve_a_entrar", externalId: personExternalId(data), detail: { desde: since, hasta: null },
+  })
 }
 
 /* ── Saldo que manda Talana ───────────────────────────────────────────────── */
@@ -235,16 +269,20 @@ function renewBalance(state: PersonState, plan: PersonPlan, data: TalanaPersonDa
 
   const read = { normal: balance.normal, progresivo: balance.progressive }
   const calculated = chomeBalance(plan.rows, balance.asOf)
-  if (calculated) checkBalance(plan, data, calculated, read)
+  if (calculated) {
+    // Lo que no calzaba ayer y nadie explicó se suma a lo de hoy: si allá lo corrigieron, queda en nada.
+    const pending = (ctx.unexplained.get(data.workerId)?.detail.diferencia ?? NO_DAYS) as Days
+    checkBalance(plan, data, { chome: daysBy((bucket) => calculated[bucket] - pending[bucket]), talana: read, copied: true })
+  }
 
   let changed = false
   for (const bucket of BUCKETS) {
     // Lo que se ajustó en Chome ya está en lo que lee Talana o dejó de valer: así no se cuenta dos veces.
     const adjusted = sumDays(entries.filter((entry) => entry.kind === "ajuste" && entry.bucket === bucket && entry.effectiveOn <= balance.asOf))
-    const next = { days: round4(read[bucket] - adjusted), effectiveOn: balance.asOf }
+    const next = { days: round4(read[bucket] - adjusted), effectiveOn: balance.asOf, reason: null }
     const opening = openingOf(entries, bucket)
     if (!opening) entries.push({ id: `hrvac-${nanoid()}`, workerId: data.workerId, bucket, kind: "apertura", ...next, runId: ctx.runId })
-    else if (opening.days !== next.days || opening.effectiveOn !== next.effectiveOn) Object.assign(opening, next, { runId: ctx.runId })
+    else if (opening.days !== next.days || opening.effectiveOn !== next.effectiveOn || opening.reason) Object.assign(opening, next, { runId: ctx.runId })
     else continue
     changed = true
   }
@@ -260,10 +298,10 @@ const hasUnreadableBalance = (data: TalanaPersonData) => data.rejected.some((ite
 
 /* ── Paso a Chome ─────────────────────────────────────────────────────────── */
 
-/** Quien no tiene saldo en Talana parte en cero el día de su contratación, y se le descuenta lo tomado desde entonces. */
-export function startFromZero(rows: PersonRows, workerId: string, hiredOn: string, runId: string | null): void {
+/** El saldo parte en cero el día en que lo contrataron, y se le descuenta lo tomado desde entonces. `reason`: por qué no es el que da Talana. */
+export function startFromZero(rows: PersonRows, workerId: string, hiredOn: string, runId: string | null, reason = "Sin saldo en Talana"): void {
   rows.entries.push(...BUCKETS.map((bucket): EntryRow => (
-    { id: `hrvac-${nanoid()}`, workerId, bucket, kind: "apertura", days: 0, effectiveOn: hiredOn, runId }
+    { id: `hrvac-${nanoid()}`, workerId, bucket, kind: "apertura", days: 0, effectiveOn: hiredOn, reason, runId }
   )))
   for (const absence of rows.absences) if (isTaken(absence)) absence.inOpening = absence.startsOn < hiredOn
 }
@@ -276,7 +314,6 @@ function switchToChome(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContex
     startFromZero(plan.rows, data.workerId, data.hiredOn ?? ctx.today, ctx.runId)
   }
   Object.assign(plan.rows.person!, { absencesSource: "chome", absencesSwitchedAt: ctx.now, absencesSwitchedByUserId: null })
-  const { personas } = plan.counts
-  if (personas.unchanged > 0) Object.assign(personas, { unchanged: 0, updated: 1 })
+  countAsUpdated(plan.counts.personas)
   addItem(plan, data, { entity: "persona", outcome: "actualizado", reason: "pasa_a_chome", externalId: personExternalId(data) })
 }

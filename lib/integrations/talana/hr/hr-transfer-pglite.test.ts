@@ -24,6 +24,7 @@ const { receiptProgress, runHrReceipts } = await import("./hr-receipts")
 const { ISSUE_OUTCOMES, listTransferItems, loadTransferOverview } = await import("./hr-read")
 const review = await import("./hr-review")
 const { getVacationBalance } = await import("@/lib/services/hr/balances")
+const { decideAbsence, requestAbsence } = await import("@/lib/services/hr/absences")
 const { uploadHrDocument } = await import("@/lib/services/hr/documents")
 
 beforeAll(() => base.seed())
@@ -157,21 +158,23 @@ describe("traslado desde Talana", () => {
 
   it("una vacación que desaparece de Talana se anula y el saldo queda igual al de allá", async () => {
     const talana = await talanaLike(db)
-    talana.vacations = [rawVacation(1, TOMAS.id, TOMAS.rut, "2027-01-04", "2027-01-08", 5)]
-    setBalance(talana, TOMAS, 15)
+    const other = rawVacation(2, TOMAS.id, TOMAS.rut, "2027-02-01", "2027-02-01", 1)
+    talana.vacations = [rawVacation(1, TOMAS.id, TOMAS.rut, "2027-01-04", "2027-01-08", 5), other]
+    setBalance(talana, TOMAS, 14)
     expect(await reasonsOf((await run(talana)).runId, TOMAS.workerId)).toEqual([])
-    talana.vacations = []
-    setBalance(talana, TOMAS, 20)
+    talana.vacations = [other]
+    setBalance(talana, TOMAS, 19)
     const result = await run(talana)
     expect(result.summary).toMatchObject({ vacaciones: { voided: 1 }, balanceCheck: { different: 0 } })
-    expect(await absences(TOMAS.workerId)).toMatchObject([{ status: "anulada", cancelReason: "Ya no está en Talana", cancelledByUserId: null }])
-    expect((await getVacationBalance(TOMAS.workerId, { asOf: "2026-12-01" })).normal.available).toBe(20)
+    expect(await absences(TOMAS.workerId)).toMatchObject([
+      { status: "anulada", cancelReason: "Ya no está en Talana", cancelledByUserId: null }, { status: "aprobada" },
+    ])
+    expect((await getVacationBalance(TOMAS.workerId, { asOf: "2026-12-01" })).normal.available).toBe(19)
   })
 
   it("lo que se aprueba en Talana después de abrir la faena sale como diferencia y, al traerlo, descuenta del saldo", async () => {
     const talana = await talanaLike(db)
-    talana.vacations = [rawVacation(1, ANA.id, ANA.rut, "2027-01-04", "2027-01-08", 5)]
-    setBalance(talana, ANA, 15)
+    talana.vacations = [rawVacation(1, ANA.id, ANA.rut, "2027-01-04", "2027-01-08", 5, { fechaAprobacion: "2026-12-10T10:00:00-03:00" })]
     talana.balances = talana.balances.map((row) => (row.empleado_id === ANA.id ? rawBalance(ANA.id, ANA.rut, 15, 2) : row))
     const result = await run(talana)
     expect(await absences(ANA.workerId)).toEqual([])
@@ -191,6 +194,37 @@ describe("traslado desde Talana", () => {
     expect(await reasonsOf((await run(talana)).runId, ANA.workerId)).toEqual([])
   })
 
+  it("una que se aprobó antes de abrir y no se entendía ya venía descontada: al traerla no se descuenta otra vez", async () => {
+    const talana = await talanaLike(db)
+    talana.vacations = [rawVacation(1, ANA.id, ANA.rut, "2027-01-04", "2027-01-08", 5)]
+    const { runId } = await run(talana)
+    expect(await reasonsOf(runId, ANA.workerId)).toEqual(["solo_en_talana"])
+    await review.bringAbsenceToChome(hrActor("paula"), (await differencesOf(runId, ANA.workerId))[0]!.id)
+    expect(await absences(ANA.workerId)).toMatchObject([{ status: "aprobada", inOpening: true }])
+    expect((await getVacationBalance(ANA.workerId, { asOf: "2026-12-01" })).normal.available).toBe(20)
+    expect(await reasonsOf((await run(talana)).runId, ANA.workerId)).toEqual([])
+  })
+
+  it("a quien contratan de nuevo se le sigue descontando lo que pidió para el contrato nuevo, y queda qué saldo tenía", async () => {
+    const talana = await talanaLike(db)
+    await run(talana)
+    const asked = await requestAbsence(hrActor("ana"), { type: "vacaciones", startsOn: "2027-08-02", endsOn: "2027-08-06" })
+    talana.contracts = [
+      ...talana.contracts.map((row) => (row.id === ANA.id ? { ...row, activo: false, finiquitado: true, hasta: "2026-12-09" } : row)),
+      rawContract(9500, ANA.id, ANA.rut, { fechaContratacion: "2026-12-10", desde: "2026-12-10", centroCosto: { id: 1, nombre: "Faena A" } }),
+    ]
+    setBalance(talana, ANA, 0.1667, "2026-12-14")
+    const back = await run(talana)
+    expect(await reasonsOf(back.runId, ANA.workerId)).toEqual(["vuelve_a_entrar"])
+    expect(back.summary.balanceCheck.different).toBe(0)
+    await decideAbsence(hrActor("paula"), { absenceId: asked.id, decision: "aprobar", expectedVersion: asked.version })
+    await run(talana)
+    expect((await getVacationBalance(ANA.workerId, { asOf: "2026-12-14" })).normal).toMatchObject({ openingOn: "2026-12-10", available: -4.83 })
+    const trail = await db.select({ state: schema.auditLog.newState }).from(schema.auditLog)
+      .where(and(eq(schema.auditLog.entityType, "hr_person"), eq(schema.auditLog.entityId, ANA.workerId)))
+    expect(trail.filter(({ state }) => String(state).includes('{"tipo":"apertura","bolsa":"normal","dias":20,"fecha":"2026-12-01"}'))).toHaveLength(1)
+  })
+
   it("si choca con otra de Chome lo dice y no la crea; de una licencia no se cuenta nada a quien no puede saberlo", async () => {
     const talana = await talanaLike(db)
     talana.absences = [rawAbsence(7, ANA.id, ANA.rut, "2027-01-06", "2027-01-07", 2)]
@@ -205,7 +239,7 @@ describe("traslado desde Talana", () => {
     expect(await absences(ANA.workerId)).toHaveLength(1)
   })
 
-  it("la lista dice qué pasa en palabras; de una reservada no cuenta nada a quien no puede saberlo, y nadie trae lo suyo", async () => {
+  it("la lista dice qué pasa en palabras; de una reservada no cuenta nada a quien no puede saberlo, y nadie resuelve lo suyo", async () => {
     const talana = await talanaLike(db)
     const paula = { id: 9004, rut: `91000005-${computeRutDv("91000005")}` }
     talana.absences = [
@@ -226,11 +260,12 @@ describe("traslado desde Talana", () => {
     await expect(review.bringAbsenceToChome(withoutHealth, wedding!.id)).rejects.toMatchObject({ code: "forbidden" })
 
     const [own] = await seenBy(hrActor("paula"), hrWorkerId("paula"))
-    expect(own!.canBring).toBe(false)
+    expect(own).toMatchObject({ canBring: false, canExplain: false, help: "Es tuyo: lo revisa otra persona de Recursos Humanos." })
     await expect(review.bringAbsenceToChome(hrActor("paula"), own!.id)).rejects.toMatchObject({ code: "forbidden" })
+    await expect(review.explainTransferItem(hrActor("paula"), { itemId: own!.id, explanation: "Está bien" })).rejects.toMatchObject({ code: "forbidden" })
     // Tampoco desde una cuenta sin ficha que se llama igual.
     const namesake = { ...hrActor("admin"), lookalikeWorkerIds: [ANA.workerId] }
-    expect((await seenBy(namesake)).map((item) => item.canBring)).toEqual([false, false])
+    expect((await seenBy(namesake)).map((item) => [item.canBring, item.canExplain])).toEqual([[false, false], [false, false]])
     await expect(review.bringAbsenceToChome(namesake, license!.id)).rejects.toMatchObject({ code: "forbidden" })
     await expect(listTransferItems(hrActor("marta"), runId, ISSUE_OUTCOMES)).rejects.toMatchObject({ code: "forbidden" })
   })
@@ -265,16 +300,45 @@ describe("traslado desde Talana", () => {
     expect((await person(TOMAS.workerId)).personalEmail).toBe("otro@correo.test")
     const cancelled = await db.select().from(schema.userInvitations).where(isNotNull(schema.userInvitations.cancelledAt))
     expect(cancelled).toMatchObject([{ email: "tomas@correo.test", cancelReason: "Cambió su correo personal", cancelledByUserId: null }])
+    // Taparlo no es cambiarlo.
+    await run(talana, { contacts: "masked" })
+    expect((await person(hrWorkerId("pedro"))).personalEmail).toBe("p•••@correo.test")
+    expect(await db.select().from(schema.userInvitations).where(isNotNull(schema.userInvitations.cancelledAt))).toHaveLength(1)
+  })
+
+  it("si la lista de personas llega sin alguien, lo suyo queda como estaba", async () => {
+    await db.insert(schema.hrAbsences).values({
+      id: "anulada", workerId: ANA.workerId, type: "vacaciones", vacationBucket: "normal", startsOn: "2027-01-04", endsOn: "2027-01-08",
+      businessDays: 5, calendarDays: 5, status: "anulada", source: "talana", externalId: "vac:1", inOpening: true,
+    })
+    await db.insert(schema.hrTalanaOutbox).values({ id: "envio", absenceId: "anulada", operation: "anular", externalId: "vac:1" })
+    const talana = await talanaLike(db)
+    talana.vacations = [rawVacation(1, ANA.id, ANA.rut, "2027-01-04", "2027-01-08", 5)]
+    await run(talana)
+    const before = await base.dump()
+    talana.people = talana.people.filter((row) => row.id !== ANA.id)
+    const { runId } = await run(talana)
+    expect(await itemsOf(runId, ANA.workerId)).toMatchObject([{ entity: "persona", outcome: "rechazado", reasonCode: "persona_desconocida" }])
+    expect(await base.dump()).toBe(before)
   })
 })
 
 describe("cuando algo no anda bien", () => {
-  it("una lista cortada no escribe nada", async () => {
+  it("una lista cortada, o vacía si en Chome hay de lo mismo, no escribe nada", async () => {
     const talana = await talanaLike(db)
+    talana.vacations = [rawVacation(1, TOMAS.id, TOMAS.rut, "2027-01-04", "2027-01-08", 5)]
+    setBalance(talana, TOMAS, 15)
+    await run(talana)
     const before = await base.dump()
     talana.override = (path) => (path.startsWith("/contrato-paginado/")
       ? Response.json({ count: 6, next: null, results: talana.contracts.slice(0, 4) }) : undefined)
     expect(await run(talana)).toMatchObject({ status: "blocked", blockReason: "lista_incompleta" })
+    for (const list of ["/persona/", "/vacations-resumed/", "/saldo-vacaciones-empresa/"]) {
+      talana.override = (path) => (path.startsWith(list) ? Response.json([]) : undefined)
+      const blocked = await run(talana)
+      expect([list, blocked.blockReason]).toEqual([list, "lista_incompleta"])
+      await expect(review.acceptTransferBlock(hrActor("paula"), blocked.runId)).rejects.toThrow("no se puede aceptar")
+    }
     expect(await base.dump()).toBe(before)
   })
 
@@ -294,16 +358,54 @@ describe("cuando algo no anda bien", () => {
     talana.contracts = contracts
     talana.vacations = vacations.slice(0, 11)
     const blocked = await run(talana)
-    expect(blocked).toMatchObject({ status: "blocked", blockReason: "caida_de_ausencias" })
+    expect(blocked).toMatchObject({ status: "blocked", blockReason: "caida_de_vacaciones", summary: { block: { missing: 3, before: 14 } } })
     expect(await base.dump()).toBe(before)
     expect((await db.select().from(schema.notifications)).map((row) => [row.userId, row.type])).toEqual([[hrUserId("paula"), "hr_transfer_problem"]])
 
     await expect(review.acceptTransferBlock(hrActor("marta"), blocked.runId)).rejects.toMatchObject({ code: "forbidden" })
     await review.acceptTransferBlock(hrActor("paula"), blocked.runId)
+    // Se aceptaron tres: que después falten más es otra cosa.
+    talana.vacations = vacations.slice(0, 10)
+    expect(await run(talana)).toMatchObject({ status: "blocked", summary: { block: { missing: 4 } } })
+    talana.vacations = vacations.slice(0, 11)
     expect(await run(talana)).toMatchObject({ status: "success", summary: { vacaciones: { voided: 3 } } })
     // La aceptación vale una vez.
-    talana.vacations = vacations.slice(0, 5)
-    expect(await run(talana)).toMatchObject({ status: "blocked", blockReason: "caida_de_ausencias" })
+    talana.vacations = vacations.slice(0, 9)
+    expect(await run(talana)).toMatchObject({ status: "blocked", blockReason: "caida_de_vacaciones" })
+  })
+
+  it("que falten muchas licencias se nota aunque las vacaciones sean muchas más", async () => {
+    const talana = await talanaLike(db)
+    const day = (n: number) => new Date(Date.UTC(2025, 0, 1 + n)).toISOString().slice(0, 10)
+    talana.vacations = Array.from({ length: 60 }, (_, n) => rawVacation(n + 1, TOMAS.id, TOMAS.rut, day(n), day(n), 0))
+    talana.absences = Array.from({ length: 10 }, (_, n) => rawAbsence(n + 1, TOMAS.id, TOMAS.rut, day(200 + n), day(200 + n), 1))
+    await run(talana)
+    talana.absences = talana.absences.slice(0, 8)
+    expect(await run(talana)).toMatchObject({ status: "blocked", blockReason: "caida_de_ausencias", summary: { block: { missing: 2, before: 10 } } })
+  })
+
+  it("lo que ya se aceptó y Chome conserva no lo vuelve a detener al día siguiente", async () => {
+    const day = (n: number) => `2026-06-${10 + n}`
+    await db.insert(schema.hrAbsences).values(Array.from({ length: 14 }, (_, n) => ({
+      id: `ana-${n}`, workerId: ANA.workerId, type: "vacaciones", vacationBucket: "normal", startsOn: day(n), endsOn: day(n), businessDays: 1, calendarDays: 1,
+      status: "aprobada", source: "talana", externalId: `vac:${n + 1}`, inOpening: true,
+    })))
+    const talana = await talanaLike(db)
+    for (let n = 1; n <= 12; n++) setBalance(talana, await newWorker(talana, n), 10)
+    talana.vacations = Array.from({ length: 14 }, (_, n) => rawVacation(n + 1, ANA.id, ANA.rut, day(n), day(n), 1))
+    await run(talana)
+    const acceptAndRun = async (reason: string) => {
+      const blocked = await run(talana)
+      expect(blocked).toMatchObject({ status: "blocked", blockReason: reason })
+      await review.acceptTransferBlock(hrActor("paula"), blocked.runId)
+      expect(await run(talana)).toMatchObject({ status: "success" })
+      expect(await run(talana)).toMatchObject({ status: "success" })
+    }
+    // Las de Ana, que está en Chome, siguen ahí como diferencia; a los demás se les mantiene el último saldo.
+    talana.vacations = talana.vacations.slice(0, 11)
+    await acceptAndRun("caida_de_vacaciones")
+    talana.balances = talana.balances.filter((row) => Number(row.empleado_id) > 8)
+    await acceptAndRun("caida_de_saldos")
   })
 
   it("si una persona no se puede guardar, queda rechazada, las demás pasan y el registro no dice quién", async () => {
@@ -352,9 +454,15 @@ describe("cuando algo no anda bien", () => {
     const talana = await talanaLike(db)
     await run(talana)
     setBalance(talana, TOMAS, 23)
-    // Mientras manda Talana la diferencia se ve el día en que aparece: después el saldo ya es el de allá.
+    // Mientras manda Talana, Chome copia su saldo; pero la diferencia sigue en la lista hasta que alguien la explique o allá la corrijan.
     const first = await run(talana)
-    expect(await reasonsOf(first.runId, TOMAS.workerId)).toEqual(["saldo_distinto"])
+    const [copied] = await differencesOf(first.runId, TOMAS.workerId)
+    expect(copied).toMatchObject({ reasonCode: "saldo_distinto", detail: { diferencia: { normal: 3, progresivo: 0 } } })
+    const second = await run(talana)
+    expect(await differencesOf(second.runId, TOMAS.workerId)).toMatchObject([{ reasonCode: "saldo_distinto", fingerprint: copied!.fingerprint }])
+    expect(second.summary.balanceCheck.different).toBe(1)
+    setBalance(talana, TOMAS, 20)
+    expect(await differencesOf((await run(talana)).runId, TOMAS.workerId)).toEqual([])
     talana.balances = talana.balances.map((row) => (row.empleado_id === ANA.id ? rawBalance(ANA.id, ANA.rut, 25, 2) : row))
     const [item] = await differencesOf((await run(talana)).runId, ANA.workerId)
     expect(item).toMatchObject({ reasonCode: "saldo_distinto", explanation: null })

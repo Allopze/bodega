@@ -7,14 +7,14 @@
 import { todayInChile } from "@/lib/utils"
 import type { MappedAbsence } from "./hr-mapping"
 import {
-  absenceChanges, absenceDetail, absenceEntity, addItem, chomeBalance, checkBalance, isGone,
+  absenceChanges, absenceDetail, absenceEntity, addItem, chomeBalance, checkBalance, isGone, isInOpening, NO_DAYS,
   type AbsenceRow, type Days, type OutboxRow, type PersonPlan, type PlanContext,
 } from "./hr-plan"
 import type { TalanaPersonData } from "./hr-snapshot"
 
 /** Envíos que todavía no se ven en Talana. */
 export const OPEN_SEND_STATUSES = ["pendiente", "enviado", "manual", "fallido"] as const
-const isOpen = (send: OutboxRow) => OPEN_SEND_STATUSES.some((status) => status === send.status)
+export const isOpenSend = (send: OutboxRow) => OPEN_SEND_STATUSES.some((status) => status === send.status)
 
 /** Se fue y su último contrato tiene finiquito: ya no hay dónde anotarle nada. */
 function isSettled({ current, contracts }: TalanaPersonData): boolean {
@@ -53,7 +53,7 @@ function takeTalanaId(plan: PersonPlan, row: AbsenceRow, externalId: string, ctx
   if (previous) {
     Object.assign(previous, { externalId: null, source: "chome" })
     const cancelled = plan.rows.outbox.find((send) => send.absenceId === previous.id && send.operation === "anular")
-    if (cancelled && isOpen(cancelled)) confirm(plan, cancelled, externalId, ctx)
+    if (cancelled && isOpenSend(cancelled)) confirm(plan, cancelled, externalId, ctx)
   }
   row.externalId = externalId
 }
@@ -61,7 +61,7 @@ function takeTalanaId(plan: PersonPlan, row: AbsenceRow, externalId: string, ctx
 /** Cierra los envíos que ya se ven en Talana, y devuelve a la lista los que se dieron por anotados y no aparecen. */
 export function settleSends(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext): void {
   const { absences, outbox } = plan.rows
-  const open = outbox.filter(isOpen)
+  const open = outbox.filter(isOpenSend)
   if (open.length === 0) return
   const talana = approvedIn(data)
   const creates = open.filter((send) => send.operation === "crear")
@@ -69,7 +69,7 @@ export function settleSends(plan: PersonPlan, data: TalanaPersonData, ctx: PlanC
   const rowOf = (send: OutboxRow) => absences.find((row) => row.id === send.absenceId)!
   // El mismo día puede haber una en la mañana y otra en la tarde: primero las que calzan del todo.
   for (const exact of [true, false]) {
-    for (const send of creates.filter(isOpen)) {
+    for (const send of creates.filter(isOpenSend)) {
       const row = rowOf(send)
       const match = findInTalana(row, talana, absences, exact)
       if (!match) continue
@@ -84,7 +84,7 @@ export function settleSends(plan: PersonPlan, data: TalanaPersonData, ctx: PlanC
     !unreadable && (send.status === "manual" || send.status === "enviado") && !!send.handledAt && todayInChile(send.handledAt) < ctx.today
   const putBack = (send: OutboxRow, lastError: string) => Object.assign(send, { status: "pendiente", attempts: (send.attempts ?? 0) + 1, lastError })
 
-  for (const send of creates.filter(isOpen).filter(isOverdue)) {
+  for (const send of creates.filter(isOpenSend).filter(isOverdue)) {
     const row = rowOf(send)
     if (row.status !== "anulada") {
       putBack(send, "Se dio por anotada y no aparece en Talana.")
@@ -95,14 +95,14 @@ export function settleSends(plan: PersonPlan, data: TalanaPersonData, ctx: PlanC
     const cancel = cancels.find((other) => other.absenceId === row.id)
     if (cancel) confirm(plan, cancel, null, ctx)
   }
-  for (const send of cancels.filter(isOpen)) {
+  for (const send of cancels.filter(isOpenSend)) {
     const { externalId } = rowOf(send)
     // Sin id todavía no se sabe si llegó a estar: lo dice su «crear».
     if (!externalId) continue
     if (!talana.some((absence) => absence.externalId === externalId) && isGone(externalId, ctx)) confirm(plan, send, externalId, ctx)
     else if (isOverdue(send)) putBack(send, "Se dio por anulada y sigue en Talana.")
   }
-  if (isSettled(data)) for (const send of open.filter(isOpen)) send.status = "descartado"
+  if (isSettled(data)) for (const send of open.filter(isOpenSend)) send.status = "descartado"
 }
 
 export function compareWithTalana(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext): void {
@@ -111,7 +111,7 @@ export function compareWithTalana(plan: PersonPlan, data: TalanaPersonData, ctx:
   const { absences, outbox } = plan.rows
   const talana = approvedIn(data)
   /** Días que Talana descuenta y Chome no, por ausencias que ya salen como diferencia. */
-  const listed: Days = { normal: 0, progresivo: 0 }
+  const listed: Days = { ...NO_DAYS }
   const list = (absence: { vacationBucket?: string | null; businessDays: number }, sign: 1 | -1) => {
     if (absence.vacationBucket) listed[absence.vacationBucket as keyof Days] += sign * absence.businessDays
   }
@@ -150,12 +150,14 @@ export function compareWithTalana(plan: PersonPlan, data: TalanaPersonData, ctx:
     })
   }
 
-  for (const { externalId, values, fingerprint, requestedAt, decidedAt } of talana) {
+  for (const absence of talana) {
+    const { externalId, values, fingerprint, requestedAt, decidedAt } = absence
     if (matched.has(externalId)) continue
     const cancelled = absences.find((row) => row.externalId === externalId)
     // Se anuló en Chome y falta anularla allá: ya está en la lista de lo que hay que anotar.
-    if (cancelled && outbox.some((send) => send.absenceId === cancelled.id && send.operation === "anular" && isOpen(send))) continue
-    list(values, 1)
+    if (cancelled && outbox.some((send) => send.absenceId === cancelled.id && send.operation === "anular" && isOpenSend(send))) continue
+    // Una que no se entendía al abrir la faena ya venía descontada en el saldo inicial.
+    if (!isInOpening(plan.rows.entries, absence)) list(values, 1)
     addItem(plan, data, {
       entity: absenceEntity(values), outcome: "diferencia", reason: "solo_en_talana", externalId,
       detail: { ...absenceDetail(values), ausencia: values, requestedAt, decidedAt }, identity: fingerprint,
@@ -163,7 +165,7 @@ export function compareWithTalana(plan: PersonPlan, data: TalanaPersonData, ctx:
   }
 
   // Con envíos sin confirmar el saldo de Talana no puede ser el mismo.
-  if (!data.balance || outbox.some(isOpen)) return
+  if (!data.balance || outbox.some(isOpenSend)) return
   const chome = chomeBalance(plan.rows, data.balance.asOf)
-  if (chome) checkBalance(plan, data, chome, { normal: data.balance.normal, progresivo: data.balance.progressive }, listed)
+  if (chome) checkBalance(plan, data, { chome, talana: { normal: data.balance.normal, progresivo: data.balance.progressive }, listed })
 }

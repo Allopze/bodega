@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useOperation } from "@/lib/hooks/use-operation"
-import { BLOCK_MESSAGES, transferErrorMessage, type TransferBlock } from "@/lib/integrations/talana/hr/hr-messages"
+import { BLOCK_MESSAGES, missingText, transferErrorMessage, type TransferBlock } from "@/lib/integrations/talana/hr/hr-messages"
 import type { TransferRunView } from "@/lib/integrations/talana/hr/hr-read"
 import { toast } from "@/lib/toast"
 import { formatDateTime } from "@/lib/utils"
@@ -65,7 +65,7 @@ export function BlockedNotice({ run, block }: { run: TransferRunView; block: Tra
   return (
     <>
       <Callout tone="danger" role="alert" title={`${nameOf(run)} se detuvo. No cambió nada en Chome.`} className="mb-4">
-        <p>{title} {run.blockAccepted ? "Ya está aceptado: la próxima vez sigue adelante." : help}</p>
+        <p>{title} {run.drop && missingText(run.drop)} {run.blockAccepted ? "Ya está aceptado: la próxima vez sigue adelante." : help}</p>
         {canAccept && !run.blockAccepted && (
           <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={() => setOpen(true)}>Aceptar</Button>
         )}
@@ -74,7 +74,7 @@ export function BlockedNotice({ run, block }: { run: TransferRunView; block: Tra
         open={open}
         onOpenChange={(next) => { if (!next) op.setMessage(""); setOpen(next) }}
         title="¿Lo revisaste en Talana?"
-        description="La próxima vez el traslado sigue adelante y deja Chome igual que Talana."
+        description={`La próxima vez el traslado sigue adelante y deja Chome igual que Talana.${run.drop ? ` Si entonces faltan más de ${run.drop.missing}, se vuelve a detener.` : ""}`}
         confirmLabel="Sí, aceptar"
         variant="warning"
         loading={op.pending}

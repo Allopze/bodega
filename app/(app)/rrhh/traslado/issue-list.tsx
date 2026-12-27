@@ -191,7 +191,7 @@ function ExplainForm({ item, onSaved }: { item: TransferItemView; onSaved: () =>
     <form onSubmit={submitWithoutReset(action)} className="space-y-4">
       <input type="hidden" name="itemId" value={item.id} />
       {!state.ok && state.message && <Callout tone="danger" role="alert">{state.message}</Callout>}
-      <Field label="Por qué está bien así" htmlFor="explanation" required>
+      <Field label="Por qué está bien así" htmlFor="explanation" hint="La lee cualquiera que lleve el traslado: no escribas motivos de salud." required>
         <Textarea id="explanation" name="explanation" maxLength={500} defaultValue={item.explanation?.text} required />
       </Field>
       <DialogFooter>

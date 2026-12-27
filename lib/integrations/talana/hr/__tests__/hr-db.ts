@@ -33,7 +33,7 @@ export async function resetHrSeed(db: PgliteDatabase<typeof schema>, seed: HrSee
     DELETE FROM hr_transfer_runs; DELETE FROM hr_people; DELETE FROM hr_worksites; DELETE FROM user_invitations;
     DELETE FROM notifications; DELETE FROM audit_log;
     DELETE FROM workers WHERE id LIKE 'w-extra-%'; UPDATE workers SET is_active = true;
-    UPDATE workers SET worksite_id = 'ws-hr-b' WHERE id = 'w-hr-tomas'; UPDATE users SET is_active = true;
+    UPDATE workers SET worksite_id = CASE id WHEN 'w-hr-tomas' THEN 'ws-hr-b' ELSE 'ws-hr-a' END; UPDATE users SET is_active = true;
   `)
   await db.insert(schema.hrWorksites).values(seed.worksites)
   await db.insert(schema.hrPeople).values(seed.people)

@@ -34,8 +34,8 @@ export type TransferReason =
   | "cambio_manual_en_chome" | "dias_distintos" | "saldo_distinto" | "saldo_ausente" | "solo_en_talana" | "solo_en_chome" | "distinta_en_talana"
   /* Lo resuelve una persona. */
   | "sin_jefatura" | "jefatura_sin_contrato" | "correo_empresa" | "sin_correo" | "saldo_sin_contrato" | "indefinido_con_termino"
-  | "progresivos_sin_anios_acreditados"
-  | "pasa_a_chome" | "comprobante_no_disponible" | "comprobante_invalido"
+  | "progresivos_sin_anios_acreditados" | "progresivos_en_contra"
+  | "pasa_a_chome" | "vuelve_a_entrar" | "comprobante_no_disponible" | "comprobante_invalido"
 
 export interface TransferItem {
   entity: TransferEntity
@@ -94,7 +94,7 @@ export interface GroupedSnapshot {
   /** Lo que no es de nadie que pase al módulo. */
   items: TransferItem[]
   counts: SnapshotCounts
-  /** Ids que venían ilegibles o sin equivalencia: siguen en Talana, no se pueden dar por desaparecidos. */
+  /** Ids que venían ilegibles, sin equivalencia o de alguien que no se reconoce: siguen en Talana, no se pueden dar por desaparecidos. */
   unreadable: ReadonlySet<string>
   /** Prefijos con filas ilegibles que ni siquiera traían id: ahí no se puede afirmar que falte nada. */
   uncertain: ReadonlySet<string>
@@ -104,8 +104,12 @@ export interface GroupedSnapshot {
 
 const listsOf = (snapshot: HrSnapshot) => Object.values(snapshot) as TalanaHrList<{ id?: number }>[]
 
+/** No trajo ninguna fila, ni ilegible. */
+export const isEmpty = (list: TalanaHrList<unknown>) => list.rows.length + list.rejected === 0
+
 /** Una lista cortada, con filas repetidas o ilegible haría desaparecer en Chome lo que en Talana sigue. */
 export function isIncomplete(snapshot: HrSnapshot): boolean {
+  if (isEmpty(snapshot.people) && !isEmpty(snapshot.contracts)) return true
   return listsOf(snapshot).some((list) => {
     const received = list.rows.length + list.rejected
     const ids = list.rows.flatMap((row) => row.id ?? [])
@@ -147,6 +151,15 @@ const LISTS = [
 ] as const
 const ENTITY = { personas: "persona", contratos: "contrato", saldos: "saldo", vacaciones: "vacaciones", ausencias: "ausencia" } as const
 
+/** Todo lo de una ficha pasa a otra de la misma persona. El saldo no: cada ficha tiene el suyo. */
+function moveRows(from: Bundle, to: Bundle) {
+  to.contracts.push(...from.contracts.splice(0))
+  to.vacations.push(...from.vacations.splice(0))
+  to.absences.push(...from.absences.splice(0))
+  to.unreadable.push(...from.unreadable.filter((row) => row.key !== "saldos"))
+  from.unreadable = from.unreadable.filter((row) => row.key === "saldos")
+}
+
 const emptyRows = (): Record<TransferKey, number> => ({ personas: 0, contratos: 0, saldos: 0, vacaciones: 0, ausencias: 0 })
 
 /** Alguien del módulo que Talana ya no tiene: la borraron. Es como quien ya no trabaja, sin nada que leer. */
@@ -169,7 +182,7 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
   const unreadable = new Set<string>()
   const uncertain = new Set<string>()
 
-  /* De quién es cada fila: por el id de la persona o, si falta, por un RUT que no se repita. */
+  /* De quién es cada fila: por el id de la persona o, si falta, por su RUT. */
   const bundles = new Map<number, Bundle>()
   const byRut = new Map<string, number[]>()
   for (const person of snapshot.people.rows) {
@@ -177,21 +190,25 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
     if (person.rut) byRut.set(person.rut, [...(byRut.get(person.rut) ?? []), person.id])
   }
   const unreadablePeople = new Set(snapshot.people.unreadable.flatMap((row) => row.id ?? []))
+  /** Las nombran otras listas, pero la de personas no las trajo. */
+  const missingPeople = new Set<number>()
   counts.personas.received = snapshot.people.rows.length + snapshot.people.rejected
   counts.personas.rejected = snapshot.people.rejected
   for (const row of snapshot.people.unreadable) items.push(rejection("persona", "dato_ilegible", row.id === null ? null : `per:${row.id}`))
-  const bundleOf = (ref: TalanaPersonRef): Bundle | undefined => {
-    const sameRut = ref.rut ? byRut.get(ref.rut) ?? [] : []
-    return (ref.personId === null ? undefined : bundles.get(ref.personId)) ?? (sameRut.length === 1 ? bundles.get(sameRut[0]!) : undefined)
+  const bundleOf = ({ personId, rut }: TalanaPersonRef): Bundle | undefined => {
+    const id = personId !== null && bundles.has(personId) ? personId : rut ? byRut.get(rut)?.[0] : undefined
+    return id === undefined ? undefined : bundles.get(id)
   }
 
   for (const { list, key, entity, prefix } of LISTS) {
     const source = snapshot[list]
     counts[key].received = source.rows.length + source.rejected
-    const nobody = (ref: TalanaPersonRef, reason: TransferReason, externalId: string | null) => {
+    const nobody = ({ personId }: TalanaPersonRef, reason: TransferReason, externalId: string | null) => {
       counts[key].rejected++
-      // De una persona ilegible ya se avisó: sus filas no se repiten una por una.
-      if (ref.personId === null || !unreadablePeople.has(ref.personId)) items.push(rejection(entity, reason, externalId))
+      if (externalId) unreadable.add(externalId)
+      // De una persona se avisa una vez, sea ilegible o no haya venido: sus filas no se repiten una por una.
+      if (personId === null) items.push(rejection(entity, reason, externalId))
+      else if (!unreadablePeople.has(personId)) missingPeople.add(personId)
     }
     for (const row of source.rows) {
       const bundle = bundleOf(row)
@@ -208,9 +225,25 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
       else nobody(row, "dato_ilegible", externalId)
     }
   }
+  for (const personId of missingPeople) {
+    items.push(rejection("persona", "persona_desconocida", `per:${personId}`, directory.workerIdByPerson.get(personId)))
+  }
 
   /* Quién pasa, quién queda fuera y quién no se puede reconocer. */
   const isActive = (bundle: Bundle) => bundle.contracts.some((contract) => contract.active)
+  // Con dos fichas de la misma persona, manda la que tiene contrato o, si ninguna, la que ya está en Chome. Dos con
+  // contrato no se pueden juntar: quedan rechazadas.
+  const merged = new Set<number>()
+  for (const ids of byRut.values()) {
+    const active = ids.filter((id) => isActive(bundles.get(id)!))
+    if (ids.length === 1 || active.length > 1) continue
+    const main = active[0] ?? ids.find((id) => directory.workerIdByPerson.has(id)) ?? ids[0]!
+    for (const id of ids) {
+      if (id === main) continue
+      moveRows(bundles.get(id)!, bundles.get(main)!)
+      merged.add(id)
+    }
+  }
   const standingOf = (bundle: Bundle): Standing => {
     const { rut } = bundle.person
     const workerIds = rut ? directory.workerIdsByRut.get(rut) ?? [] : []
@@ -247,7 +280,7 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
           externalId: `per:${personId}`, detail: days, fingerprint: fingerprintOf(days),
         })
       }
-      if (standing.workerId) former.set(standing.workerId, toPersonData(personId, bundle, standing.workerId, false))
+      if (standing.workerId && !merged.has(personId)) former.set(standing.workerId, toPersonData(personId, bundle, standing.workerId, false))
       continue
     }
     const data = toPersonData(personId, bundle, standing.workerId, true)
@@ -260,7 +293,7 @@ export function groupSnapshot(snapshot: HrSnapshot, directory: Directory): Group
   // Una ficha antigua de alguien que hoy sí tiene contrato no lo convierte en quien ya no trabaja.
   for (const { workerId } of current) former.delete(workerId)
   const knows = (personId: number) =>
-    bundles.has(personId) || unreadablePeople.has(personId) || snapshot.people.unreadable.some((row) => row.id === null)
+    bundles.has(personId) || unreadablePeople.has(personId) || missingPeople.has(personId) || snapshot.people.unreadable.some((row) => row.id === null)
   return { current, former, items, counts, unreadable, uncertain, knows }
 
   function toPersonData(personId: number, bundle: Bundle, workerId: string, isCurrent: boolean): TalanaPersonData {

@@ -182,6 +182,8 @@ export interface HrTransferSummary {
   comparison: { onlyInTalana: number; onlyInChome: number; confirmed: number }
   /** Se guardaron enmascarados el correo, el teléfono y la dirección (todo ambiente que no es producción). */
   contactMasked: boolean
+  /** Si se detuvo por una caída: cuántas filas faltaban de las que tenía Chome. */
+  block?: { missing: number; before: number }
   requests: number
   durationMs: number
 }
