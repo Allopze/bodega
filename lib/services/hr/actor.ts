@@ -83,7 +83,7 @@ export function mayBeSelf(actor: HrActor, workerId: string): boolean {
   return workerId === actor.workerId || (actor.lookalikeWorkerIds?.includes(workerId) ?? false)
 }
 
-export const LOOKALIKE_MESSAGE = "Tu cuenta se llama igual que esta persona y no está vinculada a ninguna ficha: por si es la "
+const LOOKALIKE_MESSAGE = "Tu cuenta se llama igual que esta persona y no está vinculada a ninguna ficha: por si es la "
   + "tuya, lo tiene que hacer alguien más. Se arregla vinculándola en Administración › Usuarios."
 
 /** Por qué esta cuenta no puede decidir sobre esa persona: `own` si es la suya. Nulo si puede. */

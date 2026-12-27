@@ -74,7 +74,8 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
   )
 
   return (
-    <form onSubmit={submitWithoutReset(action)} className="flex min-h-0 flex-1 flex-col">
+    // Un correo tapado por el traslado no pasa la revisión del navegador, y tiene que poder quedarse como está.
+    <form onSubmit={submitWithoutReset(action)} noValidate className="flex min-h-0 flex-1 flex-col">
       <input type="hidden" name="workerId" value={person.workerId} />
       <input type="hidden" name="expectedVersion" value={version} />
       <input type="hidden" name="manager" value={manager} />

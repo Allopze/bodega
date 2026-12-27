@@ -1,12 +1,13 @@
 /** Ficha de RR. HH. */
 import { and, eq, inArray, isNull } from "drizzle-orm"
+import { z } from "zod"
 import { db } from "@/db"
 import { hrPeople, userInvitations, users, workerPositions, workers, worksites, type HrPersonRow } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { isInvitationUsable } from "@/lib/auth/invitations"
 import { isPasswordSetupPending } from "@/lib/auth/password-setup"
 import { progressiveDaysPerYear } from "@/lib/hr/balance"
-import { updateHrPersonSchema, updateMyContactSchema, type UpdateHrPersonInput, type UpdateMyContactInput } from "@/lib/hr/schemas"
+import { isMaskedContact, updateHrPersonSchema, updateMyContactSchema, type UpdateHrPersonInput, type UpdateMyContactInput } from "@/lib/hr/schemas"
 import type { HrActor, HrContractType, HrSource, VacationBalance } from "@/lib/hr/types"
 import { cleanRut } from "@/lib/rut"
 import { cancelInvitationsTo, companyEmailDomain, isCompanyEmail } from "@/lib/services/user-invitations"
@@ -284,6 +285,15 @@ const CONTACT_FIELDS = ["mobile", "phone", "address", "commune"] as const
 const DECIDING_FIELDS = ["seniorityOn", "priorYears", "manager"]
 export const OWN_PERSON_MESSAGE = "Tu jefatura y tu antigüedad las cambia otra persona de Recursos Humanos."
 
+/** Lo que el traslado dejó tapado puede quedar así, pero no corregido a medias: sería un dato que no sirve. */
+function assertNotMasked(data: Partial<Record<string, unknown>>, changed: readonly string[]) {
+  const masked = changed.filter((field) => { const value = data[field]; return typeof value === "string" && isMaskedContact(value) })
+  if (masked.length === 0) return
+  throw new z.ZodError(masked.map((field) => ({
+    code: "custom" as const, path: [field], message: "Los puntos tapan el dato real: bórralo y escríbelo completo", input: undefined,
+  })))
+}
+
 /** La jefatura nueva tiene que poder resolver: una persona con cuenta activa, o una cuenta sin ficha. */
 async function managerColumns(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], workerId: string, manager: string | null) {
   if (!manager) return { managerWorkerId: null, managerUserId: null }
@@ -320,6 +330,7 @@ export async function updatePerson(actor: HrActor, input: UpdateHrPersonInput): 
     const manager = managerChanged ? await managerColumns(tx, data.workerId, data.manager) : null
     if (managerChanged) changed.push("manager")
     if (changed.length === 0) return null
+    assertNotMasked(data, changed)
     if (changed.some((field) => DECIDING_FIELDS.includes(field))) {
       assertNotSelf(actor, data.workerId, OWN_PERSON_MESSAGE)
     }
@@ -411,6 +422,7 @@ export async function updateMyContact(actor: HrActor, input: UpdateMyContactInpu
     if (person.version !== data.expectedVersion) throw new HrError(HR_VERSION_CONFLICT, "conflict")
     const changed = CONTACT_FIELDS.filter((field) => (person[field] ?? null) !== data[field])
     if (changed.length === 0) return
+    assertNotMasked(data, changed)
     await tx.update(hrPeople).set({
       mobile: data.mobile, phone: data.phone, address: data.address, commune: data.commune,
       version: person.version + 1, updatedByUserId: actor.userId, updatedAt: new Date().toISOString(),

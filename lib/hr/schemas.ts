@@ -99,6 +99,9 @@ export const adjustVacationSchema = z.object({
 })
 export type AdjustVacationInput = z.input<typeof adjustVacationSchema>
 
+/** El traslado puede dejar un contacto tapado (`a•••@gmail.com`, `+569••••4321`): se deja como está o se escribe completo. */
+export const isMaskedContact = (value: string) => value.includes("•")
+
 const emptyToNull = (value: string | undefined | null) => (value?.trim() ? value.trim() : null)
 const contactText = (max: number) => z.string().trim().max(max, `Máximo ${max} caracteres`).nullish().transform(emptyToNull)
 
@@ -118,7 +121,7 @@ export const updateHrPersonSchema = z.object({
   expectedVersion: version,
   ...contactFields,
   personalEmail: z.string().trim().toLowerCase().max(200).nullish().transform(emptyToNull)
-    .refine((value) => value === null || z.email().safeParse(value).success, "Correo inválido"),
+    .refine((value) => value === null || isMaskedContact(value) || z.email().safeParse(value).success, "Correo inválido"),
   birthDate: civilDate().nullish().transform((value) => value ?? null),
   nationality: contactText(80),
   seniorityOn: civilDate().nullish().transform((value) => value ?? null),

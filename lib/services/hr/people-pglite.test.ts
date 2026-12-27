@@ -156,6 +156,23 @@ describe("fichas de Recursos Humanos", () => {
     vi.mocked(todayInChile).mockReset().mockImplementation(realToday)
   })
 
+  it("un contacto que el traslado dejó tapado puede quedar así, pero no corregirse a medias", async () => {
+    const { updateMyContact, updatePerson } = await people()
+    const before = await row("ana")
+    await testDb.update(schema.hrPeople).set({ personalEmail: "a•••@correo.test", mobile: "+569••••2222" }).where(eq(schema.hrPeople.workerId, hrWorkerId("ana")))
+    await updatePerson(hrActor("paula"), { ...await form("ana"), commune: "Chillán" })
+    expect(await row("ana")).toMatchObject({ personalEmail: "a•••@correo.test", mobile: "+569••••2222", commune: "Chillán" })
+
+    await expect(updatePerson(hrActor("paula"), { ...await form("ana"), personalEmail: "ana•••@correo.test", mobile: "+5691•••2222" }))
+      .rejects.toMatchObject({ issues: [{ path: ["personalEmail"] }, { path: ["mobile"] }] })
+    const { version, phone, address, commune } = await row("ana")
+    const mine = { expectedVersion: version, phone, address, commune }
+    await expect(updateMyContact(hrActor("ana"), { ...mine, mobile: "+5691•••2222" })).rejects.toMatchObject({ issues: [{ path: ["mobile"] }] })
+    await updateMyContact(hrActor("ana"), { ...mine, mobile: "+569••••2222", address: "Los Robles 5" })
+    expect(await row("ana")).toMatchObject({ mobile: "+569••••2222", address: "Los Robles 5" })
+    await testDb.update(schema.hrPeople).set({ personalEmail: before.personalEmail, mobile: before.mobile }).where(eq(schema.hrPeople.workerId, hrWorkerId("ana")))
+  })
+
   it("avisa cuando la jefatura ya no trabaja, aunque su cuenta siga activa", async () => {
     const { getPerson } = await people()
     await testDb.update(schema.hrPeople).set({ managerWorkerId: hrWorkerId("marta"), managerUserId: null }).where(eq(schema.hrPeople.workerId, hrWorkerId("pedro")))

@@ -16,7 +16,7 @@ import { listAbsences } from "@/lib/services/hr/absences"
 import { HrError, hrCan, loadHrActor, selfBlock } from "@/lib/services/hr/actor"
 import { listVacationEntries, type VacationEntryView } from "@/lib/services/hr/balances"
 import { listWorkerContracts } from "@/lib/services/hr/contracts"
-import { listWorkerDocuments } from "@/lib/services/hr/documents"
+import { listVacationsWithoutReceipt, listWorkerDocuments } from "@/lib/services/hr/documents"
 import { getPerson, OWN_PERSON_MESSAGE, searchManagers, type HrPersonDetail } from "@/lib/services/hr/people"
 import { formatDate, todayInChile } from "@/lib/utils"
 import { AdjustBalance } from "../../_components/adjust-balance"
@@ -46,12 +46,14 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
   // Nadie registra ni ajusta lo suyo con un permiso.
   const block = manages ? selfBlock(actor, id, "Tus ausencias y tu saldo los anota otra persona de Recursos Humanos.") : null
   const canChangeAbsences = manages && !block && person.source === "chome"
-  const [contracts, managers, entries, absences, documents] = await Promise.all([
+  const canSeeDocuments = hrCan(actor, "rrhh:documents:view")
+  const [contracts, managers, entries, absences, documents, vacations] = await Promise.all([
     listWorkerContracts(id),
     searchManagers(actor, ""),
     listVacationEntries(actor, id),
     canSeeAbsences ? listAbsences(actor, { view: "todas", workerId: id, page: 1, pageSize: 10 }) : null,
-    hrCan(actor, "rrhh:documents:view") ? listWorkerDocuments(actor, id) : null,
+    canSeeDocuments ? listWorkerDocuments(actor, id) : null,
+    canSeeDocuments ? listVacationsWithoutReceipt(actor, id) : [],
   ])
 
   return (
@@ -123,7 +125,7 @@ export default async function HrPersonPage({ params }: { params: Promise<{ id: s
 
           {documents && (
             <Section title="Documentos">
-              <WorkerDocuments workerId={id} documents={documents} />
+              <WorkerDocuments workerId={id} vacations={vacations} documents={documents} />
             </Section>
           )}
         </div>

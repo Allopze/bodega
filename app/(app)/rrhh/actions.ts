@@ -93,6 +93,7 @@ export async function uploadDocumentAction(_prev: ActionState, formData: FormDat
       kind: text(formData, "kind"),
       title: text(formData, "title"),
       period: text(formData, "period") || undefined,
+      absenceId: text(formData, "absenceId") || undefined,
       // Una casilla sin marcar no viaja: se resuelve aquí, porque el esquema toma lo ausente como visible.
       visibleToWorker: formData.get("visibleToWorker") === "on",
     })

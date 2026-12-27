@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto"
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, notExists, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import {
   hrAbsences,
@@ -20,8 +20,9 @@ import {
 import { recordAudit } from "@/lib/audit"
 import { validateFileBuffer } from "@/lib/file-validation"
 import { isHealthAbsence, isReservedAbsence, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
+import { absencePeriod } from "@/lib/hr/format"
 import { uploadHrDocumentSchema, HR_TEXT_MAX, type UploadHrDocumentInput } from "@/lib/hr/schemas"
-import type { AbsenceType, HrActor, HrDocumentKind, HrSource, LegalKind } from "@/lib/hr/types"
+import type { AbsenceSpan, AbsenceType, HrActor, HrDocumentKind, HrSource, LegalKind } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { decryptPreventionBuffer, encryptPreventionBuffer } from "@/lib/security/prevention-field-encryption"
 import {
@@ -343,6 +344,19 @@ export async function listWorkerDocuments(actor: HrActor, workerId: string): Pro
   // El certificado de una reservada ni se lista sin el permiso: un «Certificado» sin nombre también lo contaría.
   const seesReserved = hrCan(actor, "rrhh:health:view") || workerId === actor.workerId
   return rows.filter((row) => seesReserved || !isReservedDocument(row)).map((row) => toView(row, !mayBeSelf(actor, workerId)))
+}
+
+/** Vacaciones aprobadas sin comprobante. Al subir uno se dice de cuál es, y así deja de contarse entre los que faltan. */
+export async function listVacationsWithoutReceipt(actor: HrActor, workerId: string): Promise<Array<{ absenceId: string; period: string }>> {
+  if (!hrCan(actor, "rrhh:documents:view")) throw new HrError(HR_NOT_FOUND, "not_found")
+  const { id, startsOn, endsOn, unit, halfDayPart } = hrAbsences
+  const receipts = db.select({ id: hrDocuments.id }).from(hrDocuments).where(and(
+    eq(hrDocuments.absenceId, id), eq(hrDocuments.kind, "comprobante_vacaciones"), eq(hrDocuments.status, "vigente"),
+  ))
+  const rows = await db.select({ id, startsOn, endsOn, unit, halfDayPart }).from(hrAbsences)
+    .where(and(eq(hrAbsences.workerId, workerId), eq(hrAbsences.type, "vacaciones"), eq(hrAbsences.status, "aprobada"), notExists(receipts)))
+    .orderBy(desc(startsOn), desc(id))
+  return rows.map((row) => ({ absenceId: row.id, period: absencePeriod(row as AbsenceSpan) }))
 }
 
 export async function listMyDocuments(actor: HrActor): Promise<HrDocumentView[]> {

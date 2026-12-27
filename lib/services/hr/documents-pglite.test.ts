@@ -310,3 +310,24 @@ describe("exportación de datos de una persona", () => {
     expect(all).not.toContain(SECRET)
   })
 })
+
+describe("comprobantes de vacaciones", () => {
+  it("dice de qué vacaciones aprobadas falta, y la lista es sólo de quien ve documentos", async () => {
+    const { listVacationsWithoutReceipt } = await documents()
+    const vacation = (id: string, startsOn: string, extra: Partial<typeof schema.hrAbsences.$inferInsert> = {}) =>
+      absence(id, "ana", { type: "vacaciones", vacationBucket: "normal", startsOn, endsOn: startsOn, businessDays: 1, calendarDays: 1, ...extra })
+    await testDb.insert(schema.hrAbsences).values([
+      vacation("v-junio", "2026-06-15"), vacation("v-julio", "2026-07-15"), vacation("v-anulada", "2026-08-14", { status: "anulada" }),
+    ])
+    const missing = () => listVacationsWithoutReceipt(hrActor("paula"), hrWorkerId("ana"))
+    expect(await missing()).toEqual([{ absenceId: "v-julio", period: "15-07-2026" }, { absenceId: "v-junio", period: "15-06-2026" }])
+    for (const key of ["ana", "luis", "marta"] as const) {
+      await expect(listVacationsWithoutReceipt(hrActor(key), hrWorkerId("ana"))).rejects.toMatchObject({ code: "not_found" })
+    }
+    const documentId = await upload("ana", { kind: "comprobante_vacaciones", title: "Comprobante", absenceId: "v-julio" })
+    expect((await missing()).map((row) => row.absenceId)).toEqual(["v-junio"])
+    const { voidHrDocument } = await documents()
+    await voidHrDocument(hrActor("paula"), { documentId, reason: "Era el de otra persona" })
+    expect(await missing()).toHaveLength(2)
+  })
+})

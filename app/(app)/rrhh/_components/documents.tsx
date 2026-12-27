@@ -21,7 +21,13 @@ import { toast } from "@/lib/toast"
 import { formatDate } from "@/lib/utils"
 import { uploadDocumentAction, voidDocumentAction } from "../actions"
 
-export function WorkerDocuments({ workerId, documents }: { workerId: string; documents: HrDocumentView[] }) {
+interface UploadTarget {
+  workerId: string
+  /** Vacaciones aprobadas que no tienen su comprobante. */
+  vacations: Array<{ absenceId: string; period: string }>
+}
+
+export function WorkerDocuments({ workerId, vacations, documents }: UploadTarget & { documents: HrDocumentView[] }) {
   const [uploading, setUploading] = React.useState(false)
   const [voiding, setVoiding] = React.useState<HrDocumentView | null>(null)
   const closeUpload = React.useCallback(() => setUploading(false), [])
@@ -65,7 +71,7 @@ export function WorkerDocuments({ workerId, documents }: { workerId: string; doc
             <DialogTitle>Subir documento</DialogTitle>
             <DialogDescription>Se guarda cifrado y cada lectura queda registrada.</DialogDescription>
           </DialogHeader>
-          {uploading && <UploadForm workerId={workerId} onSaved={closeUpload} />}
+          {uploading && <UploadForm workerId={workerId} vacations={vacations} onSaved={closeUpload} />}
         </DialogContent>
       </Dialog>
 
@@ -87,9 +93,11 @@ export function WorkerDocuments({ workerId, documents }: { workerId: string; doc
   )
 }
 
-function UploadForm({ workerId, onSaved }: { workerId: string; onSaved: () => void }) {
+function UploadForm({ workerId, vacations, onSaved }: UploadTarget & { onSaved: () => void }) {
   const [state, action, pending, fieldError] = useFormAction(uploadDocumentAction)
   const [kind, setKind] = React.useState("contrato")
+  const [absenceId, setAbsenceId] = React.useState("")
+  const [title, setTitle] = React.useState("")
 
   React.useEffect(() => {
     if (!state.ok) return
@@ -107,8 +115,21 @@ function UploadForm({ workerId, onSaved }: { workerId: string; onSaved: () => vo
           options={Object.entries(HR_DOCUMENT_KIND_LABELS).map(([value, label]) => ({ value, label }))}
         />
       </Field>
+      {kind === "comprobante_vacaciones" && vacations.length > 0 && (
+        <Field label="De qué vacaciones es" htmlFor="doc-absence" helper="Así deja de contarse entre los comprobantes que faltan.">
+          <OptionSelect
+            id="doc-absence" name="absenceId" value={absenceId} emptyLabel="Otras que no están aquí"
+            onValueChange={(value) => {
+              setAbsenceId(value)
+              const chosen = vacations.find((vacation) => vacation.absenceId === value)
+              if (chosen) setTitle(`Comprobante de vacaciones, ${chosen.period}`)
+            }}
+            options={vacations.map((vacation) => ({ value: vacation.absenceId, label: vacation.period }))}
+          />
+        </Field>
+      )}
       <Field label="Nombre" htmlFor="doc-title" required error={fieldError("title")}>
-        <Input id="doc-title" name="title" maxLength={200} />
+        <Input id="doc-title" name="title" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} />
       </Field>
       {kind === "liquidacion" && (
         <Field label="Mes" htmlFor="doc-period" helper="Año y mes, por ejemplo 2026-12." error={fieldError("period")}>
