@@ -223,20 +223,26 @@ async function runWithPooledLock<T>(
 }
 
 /**
- * Si alguien tiene tomado ahora el lock de `jobName`. Usa la variante de
- * TRANSACCIÓN del mismo lock: si está libre la toma y la suelta al cerrar la
- * transacción, sin dejar nada tomado ni ocupar la conexión. Es lo único que
- * distingue una corrida viva de una fila `running` de `cron_runs` que quedó
- * abierta porque el proceso murió a mitad.
+ * Si alguien tiene tomado ahora el lock de `jobName`. Es lo único que distingue
+ * una corrida viva de una fila `running` de `cron_runs` que quedó abierta porque
+ * el proceso murió a mitad.
+ *
+ * Lo mira en `pg_locks`, sin pedirlo. Preguntar tomándolo, aunque fuera un
+ * instante, le respondía «en curso» a otra página que preguntaba a la vez, y le
+ * hacía saltarse la corrida a quien justo partía.
  */
 export async function isCronJobRunning(jobName: string): Promise<boolean> {
   const key = `cron:${jobName}`
-  return db.transaction(async (tx) => {
-    const result = await tx.execute(sql`SELECT pg_try_advisory_xact_lock(hashtext(${key})) AS free`)
-    // postgres-js devuelve las filas como arreglo; PGlite, en `rows`.
-    const rows = (Array.isArray(result) ? result : (result as unknown as { rows?: unknown[] }).rows ?? []) as Array<{ free: boolean }>
-    return rows[0]?.free === false
-  })
+  // Un lock de una sola llave de 64 bits queda partido: la mitad alta en `classid` y la baja en `objid`.
+  const result = await db.execute(sql`
+    SELECT 1 AS held FROM pg_locks
+    WHERE locktype = 'advisory' AND objsubid = 1 AND granted
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND ((classid::bigint << 32) | objid::bigint) = hashtext(${key})::bigint
+    LIMIT 1`)
+  // postgres-js devuelve las filas como arreglo; PGlite, en `rows`.
+  const rows = Array.isArray(result) ? result : (result as unknown as { rows?: unknown[] }).rows ?? []
+  return rows.length > 0
 }
 
 /**
