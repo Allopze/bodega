@@ -49,9 +49,9 @@ export default auth(async (req) => {
   // obligatorio: acá ya no hay sesión que la proteja.
   // La lista y su criterio viven en `lib/security/public-paths.ts`.
   if (isPublicPath(pathname)) {
-    // Redirect authenticated users away from login
+    // Con sesión no hay nada que hacer en el login: `/` elige el destino según el rol.
     if (isLoggedIn && (pathname === "/login" || pathname === "/registro")) {
-      return withSecurityHeaders(NextResponse.redirect(new URL("/dashboard", req.url)), csp)
+      return withSecurityHeaders(NextResponse.redirect(new URL("/", req.url)), csp)
     }
     // Los jobs son públicos sólo para que alcancen su verificador de secreto.
     // Consultar el toggle antes del secreto convertiría el 401 uniforme en un

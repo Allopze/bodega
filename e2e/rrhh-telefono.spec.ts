@@ -1,0 +1,117 @@
+import { devices, expect, test, type Browser, type Page } from "@playwright/test"
+import { expectPageTitle, login } from "./helpers"
+import { pickDay, retireRrhh, RRHH, seedRrhh, vacationWeek, withSql } from "./rrhh-helpers"
+
+/**
+ * Recursos Humanos de punta a punta: la persona invitada crea su cuenta en el teléfono, pide vacaciones, su jefatura
+ * las aprueba desde el suyo, el saldo baja y Recursos Humanos las ve en el calendario.
+ */
+const { defaultBrowserType: _browser, ...phone } = devices["Pixel 7"]
+const WEEK = vacationWeek()
+const MONTH = WEEK.from.slice(0, 7)
+const requested = { id: "", days: 0 }
+
+test.describe.configure({ mode: "serial" })
+test.setTimeout(120_000)
+
+async function onPhone(browser: Browser, run: (page: Page) => Promise<void>) {
+  const context = await browser.newContext({ ...phone, viewport: { width: 360, height: 780 }, locale: "es-CL", timezoneId: "America/Santiago" })
+  try {
+    await run(await context.newPage())
+  } finally {
+    await context.close()
+  }
+}
+
+const horizontalOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+test.beforeAll(seedRrhh)
+test.afterAll(retireRrhh)
+
+test("la persona invitada crea su cuenta en el teléfono y entra directo a lo suyo", async ({ browser }) => {
+  await onPhone(browser, async (page) => {
+    await page.goto(`/registro?token=${RRHH.rosa.token}`)
+    await expect(page.getByLabel("Correo electrónico", { exact: true })).toHaveValue(RRHH.rosa.email)
+    await page.getByLabel("Contraseña", { exact: true }).fill(RRHH.password)
+    await page.getByLabel("Confirmar contraseña", { exact: true }).fill(RRHH.password)
+    await page.getByRole("button", { name: "Crear cuenta", exact: true }).click()
+
+    await expect(page).toHaveURL(/\/mi$/, { timeout: 30_000 })
+    await expectPageTitle(page, RRHH.rosa.name)
+    await expect(page.getByText(`${RRHH.openingDays}días de vacaciones`)).toBeVisible()
+    expect(await horizontalOverflow(page)).toBe(0)
+  })
+})
+
+test("pide vacaciones y antes de enviar ve cuántos días son, qué le queda y quién resuelve", async ({ browser }) => {
+  await onPhone(browser, async (page) => {
+    await login(page, RRHH.rosa.email, RRHH.password)
+    await page.getByRole("link", { name: "Pedir vacaciones o permiso", exact: true }).click()
+    await expectPageTitle(page, "Pedir vacaciones o permiso")
+    await page.getByRole("radio", { name: "Vacaciones", exact: true }).click()
+    await pickDay(page, page.locator("#startsOn"), WEEK.from)
+    await pickDay(page, page.locator("#endsOn"), WEEK.to)
+
+    const summary = page.getByRole("status").filter({ hasText: "Vuelves el" })
+    await expect(summary).toContainText(RRHH.jorge.name)
+    await expect(summary).toContainText("Saldo después")
+    expect(await horizontalOverflow(page)).toBe(0)
+    await page.getByRole("button", { name: "Enviar solicitud", exact: true }).click()
+
+    await expect(page).toHaveURL(/\/mi\/solicitudes\/[^/]+$/)
+    await expect(page.getByText(`La tiene ${RRHH.jorge.name}.`)).toBeVisible()
+    requested.id = new URL(page.url()).pathname.split("/").pop()!
+  })
+
+  const [row] = await withSql((sql) => sql`select status, business_days, approver_level from hr_absences where id = ${requested.id}`)
+  expect(row).toMatchObject({ status: "solicitada", approver_level: "jefatura" })
+  requested.days = Number(row!.business_days)
+  expect(requested.days).toBeGreaterThan(0)
+})
+
+test("su jefatura la aprueba desde el teléfono", async ({ browser }) => {
+  await onPhone(browser, async (page) => {
+    await login(page, RRHH.jorge.email, RRHH.password)
+    await page.getByRole("link", { name: /^Mi equipo/ }).click()
+    await expectPageTitle(page, "Mi equipo")
+    await expect(page.getByRole("link", { name: new RegExp(RRHH.rosa.name) })).toBeVisible()
+    await page.getByRole("button", { name: "Aprobar", exact: true }).click()
+    await expect(page.getByText("No tienes solicitudes por resolver.")).toBeVisible()
+    expect(await horizontalOverflow(page)).toBe(0)
+  })
+})
+
+test("le baja el saldo, y Recursos Humanos la ve en el calendario", async ({ browser, page }) => {
+  await onPhone(browser, async (mine) => {
+    await login(mine, RRHH.rosa.email, RRHH.password)
+    await expect(mine.getByText(`${RRHH.openingDays - requested.days}días de vacaciones`)).toBeVisible()
+    await mine.goto(`/mi/solicitudes/${requested.id}`)
+    await expect(mine.getByText(`Aprobada por ${RRHH.jorge.name}`)).toBeVisible()
+  })
+
+  await login(page, RRHH.paula.email, RRHH.password)
+  await page.goto(`/rrhh/ausencias?vista=calendario&mes=${MONTH}&faena=${RRHH.worksiteId}`)
+  await expectPageTitle(page, "Ausencias")
+  const calendar = page.getByRole("table", { name: /Ausencias por persona y día/ })
+  await expect(calendar.getByRole("row", { name: new RegExp(RRHH.rosa.name) })).toBeVisible()
+
+  await page.goto(`/rrhh?faena=${RRHH.worksiteId}`)
+  await expectPageTitle(page, "Personas")
+  await page.getByRole("link", { name: RRHH.rosa.name, exact: true }).click()
+  await expectPageTitle(page, RRHH.rosa.name)
+  await expect(page.getByText(`Disponibles hoy: ${RRHH.openingDays - requested.days} días`)).toBeVisible()
+})
+
+test("nadie abre lo que no es suyo", async ({ browser }) => {
+  await onPhone(browser, async (page) => {
+    await login(page, RRHH.rosa.email, RRHH.password)
+    for (const path of ["/rrhh", "/rrhh/ausencias", "/rrhh/traslado", `/rrhh/personas/${RRHH.jorge.workerId}`]) {
+      await page.goto(path)
+      await expect(page).toHaveURL(/\/forbidden/)
+    }
+    // La jefatura es de Jorge: a Rosa no se le ofrece un equipo.
+    await page.goto("/mi/equipo")
+    await expect(page).toHaveURL(/\/mi$/)
+    expect((await page.request.get("/api/rrhh/documentos/no-existe")).status()).toBe(404)
+  })
+})

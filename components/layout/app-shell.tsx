@@ -8,6 +8,7 @@ import { TopBar } from "./top-bar"
 import { ShellHeaderProvider } from "./header-context"
 import { AppVisitTracker } from "./app-visit-tracker"
 import { PageTransition } from "./page-transition"
+import { MyHrLinkContext } from "./sidebar-user-profile"
 
 const CommandPalette = React.lazy(() =>
   import("./command-palette").then((m) => ({ default: m.CommandPalette }))
@@ -20,6 +21,8 @@ interface AppShellProps {
   /** Módulos habilitados por feature toggle. */
   enabledModuleIds?: string[]
   disabledSubmoduleHrefs?: string[]
+  /** El menú de la cuenta ofrece `/mi`. */
+  showMyHr?:         boolean
   children:          React.ReactNode
 }
 
@@ -181,11 +184,15 @@ const AppShellInner = React.memo(function AppShellInner({ session, worksiteName,
  * revalida, y se perdía el estado de cliente. Ver
  * `lib/__tests__/client-memo-boundary.test.ts`.
  */
-export function AppShell(props: AppShellProps) {
+export function AppShell({ showMyHr = false, ...props }: AppShellProps) {
   // Desde aquí, lo que se monta es nuevo: un error o un aviso que aparece se funde
   // (`:root[data-motion-ready]` en globals.css). Lo que ya venía en la carga inicial no.
   React.useEffect(() => {
     document.documentElement.dataset.motionReady = ""
   }, [])
-  return <AppShellInner {...props} />
+  return (
+    <MyHrLinkContext.Provider value={showMyHr}>
+      <AppShellInner {...props} />
+    </MyHrLinkContext.Provider>
+  )
 }

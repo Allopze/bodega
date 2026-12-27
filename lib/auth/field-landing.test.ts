@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Session } from "next-auth"
-import { isFieldMechanic } from "@/lib/auth/field-landing"
+import { isFieldMechanic, isSelfServiceOnly } from "@/lib/auth/field-landing"
 
 function session(permissions: string[]): Session {
   return { user: { id: "u1", permissions }, expires: "2099-01-01" } as unknown as Session
@@ -43,5 +43,22 @@ describe("isFieldMechanic (M10, D25)", () => {
 
   it("un permiso de Mantención que no existe hoy cuenta como de jefatura", () => {
     expect(isFieldMechanic(session([...MECANICO, "mant:algo:nuevo"]))).toBe(false)
+  })
+})
+
+describe("isSelfServiceOnly (RR. HH.)", () => {
+  it("sólo el permiso de lo propio entra a /mi", () => {
+    expect(isSelfServiceOnly(session(["rrhh:self:use"]))).toBe(true)
+  })
+
+  it.each(["rrhh:absences:approve", "rrhh:people:manage", "mant:app:use", "operations:view_work"])(
+    "con un permiso más (%s) va al tablero", (permission) => {
+      expect(isSelfServiceOnly(session(["rrhh:self:use", permission]))).toBe(false)
+    },
+  )
+
+  it("sin sesión o sin permisos, no", () => {
+    expect(isSelfServiceOnly(null)).toBe(false)
+    expect(isSelfServiceOnly(session([]))).toBe(false)
   })
 })
