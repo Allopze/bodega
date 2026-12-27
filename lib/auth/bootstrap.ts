@@ -221,6 +221,12 @@ export const PERMISSION_MIRRORS = [
   { key: "2026-11-16-pdtp-export-desde-pdtp-view", from: "p-prev-pdtp-view", to: "p-prev-pdtp-export" },
 ] as const
 
+/**
+ * Permisos que valen para toda persona con cuenta. Los manifiestos sólo conocen los roles del sistema: al estrenarse,
+ * estos llegan también a los roles creados en `/admin/roles`. Después manda lo que se ajuste ahí.
+ */
+const EVERYONE_PERMISSION_IDS = ["p-rrhh-self"] as const
+
 async function applyPermissionMirrors(executor: typeof db | Tx) {
   for (const mirror of PERMISSION_MIRRORS) {
     const marker = `rbac:permission-mirror:${mirror.key}`
@@ -346,6 +352,9 @@ export async function ensureSystemRbac(executor: typeof db | Tx = db) {
     // corrida anterior interrumpida: sembrar de nuevo no debe fallar.
     await executor.insert(rolePermissions).values(grantsToSeed).onConflictDoNothing()
   }
+  const forEveryone = [...existingRoleIds].flatMap((roleId) =>
+    EVERYONE_PERMISSION_IDS.filter((id) => !existingPermissionIds.has(id)).map((permissionId) => ({ roleId, permissionId })))
+  if (forEveryone.length > 0) await executor.insert(rolePermissions).values(forEveryone).onConflictDoNothing()
 
   await applyGrantAdditions(executor)
   await applyPermissionMirrors(executor)

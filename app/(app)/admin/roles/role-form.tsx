@@ -128,7 +128,10 @@ export function RoleForm({ open, onClose, editRole, groupedPermissions, permissi
   // Ambos call sites montan el form con `key={editRole?.id ?? "nuevo"}`, así que
   // cambiar de rol remonta el componente y el initializer ya trae los permisos
   // correctos — no hace falta resincronizar por efecto.
-  const [selected, setSelected] = React.useState<Set<string>>(() => new Set(editRole?.permissionIds ?? []))
+  // Un rol nuevo parte con lo que tiene toda persona: pedir sus propias vacaciones desde el teléfono.
+  const [selected, setSelected] = React.useState<Set<string>>(() => new Set(
+    editRole?.permissionIds ?? permissions.filter((permission) => permission.name === "rrhh:self:use").map((permission) => permission.id),
+  ))
   // UIUX-67: el delta se calcula contra lo que el rol tenía al abrir la hoja, y
   // se confirma antes de aplicarlo a todas las personas que lo tienen.
   const initialIds = React.useMemo(() => editRole?.permissionIds ?? [], [editRole?.permissionIds])
