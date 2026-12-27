@@ -6,6 +6,7 @@ import { db } from "@/db"
 import { users } from "@/db/schema"
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { visibleUserIdsForAdminScope } from "@/lib/auth/admin-user-scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { PageContainer } from "@/components/ui/page-container"
 import { listActiveSubstitutions } from "@/lib/services/substitutions"
 import { SuplenciasClient } from "./suplencias-client"
@@ -36,7 +37,7 @@ export default async function SuplenciasPage() {
     db
       .select({ id: users.id, name: users.name, email: users.email })
       .from(users)
-      .where(and(eq(users.isActive, true), eq(users.isTemporary, false), userScope))
+      .where(and(operatingAccount, eq(users.isTemporary, false), userScope))
       .orderBy(asc(users.name)),
     // Lista de suplencias (temporales)
     listActiveSubstitutions(),

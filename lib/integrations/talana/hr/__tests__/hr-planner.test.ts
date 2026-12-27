@@ -56,7 +56,7 @@ const chomeAbsence = (id: string, day: string, extra: Partial<AbsenceRow> = {}):
   status: "aprobada", source: "chome", inOpening: false, ...extra,
 })
 const send = (absenceId: string, extra: Partial<OutboxRow> = {}): OutboxRow =>
-  ({ id: `out-${extra.operation ?? "crear"}-${absenceId}`, absenceId, operation: "crear", status: "pendiente", attempts: 0, ...extra })
+  ({ id: `out-${extra.operation ?? "crear"}-${absenceId}`, absenceId, operation: "crear", status: "pendiente", ...extra })
 const statuses = (result: PersonPlan) => Object.fromEntries(result.rows.outbox.map((row) => [row.id, row.status]))
 const reasons = (result: PersonPlan) => result.items.flatMap((item) => (item.outcome === "diferencia" ? [item.reasonCode] : []))
 
@@ -318,7 +318,7 @@ describe("cuando sus ausencias ya están en Chome", () => {
     state.outbox.push(send("a", { status: "manual", handledAt: "2026-12-14T09:00:00-03:00" }), send("b", { status: "manual", handledAt: "2026-12-14T02:30:00Z" }))
     const result = await plan(state, talanaWith())
     expect(statuses(result)).toEqual({ "out-crear-a": "manual", "out-crear-b": "pendiente" })
-    expect(result.rows.outbox[1]).toMatchObject({ attempts: 1, lastError: "Se dio por anotada y no aparece en Talana." })
+    expect(result.rows.outbox[1]).toMatchObject({ status: "pendiente", lastError: "Se dio por anotada y no aparece en Talana." })
     // Con algo suyo ilegible no se puede decir que falte.
     const unreadable = talanaWith({ vacations: [rawVacation(9, 1, RUT, "?", "2026-12-17", 1)] })
     expect(statuses(await plan(state, unreadable))).toEqual({ "out-crear-a": "manual", "out-crear-b": "manual" })

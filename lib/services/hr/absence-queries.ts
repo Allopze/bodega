@@ -1,16 +1,19 @@
 /** Consultas de ausencias: bandeja, calendario, equipo y `/mi`. Todo sale como `AbsenceView`. */
-import { and, asc, count, countDistinct, desc, eq, gte, inArray, lte, ne, not, notInArray, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, not, notInArray, or, sql, type SQL } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db"
 import { hrAbsences, hrPeople, users, workers, worksites } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
 import { isReservedAbsence } from "@/lib/hr/catalog"
+import { spanOf } from "@/lib/hr/days"
+import { absencePeriod } from "@/lib/hr/format"
 import { ABSENCE_TYPES, LEGAL_KINDS } from "@/lib/hr/types"
 import type { AbsenceStatus, AbsenceType, AbsenceView, HrActor, HrSource, VacationBalance } from "@/lib/hr/types"
 import { chileHolidays } from "@/lib/prevention/miper/business-days"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { assertNotSelf, HR_NOT_FOUND, HrError, hrCan } from "./actor"
 import { canViewAbsence, selectAbsences, toAbsenceViews } from "./absence-view"
+import { isDirectManager } from "./approvals"
 import { getVacationBalance } from "./balances"
 
 export interface AbsenceFilters {
@@ -31,7 +34,13 @@ export interface AbsenceFilters {
 export interface AbsencePage {
   rows: AbsenceView[]
   total: number
-  counts: { porResolver: number; ausentesHoy: number; ausentesProximos7: number }
+}
+
+export interface AbsenceCounts {
+  porResolver: number
+  /** Ausencias aprobadas que tocan el día o los días, las mismas que lista la vista «Todas». */
+  hoy: number
+  proximos7: number
 }
 
 export interface AbsenceCalendarRow {
@@ -48,7 +57,7 @@ export interface TeamMember {
   workerName: string
   positionName: string | null
   worksiteName: string
-  /** Ausencia aprobada que lo tiene afuera hoy. */
+  /** Ausencia aprobada de hoy: por el día completo, medio día o unas horas (`unit`). */
   today: AbsenceView | null
   /** Próxima ausencia aprobada. */
   next: AbsenceView | null
@@ -60,9 +69,11 @@ export interface MyTeam {
   pending: AbsenceView[]
 }
 
+/** `sin_ficha`: la cuenta no está vinculada, o RR. HH. aún no tiene su ficha. `faena_no_abierta`: sus ausencias siguen en Talana. */
+export type MyHrState = "abierto" | "faena_no_abierta" | "ya_no_trabaja" | "sin_ficha"
+
 export interface MyHrHome {
-  /** `sin_ficha`: la cuenta no está vinculada a un trabajador. `faena_no_abierta`: sus ausencias siguen en Talana. */
-  state: "abierto" | "sin_ficha" | "faena_no_abierta"
+  state: MyHrState
   workerName: string | null
   worksiteName: string | null
   balance: VacationBalance | null
@@ -71,6 +82,16 @@ export interface MyHrHome {
   /** Es jefatura directa de alguien: muestra «Mi equipo» aunque no tenga ficha propia. */
   isManager: boolean
   pendingTeam: number
+}
+
+/** Alguien del mismo equipo que falta en esas fechas. Nunca dice por qué. */
+export interface OtherAway {
+  absenceId: string
+  name: string
+  positionName: string | null
+  period: string
+  /** Pedida y sin resolver. */
+  pending: boolean
 }
 
 export interface AbsenceWorkerOption {
@@ -118,6 +139,7 @@ export function resolvableBy(actor: HrActor): SQL {
   return and(
     eq(hrAbsences.status, "solicitada"),
     eq(hrPeople.absencesSource, "chome"),
+    eq(workers.isActive, true),
     notMine(actor),
     hrCan(actor, "rrhh:absences:manage") ? undefined : and(
       inArray(hrAbsences.approverLevel, ["jefatura", "faena"]),
@@ -132,6 +154,9 @@ function sessionScope(actor: HrActor): SQL | undefined {
   if (hrCan(actor, "rrhh:absences:approve")) return scopeSql(actor.scope, workers.worksiteId)
   throw new HrError("No tienes permiso para ver las ausencias.", "forbidden")
 }
+
+/** De quien ya no trabaja vale lo que alcanzó a pasar: lo que venía después no va a ocurrir. */
+const stillApplies = (today: string): SQL => or(eq(workers.isActive, true), lt(hrAbsences.endsOn, today))!
 
 const ACCENTS = "áàäâéèëêíìïîóòöôúùüûñ"
 const PLAIN = "aaaaeeeeiiiioooouuuun"
@@ -153,6 +178,7 @@ export async function getAbsence(actor: HrActor, absenceId: string): Promise<Abs
   return (await toAbsenceViews(actor, [record]))[0]!
 }
 
+/** `total` cuenta todas las páginas. Una página que no existe se responde con la última. */
 export async function listAbsences(actor: HrActor, filters: AbsenceFilters): Promise<AbsencePage> {
   const scope = sessionScope(actor)
   const inbox = filters.view === "por_resolver"
@@ -165,7 +191,7 @@ export async function listAbsences(actor: HrActor, filters: AbsenceFilters): Pro
     ),
   ) : undefined
   const where = and(
-    inbox ? resolvableBy(actor) : scope,
+    inbox ? resolvableBy(actor) : and(scope, stillApplies(todayInChile())),
     filters.status ? eq(hrAbsences.status, filters.status) : undefined,
     visibleType,
     filters.worksiteId ? eq(workers.worksiteId, filters.worksiteId) : undefined,
@@ -174,30 +200,41 @@ export async function listAbsences(actor: HrActor, filters: AbsenceFilters): Pro
     filters.from ? gte(hrAbsences.endsOn, filters.from) : undefined,
     filters.to ? lte(hrAbsences.startsOn, filters.to) : undefined,
   )
+  const [row] = await db.select({ total: count() }).from(hrAbsences)
+    .innerJoin(workers, eq(workers.id, hrAbsences.workerId))
+    .leftJoin(hrPeople, eq(hrPeople.workerId, hrAbsences.workerId))
+    .where(where)
+  const { total } = row!
+  if (total === 0) return { rows: [], total }
   const pageSize = Math.min(Math.max(Math.trunc(filters.pageSize) || 1, 1), 200)
-  const page = Math.max(Math.trunc(filters.page) || 1, 1)
+  const page = Math.min(Math.max(Math.trunc(filters.page) || 1, 1), Math.ceil(total / pageSize))
   const records = await selectAbsences().where(where)
     .orderBy(...(inbox ? [asc(hrAbsences.requestedAt), asc(hrAbsences.id)] : [desc(hrAbsences.startsOn), desc(hrAbsences.id)]))
     .limit(pageSize).offset((page - 1) * pageSize)
+  return { rows: await toAbsenceViews(actor, records), total }
+}
 
-  const totals = () => db.select({ rows: count(), people: countDistinct(hrAbsences.workerId) }).from(hrAbsences)
+/** Las cifras de arriba de la bandeja, con la misma faena y la misma búsqueda que las listas a las que llevan. */
+export async function countAbsences(actor: HrActor, filters: Pick<AbsenceFilters, "worksiteId" | "q"> = {}): Promise<AbsenceCounts> {
+  const today = todayInChile()
+  const inAWeek = addDaysToPlainDate(today, 7)
+  const howMany = (condition: SQL) => sql<number>`(count(*) FILTER (WHERE ${condition}))::int`
+  const awayBetween = (from: string, to: string) => howMany(and(
+    eq(hrAbsences.status, "aprobada"), sessionScope(actor), stillApplies(today), lte(hrAbsences.startsOn, to), gte(hrAbsences.endsOn, from),
+  )!)
+  const [row] = await db.select({
+    porResolver: howMany(resolvableBy(actor)),
+    hoy: awayBetween(today, today),
+    proximos7: awayBetween(addDaysToPlainDate(today, 1), inAWeek),
+  }).from(hrAbsences)
     .innerJoin(workers, eq(workers.id, hrAbsences.workerId))
     .leftJoin(hrPeople, eq(hrPeople.workerId, hrAbsences.workerId))
-  const today = todayInChile()
-  const awayBetween = (from: string, to: string) => totals().where(and(
-    scope, eq(hrAbsences.status, "aprobada"), eq(hrAbsences.unit, "dias"), lte(hrAbsences.startsOn, to), gte(hrAbsences.endsOn, from),
-  ))
-  const [[total], [resolvable], [away], [soon]] = await Promise.all([
-    totals().where(where),
-    totals().where(resolvableBy(actor)),
-    awayBetween(today, today),
-    awayBetween(addDaysToPlainDate(today, 1), addDaysToPlainDate(today, 7)),
-  ])
-  return {
-    rows: await toAbsenceViews(actor, records),
-    total: total?.rows ?? 0,
-    counts: { porResolver: resolvable?.rows ?? 0, ausentesHoy: away?.people ?? 0, ausentesProximos7: soon?.people ?? 0 },
-  }
+    .where(and(
+      or(eq(hrAbsences.status, "solicitada"), and(eq(hrAbsences.status, "aprobada"), gte(hrAbsences.endsOn, today), lte(hrAbsences.startsOn, inAWeek))),
+      filters.worksiteId ? eq(workers.worksiteId, filters.worksiteId) : undefined,
+      workerMatches(filters.q),
+    ))
+  return row!
 }
 
 export async function getAbsenceCalendar(
@@ -205,6 +242,7 @@ export async function getAbsenceCalendar(
 ): Promise<{ rows: AbsenceCalendarRow[]; holidays: string[] }> {
   const records = await selectAbsences().where(and(
     sessionScope(actor),
+    stillApplies(todayInChile()),
     inArray(hrAbsences.status, ["aprobada", "solicitada"]),
     lte(hrAbsences.startsOn, range.to),
     gte(hrAbsences.endsOn, range.from),
@@ -265,28 +303,57 @@ export async function getMyTeam(actor: HrActor): Promise<MyTeam> {
   }
 }
 
+/**
+ * Quién más falta en las fechas de una solicitud, para resolverla sabiéndolo: del equipo de la jefatura directa o, si
+ * resuelve otra persona, de la misma faena.
+ */
+export async function listOthersAway(actor: HrActor, absence: AbsenceView): Promise<OtherAway[]> {
+  if (!absence.can.approve) return []
+  const team = await isDirectManager(actor, absence.workerId) ? managedBy(actor) : eq(workers.worksiteId, absence.worksiteId)
+  const rows = await selectAbsences().where(and(
+    team,
+    eq(workers.isActive, true),
+    ne(hrAbsences.workerId, absence.workerId),
+    inArray(hrAbsences.status, ["aprobada", "solicitada"]),
+    eq(hrAbsences.unit, "dias"),
+    lte(hrAbsences.startsOn, absence.endsOn),
+    gte(hrAbsences.endsOn, absence.startsOn),
+  )).orderBy(asc(hrAbsences.startsOn), asc(workers.lastName), asc(workers.firstName))
+  return rows.map((row) => ({
+    absenceId: row.absence.id,
+    name: `${row.firstName} ${row.lastName}`,
+    positionName: row.position,
+    period: absencePeriod(spanOf(row.absence)),
+    pending: row.absence.status === "solicitada",
+  }))
+}
+
+/** Si esta cuenta puede usar lo suyo en `/mi`. */
+export async function getMyHrState(actor: HrActor): Promise<MyHrState> {
+  if (!actor.workerId) return "sin_ficha"
+  if (actor.retired) return "ya_no_trabaja"
+  const [person] = await db.select({ source: hrPeople.absencesSource }).from(hrPeople).where(eq(hrPeople.workerId, actor.workerId))
+  if (!person) return "sin_ficha"
+  return person.source === "chome" ? "abierto" : "faena_no_abierta"
+}
+
 export async function getMyHrHome(actor: HrActor): Promise<MyHrHome> {
-  const team = await getMyTeam(actor)
-  const base = {
-    workerName: null, worksiteName: null, balance: null, next: null, pendingMine: 0,
-    isManager: team.members.length > 0, pendingTeam: team.pending.length,
+  const [state, team, [me]] = await Promise.all([
+    getMyHrState(actor),
+    getMyTeam(actor),
+    db.select({ firstName: workers.firstName, lastName: workers.lastName, worksiteName: worksites.name }).from(workers)
+      .innerJoin(worksites, eq(worksites.id, workers.worksiteId)).where(eq(workers.id, actor.workerId ?? "")),
+  ])
+  const home = {
+    state, workerName: me ? `${me.firstName} ${me.lastName}` : null, worksiteName: me?.worksiteName ?? null,
+    balance: null, next: null, pendingMine: 0, isManager: team.members.length > 0, pendingTeam: team.pending.length,
   }
-  if (!actor.workerId) return { ...base, state: "sin_ficha" }
-  const [me] = await db.select({
-    firstName: workers.firstName, lastName: workers.lastName, worksiteName: worksites.name, source: hrPeople.absencesSource,
-  }).from(workers)
-    .innerJoin(worksites, eq(worksites.id, workers.worksiteId))
-    .leftJoin(hrPeople, eq(hrPeople.workerId, workers.id))
-    .where(eq(workers.id, actor.workerId))
-  if (!me) return { ...base, state: "sin_ficha" }
-  const named = { ...base, workerName: `${me.firstName} ${me.lastName}`, worksiteName: me.worksiteName }
-  if (me.source !== "chome") return { ...named, state: "faena_no_abierta" }
+  if (state !== "abierto") return home
   const today = todayInChile()
-  const mine = await listMyAbsences(actor)
+  const [balance, mine] = await Promise.all([getVacationBalance(actor.workerId!), listMyAbsences(actor)])
   return {
-    ...named,
-    state: "abierto",
-    balance: await getVacationBalance(actor.workerId),
+    ...home,
+    balance,
     next: mine.filter((view) => view.status === "aprobada" && view.endsOn >= today).at(-1) ?? null,
     pendingMine: mine.filter((view) => view.status === "solicitada").length,
   }

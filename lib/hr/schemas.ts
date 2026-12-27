@@ -4,9 +4,9 @@
  */
 import { z } from "zod"
 import { civilDate } from "@/lib/validation/dates"
+import { isHealthAbsence } from "./catalog"
+import { HR_TEXT_MAX, isMaskedContact } from "./text"
 import { ABSENCE_TYPES, ABSENCE_UNITS, HR_DOCUMENT_KINDS, LEGAL_KINDS } from "./types"
-
-export const HR_TEXT_MAX = 500
 
 const id = z.string().trim().min(1, "Falta el registro").max(80)
 const version = z.coerce.number().int().positive()
@@ -35,9 +35,7 @@ function checkAbsence(value: AbsenceFields, ctx: z.RefinementCtx) {
   const isPermit = value.type === "permiso_con_goce" || value.type === "permiso_sin_goce"
   if (value.endsOn < value.startsOn) issue("endsOn", "El último día no puede ser anterior al primero")
   if (value.legalKind && !isPermit) issue("legalKind", "El motivo sólo va en un permiso")
-  if ((value.type === "licencia_medica" || value.type === "licencia_maternal" || value.legalKind === "salud") && value.comment) {
-    issue("comment", "En una ausencia de salud no se guarda el motivo ni el diagnóstico")
-  }
+  if (value.comment && isHealthAbsence(value)) issue("comment", "En una ausencia de salud no se guarda el motivo ni el diagnóstico")
   if (value.unit !== "dias" && value.startsOn !== value.endsOn) issue("endsOn", "Medio día y por horas son de un solo día")
   if (value.unit === "medio_dia" && !value.halfDayPart) issue("halfDayPart", "Elige mañana o tarde")
   if (value.unit === "horas") {
@@ -79,17 +77,21 @@ export type DecideAbsenceInput = z.input<typeof decideAbsenceSchema>
 export const cancelAbsenceSchema = z.object({ absenceId: id, expectedVersion: version, reason: optionalText })
 export type CancelAbsenceInput = z.input<typeof cancelAbsenceSchema>
 
+const newDates = { absenceId: id, startsOn: civilDate("Elige el primer día"), endsOn: civilDate("Elige el último día") }
+const inOrder = (value: { startsOn: string; endsOn: string }) => value.endsOn >= value.startsOn
+const outOfOrder = { path: ["endsOn"], message: "El último día no puede ser anterior al primero" }
+
 /** Cambiar las fechas de una ausencia aprobada: anula la anterior y crea otra que la reemplaza. */
-export const changeAbsenceDatesSchema = z.object({
-  absenceId: id,
-  expectedVersion: version,
-  startsOn: civilDate("Elige el primer día"),
-  endsOn: civilDate("Elige el último día"),
-  reason,
-}).refine((value) => value.endsOn >= value.startsOn, { path: ["endsOn"], message: "El último día no puede ser anterior al primero" })
+export const changeAbsenceDatesSchema = z.object({ ...newDates, expectedVersion: version, reason }).refine(inOrder, outOfOrder)
 export type ChangeAbsenceDatesInput = z.input<typeof changeAbsenceDatesSchema>
 
+/** Lo mismo antes de escribir el motivo, para mostrar cómo queda. */
+export const previewAbsenceDatesSchema = z.object(newDates).refine(inOrder, outOfOrder)
+export type PreviewAbsenceDatesInput = z.input<typeof previewAbsenceDatesSchema>
+
 export const adjustVacationSchema = z.object({
+  /** Lo pone el formulario al abrirse: enviar dos veces el mismo ajuste no lo suma dos veces. */
+  entryId: z.string().regex(/^hrvac-[\w-]{16,64}$/, "Vuelve a abrir el formulario").optional(),
   workerId: id,
   bucket: z.enum(["normal", "progresivo"]),
   days: z.coerce.number().min(-60, "Máximo 60 días").max(60, "Máximo 60 días").refine((value) => value !== 0, "Escribe cuántos días sumar o restar")
@@ -98,9 +100,6 @@ export const adjustVacationSchema = z.object({
   reason,
 })
 export type AdjustVacationInput = z.input<typeof adjustVacationSchema>
-
-/** El traslado puede dejar un contacto tapado (`a•••@gmail.com`, `+569••••4321`): se deja como está o se escribe completo. */
-export const isMaskedContact = (value: string) => value.includes("•")
 
 const emptyToNull = (value: string | undefined | null) => (value?.trim() ? value.trim() : null)
 const contactText = (max: number) => z.string().trim().max(max, `Máximo ${max} caracteres`).nullish().transform(emptyToNull)

@@ -182,6 +182,18 @@ describe("fichas de Recursos Humanos", () => {
     await testDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, hrWorkerId("marta")))
   })
 
+  it("la ficha de quien ya no trabaja se sigue abriendo, sin nada por completar, y no está en la lista", async () => {
+    const { getPerson, listPeople } = await people()
+    await testDb.update(schema.workers).set({ isActive: false }).where(eq(schema.workers.id, hrWorkerId("luis")))
+    try {
+      expect(await getPerson(hrActor("paula"), hrWorkerId("luis"))).toMatchObject({ isActive: false, gaps: [], name: "Luis Rojas" })
+      expect((await listPeople(hrActor("paula"), { page: 1, pageSize: 100 })).rows.map((row) => row.workerId)).not.toContain(hrWorkerId("luis"))
+    } finally {
+      await testDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, hrWorkerId("luis")))
+    }
+    await expect(getPerson(hrActor("paula"), "no-existe")).rejects.toMatchObject({ code: "not_found" })
+  })
+
   it("«Mis datos» toca sólo la ficha propia y nunca el correo", async () => {
     const { getMyProfile, updateMyContact } = await people()
     const before = await row("ana")

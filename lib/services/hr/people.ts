@@ -1,5 +1,5 @@
 /** Ficha de RR. HH. */
-import { and, eq, inArray, isNull } from "drizzle-orm"
+import { and, eq, inArray, isNull, type SQL } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import { hrPeople, userInvitations, users, workerPositions, workers, worksites, type HrPersonRow } from "@/db/schema"
@@ -7,7 +7,8 @@ import { recordAudit } from "@/lib/audit"
 import { isInvitationUsable } from "@/lib/auth/invitations"
 import { isPasswordSetupPending } from "@/lib/auth/password-setup"
 import { progressiveDaysPerYear } from "@/lib/hr/balance"
-import { isMaskedContact, updateHrPersonSchema, updateMyContactSchema, type UpdateHrPersonInput, type UpdateMyContactInput } from "@/lib/hr/schemas"
+import { updateHrPersonSchema, updateMyContactSchema, type UpdateHrPersonInput, type UpdateMyContactInput } from "@/lib/hr/schemas"
+import { isMaskedContact } from "@/lib/hr/text"
 import type { HrActor, HrContractType, HrSource, VacationBalance } from "@/lib/hr/types"
 import { cleanRut } from "@/lib/rut"
 import { cancelInvitationsTo, companyEmailDomain, isCompanyEmail } from "@/lib/services/user-invitations"
@@ -47,6 +48,8 @@ export interface HrPersonListItem {
   contractType: HrContractType | null
   contractEndsOn: string | null
   managerName: string | null
+  /** Con `false`, su ficha es sólo de consulta: contratos, ausencias y documentos. */
+  isActive: boolean
   /** Vacaciones disponibles hoy; nulo si no hay saldo inicial. */
   vacationDays: number | null
   source: HrSource
@@ -94,7 +97,7 @@ function requirePeopleManager(actor: HrActor) {
 
 const fullName = (person: { firstName: string; lastName: string }) => `${person.firstName} ${person.lastName}`
 
-function selectPeople(where: ReturnType<typeof and>) {
+function selectPeople(where: SQL | undefined) {
   return db.select({
     person: hrPeople,
     workerId: workers.id,
@@ -103,6 +106,7 @@ function selectPeople(where: ReturnType<typeof and>) {
     rut: workers.rut,
     positionText: workers.position,
     positionName: workerPositions.name,
+    isActive: workers.isActive,
     worksiteId: workers.worksiteId,
     worksiteName: worksites.name,
   }).from(hrPeople)
@@ -195,13 +199,14 @@ async function buildItems(actor: HrActor, rows: PeopleRow[]) {
       positionName: row.positionName ?? row.positionText,
       worksiteId: row.worksiteId,
       worksiteName: row.worksiteName,
+      isActive: row.isActive,
       contractType: contract?.contractType ?? null,
       contractEndsOn: contract?.endsOn ?? null,
       managerName: manager?.name ?? null,
       vacationDays: balance?.known ? balance.total : null,
       source: person.absencesSource as HrSource,
       account: accounts.get(row.workerId) ?? "sin_cuenta",
-      gaps,
+      gaps: row.isActive ? gaps : [],
     }
   })
   const accumulated = new Set([...balances].filter(([, balance]) => balance.known && balance.overTwoPeriods).map(([workerId]) => workerId))
@@ -251,7 +256,7 @@ export async function listPeople(actor: HrActor, filters: HrPeopleFilters): Prom
 
 export async function getPerson(actor: HrActor, workerId: string): Promise<HrPersonDetail> {
   requirePeopleManager(actor)
-  const [row] = await selectPeople(and(eq(hrPeople.workerId, workerId), eq(workers.isActive, true)))
+  const [row] = await selectPeople(eq(hrPeople.workerId, workerId))
   if (!row) throw new HrError(HR_NOT_FOUND, "not_found")
   const [{ items: [item] }, balance, contracts] = await Promise.all([
     buildItems(actor, [row]),

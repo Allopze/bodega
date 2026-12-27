@@ -25,9 +25,7 @@ export async function loadPersonState(client: HrClient, workerId: string, lock: 
 }
 
 /** Columnas que nadie ve: cambiarlas no deja vencido lo que otra persona está editando. */
-const UNSEEN = new Set([
-  "talanaPersonId", "talanaBase", "talanaSyncedAt", "externalId", "fingerprint", "lastSeenRunId", "missingSince", "inOpening", "source",
-])
+const UNSEEN = new Set(["talanaPersonId", "talanaBase", "externalId", "fingerprint", "missingSince", "inOpening", "source"])
 
 function changedColumns<T extends object>(before: T, after: T): Partial<T> | null {
   const changes = Object.entries(after).filter(([column, value]) =>

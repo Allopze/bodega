@@ -83,7 +83,7 @@ export function settleSends(plan: PersonPlan, data: TalanaPersonData, ctx: PlanC
   const unreadable = data.rejected.some((item) => item.entity === "vacaciones" || item.entity === "ausencia")
   const isOverdue = (send: OutboxRow) =>
     !unreadable && (send.status === "manual" || send.status === "enviado") && !!send.handledAt && todayInChile(send.handledAt) < ctx.today
-  const putBack = (send: OutboxRow, lastError: string) => Object.assign(send, { status: "pendiente", attempts: (send.attempts ?? 0) + 1, lastError })
+  const putBack = (send: OutboxRow, lastError: string) => Object.assign(send, { status: "pendiente", lastError })
 
   for (const send of creates.filter(isOpenSend).filter(isOverdue)) {
     const row = rowOf(send)

@@ -6,7 +6,15 @@
 import { addBusinessDays, businessDaysBetween, isBusinessDay } from "@/lib/prevention/miper/business-days"
 import { addDaysToPlainDate } from "@/lib/utils"
 import { LEGAL_KIND_RULES } from "./catalog"
-import type { AbsenceDays, AbsenceSpan, LegalKind } from "./types"
+import type { AbsenceDays, AbsenceSpan, AbsenceUnit, HalfDayPart, LegalKind } from "./types"
+
+/** Lo que ocupa una fila de la base, donde la unidad y la parte del día son texto. */
+export function spanOf(row: {
+  startsOn: string; endsOn: string; unit: string; halfDayPart: string | null; startTime: string | null; endTime: string | null
+}): Required<AbsenceSpan> {
+  const { startsOn, endsOn, startTime, endTime } = row
+  return { startsOn, endsOn, startTime, endTime, unit: row.unit as AbsenceUnit, halfDayPart: row.halfDayPart as HalfDayPart | null }
+}
 
 export function calendarDaysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1
@@ -34,18 +42,21 @@ export function legalKindEndsOn(kind: LegalKind, startsOn: string): string | nul
   return addBusinessDays(startsOn, isBusinessDay(startsOn) ? length.count - 1 : length.count)
 }
 
-/**
- * ¿Chocan dos ausencias de la misma persona? Mañana y tarde del mismo día no chocan, y dos permisos por horas
- * sólo si se cruzan sus horas (o si no se sabe cuáles son).
- */
+/** Las dos mitades se cruzan al mediodía: la hora de colación cambia con el turno. */
+const HALF_DAYS = { manana: ["00:00", "14:00"], tarde: ["12:00", "24:00"] } as const
+
+/** Qué horas del día puede ocupar. Si no se sabe cuáles, todas. */
+function hoursOf({ unit, halfDayPart, startTime, endTime }: AbsenceSpan): readonly [from: string, to: string] {
+  if (unit === "medio_dia" && halfDayPart) return HALF_DAYS[halfDayPart]
+  if (unit === "horas" && startTime && endTime) return [startTime, endTime]
+  return ["00:00", "24:00"]
+}
+
+/** ¿Chocan dos ausencias de la misma persona? Mañana y tarde del mismo día no chocan. */
 export function absencesOverlap(a: AbsenceSpan, b: AbsenceSpan): boolean {
   if (a.endsOn < b.startsOn || b.endsOn < a.startsOn) return false
-  if (a.unit === "dias" || b.unit === "dias") return true
-  if (a.unit === "medio_dia" && b.unit === "medio_dia") {
-    return !a.halfDayPart || !b.halfDayPart || a.halfDayPart === b.halfDayPart
-  }
-  if (a.unit === "horas" && b.unit === "horas" && a.startTime && a.endTime && b.startTime && b.endTime) {
-    return a.startTime < b.endTime && b.startTime < a.endTime
-  }
-  return true
+  if (a.unit === "medio_dia" && b.unit === "medio_dia" && a.halfDayPart && b.halfDayPart) return a.halfDayPart === b.halfDayPart
+  const [fromA, toA] = hoursOf(a)
+  const [fromB, toB] = hoursOf(b)
+  return fromA < toB && fromB < toA
 }

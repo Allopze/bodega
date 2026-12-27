@@ -15,7 +15,7 @@ const testGlobal = globalThis as typeof globalThis & { __db?: typeof testDb }
 testGlobal.__db = testDb
 
 const { getOperationalWorkQueue } = await import("@/lib/services/operational-work-queue")
-const { getMyTeam, listAbsences } = await import("@/lib/services/hr/absences")
+const { countAbsences, getMyTeam, listAbsences } = await import("@/lib/services/hr/absences")
 const { loadHrActor } = await import("@/lib/services/hr/actor")
 
 beforeAll(async () => {
@@ -50,7 +50,7 @@ describe("ausencias en «Mis pendientes»", () => {
     const inbox = await listAbsences(hrActor(key), { view: "por_resolver", page: 1, pageSize: 100 })
     expect((await queue(key)).map((item) => item.sourceId).sort()).toEqual(inbox.rows.map((row) => row.id).sort())
     expect(inbox.rows.every((row) => row.can.approve)).toBe(true)
-    expect(inbox.counts.porResolver).toBe(inbox.total)
+    expect((await countAbsences(hrActor(key))).porResolver).toBe(inbox.total)
   })
 
   it("la jefatura directa, sin permisos de RR. HH., recibe lo de su equipo y va a «Mi equipo»", async () => {

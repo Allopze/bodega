@@ -116,6 +116,22 @@ export async function cancelInvitationsTo(
   }
 }
 
+/**
+ * El correo no salió: esa invitación no la tiene nadie, y la que había reemplazado vuelve a valer. Si aquélla fue a otro
+ * correo, no: pudo llegarle a otra persona.
+ */
+async function undoInvitation(invitationId: string, email: string, userId: string): Promise<void> {
+  const reason = "El correo no salió"
+  await db.transaction(async (tx) => {
+    await tx.update(userInvitations)
+      .set({ cancelledAt: new Date().toISOString(), cancelledByUserId: userId, cancelReason: reason })
+      .where(eq(userInvitations.id, invitationId))
+    await tx.update(userInvitations).set({ replacedAt: null, replacedByInvitationId: null })
+      .where(and(eq(userInvitations.replacedByInvitationId, invitationId), eq(userInvitations.email, email)))
+    await recordAudit({ userId, action: "cancel", entityType: "user_invitation", entityId: invitationId, reason }, tx)
+  })
+}
+
 /* ── Invitación por faena (RR. HH.) ──────────────────────────────────────── */
 
 const PUBLIC_MAIL_DOMAINS = new Set([
@@ -312,10 +328,7 @@ export async function inviteWorkers(
         invited += 1
         continue
       }
-      // El enlace no se entrega a nadie: se anula para poder volver a invitar en vez de esperar 30 días.
-      await db.update(userInvitations)
-        .set({ cancelledAt: new Date().toISOString(), cancelledByUserId: actor.userId, cancelReason: "El correo no salió" })
-        .where(eq(userInvitations.id, invitation.invitationId))
+      await undoInvitation(invitation.invitationId, person.email!, actor.userId)
       skipped.push({ workerId, name: person.name, reason: "El correo no salió. Inténtalo más tarde o avisa a TI." })
     } catch (error) {
       // Sin el mensaje del error: los de la base traen el correo entre sus valores.

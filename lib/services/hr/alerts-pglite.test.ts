@@ -61,10 +61,35 @@ describe("avisos diarios de Recursos Humanos", () => {
     await run("2027-01-31")
     await run("2027-02-01")
     const notices = await sent("hr_contract_ending")
-    expect(notices.map((notice) => notice.dedupeKey).sort()).toEqual([
-      "hr-contract-ending:c-ana:2027-01-31:15", "hr-contract-ending:c-ana:2027-01-31:5",
+    expect(notices.map((notice) => notice.body).sort()).toEqual([
+      "Su contrato (plazo fijo) termina en 12 días, el 31-01-2027.", "Su contrato (plazo fijo) termina en 4 días, el 31-01-2027.",
     ])
     expect(notices[0]!.entityHref).toBe(`/rrhh/personas/${hrWorkerId("ana")}`)
+  })
+
+  it("los que entran el mismo día van en un solo aviso; uno con otra fecha de término vuelve a avisar", async () => {
+    await contract("c-ana", "ana", { endsOn: "2027-01-31" })
+    await contract("c-pedro", "pedro", { endsOn: "2027-01-28" })
+    expect(await run("2027-01-04")).toMatchObject({ contractEndings: 2 })
+    await run("2027-01-05")
+    const [both, ...rest] = await sent("hr_contract_ending")
+    expect(rest).toEqual([])
+    expect(both).toMatchObject({
+      title: "2 contratos por terminar", body: "Pedro Lagos, el 28-01-2027; Ana Soto, el 31-01-2027.", entityHref: "/rrhh?ver=por-terminar",
+    })
+    await testDb.update(schema.hrContracts).set({ endsOn: "2027-01-30" }).where(eq(schema.hrContracts.id, "c-ana"))
+    await run("2027-01-05")
+    expect((await sent("hr_contract_ending")).map((notice) => notice.title).sort()).toEqual(["2 contratos por terminar", "Contrato por terminar: Ana Soto"])
+  })
+
+  it("si el aviso no se pudo guardar, sale en la corrida siguiente", async () => {
+    await contract("c-ana", "ana", { endsOn: "2027-01-31" })
+    await pg.exec(`CREATE FUNCTION falla() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'falla'; END $$;
+      CREATE TRIGGER falla BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION falla()`)
+    await expect(run("2027-01-04")).rejects.toThrow()
+    await pg.exec("DROP TRIGGER falla ON notifications; DROP FUNCTION falla")
+    await run("2027-01-05")
+    expect(await sent("hr_contract_ending")).toHaveLength(1)
   })
 
   it("no avisa por un plazo que un anexo posterior dejó indefinido, ni por contratos terminados", async () => {

@@ -2,13 +2,14 @@
  * Ausencias que tienen que quedar también en Talana mientras siga en uso (`docs/rrhh/contrato.md`, § 7). Las anota
  * RR. HH. a mano y la revisión diaria las confirma cuando las ve allá (`hr-compare.ts`).
  */
-import { and, asc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { hrAbsences, hrPeople, hrTalanaOutbox, workers, worksites } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { isReservedAbsence, visibleAbsenceLabel } from "@/lib/hr/catalog"
+import { spanOf } from "@/lib/hr/days"
 import { absenceLength, absencePeriod } from "@/lib/hr/format"
-import type { AbsenceType, AbsenceUnit, HalfDayPart, HrActor, LegalKind } from "@/lib/hr/types"
+import type { AbsenceType, HrActor, LegalKind } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { OPEN_SEND_STATUSES } from "@/lib/integrations/talana/hr/hr-compare"
 import { HR_NOT_FOUND, HrError, hrCan, type HrClient } from "./actor"
@@ -63,7 +64,7 @@ export async function enqueueTalanaOutbox(tx: HrClient, input: { absenceId: stri
     target: [hrTalanaOutbox.absenceId, hrTalanaOutbox.operation],
     // Ya se había hecho y Talana la volvió a traer: hay que hacerlo otra vez.
     set: {
-      status: "pendiente", externalId: absence.externalId, attempts: 0, lastError: null, handledByUserId: null, handledAt: null, confirmedAt: null,
+      status: "pendiente", externalId: absence.externalId, lastError: null, handledByUserId: null, handledAt: null, confirmedAt: null,
       createdAt: now, updatedAt: now,
     },
     setWhere: inArray(hrTalanaOutbox.status, ["confirmado", "descartado"]),
@@ -87,10 +88,8 @@ export async function listOpenOutbox(actor: HrActor): Promise<OutboxItemView[]> 
     .orderBy(asc(hrTalanaOutbox.createdAt), asc(hrTalanaOutbox.id))
   return rows.map(({ send, absence, firstName, lastName, rut, worksiteName }) => {
     const kind = { type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null, vacationBucket: absence.vacationBucket }
-    const span = {
-      startsOn: absence.startsOn, endsOn: absence.endsOn, unit: absence.unit as AbsenceUnit, halfDayPart: absence.halfDayPart as HalfDayPart | null,
-      startTime: absence.startTime, endTime: absence.endTime,
-    }
+    const span = spanOf(absence)
+    const { businessDays, calendarDays } = absence
     const hidden = !canSeeReserved && isReservedAbsence(kind)
     return {
       id: send.id,
@@ -104,10 +103,10 @@ export async function listOpenOutbox(actor: HrActor): Promise<OutboxItemView[]> 
       label: visibleAbsenceLabel(kind, canSeeReserved),
       startsOn: absence.startsOn,
       endsOn: absence.endsOn,
-      businessDays: absence.businessDays,
+      businessDays,
       period: absencePeriod(span),
-      // «Días corridos» delata una licencia.
-      length: absenceLength({ ...absence, unit: span.unit, type: hidden ? null : absence.type }),
+      // «Días corridos» delataría de qué es.
+      length: absenceLength({ unit: span.unit, businessDays, calendarDays, ...(!hidden && kind) }),
       lastError: send.lastError,
       createdAt: send.createdAt,
     }
@@ -136,13 +135,4 @@ export async function markOutboxHandled(actor: HrActor, outboxId: string): Promi
       newState: { operation: marked[0].operation, status: "manual" },
     }, tx)
   })
-}
-
-/** Mientras queden envíos sin confirmar, una faena no puede volver a Talana. No cuenta a quien ya no trabaja: su saldo no vuelve a leerse. */
-export async function countUnconfirmedOutbox(worksiteId: string, client: HrClient = db): Promise<number> {
-  const [row] = await client.select({ count: sql<number>`count(*)::int` }).from(hrTalanaOutbox)
-    .innerJoin(hrAbsences, eq(hrAbsences.id, hrTalanaOutbox.absenceId))
-    .innerJoin(workers, eq(workers.id, hrAbsences.workerId))
-    .where(and(eq(workers.worksiteId, worksiteId), eq(workers.isActive, true), inArray(hrTalanaOutbox.status, [...OPEN_SEND_STATUSES])))
-  return row!.count
 }

@@ -15,7 +15,7 @@ import {
   hrAbsences, hrContracts, hrPeople, hrTransferItems, hrTransferRuns, hrVacationEntries, talanaWorkerLinks, workers, worksites,
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
-import { isMaskedContact } from "@/lib/hr/schemas"
+import { isMaskedContact } from "@/lib/hr/text"
 import type { HrTransferSummary } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"

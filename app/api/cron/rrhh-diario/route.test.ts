@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   runHrTransfer: vi.fn(),
   grantProgressiveDays: vi.fn(),
   reroutePendingAbsences: vi.fn(),
+  remindUnresolvedAbsences: vi.fn(),
   runHrDailyAlerts: vi.fn(),
   loggerError: vi.fn(),
   ledger: vi.fn(),
@@ -31,7 +32,9 @@ vi.mock("@/lib/services/cron-lock", () => ({
 vi.mock("@/lib/integrations/talana/hr/hr-settings", () => ({ loadHrTransferSettings: mocks.loadHrTransferSettings }))
 vi.mock("@/lib/integrations/talana/hr/hr-transfer", () => ({ HR_TRANSFER_JOB: "rrhh-traslado", runHrTransfer: mocks.runHrTransfer }))
 vi.mock("@/lib/services/hr/balances", () => ({ grantProgressiveDays: mocks.grantProgressiveDays }))
-vi.mock("@/lib/services/hr/approvals", () => ({ reroutePendingAbsences: mocks.reroutePendingAbsences }))
+vi.mock("@/lib/services/hr/approvals", () => ({
+  reroutePendingAbsences: mocks.reroutePendingAbsences, remindUnresolvedAbsences: mocks.remindUnresolvedAbsences,
+}))
 vi.mock("@/lib/services/hr/alerts", () => ({ runHrDailyAlerts: mocks.runHrDailyAlerts }))
 vi.mock("@/lib/logger", () => ({ logger: { error: mocks.loggerError } }))
 
@@ -52,19 +55,20 @@ describe("GET /api/cron/rrhh-diario", () => {
     mocks.isRouteOperational.mockResolvedValue(true)
     mocks.loadHrTransferSettings.mockResolvedValue({ mode: "apply", sending: "manual", contacts: "real" })
     mocks.runHrTransfer.mockImplementation(step("traslado", { runId: "run-1", status: "success" }))
-    mocks.grantProgressiveDays.mockImplementation(step("progresivos", { granted: 1 }))
-    mocks.reroutePendingAbsences.mockImplementation(step("reasignar", { moved: 2, notify: step("avisar reasignadas", undefined) }))
+    mocks.grantProgressiveDays.mockImplementation(step("progresivos", { granted: 1, corrected: 0, failed: 0 }))
+    mocks.reroutePendingAbsences.mockImplementation(step("reasignar", { moved: 2, failed: 0, notify: step("avisar reasignadas", undefined) }))
+    mocks.remindUnresolvedAbsences.mockImplementation(step("recordar", { unresolved: 0 }))
     mocks.runHrDailyAlerts.mockImplementation(step("avisos", { contractEndings: 0, accumulated: 0 }))
   })
 
-  it("corre los cuatro pasos en orden, con el modo configurado", async () => {
+  it("corre los cinco pasos en orden, con el modo configurado", async () => {
     const response = await GET(request())
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({
       ok: true, outcome: "success", code: "RRHH_CRON_SUCCESS",
-      steps: { traslado: { ok: true, runId: "run-1" }, progresivos: { granted: 1 }, reasignar: { moved: 2 }, avisos: { ok: true } },
+      steps: { traslado: { ok: true, runId: "run-1" }, progresivos: { granted: 1 }, reasignar: { moved: 2 }, recordar: { ok: true }, avisos: { ok: true } },
     })
-    expect(calls).toEqual(["traslado", "progresivos", "reasignar", "avisar reasignadas", "avisos"])
+    expect(calls).toEqual(["traslado", "progresivos", "reasignar", "avisar reasignadas", "recordar", "avisos"])
     expect(mocks.runHrTransfer).toHaveBeenCalledWith({ trigger: "cron", mode: "apply" })
   })
 
@@ -80,7 +84,7 @@ describe("GET /api/cron/rrhh-diario", () => {
       ok: false, outcome: "partial", code: "RRHH_CRON_PARTIAL", failed: ["traslado", "progresivos", "reasignar"],
       steps: { traslado: { ok: false, code: "TALANA_TIMEOUT" }, avisos: { ok: true } },
     })
-    expect(calls).toEqual(["avisos"])
+    expect(calls).toEqual(["recordar", "avisos"])
     expect(mocks.ledger).toHaveBeenCalledWith("rrhh-diario", "failed")
     expect(body + JSON.stringify(mocks.loggerError.mock.calls)).not.toMatch(/Ana|12\.345/)
 
@@ -88,18 +92,25 @@ describe("GET /api/cron/rrhh-diario", () => {
     expect((await (await GET(request())).json()).failed).toEqual(["traslado", "progresivos", "reasignar", "avisos"])
   })
 
+  it("si alguien quedó sin hacer, el paso cuenta como falla y conserva lo que sí se hizo", async () => {
+    mocks.grantProgressiveDays.mockResolvedValue({ granted: 3, corrected: 0, failed: 1 })
+    const body = await (await GET(request())).json()
+    expect(body).toMatchObject({ outcome: "partial", failed: ["progresivos"], steps: { progresivos: { ok: false, granted: 3, failed: 1 } } })
+    expect(calls).toEqual(["traslado", "reasignar", "avisar reasignadas", "recordar", "avisos"])
+  })
+
   it("un traslado que se detuvo sin escribir cuenta como falla", async () => {
     mocks.runHrTransfer.mockResolvedValue({ runId: "run-2", status: "blocked", blockReason: "caida_de_personas" })
     const body = await (await GET(request())).json()
     expect(body).toMatchObject({ outcome: "partial", failed: ["traslado"], steps: { traslado: { code: "HR_TRANSFER_BLOCKED" } } })
-    expect(calls).toEqual(["progresivos", "reasignar", "avisar reasignadas", "avisos"])
+    expect(calls).toEqual(["progresivos", "reasignar", "avisar reasignadas", "recordar", "avisos"])
   })
 
-  it("con el traslado apagado corren los otros tres", async () => {
+  it("con el traslado apagado corren los demás", async () => {
     mocks.loadHrTransferSettings.mockResolvedValue({ mode: "off", sending: "manual", contacts: "masked" })
     expect((await GET(request())).status).toBe(200)
     expect(mocks.runHrTransfer).not.toHaveBeenCalled()
-    expect(calls).toEqual(["progresivos", "reasignar", "avisar reasignadas", "avisos"])
+    expect(calls).toEqual(["progresivos", "reasignar", "avisar reasignadas", "recordar", "avisos"])
   })
 
   it("sin la clave, o con el módulo apagado, no corre nada", async () => {

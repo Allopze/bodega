@@ -74,7 +74,6 @@ export const hrPeople = pgTable("hr_people", {
    * y no el valor para no tener los datos de contacto dos veces.
    */
   talanaBase:               jsonb("talana_base").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
-  talanaSyncedAt:           timestamp("talana_synced_at", { withTimezone: true, mode: "string" }),
   version:                  integer("version").notNull().default(1),
   updatedByUserId:          text("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
   createdAt:                timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
@@ -117,13 +116,13 @@ export const hrContracts = pgTable("hr_contracts", {
   source:          text("source").notNull(),
   externalId:      text("external_id").unique(),
   fingerprint:     text("fingerprint"),
-  lastSeenRunId:   text("last_seen_run_id"),
+  /** Último aviso de término que salió, `<ends_on>:<plazo>`. Con otra fecha o un plazo más corto, vuelve a avisar. */
+  endingNotice:    text("ending_notice"),
   missingSince:    timestamp("missing_since", { withTimezone: true, mode: "string" }),
   createdAt:       timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt:       timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [
   index("hr_contracts_worker_idx").on(table.workerId, table.startsOn),
-  index("hr_contracts_ending_idx").on(table.endsOn).where(sql`${table.status} = 'vigente' AND ${table.endsOn} IS NOT NULL`),
   check("hr_contracts_kind_valid", sql`${table.kind} IN ('contrato', 'anexo')`),
   check("hr_contracts_type_valid", sql`${table.contractType} IN ('indefinido', 'plazo_fijo', 'otro')`),
   check("hr_contracts_status_valid", sql`${table.status} IN ('vigente', 'terminado', 'finiquitado')`),
@@ -183,7 +182,6 @@ export const hrAbsences = pgTable("hr_absences", {
   source:             text("source").notNull(),
   externalId:         text("external_id").unique(),
   fingerprint:        text("fingerprint"),
-  lastSeenRunId:      text("last_seen_run_id"),
   missingSince:       timestamp("missing_since", { withTimezone: true, mode: "string" }),
   version:            integer("version").notNull().default(1),
   createdAt:          timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
@@ -191,7 +189,7 @@ export const hrAbsences = pgTable("hr_absences", {
 }, (table) => [
   foreignKey({ name: "hr_absences_replaces_fk", columns: [table.replacesAbsenceId], foreignColumns: [table.id] }).onDelete("restrict"),
   index("hr_absences_worker_dates_idx").on(table.workerId, table.startsOn, table.endsOn),
-  index("hr_absences_dates_idx").on(table.startsOn, table.endsOn).where(sql`${table.status} = 'aprobada'`),
+  index("hr_absences_dates_idx").on(table.endsOn, table.startsOn).where(sql`${table.status} IN ('aprobada', 'solicitada')`),
   index("hr_absences_pending_idx").on(table.approverLevel, table.approverUserId).where(sql`${table.status} = 'solicitada'`),
   uniqueIndex("hr_absences_replaces_unique").on(table.replacesAbsenceId).where(sql`${table.replacesAbsenceId} IS NOT NULL`),
   check("hr_absences_type_valid", sql`${table.type} IN ('vacaciones', 'permiso_con_goce', 'permiso_sin_goce', 'licencia_medica', 'licencia_maternal')`),
@@ -220,9 +218,10 @@ export const hrAbsences = pgTable("hr_absences", {
   check("hr_absences_approver_valid", sql`${table.approverLevel} IS NULL OR ${table.approverLevel} IN ('jefatura', 'faena', 'rrhh')`),
   check("hr_absences_pending_has_approver", sql`${table.status} <> 'solicitada' OR ${table.approverLevel} IS NOT NULL`),
   check("hr_absences_rejected_has_reason", sql`${table.status} <> 'rechazada' OR ${table.source} = 'talana' OR (${table.decisionReason} IS NOT NULL AND length(trim(${table.decisionReason})) >= 3)`),
-  // Ley 19.628: de una licencia sólo se guardan el tipo y las fechas.
+  // Ley 19.628: de una ausencia de salud (`isHealthAbsence`, `lib/hr/catalog.ts`) sólo se guardan el tipo y las fechas.
   check("hr_absences_health_without_text", sql`
-    (${table.type} NOT IN ('licencia_medica', 'licencia_maternal') AND ${table.legalKind} IS DISTINCT FROM 'salud')
+    (${table.type} NOT IN ('licencia_medica', 'licencia_maternal')
+      AND (${table.legalKind} IS NULL OR ${table.legalKind} NOT IN ('salud', 'examenes_preventivos', 'vacunacion', 'muerte_hijo_gestacion')))
     OR (${table.comment} IS NULL AND ${table.sourceReason} IS NULL)
   `),
   check("hr_absences_source_valid", sql`${table.source} IN ('talana', 'chome')`),
@@ -372,7 +371,6 @@ export const hrTalanaOutbox = pgTable("hr_talana_outbox", {
   /** `manual` = RR. HH. dijo que ya la anotó y falta verla en Talana; `descartado` = dejó de hacer falta. */
   status:            text("status").notNull().default("pendiente"),
   externalId:        text("external_id"),
-  attempts:          integer("attempts").notNull().default(0),
   lastError:         text("last_error"),
   handledByUserId:   text("handled_by_user_id").references(() => users.id, { onDelete: "set null" }),
   handledAt:         timestamp("handled_at", { withTimezone: true, mode: "string" }),
@@ -385,7 +383,6 @@ export const hrTalanaOutbox = pgTable("hr_talana_outbox", {
   check("hr_talana_outbox_operation_valid", sql`${table.operation} IN ('crear', 'anular')`),
   check("hr_talana_outbox_status_valid", sql`${table.status} IN ('pendiente', 'enviado', 'manual', 'confirmado', 'fallido', 'descartado')`),
   check("hr_talana_outbox_confirmed_has_date", sql`(${table.status} = 'confirmado') = (${table.confirmedAt} IS NOT NULL)`),
-  check("hr_talana_outbox_attempts_valid", sql`${table.attempts} >= 0`),
   check("hr_talana_outbox_error_valid", maxLength(table.lastError, 300)),
 ])
 

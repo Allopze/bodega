@@ -8,7 +8,7 @@ import { SectionNav } from "@/components/ui/section-nav"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { SummaryBar } from "@/components/ui/summary-bar"
 import { requireAnyPermission } from "@/lib/auth/can"
-import { getAbsenceCalendar, getAbsenceWorker, listAbsences, type AbsenceWorkerOption } from "@/lib/services/hr/absences"
+import { countAbsences, getAbsenceCalendar, getAbsenceWorker, listAbsences, type AbsenceWorkerOption } from "@/lib/services/hr/absences"
 import { HrError, hrCan, loadHrActor, scopeAllows } from "@/lib/services/hr/actor"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
@@ -36,32 +36,33 @@ export default async function HrAbsencesPage({ searchParams }: { searchParams: P
   const calendarView = params.view === "calendario"
   const types = absenceTypeOptions(canSeeHealth)
 
-  // En el calendario la lista sólo aporta las cifras de arriba.
-  const filters = {
-    view: params.view === "todas" ? "todas" as const : "por_resolver" as const,
-    ...(params.view === "todas"
-      ? { status: params.status, type: params.type, workerId: params.workerId, from: params.from, to: params.to }
-      : {}),
-    worksiteId: params.worksiteId,
-    q: params.q,
-    page: calendarView ? 1 : params.page,
-    pageSize: PAGE_SIZE,
-  }
+  // Valen en las tres vistas, así que también en las cifras de arriba.
+  const shared = { worksiteId: params.worksiteId, q: params.q }
 
-  const [list, calendar, allWorksites, registrant] = await Promise.all([
-    listAbsences(actor, filters),
-    calendarView
-      ? getAbsenceCalendar(actor, { ...monthBounds(params.month), worksiteId: params.worksiteId, q: params.q })
-      : null,
+  const [counts, list, calendar, allWorksites, registrant] = await Promise.all([
+    countAbsences(actor, shared),
+    calendarView ? null : listAbsences(actor, {
+      ...shared,
+      ...(pendingView
+        ? { view: "por_resolver" }
+        : { view: "todas", status: params.status, type: params.type, workerId: params.workerId, from: params.from, to: params.to }),
+      page: params.page,
+      pageSize: PAGE_SIZE,
+    }),
+    calendarView ? getAbsenceCalendar(actor, { ...monthBounds(params.month), ...shared }) : null,
     db.select({ id: worksites.id, name: worksites.name }).from(worksites).where(eq(worksites.isActive, true)).orderBy(asc(worksites.name)),
     canManage && params.register ? findRegistrant(actor, params.register) : null,
   ])
 
   const visibleWorksites = allWorksites.filter((worksite) => scopeAllows(actor.scope, worksite.id))
-  const pagination = resolvePagination({ pageParam: String(params.page), totalItems: list.total, pageSize: PAGE_SIZE })
   const filtered = Boolean(params.q || params.worksiteId || params.status || params.type || params.from || params.to || params.workerId)
-  const faena = params.worksiteId ? `&faena=${encodeURIComponent(params.worksiteId)}` : ""
-  const approvedHref = (from: string, to: string) => `${BASE}?vista=todas&estado=aprobada&desde=${from}&hasta=${to}${faena}`
+  const hrefWithShared = (query: Record<string, string>) => {
+    const search = new URLSearchParams(query)
+    if (params.worksiteId) search.set("faena", params.worksiteId)
+    if (params.q) search.set("q", params.q)
+    return `${BASE}?${search}`
+  }
+  const approvedHref = (from: string, to: string) => hrefWithShared({ vista: "todas", estado: "aprobada", desde: from, hasta: to })
 
   return (
     <PageContainer>
@@ -80,7 +81,7 @@ export default async function HrAbsencesPage({ searchParams }: { searchParams: P
         activeKey={params.view}
         carryParams={["faena", "q"]}
         items={[
-          { key: "por-resolver", href: BASE, label: "Por resolver", count: list.counts.porResolver },
+          { key: "por-resolver", href: BASE, label: "Por resolver", count: counts.porResolver },
           { key: "calendario", href: `${BASE}?vista=calendario`, label: "Calendario" },
           { key: "todas", href: `${BASE}?vista=todas`, label: "Todas" },
         ]}
@@ -90,8 +91,8 @@ export default async function HrAbsencesPage({ searchParams }: { searchParams: P
         compact
         className="mb-3"
         stats={[
-          { key: "hoy", label: "Ausentes hoy", value: list.counts.ausentesHoy, href: approvedHref(today, today) },
-          { key: "semana", label: "En los próximos 7 días", value: list.counts.ausentesProximos7, href: approvedHref(addDaysToPlainDate(today, 1), addDaysToPlainDate(today, 7)) },
+          { key: "hoy", label: "Ausencias hoy", value: counts.hoy, href: approvedHref(today, today) },
+          { key: "semana", label: "En los próximos 7 días", value: counts.proximos7, href: approvedHref(addDaysToPlainDate(today, 1), addDaysToPlainDate(today, 7)) },
         ]}
       />
 
@@ -99,24 +100,20 @@ export default async function HrAbsencesPage({ searchParams }: { searchParams: P
         worksites={visibleWorksites}
         full={params.view === "todas"}
         types={types}
-        personName={params.view === "todas" && params.workerId ? list.rows[0]?.workerName ?? "Una persona" : undefined}
+        personName={params.view === "todas" && params.workerId ? list?.rows[0]?.workerName ?? "Una persona" : undefined}
       />
 
-      {calendar ? (
+      {calendar && (
         <AbsenceCalendar
           month={params.month}
           today={today}
           rows={calendar.rows}
           holidays={calendar.holidays}
-          hrefForMonth={(month) => {
-            const query = new URLSearchParams({ vista: "calendario", mes: month })
-            if (params.worksiteId) query.set("faena", params.worksiteId)
-            if (params.q) query.set("q", params.q)
-            return `${BASE}?${query}`
-          }}
+          hrefForMonth={(month) => hrefWithShared({ vista: "calendario", mes: month })}
           emptyDescription={filtered ? "Nadie calza con la búsqueda o la faena elegida." : "Nadie tiene vacaciones, permisos ni licencias este mes."}
         />
-      ) : (
+      )}
+      {list && (
         <>
           <AbsenceTable
             rows={list.rows}
@@ -132,7 +129,10 @@ export default async function HrAbsencesPage({ searchParams }: { searchParams: P
                   ? "Aparecen cuando alguien pide desde su teléfono o cuando registras una."
                   : "Aparecen cuando alguien de tus faenas pide o le registran una ausencia."}
           />
-          <ServerPagination pagination={pagination} hrefForPage={(page) => buildPaginationHref(BASE, raw, page)} />
+          <ServerPagination
+            pagination={resolvePagination({ pageParam: String(params.page), totalItems: list.total, pageSize: PAGE_SIZE })}
+            hrefForPage={(page) => buildPaginationHref(BASE, raw, page)}
+          />
         </>
       )}
     </PageContainer>

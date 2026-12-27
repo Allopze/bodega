@@ -1,11 +1,14 @@
 import { NextRequest } from "next/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const mocks = vi.hoisted(() => ({ loadHrTransferSettings: vi.fn(), runHrReceipts: vi.fn(), loggerError: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  loadHrTransferSettings: vi.fn(), runHrReceipts: vi.fn(), loggerError: vi.fn(),
+  withCronLock: vi.fn((_job: string, run: () => Promise<unknown>) => run()),
+}))
 
 vi.mock("@/lib/services/module-toggles", () => ({ isRouteOperational: async () => true }))
 vi.mock("@/lib/services/rate-limit", () => ({ consumeFixedWindowLimit: async () => ({ allowed: true, remaining: 9 }) }))
-vi.mock("@/lib/services/cron-lock", () => ({ withCronLock: (_job: string, run: () => Promise<unknown>) => run() }))
+vi.mock("@/lib/services/cron-lock", () => ({ withCronLock: mocks.withCronLock }))
 vi.mock("@/lib/integrations/talana/hr/hr-settings", () => ({ loadHrTransferSettings: mocks.loadHrTransferSettings }))
 vi.mock("@/lib/integrations/talana/hr/hr-receipts", () => ({ HR_RECEIPTS_JOB: "rrhh-comprobantes", runHrReceipts: mocks.runHrReceipts }))
 vi.mock("@/lib/logger", () => ({ logger: { error: mocks.loggerError } }))
@@ -30,6 +33,8 @@ describe("GET /api/cron/rrhh-comprobantes", () => {
       expect(await (await GET(request())).json()).toMatchObject({ ok: true, outcome: "disabled", code: "RRHH_CRON_DISABLED" })
     }
     expect(mocks.runHrReceipts).not.toHaveBeenCalled()
+    // Queda anotado que corrió: si no, la revisión de salud la daría por caída.
+    expect(mocks.withCronLock).toHaveBeenCalledTimes(2)
 
     mocks.loadHrTransferSettings.mockResolvedValue({ mode: "apply" })
     expect(await (await GET(request())).json()).toEqual({

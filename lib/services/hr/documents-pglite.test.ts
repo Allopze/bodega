@@ -237,7 +237,7 @@ describe("certificados", () => {
 
   it("con el permiso ya aprobado la persona no cambia el certificado que se revisó; Recursos Humanos sí", async () => {
     const { attachAbsenceCertificate, certificatesByAbsence } = await documents()
-    const reviewed = (await certificatesByAbsence(["a-boda"])).get("a-boda")
+    const { documentId: reviewed } = await attachAbsenceCertificate(hrActor("paula"), "a-boda", pdf("revisado"), CONTEXT)
     await expect(attachAbsenceCertificate(hrActor("ana"), "a-boda", pdf("otro"), CONTEXT)).rejects.toThrow("ya se aprobó con su certificado")
     expect((await certificatesByAbsence(["a-boda"])).get("a-boda")).toBe(reviewed)
     await attachAbsenceCertificate(hrActor("paula"), "a-boda", pdf("otro"), CONTEXT)
@@ -260,6 +260,15 @@ describe("certificados", () => {
     const second = await attachAbsenceCertificate(hrActor("paula"), "a-nac", pdf(), CONTEXT)
     expect(await documentRow(first.documentId)).toMatchObject({ status: "anulado", voidReason: "Reemplazado" })
     expect(await certificatesByAbsence(["a-nac", "a-lic"])).toEqual(new Map([["a-nac", second.documentId]]))
+  })
+
+  it("de uno de salud no se guarda el nombre que se le puso ni sale a la auditoría por qué se anuló", async () => {
+    const id = await upload("ana", { kind: "certificado", title: "Ecografía mamaria", absenceId: "a-exam" })
+    expect((await documentRow(id)).title).toBe("Certificado")
+    const { voidHrDocument } = await documents()
+    await voidHrDocument(hrActor("paula"), { documentId: id, reason: "Era otra ecografía" })
+    expect((await documentRow(id)).voidReason).toBe("Era otra ecografía")
+    expect(JSON.stringify(await testDb.select().from(schema.auditLog))).not.toMatch(/ecograf/i)
   })
 
   it("en una licencia no se adjunta nada, ni subiéndolo aparte", async () => {

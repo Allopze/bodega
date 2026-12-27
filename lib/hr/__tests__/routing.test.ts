@@ -4,7 +4,7 @@ import { requestAbsenceSchema, registerAbsenceSchema } from "../schemas"
 import { routeApproval, type ApprovalRouteInput } from "../routing"
 
 const base: ApprovalRouteInput = {
-  legalKind: null, balanceAfter: 5, requesterUserIds: ["yo"], manager: { userId: "jefa", absentToday: false }, worksiteApproverIds: ["admin1", "admin2"],
+  legalKind: null, balanceAfter: 5, unavailableUserIds: ["yo"], managerUserId: "jefa", worksiteApproverIds: ["admin1", "admin2"],
 }
 
 describe("a quién le toca resolver", () => {
@@ -12,13 +12,18 @@ describe("a quién le toca resolver", () => {
     expect(routeApproval(base)).toEqual({ level: "jefatura", userId: "jefa" })
   })
   it("sin jefatura, ausente hoy o si es quien pide, la faena", () => {
-    expect(routeApproval({ ...base, manager: null })).toEqual({ level: "faena", userId: null })
-    expect(routeApproval({ ...base, manager: { userId: "jefa", absentToday: true } }).level).toBe("faena")
-    expect(routeApproval({ ...base, manager: { userId: "yo", absentToday: false } }).level).toBe("faena")
+    expect(routeApproval({ ...base, managerUserId: null })).toEqual({ level: "faena", userId: null })
+    expect(routeApproval({ ...base, unavailableUserIds: ["yo", "jefa"] }).level).toBe("faena")
+    expect(routeApproval({ ...base, managerUserId: "yo" }).level).toBe("faena")
+  })
+  it("a quien hoy está ausente no le llega, tampoco en la faena", () => {
+    expect(routeApproval({ ...base, unavailableUserIds: ["yo", "jefa", "admin1"] })).toEqual({ level: "faena", userId: "admin2" })
+    // Es jefatura y además la única que aprueba en la faena: volvería a ella.
+    expect(routeApproval({ ...base, unavailableUserIds: ["yo", "jefa"], worksiteApproverIds: ["jefa"] })).toEqual({ level: "rrhh", userId: null })
   })
   it("nadie resuelve lo suyo aunque tenga el permiso en la faena", () => {
-    expect(routeApproval({ ...base, manager: null, worksiteApproverIds: ["yo"] })).toEqual({ level: "rrhh", userId: null })
-    expect(routeApproval({ ...base, manager: null, worksiteApproverIds: ["yo", "admin1"] })).toEqual({ level: "faena", userId: "admin1" })
+    expect(routeApproval({ ...base, managerUserId: null, worksiteApproverIds: ["yo"] })).toEqual({ level: "rrhh", userId: null })
+    expect(routeApproval({ ...base, managerUserId: null, worksiteApproverIds: ["yo", "admin1"] })).toEqual({ level: "faena", userId: "admin1" })
   })
   it("saldo negativo y permisos de ley o de salud van a Recursos Humanos", () => {
     expect(routeApproval({ ...base, balanceAfter: -0.25 }).level).toBe("rrhh")

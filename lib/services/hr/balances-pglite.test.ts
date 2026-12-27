@@ -37,9 +37,9 @@ describe("días progresivos", () => {
   it("abona cada aniversario una sola vez, aunque la tarea se salte días o se repita", async () => {
     await seniority("luis", "2010-05-15", 0)
     await seniority("tomas", "2010-05-15", 0)
-    expect(await balances.grantProgressiveDays("2027-05-14")).toEqual({ granted: 0, corrected: 0 })
-    expect(await balances.grantProgressiveDays("2028-07-01")).toEqual({ granted: 2, corrected: 0 })
-    expect(await balances.grantProgressiveDays("2028-07-02")).toEqual({ granted: 0, corrected: 0 })
+    expect(await balances.grantProgressiveDays("2027-05-14")).toEqual({ granted: 0, corrected: 0, failed: 0 })
+    expect(await balances.grantProgressiveDays("2028-07-01")).toEqual({ granted: 2, corrected: 0, failed: 0 })
+    expect(await balances.grantProgressiveDays("2028-07-02")).toEqual({ granted: 0, corrected: 0, failed: 0 })
     // 17 y 18 años cumplidos en 2027 y 2028: 2 días cada vez.
     expect((await grants("luis")).map((entry) => [entry.effectiveOn, entry.days]).sort())
       .toEqual([["2027-05-15", 2], ["2028-05-15", 2]])
@@ -53,6 +53,20 @@ describe("días progresivos", () => {
     expect(await grants("ana")).toEqual([])
     await balances.grantProgressiveDays("2027-03-01")
     expect((await grants("ana")).map((entry) => entry.effectiveOn)).toEqual(["2027-03-01"])
+  })
+
+  it("si con una persona falla, a las demás se les abona igual", async () => {
+    await seniority("luis", "2010-05-15", 0)
+    await seniority("ana", "2010-05-15", 0)
+    await pg.exec(`CREATE FUNCTION falla() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'falla'; END $$;
+      CREATE TRIGGER falla BEFORE INSERT ON hr_vacation_entries FOR EACH ROW WHEN (NEW.worker_id = '${hrWorkerId("ana")}') EXECUTE FUNCTION falla()`)
+    try {
+      expect(await balances.grantProgressiveDays("2027-06-01")).toEqual({ granted: 1, corrected: 0, failed: 1 })
+    } finally {
+      await pg.exec("DROP TRIGGER falla ON hr_vacation_entries; DROP FUNCTION falla")
+    }
+    expect(await grants("ana")).toEqual([])
+    expect(await balances.grantProgressiveDays("2027-06-01")).toEqual({ granted: 1, corrected: 0, failed: 0 })
   })
 })
 
@@ -112,5 +126,21 @@ describe("saldo", () => {
     expect((await balances.listVacationEntries(hrActor("ana"), hrWorkerId("ana")))
       .find((entry) => entry.kind === "ajuste")).toMatchObject({ days: 2, createdByName: "Paula Vera" })
     await expect(balances.listVacationEntries(hrActor("luis"), hrWorkerId("ana"))).rejects.toMatchObject({ code: "not_found" })
+  })
+
+  it("enviar dos veces el mismo ajuste lo suma una sola", async () => {
+    const paula = hrActor("paula")
+    const input = {
+      entryId: "hrvac-0123456789abcdefghijk", workerId: hrWorkerId("ana"), bucket: "normal" as const, days: 2, effectiveOn: HR_OPENING_ON, reason: "Acuerdo",
+    }
+    await balances.adjustVacationBalance(paula, input)
+    expect((await balances.adjustVacationBalance(paula, input)).normal.adjustments).toBe(2)
+    expect(await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, input.entryId))).toHaveLength(1)
+    // Con otros datos no se pierde en silencio.
+    await expect(balances.adjustVacationBalance(paula, { ...input, days: 3 })).rejects.toThrow("con otros datos")
+    await expect(balances.adjustVacationBalance(paula, { ...input, workerId: hrWorkerId("luis") })).rejects.toThrow("con otros datos")
+    // Dos iguales a propósito son dos formularios.
+    expect((await balances.adjustVacationBalance(paula, { ...input, entryId: "hrvac-zyxwvutsrqponmlkjihgf" })).normal.adjustments).toBe(4)
+    await expect(balances.adjustVacationBalance(paula, { ...input, entryId: "open-n-ana" })).rejects.toThrow("Vuelve a abrir")
   })
 })

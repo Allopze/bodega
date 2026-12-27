@@ -1,6 +1,7 @@
 /** Fechas y días de una ausencia en palabras, iguales en avisos, teléfono y escritorio. */
 import { formatDate, formatQty, pluralize } from "@/lib/utils"
-import type { AbsenceSpan } from "./types"
+import { LEGAL_KIND_RULES } from "./catalog"
+import type { AbsenceSpan, LegalKind } from "./types"
 
 /** «12,5», con hasta dos decimales. */
 export function formatDays(days: number): string {
@@ -24,12 +25,21 @@ export function absencePeriod(absence: AbsenceSpan): string {
   return absence.endsOn === absence.startsOn ? day : `${day} al ${formatDate(absence.endsOn)}`
 }
 
-/** Cuánto dura: «5 días hábiles», «Medio día», «Por horas». Una licencia se cuenta en días corridos. */
-export function absenceLength(absence: Pick<AbsenceSpan, "unit"> & { businessDays: number; calendarDays: number; type?: string | null }): string {
+/** Se cuentan en días corridos: las licencias y los permisos que la ley da así. */
+function countsCalendarDays({ type, legalKind }: { type?: string | null; legalKind?: string | null }): boolean {
+  if (type === "licencia_medica" || type === "licencia_maternal") return true
+  return !!legalKind && LEGAL_KIND_RULES[legalKind as LegalKind].length?.counting === "corridos"
+}
+
+/**
+ * Cuánto dura: «5 días hábiles», «10 días corridos», «Medio día», «Por horas». Sin `type` ni `legalKind` va en días
+ * hábiles, que es como se muestra a quien no puede saber de qué es: «corridos» se lo diría.
+ */
+export function absenceLength(
+  absence: Pick<AbsenceSpan, "unit"> & { businessDays: number; calendarDays: number; type?: string | null; legalKind?: string | null },
+): string {
   if (absence.unit === "medio_dia") return "Medio día"
   if (absence.unit === "horas") return "Por horas"
-  if (absence.type === "licencia_medica" || absence.type === "licencia_maternal") {
-    return `${daysText(absence.calendarDays)} ${pluralize(absence.calendarDays, "corrido")}`
-  }
+  if (countsCalendarDays(absence)) return `${daysText(absence.calendarDays)} ${pluralize(absence.calendarDays, "corrido")}`
   return `${daysText(absence.businessDays)} ${absence.businessDays === 1 ? "hábil" : "hábiles"}`
 }

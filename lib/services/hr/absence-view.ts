@@ -5,12 +5,12 @@
 import { eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { hrAbsences, hrPeople, users, workers, worksites } from "@/db/schema"
-import { countAbsenceDays } from "@/lib/hr/days"
+import { countAbsenceDays, spanOf } from "@/lib/hr/days"
 import {
   absenceLabel, HIDDEN_ABSENCE_LABEL, isHealthAbsence, isReservedAbsence, isStatutoryKind, LEGAL_KIND_RULES,
 } from "@/lib/hr/catalog"
 import type {
-  AbsenceStatus, AbsenceType, AbsenceUnit, AbsenceView, ApproverLevel, HalfDayPart, HrActor, LegalKind, VacationBucket,
+  AbsenceStatus, AbsenceType, AbsenceView, ApproverLevel, HrActor, LegalKind, VacationBucket,
 } from "@/lib/hr/types"
 import { todayInChile } from "@/lib/utils"
 import { hrCan, mayBeSelf, scopeAllows, type HrClient } from "./actor"
@@ -67,10 +67,10 @@ export function hidesKind(actor: HrActor, record: AbsenceRecord): boolean {
   return !relation(actor, record).own && !hrCan(actor, "rrhh:health:view") && isReservedRecord(record)
 }
 
-/** Motivo pide certificado, la ausencia sigue viva y no hay documento vigente. */
-function lacksCertificate({ absence }: AbsenceRecord, certificateId: string | null): boolean {
+/** El motivo pide certificado y la ausencia sigue viva. Lo que se registró en Talana lo presentó allá. */
+function asksCertificate({ absence }: AbsenceRecord): boolean {
   const kind = absence.legalKind as LegalKind | null
-  return !!kind && LEGAL_KIND_RULES[kind].certificate !== null && !certificateId
+  return !!kind && LEGAL_KIND_RULES[kind].certificate !== null && absence.source !== "talana"
     && (absence.status === "solicitada" || absence.status === "aprobada")
 }
 
@@ -83,14 +83,17 @@ export function absenceRights(
   const { own, barred, manage, manager, faena } = relation(actor, record)
   const pending = absence.status === "solicitada"
   const approved = absence.status === "aprobada"
-  const approve = pending && !barred && (manage || (absence.approverLevel !== "rrhh" && (manager || faena)))
+  // Lo pendiente de quien ya no trabaja lo anula la tarea de cada mañana.
+  const approve = pending && record.isActive && !barred && (manage || (absence.approverLevel !== "rrhh" && (manager || faena)))
   const local = (manager || faena) && absence.startsOn > (options.today ?? todayInChile()) && !isReservedRecord(record)
   return {
     approve,
     reject: approve && !isStatutoryKind(absence.legalKind as LegalKind | null),
     cancel: (pending && (own || manage)) || (approved && !barred && (manage || local)),
     changeDates: approved && !barred && manage && absence.unit === "dias" && !hidesKind(actor, record),
-    attachCertificate: (own || manage) && !hidesKind(actor, record) && lacksCertificate(record, options.certificateId ?? null),
+    // Cambiarlo, la persona sólo mientras nadie resuelve (`storeHrDocument`); Recursos Humanos, siempre.
+    attachCertificate: (own || (manage && hrCan(actor, "rrhh:documents:view"))) && !hidesKind(actor, record) && asksCertificate(record)
+      && (!options.certificateId || pending || !mayBeSelf(actor, absence.workerId)),
   }
 }
 
@@ -113,14 +116,7 @@ export async function toAbsenceViews(actor: HrActor, records: AbsenceRecord[], c
     const pending = absence.status === "solicitada"
     const level = pending && !hidden ? absence.approverLevel as ApproverLevel | null : null
     const requester = accountById.get(absence.requestedByUserId ?? "")
-    const span = {
-      startsOn: absence.startsOn,
-      endsOn: absence.endsOn,
-      unit: absence.unit as AbsenceUnit,
-      halfDayPart: absence.halfDayPart as HalfDayPart | null,
-      startTime: absence.startTime,
-      endTime: absence.endTime,
-    }
+    const span = spanOf(absence)
     return {
       id: absence.id,
       workerId: absence.workerId,
@@ -143,15 +139,16 @@ export async function toAbsenceViews(actor: HrActor, records: AbsenceRecord[], c
       approverName: level === null ? null
         : level === "rrhh" ? "Recursos Humanos"
           : accountById.get(absence.approverUserId ?? "")?.name ?? "Administración de contrato",
-      requestedAt: absence.requestedAt,
-      registeredByName: requester && requester.workerId !== absence.workerId ? requester.name : null,
+      // Pedida o registrada por RR. HH. es la diferencia entre un permiso y una licencia.
+      requestedAt: hidden && !pending ? null : absence.requestedAt,
+      registeredByName: !hidden && requester && requester.workerId !== absence.workerId ? requester.name : null,
       decidedAt: absence.decidedAt,
       decidedByName: accountById.get(absence.decidedByUserId ?? "")?.name ?? null,
       decisionReason: hidden ? null : absence.decisionReason,
       cancelledAt: absence.cancelledAt,
       cancelReason: hidden ? null : absence.cancelReason,
       comment: hidden ? null : absence.comment,
-      needsCertificate: !hidden && lacksCertificate(record, certificateId),
+      needsCertificate: !hidden && asksCertificate(record) && !certificateId,
       certificateDocumentId: !hidden && (own || hrCan(actor, "rrhh:documents:view")) ? certificateId : null,
       source: record.personSource === "chome" ? "chome" : "talana",
       version: absence.version,

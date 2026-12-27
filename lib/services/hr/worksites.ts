@@ -3,7 +3,7 @@ import { and, asc, eq, gte, inArray, isNotNull, isNull, notExists, sql } from "d
 import { db } from "@/db"
 import { hrAbsences, hrPeople, hrTalanaOutbox, hrTransferItems, hrTransferRuns, hrVacationEntries, hrWorksites, users, workers, worksites } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
-import { HR_TEXT_MAX } from "@/lib/hr/schemas"
+import { HR_TEXT_MAX } from "@/lib/hr/text"
 import type { HrActor, HrSource } from "@/lib/hr/types"
 import { OPEN_SEND_STATUSES } from "@/lib/integrations/talana/hr/hr-compare"
 import { openingOf, type PersonState } from "@/lib/integrations/talana/hr/hr-plan"

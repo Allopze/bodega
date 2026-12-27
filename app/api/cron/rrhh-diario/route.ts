@@ -11,7 +11,7 @@ import { HR_TRANSFER_JOB, runHrTransfer } from "@/lib/integrations/talana/hr/hr-
 import { logger } from "@/lib/logger"
 import { withCronLock } from "@/lib/services/cron-lock"
 import { runHrDailyAlerts } from "@/lib/services/hr/alerts"
-import { reroutePendingAbsences } from "@/lib/services/hr/approvals"
+import { remindUnresolvedAbsences, reroutePendingAbsences } from "@/lib/services/hr/approvals"
 import { grantProgressiveDays } from "@/lib/services/hr/balances"
 import { todayInChile } from "@/lib/utils"
 
@@ -21,10 +21,11 @@ export const maxDuration = 600
 
 const JOB = "rrhh-diario"
 
-const STEPS: Array<[name: string, run: () => Promise<object>]> = [
+const STEPS: Array<[name: string, run: () => Promise<Record<string, unknown>>]> = [
   ["traslado", transfer],
   ["progresivos", () => grantProgressiveDays(todayInChile())],
   ["reasignar", reroute],
+  ["recordar", () => remindUnresolvedAbsences(todayInChile())],
   ["avisos", () => runHrDailyAlerts()],
 ]
 
@@ -38,7 +39,10 @@ export async function GET(request: NextRequest) {
     const run = await withCronLock(JOB, async () => {
       for (const [name, step] of STEPS) {
         try {
-          steps[name] = { ok: true, ...await step() }
+          const result = await step()
+          // Con alguien sin hacer el paso falló, aunque el resto haya quedado hecho.
+          steps[name] = { ok: !result.failed, ...result }
+          if (result.failed) failed.push(name)
         } catch (error) {
           const code = errorCodeOf(error)
           logger.error("[cron/rrhh-diario]", { step: name, code })
@@ -70,7 +74,7 @@ async function transfer() {
 }
 
 async function reroute() {
-  const { moved, notify } = await reroutePendingAbsences(db)
+  const { moved, failed, notify } = await reroutePendingAbsences(db)
   await notify()
-  return { moved }
+  return { moved, failed }
 }

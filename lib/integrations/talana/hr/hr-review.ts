@@ -9,7 +9,7 @@ import { recordAudit } from "@/lib/audit"
 import { absenceLabel, isReservedAbsence } from "@/lib/hr/catalog"
 import { absencesOverlap } from "@/lib/hr/days"
 import { absencePeriod } from "@/lib/hr/format"
-import { HR_TEXT_MAX } from "@/lib/hr/schemas"
+import { HR_TEXT_MAX } from "@/lib/hr/text"
 import type { AbsenceSpan, AbsenceType, HrActor, LegalKind } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { assertNotSelf, HR_NOT_FOUND, HrError, hrCan, type HrClient } from "@/lib/services/hr/actor"
@@ -151,7 +151,7 @@ export async function bringAbsenceToChome(actor: HrActor, itemId: string): Promi
     const id = `hrabs-${nanoid()}`
     // Si se había aprobado antes de fijar el saldo inicial, ya viene descontada ahí.
     const inOpening = isInOpening(await tx.select().from(hrVacationEntries).where(eq(hrVacationEntries.workerId, workerId)), { values, decidedAt })
-    await tx.insert(hrAbsences).values({ id, workerId, source: "talana", externalId, ...values, requestedAt, decidedAt, inOpening, lastSeenRunId: item.runId })
+    await tx.insert(hrAbsences).values({ id, workerId, source: "talana", externalId, ...values, requestedAt, decidedAt, inOpening })
     // Deja de ser una diferencia. No se explica: si algún día vuelve a estar sólo en Talana, tiene que verse.
     await tx.update(hrTransferItems).set({ outcome: "creado", reasonCode: null }).where(eq(hrTransferItems.id, item.id))
     const [worker] = await tx.select({ worksiteId: workers.worksiteId }).from(workers).where(eq(workers.id, workerId))

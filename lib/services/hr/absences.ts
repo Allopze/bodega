@@ -10,24 +10,25 @@ import { hrAbsences, hrPeople, hrVacationEntries, workers } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { roundDays } from "@/lib/hr/balance"
 import { absenceLabel, isHealthAbsence, isReservedAbsence, isStatutoryKind, LEGAL_KIND_RULES } from "@/lib/hr/catalog"
-import { absencesOverlap, calendarDaysBetween, countAbsenceDays, legalKindEndsOn } from "@/lib/hr/days"
+import { absencesOverlap, calendarDaysBetween, countAbsenceDays, legalKindEndsOn, spanOf } from "@/lib/hr/days"
 import { absencePeriod, daysText } from "@/lib/hr/format"
 import {
-  cancelAbsenceSchema, changeAbsenceDatesSchema, decideAbsenceSchema, registerAbsenceSchema, requestAbsenceSchema,
-  type CancelAbsenceInput, type ChangeAbsenceDatesInput, type DecideAbsenceInput, type RegisterAbsenceInput, type RequestAbsenceInput,
+  cancelAbsenceSchema, changeAbsenceDatesSchema, decideAbsenceSchema, previewAbsenceDatesSchema, registerAbsenceSchema, requestAbsenceSchema,
+  type CancelAbsenceInput, type ChangeAbsenceDatesInput, type DecideAbsenceInput, type PreviewAbsenceDatesInput, type RegisterAbsenceInput,
+  type RequestAbsenceInput,
 } from "@/lib/hr/schemas"
 import type {
-  AbsenceDays, AbsencePreview, AbsenceType, AbsenceUnit, AbsenceView, HalfDayPart, HrActor, LegalKind, VacationBucket,
+  AbsenceDays, AbsencePreview, AbsenceSpan, AbsenceType, AbsenceView, HrActor, LegalKind, VacationBucket,
 } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { notifyManyUser } from "@/lib/services/notification-create"
-import { addDaysToPlainDate, formatDate, todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, addMonths, formatDate, todayInChile } from "@/lib/utils"
 import { isCivilDate } from "@/lib/validation/dates"
-import { assertNotSelf, HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan, type HrClient } from "./actor"
-import { activeAccountIds, getAbsence, OWN_ABSENCE_MESSAGE } from "./absence-queries"
 import {
-  absenceRights, canViewAbsence, isHealthRecord, isReservedRecord, selectAbsences, toAbsenceViews, type AbsenceRecord,
-} from "./absence-view"
+  assertNotSelf, getWorksiteAbsenceApproverIds, HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan, type HrClient,
+} from "./actor"
+import { activeAccountIds, getAbsence, OWN_ABSENCE_MESSAGE } from "./absence-queries"
+import { absenceRights, canViewAbsence, isHealthRecord, selectAbsences, toAbsenceViews, type AbsenceRecord } from "./absence-view"
 import { absenceNoun, absenceWhen, managerAccount, notifyAbsenceRequested, resolveApprover } from "./approvals"
 import { getVacationBalance, loadPreviousContractCheck } from "./balances"
 import { moveCertificate } from "./documents"
@@ -40,16 +41,18 @@ const GONE_MESSAGE = "Esta persona ya no trabaja en la empresa."
 const NO_WORKER_MESSAGE = "Tu cuenta no está vinculada a una ficha de trabajador. Pídele a Recursos Humanos que la vincule."
 const STATUTORY_REJECT_MESSAGE = "Este permiso lo da la ley y no se rechaza. Si fue un error, anúlalo con el motivo."
 
-interface Draft {
+/** Las que ocupan fechas. */
+const LIVE = ["solicitada", "aprobada"]
+
+/** Cómo se nombra en un aviso, sin decir de qué es una reservada (`absenceNoun`). */
+const TO_PERSON = { vacaciones: "tus vacaciones", "un permiso": "tu permiso", "una ausencia": "una ausencia tuya" }
+const TO_OTHERS = { vacaciones: "las vacaciones", "un permiso": "un permiso", "una ausencia": "una ausencia" }
+const nameOf = (person: { firstName: string; lastName: string }) => `${person.firstName} ${person.lastName}`
+
+interface Draft extends Required<AbsenceSpan> {
   type: AbsenceType
   legalKind: LegalKind | null
-  bucket: VacationBucket | null
-  startsOn: string
-  endsOn: string
-  unit: AbsenceUnit
-  halfDayPart: HalfDayPart | null
-  startTime: string | null
-  endTime: string | null
+  vacationBucket: VacationBucket | null
   comment: string | null
 }
 
@@ -109,7 +112,7 @@ function toDraft(data: z.output<typeof requestAbsenceSchema> | z.output<typeof r
   return {
     type: data.type,
     legalKind: data.legalKind ?? null,
-    bucket: data.type === "vacaciones" ? data.bucket : null,
+    vacationBucket: data.type === "vacaciones" ? data.bucket : null,
     startsOn: data.startsOn,
     endsOn: data.endsOn,
     unit: data.unit,
@@ -120,9 +123,28 @@ function toDraft(data: z.output<typeof requestAbsenceSchema> | z.output<typeof r
   }
 }
 
-function shiftMonths(day: string, months: number): string {
-  const [year, month, date] = day.split("-").map(Number) as [number, number, number]
-  return new Date(Date.UTC(year, month - 1 + months, date)).toISOString().slice(0, 10)
+/** Las ausencias vivas de la persona que chocan con ésta, por fecha. */
+async function findClashes(
+  client: HrClient, workerId: string, span: AbsenceSpan, options: { statuses: string[]; exceptId?: string },
+) {
+  const rows = await client.select().from(hrAbsences).where(and(
+    eq(hrAbsences.workerId, workerId),
+    inArray(hrAbsences.status, options.statuses),
+    options.exceptId ? ne(hrAbsences.id, options.exceptId) : undefined,
+    lte(hrAbsences.startsOn, span.endsOn),
+    gte(hrAbsences.endsOn, span.startsOn),
+  )).orderBy(hrAbsences.startsOn)
+  return rows.filter((row) => absencesOverlap(span, spanOf(row)))
+}
+
+/** La misma, ya guardada por esta cuenta: se reenvió porque la respuesta no llegó. */
+async function findRepeated(client: HrClient, actor: HrActor, workerId: string, draft: Draft): Promise<string | null> {
+  const rows = await client.select().from(hrAbsences).where(and(
+    eq(hrAbsences.workerId, workerId), eq(hrAbsences.requestedByUserId, actor.userId), inArray(hrAbsences.status, LIVE),
+    eq(hrAbsences.startsOn, draft.startsOn), eq(hrAbsences.endsOn, draft.endsOn),
+  ))
+  const columns = Object.keys(draft) as Array<keyof Draft>
+  return rows.find((row) => columns.every((column) => row[column] === draft[column]))?.id ?? null
 }
 
 /**
@@ -151,10 +173,12 @@ async function evaluate(
     if (draft.startsOn < (statutory ? addDaysToPlainDate(today, -30) : today)) {
       errors.push(invalid(statutory ? "Un permiso de ley se puede pedir hasta 30 días después." : "El primer día no puede ser anterior a hoy."))
     }
-  } else if (draft.startsOn !== replacing?.absence.startsOn && draft.startsOn < shiftMonths(today, -12)) {
+  } else if (replacing?.absence.startsOn === draft.startsOn && replacing.absence.endsOn === draft.endsOn) {
+    errors.push(invalid("Elige otras fechas: son las mismas que ya tiene."))
+  } else if (draft.startsOn !== replacing?.absence.startsOn && draft.startsOn < addMonths(today, -12)) {
     errors.push(invalid("Se registran fechas de hasta un año atrás."))
   }
-  if (draft.endsOn > shiftMonths(today, 18)) {
+  if (draft.endsOn > addMonths(today, 18)) {
     errors.push(invalid("No se puede a más de 18 meses."))
     return result(none)
   }
@@ -166,27 +190,19 @@ async function evaluate(
     errors.push(invalid("En esas fechas no hay ningún día hábil."))
   }
 
-  const rows = await client.select().from(hrAbsences).where(and(
-    eq(hrAbsences.workerId, person.workerId),
-    inArray(hrAbsences.status, ["solicitada", "aprobada"]),
-    replacing ? ne(hrAbsences.id, replacing.absence.id) : undefined,
-    lte(hrAbsences.startsOn, draft.endsOn),
-    gte(hrAbsences.endsOn, draft.startsOn),
-  )).orderBy(hrAbsences.startsOn)
-  const clashes = rows.filter((row) => absencesOverlap(draft, {
-    startsOn: row.startsOn, endsOn: row.endsOn, unit: row.unit as AbsenceUnit,
-    halfDayPart: row.halfDayPart as HalfDayPart | null, startTime: row.startTime, endTime: row.endTime,
-  }))
   const seesKind = own || hrCan(actor, "rrhh:health:view")
-  for (const clash of clashes) {
+  const byLaw = isLicense(draft.type) || isStatutoryKind(draft.legalKind)
+  for (const clash of await findClashes(client, person.workerId, draft, { statuses: LIVE, exceptId: replacing?.absence.id })) {
     const type = clash.type as AbsenceType
-    const period = absencePeriod({ ...clash, unit: clash.unit as AbsenceUnit, halfDayPart: clash.halfDayPart as HalfDayPart | null })
-    if (isLicense(draft.type) && type === "vacaciones") {
-      if (clash.status === "solicitada") {
-        notices.push(`Hay vacaciones pedidas sin resolver en esas fechas (${period}).`)
-        continue
-      }
-      errors.push(conflict(`La licencia suspende las vacaciones aprobadas (${period}): primero acórtalas o anúlalas.`))
+    const period = absencePeriod(spanOf(clash))
+    if (byLaw && type === "vacaciones" && clash.status === "solicitada" && mode === "register") {
+      notices.push(`Hay vacaciones pedidas sin resolver en esas fechas (${period}).`)
+      continue
+    }
+    if (byLaw && type === "vacaciones" && clash.status === "aprobada") {
+      errors.push(conflict(isLicense(draft.type) ? `La licencia suspende las vacaciones aprobadas (${period}): primero acórtalas o anúlalas.`
+        : mode === "register" ? `Ya tiene vacaciones aprobadas en esas fechas (${period}): para registrar este permiso, primero acórtalas o anúlalas.`
+        : `Ya tienes vacaciones aprobadas en esas fechas (${period}). Pídele a Recursos Humanos que las acorte para tomar este permiso.`))
     } else {
       const legalKind = clash.legalKind as LegalKind | null
       // De una reservada que no puede saber, ni el nombre: «una ausencia».
@@ -203,7 +219,7 @@ async function evaluate(
     const reach = rule.splittable.withinDays - 1
     const pieces = await client.select({ businessDays: hrAbsences.businessDays }).from(hrAbsences).where(and(
       eq(hrAbsences.workerId, person.workerId), eq(hrAbsences.legalKind, draft.legalKind!),
-      inArray(hrAbsences.status, ["solicitada", "aprobada"]),
+      inArray(hrAbsences.status, LIVE),
       gte(hrAbsences.startsOn, addDaysToPlainDate(draft.startsOn, -reach)), lte(hrAbsences.startsOn, addDaysToPlainDate(draft.startsOn, reach)),
     ))
     const used = pieces.reduce((sum, piece) => sum + piece.businessDays, 0)
@@ -225,14 +241,14 @@ async function evaluate(
     return result(days, { before: null, after: null, missing: true })
   }
   const isPrevious = await loadPreviousContractCheck(client, person.workerId)
-  if (isPrevious({ ...draft, vacationBucket: draft.bucket })) {
+  if (isPrevious(draft)) {
     notices.push("Son de antes de su contrato actual: no se descuentan de su saldo.")
     return result(days)
   }
   const cost = (absence: { vacationBucket: string | null; startsOn: string; businessDays: number }) =>
-    (absence.vacationBucket !== draft.bucket || isPrevious(absence) ? 0 : absence.businessDays)
+    (absence.vacationBucket !== draft.vacationBucket || isPrevious(absence) ? 0 : absence.businessDays)
   const waiting = await client.select().from(hrAbsences).where(and(eq(hrAbsences.workerId, person.workerId), eq(hrAbsences.status, "solicitada")))
-  const available = draft.bucket === "progresivo" ? balance.progressive.available : balance.normal.available
+  const available = draft.vacationBucket === "progresivo" ? balance.progressive.available : balance.normal.available
   const before = roundDays(available - waiting.reduce((sum, row) => sum + cost(row), 0) + (replacing ? cost(replacing.absence) : 0))
   const after = roundDays(before - days.businessDays)
   if (after < 0) {
@@ -300,26 +316,27 @@ function auditState(
 export async function requestAbsence(actor: HrActor, input: RequestAbsenceInput): Promise<AbsenceView> {
   const workerId = requireSelf(actor)
   const draft = toDraft(parse(requestAbsenceSchema, applyLegalRules(input)))
-  const id = newId()
-  await db.transaction(async (tx) => {
+  const id = await db.transaction(async (tx) => {
     const person = await loadPerson(tx, workerId, { lock: true })
+    const repeated = await findRepeated(tx, actor, workerId, draft)
+    if (repeated) return repeated
     const evaluation = await evaluate(tx, actor, person, draft, "request")
     throwFirst(evaluation)
     const approver = await resolveApprover(tx, {
       workerId, legalKind: draft.legalKind, balanceAfter: evaluation.balanceAfter,
       balanceMissing: evaluation.balanceMissing, requesterUserIds: [actor.userId],
     })
-    const { bucket, ...fields } = draft
     const row = {
-      ...fields, id, workerId, vacationBucket: bucket, status: "solicitada", source: "chome",
+      ...draft, id: newId(), workerId, status: "solicitada", source: "chome",
       businessDays: evaluation.days.businessDays, calendarDays: evaluation.days.calendarDays,
       approverLevel: approver.level, approverUserId: approver.userId,
       requestedByUserId: actor.userId, requestedAt: new Date().toISOString(),
     }
     await tx.insert(hrAbsences).values(row)
     await recordAudit({
-      userId: actor.userId, action: "create", entityType: "hr_absence", entityId: id, worksiteId: person.worksiteId, newState: auditState(row),
+      userId: actor.userId, action: "create", entityType: "hr_absence", entityId: row.id, worksiteId: person.worksiteId, newState: auditState(row),
     }, tx)
+    return row.id
   })
   await notifyAbsenceRequested(id)
   return getAbsence(actor, id)
@@ -352,11 +369,10 @@ async function insertApproved(
   tx: Tx, actor: HrActor, person: Person, draft: Draft, days: AbsenceDays, replacesAbsenceId: string | null,
 ): Promise<string> {
   const now = new Date().toISOString()
-  const { bucket, ...fields } = draft
   const isPrevious = await loadPreviousContractCheck(tx, person.workerId)
   const row = {
-    ...fields, id: newId(), workerId: person.workerId, vacationBucket: bucket, status: "aprobada", source: "chome",
-    businessDays: days.businessDays, calendarDays: days.calendarDays, replacesAbsenceId, inOpening: isPrevious({ ...draft, vacationBucket: bucket }),
+    ...draft, id: newId(), workerId: person.workerId, status: "aprobada", source: "chome",
+    businessDays: days.businessDays, calendarDays: days.calendarDays, replacesAbsenceId, inOpening: isPrevious(draft),
     requestedByUserId: actor.userId, requestedAt: now, decidedByUserId: actor.userId, decidedAt: now,
   }
   await tx.insert(hrAbsences).values(row)
@@ -374,17 +390,15 @@ export async function registerAbsence(actor: HrActor, input: RegisterAbsenceInpu
   const draft = registerDraft(actor, data)
   const id = await db.transaction(async (tx) => {
     const person = await loadPerson(tx, data.workerId, { lock: true })
+    const repeated = await findRepeated(tx, actor, data.workerId, draft)
+    if (repeated) return repeated
     const evaluation = await evaluate(tx, actor, person, draft, "register")
     throwFirst(evaluation)
     return insertApproved(tx, actor, person, draft, evaluation.days, null)
   })
   const [record] = await selectAbsences().where(eq(hrAbsences.id, id))
-  const noun = absenceNoun(record!.absence)
-  await notifyPerson(record!, {
-    type: "hr_absence_registered",
-    title: noun === "vacaciones" ? "Registraron tus vacaciones" : `Registraron ${noun} tuy${noun === "un permiso" ? "o" : "a"}`,
-  })
-  await notifyManagerAway(actor, record!)
+  await notifyPerson(record!, { type: "hr_absence_registered", title: `Registraron ${TO_PERSON[absenceNoun(record!.absence)]}` })
+  await notifyOthers(actor, record!, "hr_absence_registered", `${nameOf(record!)} estará ausente`)
   return getAbsence(actor, id)
 }
 
@@ -408,14 +422,20 @@ async function notifyPerson(
   ))
 }
 
-/** La jefatura se entera de lo que no aprobó ella: un permiso reservado o lo que registró RR. HH. */
-async function notifyManagerAway(actor: HrActor, record: AbsenceRecord) {
-  const manager = await managerAccount(db, record)
-  if (!manager || manager.userId === actor.userId) return
-  await notifyManyUser([manager.userId], notice(
-    record, "hr_absence_registered", `${record.firstName} ${record.lastName} estará ausente`,
-    absenceWhen(record.absence), `/mi/equipo/${record.absence.id}`,
-  ))
+/**
+ * Quien organiza el turno se entera de lo que hizo otra persona: la jefatura directa y, si la había aprobado quien
+ * administra la faena (`approvedBy`), también esa persona.
+ */
+async function notifyOthers(actor: HrActor, record: AbsenceRecord, type: NoticeType, title: string, approvedBy: string | null = null) {
+  const { id, workerId } = record.absence
+  const manager = (await managerAccount(db, record))?.userId
+  const approver = approvedBy && (await getWorksiteAbsenceApproverIds(record.worksiteId)).includes(approvedBy) ? approvedBy : undefined
+  const informed = [actor.userId, ...await activeAccountIds(workerId)]
+  for (const userId of new Set([manager, approver])) {
+    if (!userId || informed.includes(userId)) continue
+    const href = userId === manager ? `/mi/equipo/${id}` : `/rrhh/ausencias/${id}`
+    await notifyManyUser([userId], notice(record, type, title, absenceWhen(record.absence), href))
+  }
 }
 
 /** Bloquea a la persona, relee la ausencia y aplica lo común a resolver, anular y cambiar fechas. */
@@ -438,6 +458,7 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
     const record = await lockAbsence(tx, actor, data.absenceId, data.expectedVersion)
     const { absence } = record
     if (absence.status !== "solicitada") throw new HrError("Esta solicitud ya no está por resolver.", "conflict")
+    if (!record.isActive) throw new HrError(GONE_MESSAGE, "conflict")
     assertNotSelf(actor, absence.workerId, "No puedes resolver tu propia solicitud.")
     const rights = absenceRights(actor, record)
     if (!rights.approve) throw new HrError("No te toca resolver esta solicitud.", "forbidden")
@@ -448,22 +469,8 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
     const isPrevious = (await loadPreviousContractCheck(tx, absence.workerId))(absence)
 
     if (approving) {
-      if (!record.isActive) throw new HrError(GONE_MESSAGE, "conflict")
-      const span = {
-        startsOn: absence.startsOn, endsOn: absence.endsOn, unit: absence.unit as AbsenceUnit,
-        halfDayPart: absence.halfDayPart as HalfDayPart | null, startTime: absence.startTime, endTime: absence.endTime,
-      }
-      const approved = await tx.select().from(hrAbsences).where(and(
-        eq(hrAbsences.workerId, absence.workerId), eq(hrAbsences.status, "aprobada"),
-        lte(hrAbsences.startsOn, absence.endsOn), gte(hrAbsences.endsOn, absence.startsOn),
-      ))
-      const clash = approved.find((row) => absencesOverlap(span, {
-        startsOn: row.startsOn, endsOn: row.endsOn, unit: row.unit as AbsenceUnit,
-        halfDayPart: row.halfDayPart as HalfDayPart | null, startTime: row.startTime, endTime: row.endTime,
-      }))
-      if (clash) {
-        throw new HrError(`Ya tiene una ausencia aprobada en esas fechas (${formatDate(clash.startsOn)} al ${formatDate(clash.endsOn)}).`, "conflict")
-      }
+      const [clash] = await findClashes(tx, absence.workerId, spanOf(absence), { statuses: ["aprobada"] })
+      if (clash) throw new HrError(`Ya tiene una ausencia aprobada en esas fechas (${absencePeriod(spanOf(clash))}).`, "conflict")
       // Entre que se pidió y hoy el saldo pudo bajar: dejarlo negativo sólo lo decide RR. HH.
       if (absence.type === "vacaciones" && !isPrevious && !hrCan(actor, "rrhh:absences:manage")) {
         const balance = await getVacationBalance(absence.workerId, { asOf: absence.startsOn, client: tx })
@@ -495,11 +502,11 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
   }
   const [record] = await selectAbsences().where(eq(hrAbsences.id, data.absenceId))
   const noun = absenceNoun(record!.absence)
-  const mine = noun === "vacaciones" ? "tus vacaciones" : noun === "un permiso" ? "tu permiso" : "tu solicitud"
+  const mine = noun === "una ausencia" ? "tu solicitud" : TO_PERSON[noun]
   await notifyPerson(record!, approving
     ? { type: "hr_absence_approved", title: `Aprobaron ${mine}` }
     : { type: "hr_absence_rejected", title: `Rechazaron ${mine}`, reason: data.reason })
-  if (approving && isReservedRecord(record!)) await notifyManagerAway(actor, record!)
+  if (approving) await notifyOthers(actor, record!, "hr_absence_registered", `${nameOf(record!)} estará ausente`)
   return getAbsence(actor, data.absenceId)
 }
 
@@ -547,50 +554,58 @@ export async function cancelAbsence(actor: HrActor, input: CancelAbsenceInput): 
 
   const [record] = await selectAbsences().where(eq(hrAbsences.id, data.absenceId))
   const noun = absenceNoun(record!.absence)
-  const mine = noun === "vacaciones" ? "tus vacaciones" : noun === "un permiso" ? "tu permiso" : "una ausencia tuya"
-  await notifyPerson(record!, { type: "hr_absence_cancelled", title: `Anularon ${mine}`, reason: data.reason }, actor.userId)
-  const approver = before.absence.status === "aprobada" ? before.absence.decidedByUserId : null
-  if (approver && approver !== actor.userId && !(await activeAccountIds(record!.absence.workerId)).includes(approver)) {
-    const manager = await managerAccount(db, record!)
-    const theirs = noun === "vacaciones" ? "las vacaciones" : noun
-    await notifyManyUser([approver], notice(
-      record!, "hr_absence_cancelled", `Anularon ${theirs} de ${record!.firstName} ${record!.lastName}`, absenceWhen(record!.absence),
-      manager?.userId === approver ? `/mi/equipo/${data.absenceId}` : `/rrhh/ausencias/${data.absenceId}`,
-    ))
+  await notifyPerson(record!, { type: "hr_absence_cancelled", title: `Anularon ${TO_PERSON[noun]}`, reason: data.reason }, actor.userId)
+  if (before.absence.status === "aprobada") {
+    await notifyOthers(actor, record!, "hr_absence_cancelled", `Anularon ${TO_OTHERS[noun]} de ${nameOf(record!)}`, before.absence.decidedByUserId)
   }
   return getAbsence(actor, data.absenceId)
+}
+
+/** La misma ausencia con otras fechas, si esta sesión puede cambiarlas. */
+function withDates(actor: HrActor, record: AbsenceRecord, { startsOn, endsOn }: { startsOn: string; endsOn: string }): Draft {
+  const { absence } = record
+  assertNotSelf(actor, absence.workerId, "Las fechas de tu propia ausencia las cambia otra persona de Recursos Humanos.")
+  if (!absenceRights(actor, record).changeDates) {
+    throw new HrError("Sólo se cambian las fechas de una ausencia aprobada y por días completos.", "forbidden")
+  }
+  return {
+    type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null, vacationBucket: absence.vacationBucket as VacationBucket | null,
+    startsOn, endsOn, unit: "dias", halfDayPart: null, startTime: null, endTime: null, comment: absence.comment,
+  }
+}
+
+/** Días y saldo con las fechas nuevas, antes de cambiarlas. */
+export async function previewAbsenceDates(actor: HrActor, input: PreviewAbsenceDatesInput): Promise<AbsencePreview> {
+  requireManage(actor)
+  const parsed = previewAbsenceDatesSchema.safeParse(input)
+  if (!parsed.success) return emptyPreview(parsed.error.issues.map((issue) => issue.message), input.startsOn)
+  const [record] = await selectAbsences().where(eq(hrAbsences.id, parsed.data.absenceId))
+  if (!record) throw new HrError(HR_NOT_FOUND, "not_found")
+  const draft = withDates(actor, record, parsed.data)
+  return toPreview(await evaluate(db, actor, await loadPerson(db, record.absence.workerId), draft, "register", record), HR_APPROVER)
 }
 
 /** Anula la aprobada y crea otra con las fechas nuevas. Devuelve la nueva. */
 export async function changeAbsenceDates(actor: HrActor, input: ChangeAbsenceDatesInput): Promise<AbsenceView> {
   requireManage(actor)
   const data = parse(changeAbsenceDatesSchema, input)
-  const id = await db.transaction(async (tx) => {
+  const { id, approvedBy } = await db.transaction(async (tx) => {
     const record = await lockAbsence(tx, actor, data.absenceId, data.expectedVersion)
     const { absence } = record
-    assertNotSelf(actor, absence.workerId, "Las fechas de tu propia ausencia las cambia otra persona de Recursos Humanos.")
-    if (!absenceRights(actor, record).changeDates) {
-      throw new HrError("Sólo se cambian las fechas de una ausencia aprobada y por días completos.", "forbidden")
-    }
-    const draft: Draft = {
-      type: absence.type as AbsenceType, legalKind: absence.legalKind as LegalKind | null,
-      bucket: absence.vacationBucket as VacationBucket | null, startsOn: data.startsOn, endsOn: data.endsOn,
-      unit: "dias", halfDayPart: null, startTime: null, endTime: null, comment: absence.comment,
-    }
+    const draft = withDates(actor, record, data)
     const person = await loadPerson(tx, absence.workerId)
     const evaluation = await evaluate(tx, actor, person, draft, "register", record)
     throwFirst(evaluation)
     await voidAbsence(tx, actor, record, data.reason)
     const nextId = await insertApproved(tx, actor, person, draft, evaluation.days, absence.id)
     await moveCertificate(tx, { fromAbsenceId: absence.id, toAbsenceId: nextId, actorUserId: actor.userId, worksiteId: record.worksiteId })
-    return nextId
+    return { id: nextId, approvedBy: absence.decidedByUserId }
   })
 
   const [record] = await selectAbsences().where(eq(hrAbsences.id, id))
   const noun = absenceNoun(record!.absence)
-  const mine = noun === "vacaciones" ? "tus vacaciones" : noun === "un permiso" ? "tu permiso" : "una ausencia tuya"
-  await notifyPerson(record!, { type: "hr_absence_registered", title: `Cambiaron las fechas de ${mine}` })
-  await notifyManagerAway(actor, record!)
+  await notifyPerson(record!, { type: "hr_absence_registered", title: `Cambiaron las fechas de ${TO_PERSON[noun]}` })
+  await notifyOthers(actor, record!, "hr_absence_registered", `Cambiaron las fechas de ${TO_OTHERS[noun]} de ${nameOf(record!)}`, approvedBy)
   return getAbsence(actor, id)
 }
 

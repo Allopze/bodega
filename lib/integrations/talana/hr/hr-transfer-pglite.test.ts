@@ -472,8 +472,8 @@ describe("cuando algo no anda bien", () => {
     // Explicarlo lo callaría para siempre, y su ficha seguiría sin guardarse.
     const [unsaved] = await itemsOf(result.runId, TOMAS.workerId)
     await expect(review.explainTransferItem(hrActor("paula"), { itemId: unsaved!.id, explanation: "Lo vio TI" })).rejects.toMatchObject({ code: "conflict" })
-    expect((await person(TOMAS.workerId)).talanaSyncedAt).toBeNull()
-    expect((await person(ANA.workerId)).talanaSyncedAt).not.toBeNull()
+    expect((await person(TOMAS.workerId)).talanaBase).toEqual({})
+    expect((await person(ANA.workerId)).talanaBase).not.toEqual({})
     expect(JSON.stringify(errors.mock.calls)).not.toMatch(/tomas|Tomás|91000006|correo\.test/i)
     errors.mockRestore()
   })

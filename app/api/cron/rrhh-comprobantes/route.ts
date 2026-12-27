@@ -15,9 +15,12 @@ export async function GET(request: NextRequest) {
   const rejected = await hrCronGate(request, HR_RECEIPTS_JOB)
   if (rejected) return hrCronResponse(rejected)
   try {
-    if ((await loadHrTransferSettings()).mode !== "apply") return hrCronResponse("disabled", { reason: "el traslado no está aplicando" })
-    const result = await withCronLock(HR_RECEIPTS_JOB, () => runHrReceipts())
-    return "skipped" in result ? hrCronResponse("conflict") : hrCronResponse("success", { ...result })
+    const result = await withCronLock(HR_RECEIPTS_JOB, async () => (
+      // Apagado también queda anotado que corrió: si no, la revisión de salud daría la tarea por caída.
+      (await loadHrTransferSettings()).mode === "apply" ? runHrReceipts() : { off: true as const }
+    ))
+    if ("skipped" in result) return hrCronResponse("conflict")
+    return "off" in result ? hrCronResponse("disabled", { reason: "el traslado no está aplicando" }) : hrCronResponse("success", { ...result })
   } catch (error) {
     const errorCode = errorCodeOf(error)
     logger.error("[cron/rrhh-comprobantes]", { code: errorCode })

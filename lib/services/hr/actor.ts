@@ -34,13 +34,18 @@ function absenceScope(session: Session, retired: boolean): WorksiteScope {
 }
 
 export async function loadHrActor(session: Session, client: HrClient = db): Promise<HrActor> {
-  const [row] = await client.select({ workerId: users.workerId, name: users.name, isActive: workers.isActive }).from(users)
+  const [row] = await client.select({
+    workerId: users.workerId, name: users.name, isActive: workers.isActive,
+    manages: sql<boolean>`EXISTS (SELECT 1 FROM ${hrPeople} team WHERE team.manager_user_id = ${users.id})`,
+  }).from(users)
     .leftJoin(workers, eq(workers.id, users.workerId))
     .where(eq(users.id, session.user.id)).limit(1)
   const name = row?.name ?? session.user.name ?? ""
   const workerId = row?.workerId ?? null
   const retired = workerId !== null && row?.isActive !== true
-  const lookalikeWorkerIds = workerId ? [] : await workersNamedLike(client, name)
+  // Sólo le importa a quien decide sobre otros: es una lectura de todas las fichas.
+  const decides = row?.manages || session.user.permissions.some((permission) => permission.startsWith("rrhh:") && permission !== "rrhh:self:use")
+  const lookalikeWorkerIds = workerId || !decides ? [] : await workersNamedLike(client, name)
   return {
     userId: session.user.id,
     name,

@@ -1,6 +1,6 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
@@ -23,7 +23,7 @@ testGlobal.__db = testDb
 const EXTRA = {
   sincorreo: null, empresa: "empresa@hr.test", repite1: "doble@correo.test", repite2: "Doble@correo.test",
   enmascarado: "e•••@gmail.com", sincae: "sincae@correo.test", reenvio: "reenvio@correo.test", parecida: "parecida@correo.test",
-  deadmin: "deadmin@correo.test", corrige: "corige@correo.test",
+  deadmin: "deadmin@correo.test", corrige: "corige@correo.test", fallido: "fallido@correo.test", cambio: "cambio@correo.test",
 } as const
 const extraId = (key: keyof typeof EXTRA) => `w-inv-${key}`
 
@@ -133,6 +133,32 @@ describe("invitar por faena", () => {
     const sent = await invitationsFor(extraId("reenvio"))
     expect(sent).toHaveLength(2)
     expect(sent.filter((row) => !row.replacedAt)).toEqual([expect.objectContaining({ sendCount: 2 })])
+  })
+
+  it("si un reenvío no sale, el enlace anterior sigue sirviendo", async () => {
+    await invite("fallido")
+    sendInvitationEmail.mockRejectedValueOnce(new Error("sin conexión"))
+    expect((await invite("fallido", true)).invited).toBe(0)
+    const [first, second] = (await invitationsFor(extraId("fallido"))).sort((a, b) => a.sendCount! - b.sendCount!)
+    expect(first).toMatchObject({ replacedAt: null, replacedByInvitationId: null, cancelledAt: null })
+    expect(second).toMatchObject({ cancelledByUserId: hrUserId("paula"), cancelReason: "El correo no salió" })
+    expect((await stateOf("fallido")).state).toBe("ya_invitada")
+    expect(await testDb.select().from(schema.auditLog)
+      .where(and(eq(schema.auditLog.entityId, second!.id), eq(schema.auditLog.action, "cancel")))).toHaveLength(1)
+  })
+
+  it("un enlace que fue a otro correo deja de servir, y no vuelve a valer aunque el nuevo no salga", async () => {
+    const { createUserInvitation } = await service()
+    const [role] = await testDb.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.name, "trabajador"))
+    await createUserInvitation({
+      email: "anterior@correo.test", name: "Persona cambio", workerId: extraId("cambio"), roleIds: [role!.id], worksiteAssignments: [],
+      expiresInDays: 30, invitedBy: { id: hrUserId("paula") },
+    })
+    sendInvitationEmail.mockRejectedValueOnce(new Error("sin conexión"))
+    expect((await invite("cambio", true)).invited).toBe(0)
+    const before = (await invitationsFor(extraId("cambio"))).find((row) => row.email === "anterior@correo.test")
+    expect(before).toMatchObject({ replacedAt: expect.any(String) })
+    expect((await stateOf("cambio")).state).toBe("lista")
   })
 
   it("no reemplaza una invitación de Administración, que lleva otros permisos", async () => {

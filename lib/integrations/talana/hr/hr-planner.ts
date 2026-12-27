@@ -106,7 +106,6 @@ function planFicha(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
     Object.assign(person, { managerWorkerId: data.manager.workerId, managerUserId: null })
   }
   if (changed.length > 0) person.updatedByUserId = null
-  if (changed.length > 0 || JSON.stringify(base) !== JSON.stringify(person.talanaBase)) person.talanaSyncedAt = ctx.now
   person.talanaPersonId = data.personId
   person.talanaBase = base
 
@@ -149,11 +148,11 @@ function planContracts(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContex
     rows.delete(externalId)
     const detail = { desde: values.startsOn, hasta: values.endsOn }
     if (!row) {
-      plan.rows.contracts.push({ id: `hrcon-${nanoid()}`, workerId: data.workerId, source: "talana", externalId, ...values, fingerprint, lastSeenRunId: ctx.runId })
+      plan.rows.contracts.push({ id: `hrcon-${nanoid()}`, workerId: data.workerId, source: "talana", externalId, ...values, fingerprint })
       counts.created++
       addItem(plan, data, { entity: "contrato", outcome: "creado", externalId, detail })
     } else if (row.fingerprint !== fingerprint || row.missingSince) {
-      Object.assign(row, values, { fingerprint, missingSince: null, lastSeenRunId: ctx.runId })
+      Object.assign(row, values, { fingerprint, missingSince: null })
       counts.updated++
       addItem(plan, data, { entity: "contrato", outcome: "actualizado", externalId, detail })
     } else counts.unchanged++
@@ -182,7 +181,7 @@ function copyAbsences(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext
     if (!row) {
       plan.rows.absences.push({
         id: `hrabs-${nanoid()}`, workerId: data.workerId, source: "talana", externalId, ...values, fingerprint, requestedAt, decidedAt,
-        inOpening: false, lastSeenRunId: ctx.runId,
+        inOpening: false,
       })
       counts.created++
       addItem(plan, data, { entity, outcome: "creado", externalId, detail: absenceDetail(values) })
@@ -192,7 +191,7 @@ function copyAbsences(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext
       // admite una devolución por ausencia, y puede que haya que anularla otra vez.
       if (row.status === "anulada") for (const entry of plan.rows.entries) if (entry.absenceId === row.id) entry.absenceId = null
       Object.assign(row, values, {
-        fingerprint, lastSeenRunId: ctx.runId, missingSince: null, cancelledAt: null, cancelledByUserId: null, cancelReason: null,
+        fingerprint, missingSince: null, cancelledAt: null, cancelledByUserId: null, cancelReason: null,
       })
       // Lo que se escribió en Chome mientras la faena estuvo abierta, y que ya no calza con lo que dice Talana.
       if (values.unit !== "horas") Object.assign(row, { startTime: null, endTime: null })

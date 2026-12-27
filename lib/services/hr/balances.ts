@@ -9,6 +9,7 @@ import type { HrActor, VacationBalance, VacationBucket } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { todayInChile } from "@/lib/utils"
 import { assertNotSelf, HR_NOT_FOUND, HrError, hrCan, type HrClient } from "./actor"
+import { eachPerson } from "./each-person"
 
 const TALANA_MESSAGE = "Las ausencias de esta persona todavía se registran en Talana."
 
@@ -100,11 +101,19 @@ export async function adjustVacationBalance(actor: HrActor, input: AdjustVacatio
     if (!person) throw new HrError(HR_NOT_FOUND, "not_found")
     if (person.source !== "chome") throw new HrError(TALANA_MESSAGE, "conflict")
     const [worker] = await tx.select({ worksiteId: workers.worksiteId }).from(workers).where(eq(workers.id, data.workerId))
-    const id = `hrvac-${nanoid()}`
-    await tx.insert(hrVacationEntries).values({
-      id, workerId: data.workerId, bucket: data.bucket, kind: "ajuste", days: data.days,
+    const id = data.entryId ?? `hrvac-${nanoid()}`
+    const entry = {
+      workerId: data.workerId, bucket: data.bucket, kind: "ajuste", days: data.days,
       effectiveOn: data.effectiveOn, reason: data.reason, createdByUserId: actor.userId,
-    })
+    }
+    const [created] = await tx.insert(hrVacationEntries).values({ id, ...entry })
+      .onConflictDoNothing({ target: hrVacationEntries.id }).returning({ id: hrVacationEntries.id })
+    if (!created) {
+      const [saved] = await tx.select().from(hrVacationEntries).where(eq(hrVacationEntries.id, id))
+      const isRepeated = Object.entries(entry).every(([column, value]) => saved![column as keyof typeof entry] === value)
+      if (!isRepeated) throw new HrError("Este ajuste ya se había guardado con otros datos: revisa los movimientos.", "conflict")
+      return
+    }
     await recordAudit({
       userId: actor.userId, action: "create", entityType: "hr_vacation_entry", entityId: id, worksiteId: worker?.worksiteId,
       newState: { workerId: data.workerId, bucket: data.bucket, days: data.days, effectiveOn: data.effectiveOn }, reason: data.reason,
@@ -163,15 +172,15 @@ export async function reconcileProgressiveDays(
 }
 
 /** Días progresivos de quienes cumplen años de trabajo hoy (o desde la última corrida). Repetirla no cambia nada. */
-export async function grantProgressiveDays(today: string): Promise<{ granted: number; corrected: number }> {
+export async function grantProgressiveDays(today: string): Promise<{ granted: number; corrected: number; failed: number }> {
   const people = await db.select({ workerId: hrPeople.workerId }).from(hrPeople)
     .innerJoin(workers, and(eq(workers.id, hrPeople.workerId), eq(workers.isActive, true)))
     .where(eq(hrPeople.absencesSource, "chome"))
-  const total = { granted: 0, corrected: 0 }
-  for (const { workerId } of people) {
-    const { granted, corrected } = await db.transaction((tx) => reconcileProgressiveDays(tx, workerId, { today, actorUserId: null }))
-    total.granted += granted
-    total.corrected += corrected
+  const { done, failed } = await eachPerson("progresivos", people.map((person) => person.workerId), (workerId) =>
+    db.transaction((tx) => reconcileProgressiveDays(tx, workerId, { today, actorUserId: null })))
+  return {
+    granted: done.reduce((sum, person) => sum + person.granted, 0),
+    corrected: done.reduce((sum, person) => sum + person.corrected, 0),
+    failed,
   }
-  return total
 }

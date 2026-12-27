@@ -5,7 +5,7 @@ import { FakeTalana, rawAbsence, rawVacation } from "@/lib/integrations/talana/h
 import { openHrDb, talanaLike } from "@/lib/integrations/talana/hr/__tests__/hr-db"
 import { addBusinessDays } from "@/lib/prevention/miper/business-days"
 import { computeRutDv } from "@/lib/rut"
-import { HR_OPEN_WORKSITE, hrActor, hrUserId, hrWorkerId } from "@/lib/testing/hr-fixture"
+import { hrActor, hrUserId, hrWorkerId } from "@/lib/testing/hr-fixture"
 import { todayInChile } from "@/lib/utils"
 
 vi.mock("@/lib/email/smtp", () => ({
@@ -42,7 +42,6 @@ describe("ausencias que faltan anotar en Talana", () => {
     const { id } = await register()
     const [pending] = await outbox.listOpenOutbox(paula)
     expect(pending).toMatchObject({ absenceId: id, operation: "crear", status: "pendiente", workerName: "Ana Soto", label: "Vacaciones", businessDays: 2 })
-    expect(await outbox.countUnconfirmedOutbox(HR_OPEN_WORKSITE)).toBe(1)
 
     await expect(outbox.listOpenOutbox(hrActor("marta"))).rejects.toMatchObject({ code: "forbidden" })
     await expect(outbox.markOutboxHandled(hrActor("marta"), pending!.id)).rejects.toMatchObject({ code: "forbidden" })
@@ -66,7 +65,7 @@ describe("ausencias que faltan anotar en Talana", () => {
     talana.vacations = []
     await run(talana)
     expect((await sends()).map((send) => send.status)).toEqual(["confirmado", "confirmado"])
-    expect(await outbox.countUnconfirmedOutbox(HR_OPEN_WORKSITE)).toBe(0)
+    expect(await outbox.listOpenOutbox(paula)).toEqual([])
   })
 
   it("anular lo que nunca salió de Chome no pide nada; si ya se dijo que estaba anotada, pide también anularla", async () => {
