@@ -12,36 +12,49 @@ import { FakeTalana, rawBalance, rawContract, rawPerson } from "./fake-talana"
 /** Lo que escribe el módulo, menos las corridas. */
 const TABLES = ["hr_worksites", "hr_people", "hr_contracts", "hr_absences", "hr_vacation_entries", "hr_talana_outbox", "hr_documents"]
 
+export interface HrSeed {
+  worksites: Array<typeof schema.hrWorksites.$inferSelect>
+  people: Array<typeof schema.hrPeople.$inferSelect>
+  entries: Array<typeof schema.hrVacationEntries.$inferSelect>
+}
+
+/** Lo sembrado que las pruebas cambian: se lee una vez y se repone antes de cada una. */
+export async function readHrSeed(db: PgliteDatabase<typeof schema>): Promise<HrSeed> {
+  return {
+    worksites: await db.select().from(schema.hrWorksites), people: await db.select().from(schema.hrPeople),
+    entries: await db.select().from(schema.hrVacationEntries),
+  }
+}
+
+export async function resetHrSeed(db: PgliteDatabase<typeof schema>, seed: HrSeed, exec: (statements: string) => Promise<unknown>): Promise<void> {
+  await exec(`
+    UPDATE hr_absences SET replaces_absence_id = NULL;
+    DELETE FROM hr_documents; DELETE FROM hr_talana_outbox; DELETE FROM hr_vacation_entries; DELETE FROM hr_absences; DELETE FROM hr_contracts;
+    DELETE FROM hr_transfer_runs; DELETE FROM hr_people; DELETE FROM hr_worksites; DELETE FROM user_invitations;
+    DELETE FROM notifications; DELETE FROM audit_log;
+    DELETE FROM workers WHERE id LIKE 'w-extra-%'; UPDATE workers SET is_active = true;
+    UPDATE workers SET worksite_id = 'ws-hr-b' WHERE id = 'w-hr-tomas'; UPDATE users SET is_active = true;
+  `)
+  await db.insert(schema.hrWorksites).values(seed.worksites)
+  await db.insert(schema.hrPeople).values(seed.people)
+  await db.insert(schema.hrVacationEntries).values(seed.entries)
+}
+
 export function openHrDb() {
   const pg = new PGlite()
   const db = drizzle(pg, { schema })
   const testGlobal = globalThis as unknown as { __db?: unknown }
   testGlobal.__db = db
-  let seeded: Pick<Seed, "worksites" | "people" | "entries">
+  let seeded: HrSeed
 
   return {
     pg, db,
     async seed() {
       await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
       await seedHrFixture(db)
-      seeded = {
-        worksites: await db.select().from(schema.hrWorksites), people: await db.select().from(schema.hrPeople),
-        entries: await db.select().from(schema.hrVacationEntries),
-      }
+      seeded = await readHrSeed(db)
     },
-    async reset() {
-      await pg.exec(`
-        UPDATE hr_absences SET replaces_absence_id = NULL;
-        DELETE FROM hr_documents; DELETE FROM hr_talana_outbox; DELETE FROM hr_vacation_entries; DELETE FROM hr_absences; DELETE FROM hr_contracts;
-        DELETE FROM hr_transfer_runs; DELETE FROM hr_people; DELETE FROM hr_worksites; DELETE FROM user_invitations;
-        DELETE FROM notifications; DELETE FROM audit_log;
-        DELETE FROM workers WHERE id LIKE 'w-extra-%'; UPDATE workers SET is_active = true;
-        UPDATE workers SET worksite_id = 'ws-hr-b' WHERE id = 'w-hr-tomas'; UPDATE users SET is_active = true;
-      `)
-      await db.insert(schema.hrWorksites).values(seeded.worksites)
-      await db.insert(schema.hrPeople).values(seeded.people)
-      await db.insert(schema.hrVacationEntries).values(seeded.entries)
-    },
+    reset: () => resetHrSeed(db, seeded, (statements) => pg.exec(statements)),
     async close() {
       delete testGlobal.__db
       await pg.close()
@@ -62,12 +75,6 @@ export function openHrDb() {
       return JSON.stringify(rows)
     },
   }
-}
-
-interface Seed {
-  worksites: Array<typeof schema.hrWorksites.$inferSelect>
-  people: Array<typeof schema.hrPeople.$inferSelect>
-  entries: Array<typeof schema.hrVacationEntries.$inferSelect>
 }
 
 /** Talana con lo mismo que ya está en Chome: ficha, jefatura, un contrato y el saldo de cada persona. */
