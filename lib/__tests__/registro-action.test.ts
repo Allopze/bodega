@@ -92,6 +92,32 @@ describe("registerUser — hardening (M1)", () => {
     expect(rows).toHaveLength(0)
   })
 
+  it("la página del enlace dice qué pasó con la invitación y a quién pedirle otra", async () => {
+    await seedExistingUser()
+    await inMemoryDb.insert(schema.worksites).values({ id: "ws-1", name: "Faena Norte", code: "NORTE" })
+    await inMemoryDb.insert(schema.workers).values({ id: "worker-1", firstName: "María", lastName: "Pérez", worksiteId: "ws-1" })
+    const { default: RegistroPage } = await import("@/app/(auth)/registro/page")
+    const now = new Date().toISOString()
+    const open = async (token: string, values?: Partial<typeof schema.userInvitations.$inferInsert>) => {
+      if (values) {
+        await inMemoryDb.insert(schema.userInvitations).values({
+          id: `inv-${token}`, email: `${token}@chome.cl`, tokenHash: hashInvitationToken(token), roleIdsJson: "[]", worksiteAssignmentsJson: "[]",
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(), ...values,
+        })
+      }
+      const page = await RegistroPage({ searchParams: Promise.resolve({ token }) }) as { props: { children: { props: Record<string, unknown> } } }
+      return page.props.children.props
+    }
+    const past = new Date(Date.now() - 1000).toISOString()
+
+    expect(await open("vigente", { name: "Vera" })).toMatchObject({ initialEmail: "vigente@chome.cl", initialName: "Vera", inviteError: undefined })
+    expect((await open("no-existe")).inviteError).toMatch(/no es válido/)
+    expect((await open("usada", { acceptedAt: now })).inviteError).toMatch(/ya se creó la cuenta/)
+    expect((await open("reemplazada", { replacedAt: now })).inviteError).toMatch(/más nueva/)
+    expect((await open("cancelada", { cancelledAt: now })).inviteError).toMatch(/se canceló\. Pide otra al administrador/)
+    expect((await open("vencida", { expiresAt: past, workerId: "worker-1" })).inviteError).toMatch(/venció\. Pide otra a Recursos Humanos/)
+  })
+
   it("accepts a valid invitation token, assigns its roles and consumes it", async () => {
     await seedExistingUser()
     await inMemoryDb.insert(schema.roles).values({ id: "rol-sec", name: "secretaria", label: "Secretaría" })

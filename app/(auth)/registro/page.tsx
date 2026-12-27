@@ -1,11 +1,11 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { and, eq, isNull } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { AuthShell } from "@/components/layout/auth-shell"
 import { db } from "@/db"
 import { userInvitations } from "@/db/schema"
 import { getUserCount, hashInvitationToken } from "@/lib/auth/bootstrap"
-import { isInvitationUsable } from "@/lib/auth/invitations"
+import { getInvitationStatus } from "@/lib/auth/invitations"
 import { RegisterForm } from "./register-form"
 
 export const metadata: Metadata = {
@@ -29,28 +29,27 @@ export default async function RegistroPage({ searchParams }: RegistroPageProps) 
 
   if (mode === "invite") {
     if (!token) {
-      inviteNotice = "Para crear tu cuenta necesitas abrir el enlace de invitación enviado por el administrador."
+      inviteNotice = "Para crear tu cuenta, abre el enlace que te llegó por correo."
     } else {
       const invitation = await db.query.userInvitations.findFirst({
-        where: and(
-          eq(userInvitations.tokenHash, hashInvitationToken(token)),
-          isNull(userInvitations.acceptedAt),
-        ),
+        where: eq(userInvitations.tokenHash, hashInvitationToken(token)),
       })
+      const status = invitation && getInvitationStatus(invitation)
+      // A los trabajadores los invita Recursos Humanos, siempre con su ficha.
+      const askAgain = `Pide otra ${invitation?.workerId ? "a Recursos Humanos" : "al administrador"}.`
 
-      if (!invitation) {
-        inviteError = "Invitación inválida o ya utilizada."
-      } else if (!isInvitationUsable(invitation)) {
-        if (invitation.cancelledAt) {
-          inviteError = "La invitación fue cancelada. Solicita una nueva al administrador."
-        } else if (invitation.replacedAt) {
-          inviteError = "La invitación fue reemplazada. Usa el enlace más reciente."
-        } else {
-          inviteError = "La invitación expiró. Solicita una nueva al administrador."
-        }
-      } else {
+      if (!invitation || !status) {
+        inviteError = "Este enlace no es válido. Ábrelo de nuevo desde el correo de la invitación."
+      } else if (status === "pending") {
         initialEmail = invitation.email
         initialName = invitation.name ?? ""
+      } else {
+        inviteError = {
+          accepted: "Con este enlace ya se creó la cuenta. Inicia sesión con tu correo y tu contraseña.",
+          cancelled: `Esta invitación se canceló. ${askAgain}`,
+          replaced: "Hay una invitación más nueva. Usa el enlace del último correo.",
+          expired: `Esta invitación venció. ${askAgain}`,
+        }[status]
       }
     }
   }
@@ -61,7 +60,7 @@ export default async function RegistroPage({ searchParams }: RegistroPageProps) 
       subtitle={
         mode === "bootstrap"
           ? "No hay usuarios activos en el sistema. Esta primera cuenta tendrá control administrativo."
-          : "Define tu contraseña para activar el acceso otorgado por el administrador."
+          : "Crea tu contraseña para entrar."
       }
       footer={
         <Link href="/login" className="hover:text-text">

@@ -8,6 +8,7 @@ import { CheckCircle } from "@phosphor-icons/react"
 import { signIn } from "next-auth/react"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { INITIAL_STATE, type ActionState } from "@/lib/form-state"
@@ -29,6 +30,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
   const isSuccess = state.ok
   const tokenError = state.fieldErrors?.token?.[0] ?? inviteError
   const disabledByInvite = mode === "invite" && (!!inviteError || !!inviteNotice)
+  const [showPassword, setShowPassword] = React.useState(false)
 
   // Credenciales capturadas antes del submit para auto-login
   const credentialsRef = React.useRef<{ email: string; password: string } | null>(null)
@@ -95,7 +97,13 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
           />
         </Field>
 
-        <Field label="Correo electrónico" htmlFor="email" error={state.fieldErrors?.email?.[0]}>
+        {/* La invitación vale sólo para el correo al que llegó: cambiarlo aquí siempre terminaba en un rechazo. */}
+        <Field
+          label="Correo electrónico"
+          htmlFor="email"
+          helper={initialEmail ? "Con este correo vas a entrar." : undefined}
+          error={state.fieldErrors?.email?.[0]}
+        >
           <Input
             id="email"
             name="email"
@@ -104,6 +112,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
             autoComplete="email"
             required
             placeholder="nombre@chome.cl"
+            readOnly={!!initialEmail}
             error={!!state.fieldErrors?.email}
             disabled={disabledByInvite}
           />
@@ -113,7 +122,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
           <Input
             id="password"
             name="password"
-            type="password"
+            type={showPassword ? "text" : "password"}
             autoComplete="new-password"
             required
             placeholder="Mínimo 8 caracteres"
@@ -130,7 +139,7 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
           <Input
             id="confirmPassword"
             name="confirmPassword"
-            type="password"
+            type={showPassword ? "text" : "password"}
             autoComplete="new-password"
             required
             placeholder="Repite tu contraseña"
@@ -138,6 +147,9 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
             disabled={disabledByInvite}
           />
         </Field>
+        {!disabledByInvite && (
+          <Checkbox label="Mostrar lo que escribo" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
+        )}
       </FieldGroup>
 
       {state.message && !state.ok && !state.fieldErrors && (
@@ -150,11 +162,11 @@ export function RegisterForm({ token, mode, initialName, initialEmail, inviteErr
         {mode === "bootstrap" ? "Crear administrador" : "Crear cuenta"}
       </Button>
 
-      <p className="mt-4 text-center text-xs text-[var(--color-text-subtle)]">
-        {mode === "bootstrap"
-          ? "Esta cuenta recibirá el rol Administrador y podrá invitar al resto del equipo."
-          : "La invitación define tus roles y accesos iniciales."}
-      </p>
+      {mode === "bootstrap" && (
+        <p className="mt-4 text-center text-xs text-[var(--color-text-subtle)]">
+          Esta cuenta recibirá el rol Administrador y podrá invitar al resto del equipo.
+        </p>
+      )}
     </form>
   )
 }
