@@ -32,6 +32,8 @@ function withGlobalRole(key: "marta"): Session {
 }
 const works = (key: HrCastKey, isActive: boolean) =>
   testDb.update(schema.workers).set({ isActive }).where(eq(schema.workers.id, hrWorkerId(key)))
+const enabled = (key: HrCastKey, isActive: boolean) => testDb.update(schema.users).set({ isActive }).where(eq(schema.users.id, hrUserId(key)))
+const link = (key: HrCastKey, workerId: string | null) => testDb.update(schema.users).set({ workerId }).where(eq(schema.users.id, hrUserId(key)))
 
 describe("quién ejecuta y a quién se avisa en Recursos Humanos", () => {
   it("la cuenta trae su ficha, que la sesión no lleva", async () => {
@@ -51,6 +53,9 @@ describe("quién ejecuta y a quién se avisa en Recursos Humanos", () => {
     const { getWorksiteAbsenceApproverIds } = await actor()
     expect(await getWorksiteAbsenceApproverIds(HR_OPEN_WORKSITE)).toEqual([hrUserId("marta")])
     expect(await getWorksiteAbsenceApproverIds(HR_CLOSED_WORKSITE)).toEqual([hrUserId("bruno")])
+    await enabled("marta", false)
+    expect(await getWorksiteAbsenceApproverIds(HR_OPEN_WORKSITE)).toEqual([])
+    await enabled("marta", true)
   })
 
   it("un rol global de más no amplía las faenas donde se aprueba, ni saca a quien aprueba de la suya", async () => {
@@ -81,10 +86,20 @@ describe("quién ejecuta y a quién se avisa en Recursos Humanos", () => {
     expect(mayBeSelf(bruno, hrWorkerId("ana"))).toBe(false)
     expect(await accountIdsOf(testDb as never, "w-hr-tocayo")).toEqual([hrUserId("bruno")])
     expect(await accountIdsOf(testDb as never, hrWorkerId("ana"))).toEqual([hrUserId("ana")])
+    // Sólo se busca a quien decide sobre otros: es leer todas las fichas.
+    const having = (...permissions: string[]) => ({ ...hrSession("bruno"), user: { ...hrSession("bruno").user, permissions } })
+    expect(await loadHrActor(having("rrhh:self:use", "requests:create"))).not.toHaveProperty("lookalikeWorkerIds")
+    expect(await loadHrActor(having("rrhh:absences:approve"))).toHaveProperty("lookalikeWorkerIds")
+    await enabled("bruno", false)
+    expect(await accountIdsOf(testDb as never, "w-hr-tocayo")).toEqual([])
+    await enabled("bruno", true)
     // Vinculada a una ficha, el nombre deja de importar.
-    await testDb.update(schema.users).set({ workerId: "w-hr-tocayo" }).where(eq(schema.users.id, hrUserId("bruno")))
+    await link("bruno", hrWorkerId("pedro"))
+    expect(await accountIdsOf(testDb as never, "w-hr-tocayo")).toEqual([])
+    await link("bruno", "w-hr-tocayo")
     expect(await loadHrActor(hrSession("bruno"))).not.toHaveProperty("lookalikeWorkerIds")
-    await testDb.update(schema.users).set({ workerId: null }).where(eq(schema.users.id, hrUserId("bruno")))
+    expect(await accountIdsOf(testDb as never, "w-hr-tocayo")).toEqual([hrUserId("bruno")])
+    await link("bruno", null)
     await testDb.delete(schema.workers).where(eq(schema.workers.id, "w-hr-tocayo"))
   })
 
@@ -93,7 +108,11 @@ describe("quién ejecuta y a quién se avisa en Recursos Humanos", () => {
     expect(await hasMyHr(hrUserId("ana"))).toBe(true)
     expect(await hasMyHr(hrUserId("tomas"))).toBe(false)
     expect(await hasMyHr(hrUserId("bruno"))).toBe(false)
-    await testDb.update(schema.hrPeople).set({ managerWorkerId: null, managerUserId: hrUserId("bruno") }).where(eq(schema.hrPeople.workerId, hrWorkerId("pedro")))
+    const setManager = (manager: object) => testDb.update(schema.hrPeople).set({ managerWorkerId: null, managerUserId: null, ...manager })
+      .where(eq(schema.hrPeople.workerId, hrWorkerId("pedro")))
+    await setManager({ managerWorkerId: hrWorkerId("tomas") })
+    expect(await hasMyHr(hrUserId("tomas"))).toBe(true)
+    await setManager({ managerUserId: hrUserId("bruno") })
     expect(await hasMyHr(hrUserId("bruno"))).toBe(true)
     // La jefatura que ya no trabaja no tiene equipo; lo suyo, mientras su ficha siga ahí, tampoco se lo ofrece.
     await works("luis", false)

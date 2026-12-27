@@ -125,7 +125,8 @@ describe("quién puede qué con una ausencia", () => {
     await expect(service.listAbsences(hrActor("luis"), filters)).rejects.toMatchObject({ code: "forbidden" })
     expect((await service.getMyTeam(hrActor("luis"))).pending.map((view) => view.id)).toEqual([ana.id])
 
-    expect((await approve(hrActor("luis"), ana)).status).toBe("aprobada")
+    expect(await approve(hrActor("luis"), ana))
+      .toMatchObject({ status: "aprobada", bucket: "normal", source: "chome", approverLevel: null, approverName: null, requestedAt: expect.any(String) })
     expect(outbox).toHaveBeenCalledWith(expect.anything(), { absenceId: ana.id, operation: "crear" })
   })
 
@@ -154,6 +155,7 @@ describe("quién puede qué con una ausencia", () => {
       endsOn: "2027-01-08", businessDays: 5, calendarDays: 5, status: "solicitada", approverLevel: "jefatura", source: "chome",
     })
     const view = await service.getAbsence(hrActor("paula"), "hrabs-talana")
+    expect(view.source).toBe("talana")
     expect(Object.values(view.can)).toEqual([false, false, false, false, false])
     await expect(approve(hrActor("paula"), view)).rejects.toThrow("Talana")
     expect((await service.getMyTeam(hrActor("luis"))).pending).toEqual([])
@@ -213,8 +215,10 @@ describe("una licencia no se le cuenta a quien no puede saberlo", () => {
     const doctor = { type: "permiso_con_goce" as const, legalKind: "salud" as const, startsOn: "2027-01-04", endsOn: "2027-01-04", unit: "horas" as const, startTime: "09:00", endTime: "11:00" }
     await expect(service.requestAbsence(hrActor("ana"), { ...doctor, comment: "Lumbago" })).rejects.toMatchObject({ code: "invalid" })
     const view = await service.requestAbsence(hrActor("ana"), doctor)
-    expect(view).toMatchObject({ approverLevel: "rrhh", status: "solicitada", label: "Permiso: motivo de salud" })
-    expect(await service.getAbsence(hrActor("luis"), view.id)).toMatchObject({ label: "Ausente", can: { approve: false, reject: false } })
+    expect(view).toMatchObject({ approverLevel: "rrhh", approverName: "Recursos Humanos", status: "solicitada", label: "Permiso: motivo de salud" })
+    // Que la tenga Recursos Humanos también diría de qué es.
+    expect(await service.getAbsence(hrActor("luis"), view.id))
+      .toMatchObject({ label: "Ausente", approverLevel: null, approverName: null, requestedAt: expect.any(String), can: { approve: false, reject: false } })
     expect((await service.getMyTeam(hrActor("luis"))).pending).toEqual([])
     expect((await testDb.select().from(schema.notifications)).map((sent) => [sent.userId, sent.title]))
       .toEqual([[hrUserId("paula"), "Ana Soto pide una ausencia"]])
@@ -244,6 +248,9 @@ describe("una licencia no se le cuenta a quien no puede saberlo", () => {
     }
     expect(await service.getAbsence(hrActor("paula"), leave.id)).toMatchObject({ cancelReason: "Fractura mal digitada", registeredByName: "Paula Vera" })
     expect(await service.getAbsence(hrActor("paula"), wedding.id)).toMatchObject({ comment: "Boda en Chillán", certificateDocumentId: document })
+    // Sabe de qué es y que está el certificado, pero no abre documentos.
+    const noDocuments: HrActor = { ...hrActor("paula"), permissions: hrActor("paula").permissions.filter((name) => name !== "rrhh:documents:view") }
+    expect(await service.getAbsence(noDocuments, wedding.id)).toMatchObject({ comment: "Boda en Chillán", needsCertificate: false, certificateDocumentId: null })
     const trail = JSON.stringify([await testDb.select().from(schema.auditLog), await testDb.select().from(schema.notifications)])
     expect(trail).not.toMatch(/Fractura|Boda/)
   })

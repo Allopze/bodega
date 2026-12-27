@@ -195,6 +195,7 @@ describe("perfil de supervisión operacional (OPS_FIRST)", () => {
     supervisor_mantencion: "adquisiciones",
     aprobador_np: "",
     tecnico_ti: "",
+    trabajador: "",
   }
 
   it("ningún otro rol de sistema cambia de orden", () => {
