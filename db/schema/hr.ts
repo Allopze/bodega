@@ -236,7 +236,7 @@ export const hrAbsences = pgTable("hr_absences", {
 /**
  * Movimientos del saldo de vacaciones que no son vacaciones: el saldo inicial que
  * venía de Talana, los ajustes de RR. HH. y los días progresivos de cada año. El
- * devengo (1,25 días por cada 30) se calcula, no se guarda.
+ * devengo (1,25 días por mes de trabajo) se calcula, no se guarda.
  */
 export const hrVacationEntries = pgTable("hr_vacation_entries", {
   id:              text("id").primaryKey(),
