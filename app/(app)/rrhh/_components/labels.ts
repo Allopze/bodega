@@ -16,6 +16,7 @@ export const ACCOUNT_LABELS: Record<HrAccountStatus, string> = {
   sin_cuenta: "Sin cuenta",
   invitada: "Invitada",
   activa: "Con cuenta",
+  desactivada: "Cuenta desactivada",
 }
 
 const INVITABLE_LABELS: Record<Exclude<InvitableState, "ya_invitada" | "posible_cuenta">, string> = {
@@ -25,6 +26,7 @@ const INVITABLE_LABELS: Record<Exclude<InvitableState, "ya_invitada" | "posible_
   correo_empresa: "Correo de la empresa: anota el personal en su ficha",
   correo_repetido: "Correo repetido con otra persona",
   cuenta_sin_vincular: "Su correo ya tiene una cuenta sin ficha: pide a TI que la vincule",
+  cuenta_desactivada: "Su cuenta está desactivada: pide a TI que la active",
   ya_tiene_cuenta: "Ya tiene cuenta",
 }
 

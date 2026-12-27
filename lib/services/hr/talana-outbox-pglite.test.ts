@@ -68,6 +68,18 @@ describe("ausencias que faltan anotar en Talana", () => {
     expect(await outbox.listOpenOutbox(paula)).toEqual([])
   })
 
+  it("marcar una como anotada no toca las demás, y queda quién la marcó", async () => {
+    await register()
+    await register({ workerId: hrWorkerId("pedro") })
+    const [first, second] = await outbox.listOpenOutbox(paula)
+    await outbox.markOutboxHandled(paula, first!.id)
+    expect((await sends()).map((send) => [send.id, send.status]).sort()).toEqual([[first!.id, "manual"], [second!.id, "pendiente"]].sort())
+    const logged = await db.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, "hr_talana_outbox"))
+    expect(logged.map((entry) => [entry.entityId, entry.userId, JSON.parse(entry.newState!)]))
+      .toEqual([[first!.id, hrUserId("paula"), { operation: "crear", status: "manual" }]])
+    await expect(outbox.markOutboxHandled(paula, "no-existe")).rejects.toMatchObject({ code: "not_found" })
+  })
+
   it("anular lo que nunca salió de Chome no pide nada; si ya se dijo que estaba anotada, pide también anularla", async () => {
     await cancel(await register())
     expect(await sends()).toMatchObject([{ operation: "crear", status: "descartado" }])
@@ -83,8 +95,11 @@ describe("ausencias que faltan anotar en Talana", () => {
     const row = { type: "permiso_con_goce", legalKind: "otro", startsOn: FROM, endsOn: FROM, businessDays: 1, calendarDays: 1, status: "aprobada", source: "talana" }
     await db.insert(schema.hrAbsences).values([
       { ...row, id: "de-ana", workerId: ANA.workerId, externalId: "aus:1" }, { ...row, id: "de-tomas", workerId: hrWorkerId("tomas"), externalId: "aus:2" },
+      // Nunca se pidió anotarla allá: anularla tampoco pide nada.
+      { ...row, id: "sin-envio", workerId: hrWorkerId("pedro"), source: "chome" },
     ])
     await cancel(await absence("de-ana"))
+    await cancel(await absence("sin-envio"))
     await db.transaction((tx) => outbox.enqueueTalanaOutbox(tx as never, { absenceId: "de-tomas", operation: "anular" }))
     expect(await sends()).toMatchObject([{ absenceId: "de-ana", operation: "anular", externalId: "aus:1" }])
   })

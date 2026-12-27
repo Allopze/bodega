@@ -33,6 +33,10 @@ const grants = (key: "luis" | "tomas" | "ana") => testDb.select().from(schema.hr
 const seniority = (key: "luis" | "tomas" | "ana", seniorityOn: string, priorYears: number) => testDb.update(schema.hrPeople)
   .set({ seniorityOn, priorYears }).where(eq(schema.hrPeople.workerId, hrWorkerId(key)))
 
+/** Lo que quedó en la auditoría de un movimiento: qué y quién. */
+const trail = async (id: string) => (await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, id)).orderBy(schema.auditLog.createdAt))
+  .map((logged) => [logged.action, logged.userId])
+
 describe("días progresivos", () => {
   it("abona cada aniversario una sola vez, aunque la tarea se salte días o se repita", async () => {
     await seniority("luis", "2010-05-15", 0)
@@ -71,8 +75,8 @@ describe("días progresivos", () => {
 })
 
 describe("corregir la antigüedad", () => {
-  const reconcile = (today: string) => testDb.transaction((tx) => balances.reconcileProgressiveDays(
-    tx as unknown as Parameters<typeof balances.reconcileProgressiveDays>[0], hrWorkerId("luis"), { today, actorUserId: hrUserId("paula") },
+  const reconcile = (today: string, key: "luis" | "tomas" = "luis") => testDb.transaction((tx) => balances.reconcileProgressiveDays(
+    tx as unknown as Parameters<typeof balances.reconcileProgressiveDays>[0], hrWorkerId(key), { today, actorUserId: hrUserId("paula") },
   ))
   const rows = async () => (await grants("luis")).map((entry) => [entry.effectiveOn, entry.days]).sort()
 
@@ -97,12 +101,23 @@ describe("corregir la antigüedad", () => {
     expect(await rows()).toEqual([["2027-05-15", 5], ["2028-05-15", 5]])
   })
 
-  it("quita los que ya no corresponden", async () => {
+  it("quita los que ya no corresponden, y queda quién los abonó y quién los quitó", async () => {
     await seniority("luis", "2012-05-15", 0)
     await balances.grantProgressiveDays("2027-06-01")
+    const [granted] = await grants("luis")
     await seniority("luis", "2020-05-15", 0)
     expect(await reconcile("2027-06-01")).toEqual({ granted: 0, corrected: 1 })
     expect(await rows()).toEqual([])
+    // El abono lo hizo la tarea de la mañana.
+    expect(await trail(granted!.id)).toEqual([["create", null], ["delete", hrUserId("paula")]])
+  })
+
+  it("no toca los de quien sigue en Talana ni los de quien ya no trabaja", async () => {
+    await seniority("tomas", "2010-05-15", 0)
+    await seniority("luis", "2010-05-15", 0)
+    await testDb.update(schema.workers).set({ isActive: false }).where(eq(schema.workers.id, hrWorkerId("luis")))
+    expect([await reconcile("2027-06-01", "tomas"), await reconcile("2027-06-01")]).toEqual(Array(2).fill({ granted: 0, corrected: 0 }))
+    await testDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, hrWorkerId("luis")))
   })
 })
 
@@ -122,6 +137,7 @@ describe("saldo", () => {
       .rejects.toThrow("tu propio saldo")
     await expect(balances.adjustVacationBalance(hrActor("paula"), { ...input, workerId: hrWorkerId("tomas") }))
       .rejects.toThrow("Talana")
+    await expect(balances.adjustVacationBalance(hrActor("paula"), { ...input, workerId: "sin-ficha" })).rejects.toMatchObject({ code: "not_found" })
     expect((await balances.adjustVacationBalance(hrActor("paula"), input)).normal.adjustments).toBe(2)
     expect((await balances.listVacationEntries(hrActor("ana"), hrWorkerId("ana")))
       .find((entry) => entry.kind === "ajuste")).toMatchObject({ days: 2, createdByName: "Paula Vera" })

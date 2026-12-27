@@ -167,6 +167,7 @@ export type InvitableState =
   | "correo_empresa"
   | "correo_repetido"
   | "cuenta_sin_vincular"
+  | "cuenta_desactivada"
   | "ya_tiene_cuenta"
 
 export interface InvitableWorker {
@@ -196,6 +197,7 @@ const SKIP_REASONS: Record<Exclude<InvitableState, "lista">, string> = {
   correo_empresa: "Tiene un correo de la empresa. Anota su correo personal en la ficha.",
   correo_repetido: "Otra persona tiene el mismo correo.",
   cuenta_sin_vincular: "Su correo ya tiene una cuenta sin ficha. Pide a TI que la vincule.",
+  cuenta_desactivada: "Su cuenta está desactivada. Pide a TI que la active.",
   ya_tiene_cuenta: "Ya tiene cuenta.",
 }
 /** Se invita sólo si quien invita vio el aviso y la marcó igual. */
@@ -255,7 +257,7 @@ export async function listInvitableWorkers(actor: HrActor, worksiteId: string): 
     const email = usableEmail(person.email)
     if (email) emailCount.set(email, (emailCount.get(email) ?? 0) + 1)
   }
-  const linkedWorkers = new Set(accounts.map((account) => account.workerId))
+  const accountByWorker = new Map(accounts.map((account) => [account.workerId, account]))
   const accountByEmail = new Map(accounts.map((account) => [account.email.toLowerCase(), account]))
   const unlinked = accounts.filter((account) => account.isActive && !account.workerId)
     .map((account) => ({ ...account, tokens: nameTokens(account.name) }))
@@ -268,13 +270,14 @@ export async function listInvitableWorkers(actor: HrActor, worksiteId: string): 
       : isCompanyEmail(email, domain) ? "correo_empresa"
       : emailCount.get(email)! > 1 ? "correo_repetido"
       : null
+    const own = accountByWorker.get(row.workerId)
     const account = email ? accountByEmail.get(email) : undefined
     const invitation = usable.find((item) => item.workerId === row.workerId) ?? usable.find((item) => item.email.toLowerCase() === email)
     const invitedHere = invitation?.workerId === row.workerId
       && parseInvitationJson<string[]>(invitation.roleIdsJson, []).every((id) => id === roleId)
     const tokens = nameTokens(name)
     const similar = unlinked.find((item) => mayBeSamePerson(tokens, item.tokens))
-    const state: InvitableState = linkedWorkers.has(row.workerId) ? "ya_tiene_cuenta"
+    const state: InvitableState = own ? (own.isActive ? "ya_tiene_cuenta" : "cuenta_desactivada")
       : account ? (account.workerId ? "correo_repetido" : "cuenta_sin_vincular")
       : invitation && !invitedHere ? "invitada_por_admin"
       : emailProblem ?? (invitation ? "ya_invitada" : similar ? "posible_cuenta" : "lista")

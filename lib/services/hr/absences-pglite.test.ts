@@ -7,6 +7,7 @@ import * as schema from "@/db/schema"
 import type { HrActor } from "@/lib/hr/types"
 import { HR_OPEN_WORKSITE, hrActor, hrUserId, hrWorkerId, seedHrFixture } from "@/lib/testing/hr-fixture"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
+import { addDaysToPlainDate } from "@/lib/utils"
 
 const pg = new PGlite()
 const testDb = drizzle(pg, { schema })
@@ -26,6 +27,7 @@ const outbox = vi.hoisted(() => vi.fn(async (_tx: unknown, _input: { absenceId: 
 vi.mock("./talana-outbox", () => ({ enqueueTalanaOutbox: outbox }))
 
 const service = await import("./absences")
+const { absenceRights, hidesKind, selectAbsences } = await import("./absence-view")
 
 beforeAll(async () => {
   await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
@@ -69,11 +71,14 @@ const insertAbsence = (values: Partial<typeof schema.hrAbsences.$inferInsert> & 
   workerId: hrWorkerId("ana"), type: "vacaciones", vacationBucket: values.type && values.type !== "vacaciones" ? null : "normal",
   startsOn: "2027-01-04", endsOn: "2027-01-08", businessDays: 5, calendarDays: 5, status: "aprobada", source: "chome", ...values,
 })
-const setActive = (key: "ana" | "pedro" | "luis", isActive: boolean) =>
+const setActive = (key: "ana" | "pedro" | "luis" | "paula", isActive: boolean) =>
   testDb.update(schema.workers).set({ isActive }).where(eq(schema.workers.id, hrWorkerId(key)))
 const titlesFor = async (key: "ana" | "luis" | "marta" | "paula") =>
   (await testDb.select().from(schema.notifications).where(eq(schema.notifications.userId, hrUserId(key)))).map((sent) => sent.title)
 const withoutHealth: HrActor = { ...hrActor("paula"), permissions: hrActor("paula").permissions.filter((name) => name !== "rrhh:health:view") }
+/** Lo que quedó en la auditoría de una ausencia: qué, quién y con qué estado. */
+const trail = async (id: string) => (await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, id)).orderBy(schema.auditLog.createdAt))
+  .map((entry) => [entry.action, entry.userId, JSON.parse(entry.newState!)])
 const entries = () => testDb.select().from(schema.hrVacationEntries)
   .where(and(eq(schema.hrVacationEntries.workerId, hrWorkerId("ana")), eq(schema.hrVacationEntries.kind, "ajuste")))
 
@@ -138,6 +143,30 @@ describe("quién puede qué con una ausencia", () => {
       .rejects.toMatchObject({ code: "not_found" })
     expect((await service.listAbsences(hrActor("bruno"), filters)).rows).toEqual([])
     expect((await service.listAbsences(hrActor("marta"), filters)).rows.map((row) => row.id)).toEqual([ana.id])
+  })
+
+  it("sólo Recursos Humanos registra, cambia fechas y pide certificados, y para pedir hacen falta la ficha y el permiso", async () => {
+    const vac = await service.registerAbsence(hrActor("paula"), { ...vacation("2027-01-04", "2027-01-08"), workerId: hrWorkerId("ana") })
+    const other = { ...vacation("2027-02-01", "2027-02-05"), workerId: hrWorkerId("pedro") }
+    const dates = { absenceId: vac.id, startsOn: "2027-01-11", endsOn: "2027-01-15" }
+    for (const actor of [hrActor("ana"), hrActor("luis"), hrActor("marta")]) {
+      for (const attempt of [
+        () => service.registerAbsence(actor, other), () => service.previewRegisteredAbsence(actor, other), () => service.askForCertificate(actor, vac.id),
+        () => service.previewAbsenceDates(actor, dates), () => service.changeAbsenceDates(actor, { ...dates, expectedVersion: vac.version, reason: "Cambio" }),
+      ]) await expect(attempt()).rejects.toThrow("Sólo Recursos Humanos puede hacer esto.")
+    }
+    expect((await testDb.select().from(schema.hrAbsences)).map((row) => row.id)).toEqual([vac.id])
+    await expect(service.requestAbsence(hrActor("bruno"), vacation("2027-02-01", "2027-02-05"))).rejects.toThrow("no está vinculada a una ficha")
+    await expect(service.requestAbsence({ ...hrActor("ana"), permissions: [] }, vacation("2027-02-01", "2027-02-05"))).rejects.toThrow("No tienes permiso")
+  })
+
+  it("lo que no existe responde que no se encontró", async () => {
+    const paula = hrActor("paula")
+    for (const attempt of [
+      () => approve(paula, { id: "no-existe", version: 1 }), () => service.askForCertificate(paula, "no-existe"),
+      () => service.previewAbsenceDates(paula, { absenceId: "no-existe", startsOn: "2027-01-11", endsOn: "2027-01-15" }),
+      () => service.registerAbsence(paula, { ...vacation("2027-01-04", "2027-01-08"), workerId: "no-existe" }),
+    ]) await expect(attempt()).rejects.toMatchObject({ code: "not_found" })
   })
 
   it("una versión vieja se rechaza", async () => {
@@ -293,8 +322,50 @@ describe("pedir", () => {
     const preview = await service.previewAbsence(hrActor("ana"), second)
     expect(preview.balanceBefore).toBeLessThan(first.businessDays)
     expect(preview.balanceAfter).toBeLessThan(0)
+    expect(preview.notices).toEqual([expect.stringMatching(/^El saldo quedaría en -.*la resuelve Recursos Humanos/)])
     expect((await service.requestAbsence(hrActor("ana"), second)).approverLevel).toBe("rrhh")
     expect(first.approverLevel).toBe("jefatura")
+  })
+
+  it("del saldo se descuenta una vez lo aprobado, y nada de otra persona", async () => {
+    const before = async () => (await service.previewAbsence(hrActor("ana"), vacation("2027-03-01", "2027-03-05"))).balanceBefore!
+    const start = await before()
+    await insertAbsence({ id: "aprobada" })
+    await insertAbsence({ id: "de-pedro", workerId: hrWorkerId("pedro"), status: "solicitada", approverLevel: "jefatura" })
+    expect(await before()).toBe(start - 5)
+  })
+
+  it("antes de enviar dice lo que conviene saber: el aviso que pide la ley, el saldo que falta y lo de un contrato anterior", async () => {
+    const wedding = (startsOn: string) => ({ type: "permiso_con_goce" as const, legalKind: "matrimonio" as const, startsOn, endsOn: startsOn })
+    expect((await service.previewAbsence(hrActor("ana"), wedding("2027-01-12"))).notices).toEqual(["La ley pide avisar con 30 días de anticipación."])
+    // Un permiso no mira el saldo.
+    expect(await service.previewAbsence(hrActor("ana"), wedding("2027-01-13"))).toMatchObject({ notices: [], balanceBefore: null, balanceAfter: null })
+
+    const workerId = "w-sin-saldo"
+    await testDb.insert(schema.workers).values({ id: workerId, firstName: "Nora", lastName: "Paz", worksiteId: HR_OPEN_WORKSITE })
+    await testDb.insert(schema.hrPeople).values({ workerId, absencesSource: "chome", absencesSwitchedAt: "2026-12-01T12:00:00Z" })
+    const week = vacation("2027-01-04", "2027-01-08")
+    expect(await service.previewAbsence({ ...hrActor("ana"), workerId }, week)).toMatchObject({
+      balanceBefore: null, balanceAfter: null, approver: { level: "rrhh" }, notices: ["Falta tu saldo inicial de vacaciones: la solicitud la resuelve Recursos Humanos."],
+    })
+    expect((await service.previewRegisteredAbsence(hrActor("paula"), { ...week, workerId })).notices).toEqual(["A esta persona le falta el saldo inicial de vacaciones."])
+
+    await pg.exec("UPDATE hr_vacation_entries SET reason = 'Contrato nuevo' WHERE id = 'open-n-ana'")
+    try {
+      expect(await service.previewRegisteredAbsence(hrActor("paula"), { ...vacation("2026-11-02", "2026-11-06"), workerId: hrWorkerId("ana") }))
+        .toMatchObject({ balanceBefore: null, balanceAfter: null, notices: ["Son de antes de su contrato actual: no se descuentan de su saldo."] })
+    } finally {
+      await pg.exec("UPDATE hr_vacation_entries SET reason = NULL WHERE id = 'open-n-ana'")
+    }
+  })
+
+  it("un motivo que no se ofrece no se pide, pero Recursos Humanos lo registra; a quien ya no trabaja, nada", async () => {
+    const day = { type: "permiso_con_goce" as const, legalKind: "administrativo" as const, startsOn: "2027-01-04", endsOn: "2027-01-04", workerId: hrWorkerId("ana") }
+    expect((await service.previewAbsence(hrActor("ana"), day)).errors).toEqual(["Ese motivo no se puede pedir desde aquí."])
+    expect((await service.previewRegisteredAbsence(hrActor("paula"), day)).errors).toEqual([])
+    expect((await service.previewRegisteredAbsence(hrActor("paula"), { ...day, endsOn: "2027-01-03" })).errors).not.toEqual([])
+    await setActive("ana", false)
+    await expect(service.registerAbsence(hrActor("paula"), day)).rejects.toThrow("ya no trabaja en la empresa")
   })
 
   it("las fechas que chocan no pasan, pero la mañana y la tarde de un día no chocan", async () => {
@@ -320,10 +391,19 @@ describe("pedir", () => {
     await approve(hrActor("paula"), view)
     const [toManager] = await testDb.select().from(schema.notifications).where(eq(schema.notifications.userId, hrUserId("luis")))
     expect(toManager!.title).toBe("Ana Soto estará ausente")
+    expect(await service.requestAbsence(hrActor("ana"), {
+      type: "permiso_sin_goce", legalKind: "examenes_preventivos", startsOn: "2027-01-04", endsOn: "2027-01-08", halfDayPart: "manana",
+    })).toMatchObject({ type: "permiso_con_goce", unit: "medio_dia", endsOn: "2027-01-04", businessDays: 0.5 })
   })
 
   it("el permiso por nacimiento se parte, sin pasar de 5 días hábiles", async () => {
     const birth = (startsOn: string, endsOn: string) => ({ type: "permiso_con_goce" as const, legalKind: "nacimiento" as const, startsOn, endsOn })
+    // Nada de esto cuenta: el de otra persona, uno anulado, otro permiso y los de más de 30 días antes o después.
+    await insertAbsence({ id: "n-pedro", ...birth("2027-01-04", "2027-01-08"), workerId: hrWorkerId("pedro") })
+    await insertAbsence({ id: "n-anulado", ...birth("2027-01-11", "2027-01-15"), status: "anulada" })
+    await insertAbsence({ id: "n-otro", ...birth("2027-01-11", "2027-01-15"), legalKind: "otro" })
+    await insertAbsence({ id: "n-antes", ...birth("2026-12-05", "2026-12-11") })
+    await insertAbsence({ id: "n-despues", ...birth("2027-02-17", "2027-02-23") })
     await service.requestAbsence(hrActor("ana"), birth("2027-01-04", "2027-01-06"))
     await expect(service.requestAbsence(hrActor("ana"), birth("2027-01-18", "2027-01-20"))).rejects.toThrow("5 días hábiles")
     await expect(service.requestAbsence(hrActor("ana"), birth("2027-01-18", "2027-01-19"))).resolves.toMatchObject({ businessDays: 2 })
@@ -360,6 +440,17 @@ describe("pedir", () => {
       ({ type: "permiso_con_goce" as const, legalKind: "otro" as const, comment: "Trámite", startsOn: day, endsOn: day, unit: "horas" as const, startTime, endTime })
     expect((await service.previewAbsence(hrActor("ana"), errand("15:00", "16:00"))).errors[0]).toContain("Ya tienes una ausencia")
     expect((await service.previewAbsence(hrActor("ana"), errand("09:00", "10:00"))).errors).toEqual([])
+  })
+
+  it("las mismas fechas para otra persona, después de anularlas o pedidas por ella misma son otra ausencia", async () => {
+    const week = vacation("2027-01-04", "2027-01-08")
+    const register = (key: "ana" | "pedro" | "luis") => service.registerAbsence(hrActor("paula"), { ...week, workerId: hrWorkerId(key) })
+    const ana = await register("ana")
+    expect(await register("pedro")).toMatchObject({ workerId: hrWorkerId("pedro") })
+    await service.cancelAbsence(hrActor("paula"), { absenceId: ana.id, expectedVersion: ana.version, reason: "Mal registrada" })
+    expect(await register("ana")).toMatchObject({ status: "aprobada", id: expect.not.stringMatching(ana.id) })
+    await service.requestAbsence(hrActor("luis"), week)
+    await expect(register("luis")).rejects.toThrow("Ya tiene una ausencia sin resolver en esas fechas")
   })
 
   it("reenviar la misma solicitud devuelve la que ya entró, sin duplicarla ni avisar otra vez", async () => {
@@ -425,26 +516,48 @@ describe("resolver, anular y cambiar fechas", () => {
   })
 
   it("anular vacaciones de un contrato anterior no suma días al saldo del actual", async () => {
-    await insertAbsence({ id: "hrabs-old", startsOn: "2026-11-02", endsOn: "2026-11-06", inOpening: true })
-    // Su contrato actual partió en cero el 1 de diciembre.
+    const november = { startsOn: "2026-11-02", endsOn: "2026-11-06", inOpening: true }
+    await insertAbsence({ id: "hrabs-old", ...november })
+    await insertAbsence({ id: "hrabs-pedro", ...november, workerId: hrWorkerId("pedro") })
+    // El contrato actual de Ana partió en cero el 1 de diciembre. Pedro sigue con el suyo: a él sí se le devuelven.
     await pg.exec("UPDATE hr_vacation_entries SET reason = 'Contrato nuevo' WHERE id = 'open-n-ana'")
     try {
-      await service.cancelAbsence(hrActor("paula"), { absenceId: "hrabs-old", expectedVersion: 1, reason: "Mal registrada" })
-      expect(await entries()).toEqual([])
+      for (const absenceId of ["hrabs-old", "hrabs-pedro"]) {
+        await service.cancelAbsence(hrActor("paula"), { absenceId, expectedVersion: 1, reason: "Mal registrada" })
+      }
+      const returned = await testDb.select().from(schema.hrVacationEntries).where(eq(schema.hrVacationEntries.kind, "ajuste"))
+      expect(returned.map((entry) => [entry.workerId, entry.days])).toEqual([[hrWorkerId("pedro"), 5]])
     } finally {
       await pg.exec("UPDATE hr_vacation_entries SET reason = NULL WHERE id = 'open-n-ana'")
     }
   })
-  it("si aprobar dejaría el saldo negativo, pasa a RR. HH. y queda así", async () => {
+
+  it("si aprobar dejaría el saldo negativo, pasa a RR. HH. y queda así; cada paso queda en la auditoría", async () => {
     const ana = await service.requestAbsence(hrActor("ana"), vacation("2027-02-01", "2027-02-19"))
-    await service.registerAbsence(hrActor("paula"), { ...vacation("2027-01-04", "2027-01-15"), workerId: hrWorkerId("ana") })
+    const registered = await service.registerAbsence(hrActor("paula"), { ...vacation("2027-01-04", "2027-01-15"), workerId: hrWorkerId("ana") })
     outbox.mockClear()
     await expect(approve(hrActor("luis"), ana)).rejects.toThrow("pasó a Recursos Humanos")
     const now = await service.getAbsence(hrActor("paula"), ana.id)
     expect(now).toMatchObject({ status: "solicitada", approverLevel: "rrhh", version: ana.version + 1 })
     expect((await service.getAbsence(hrActor("luis"), ana.id)).can.approve).toBe(false)
     expect(outbox).not.toHaveBeenCalled()
-    expect((await approve(hrActor("paula"), now)).status).toBe("aprobada")
+    expect(await titlesFor("paula")).toEqual(["Ana Soto pide vacaciones"])
+    await expect(service.changeAbsenceDates(hrActor("paula"), {
+      absenceId: ana.id, expectedVersion: now.version, startsOn: "2027-03-01", endsOn: "2027-03-05", reason: "Cambio de turno",
+    })).rejects.toThrow("Sólo se cambian las fechas de una ausencia aprobada")
+    const approved = await approve(hrActor("paula"), now)
+    expect(approved.status).toBe("aprobada")
+    await expect(approve(hrActor("paula"), approved)).rejects.toThrow("ya no está por resolver")
+    await service.cancelAbsence(hrActor("paula"), { absenceId: ana.id, expectedVersion: approved.version, reason: "Parada de planta" })
+
+    const state = (status: string, { startsOn, endsOn }: { startsOn: string; endsOn: string }) => ({ status, startsOn, endsOn, type: "vacaciones", legalKind: null })
+    expect(await trail(registered.id)).toEqual([["create", hrUserId("paula"), state("aprobada", registered)]])
+    expect(await trail(ana.id)).toEqual([
+      ["create", hrUserId("ana"), state("solicitada", ana)],
+      ["update", hrUserId("luis"), { approverLevel: "rrhh" }],
+      ["status_change", hrUserId("paula"), state("aprobada", ana)],
+      ["cancel", hrUserId("paula"), state("anulada", ana)],
+    ])
   })
 
   it("anular vacaciones que ya venían descontadas en el saldo inicial devuelve los días una sola vez", async () => {
@@ -521,8 +634,20 @@ describe("resolver, anular y cambiar fechas", () => {
     expect(await service.getMyHrHome(hrActor("luis"))).toMatchObject({ isManager: true, pendingTeam: 1 })
     expect(await service.getMyHrHome(hrActor("tomas"))).toMatchObject({ state: "faena_no_abierta", balance: null })
     expect(await service.getMyHrHome(hrActor("bruno"))).toMatchObject({ state: "sin_ficha", isManager: false })
-    expect((await service.searchAbsenceWorkers(hrActor("paula"), "tomas"))[0]).toMatchObject({ source: "talana" })
-    expect(await service.searchAbsenceWorkers(hrActor("paula"), "paula")).toEqual([])
+  })
+
+  it("para registrar se busca por nombre o RUT a quien trabaja, menos a una misma, y sólo desde Recursos Humanos", async () => {
+    const found = async (q: string) => (await service.searchAbsenceWorkers(hrActor("paula"), q)).map((option) => [option.name, option.source])
+    for (const q of ["tomas", "TOMÁS gil", "91.000.006", "91000006"]) expect(await found(q)).toEqual([["Tomás Gil", "talana"]])
+    expect(await found("paula")).toEqual([])
+    await setActive("pedro", false)
+    expect(await found("pedro")).toEqual([])
+    const choose = (key: "ana" | "luis" | "paula", workerId: string) => service.getAbsenceWorker(hrActor(key), workerId)
+    expect(await choose("paula", hrWorkerId("ana"))).toMatchObject({ name: "Ana Soto", hint: "Cargo de prueba, Faena A", source: "chome" })
+    await expect(choose("paula", hrWorkerId("pedro"))).rejects.toMatchObject({ code: "not_found" })
+    await expect(choose("paula", hrWorkerId("paula"))).rejects.toThrow("tus propias ausencias")
+    await expect(choose("luis", hrWorkerId("ana"))).rejects.toMatchObject({ code: "forbidden" })
+    await expect(service.searchAbsenceWorkers(hrActor("luis"), "ana")).rejects.toMatchObject({ code: "forbidden" })
   })
 
   it("dice si la cuenta puede usar lo suyo, también a quien ya no trabaja", async () => {
@@ -557,9 +682,98 @@ describe("certificados que se piden", () => {
     }
     await expect(service.askForCertificate(hrActor("paula"), "hrabs-tal")).rejects.toThrow("no tiene un certificado pendiente")
   })
+
+  it("pedirlo avisa a la persona una vez al día; si no tiene cuenta, se le dice a quien lo pide", async () => {
+    const ana = await service.registerAbsence(hrActor("paula"), { ...wedding, workerId: hrWorkerId("ana") })
+    const pedro = await service.registerAbsence(hrActor("paula"), { ...wedding, workerId: hrWorkerId("pedro") })
+    for (let time = 0; time < 2; time++) await service.askForCertificate(hrActor("paula"), ana.id)
+    expect((await testDb.select().from(schema.notifications).where(eq(schema.notifications.type, "hr_certificate_missing"))).map((sent) => [sent.userId, sent.body, sent.entityHref]))
+      .toEqual([[hrUserId("ana"), "Adjúntalo en tu solicitud del 01-02-2027 al 05-02-2027.", `/mi/solicitudes/${ana.id}`]])
+    await expect(service.askForCertificate(hrActor("paula"), pedro.id)).rejects.toThrow("todavía no tiene cuenta")
+    await testDb.update(schema.users).set({ isActive: false }).where(eq(schema.users.id, hrUserId("ana")))
+    await expect(service.askForCertificate(hrActor("paula"), ana.id)).rejects.toThrow("todavía no tiene cuenta")
+    await testDb.update(schema.users).set({ isActive: true }).where(eq(schema.users.id, hrUserId("ana")))
+    await insertAbsence({ id: "de-tomas", ...wedding, workerId: hrWorkerId("tomas") })
+    await expect(service.askForCertificate(hrActor("paula"), "de-tomas")).rejects.toThrow("Talana")
+  })
 })
 
 describe("listas y cifras", () => {
+  it("cada perfil ve en la bandeja, las cifras y el calendario lo que dejan sus permisos, ni más ni menos", async () => {
+    const kinds = [
+      {}, { type: "licencia_medica" }, { type: "permiso_con_goce", legalKind: "matrimonio" }, { type: "permiso_con_goce", legalKind: "otro" },
+    ].map((kind) => ({ vacationBucket: "type" in kind ? null : "normal", ...kind }))
+    const pending = { status: "solicitada", requestedAt: "2026-12-10T12:00:00Z" }
+    const states = [
+      { status: "aprobada" }, { status: "anulada" }, { status: "rechazada", decisionReason: "No calza" }, { ...pending, approverLevel: "jefatura" },
+      { ...pending, approverLevel: "faena", requestedByUserId: hrUserId("marta") }, { ...pending, approverLevel: "rrhh" },
+    ]
+    const days = { businessDays: 1, calendarDays: 1, type: "vacaciones", source: "chome" }
+    // Una por día desde el lunes pasado, así unas ya pasaron, otras tocan la semana y otras no.
+    await testDb.insert(schema.hrAbsences).values((["ana", "luis", "marta", "paula", "pedro", "tomas"] as const).flatMap((key) =>
+      kinds.flatMap((kind, k) => states.map((state, s) => {
+        const day = addDaysToPlainDate(TODAY, k * states.length + s - 7)
+        return { id: `${key}-${k}-${s}`, workerId: hrWorkerId(key), startsOn: day, endsOn: day, ...days, ...kind, ...state }
+      }))))
+    await setActive("pedro", false)
+    const range = { from: "2026-12-10", to: "2026-12-20" }
+    // Marta administra la faena A y además es jefatura directa de Tomás, de la B; Bruno, la B. Lo de Ana sigue en Talana.
+    const change = (key: "ana" | "tomas", person: Partial<typeof schema.hrPeople.$inferInsert>) =>
+      testDb.update(schema.hrPeople).set(person).where(eq(schema.hrPeople.workerId, hrWorkerId(key)))
+    await change("tomas", { managerUserId: hrUserId("marta"), managerWorkerId: null, absencesSource: "chome", absencesSwitchedAt: "2026-12-01T12:00:00Z" })
+    await change("ana", { absencesSource: "talana", absencesSwitchedAt: null })
+    const records = await selectAbsences()
+    const everywhere: HrActor = { ...hrActor("marta"), scope: { mode: "all", ids: [] } }
+    try {
+      // Hay doce pedidas por persona. Nadie resuelve lo suyo ni lo que pidió, y la faena tampoco lo que va a Recursos Humanos.
+      for (const [actor, count] of [
+        [hrActor("paula"), 36], [withoutHealth, 36], [hrActor("admin"), 48], [hrActor("marta"), 12], [everywhere, 12], [hrActor("bruno"), 8],
+      ] as const) {
+        type Row = (typeof records)[number]
+        const expected = (matches: (row: Row) => boolean) => records.filter(matches).map((row) => row.absence.id).sort()
+        const listed = async (extra: object) => (await service.listAbsences(actor, { ...filters, pageSize: 200, ...extra })).rows.map((row) => row.id).sort()
+        const reaches = ({ worksiteId }: Row) => actor.scope.mode === "all" || (actor.scope.mode === "some" && actor.scope.ids.includes(worksiteId))
+        const visible = (row: Row) => reaches(row) && (row.isActive || row.absence.endsOn < TODAY)
+        const away = (from: string, to: string) => (row: Row) => visible(row) && row.absence.status === "aprobada" && row.absence.startsOn <= to && row.absence.endsOn >= from
+
+        const toResolve = expected((row) => absenceRights(actor, row).approve)
+        expect(toResolve).toHaveLength(count)
+        expect(await listed({ view: "por_resolver" })).toEqual(toResolve)
+        expect(await listed({})).toEqual(expected(visible))
+        expect(await listed({ status: "rechazada" })).toEqual(expected((row) => visible(row) && row.absence.status === "rechazada"))
+        expect(await listed({ worksiteId: HR_OPEN_WORKSITE })).toEqual(expected((row) => visible(row) && row.worksiteId === HR_OPEN_WORKSITE))
+        expect(await listed({ workerId: hrWorkerId("luis") })).toEqual(expected((row) => visible(row) && row.absence.workerId === hrWorkerId("luis")))
+        expect(await listed({ type: "licencia_medica" }))
+          .toEqual(expected((row) => visible(row) && row.absence.type === "licencia_medica" && !hidesKind(actor, row)))
+        expect(await service.countAbsences(actor)).toEqual({
+          porResolver: toResolve.length, hoy: expected(away(TODAY, TODAY)).length, proximos7: expected(away("2026-12-15", "2026-12-21")).length,
+        })
+        for (const [filter, matches] of [
+          [{}, () => true], [{ worksiteId: HR_OPEN_WORKSITE }, (row: Row) => row.worksiteId === HR_OPEN_WORKSITE], [{ q: "díaz" }, (row: Row) => row.lastName === "Díaz"],
+        ] as Array<[object, (row: Row) => boolean]>) {
+          const { rows } = await service.getAbsenceCalendar(actor, { ...range, ...filter })
+          expect(rows.flatMap((row) => row.absences.map((view) => view.id)).sort()).toEqual(expected((row) => visible(row) && matches(row)
+            && ["aprobada", "solicitada"].includes(row.absence.status) && row.absence.startsOn <= range.to && row.absence.endsOn >= range.from))
+        }
+      }
+    } finally {
+      await change("tomas", { managerUserId: null, managerWorkerId: hrWorkerId("luis"), absencesSource: "talana", absencesSwitchedAt: null })
+      await change("ana", { absencesSource: "chome", absencesSwitchedAt: "2026-12-01T12:00:00Z" })
+    }
+  })
+
+  it("«Mi equipo» dice quién falta hoy y qué viene, no lo que ya pasó ni a quien se fue", async () => {
+    const pedro = { workerId: hrWorkerId("pedro"), businessDays: 1, calendarDays: 1 }
+    await insertAbsence({ id: "paso", startsOn: "2026-12-07", endsOn: "2026-12-11" })
+    await insertAbsence({ id: "hoy", ...pedro, startsOn: TODAY, endsOn: TODAY })
+    await insertAbsence({ id: "viene", ...pedro, startsOn: "2026-12-21", endsOn: "2026-12-21" })
+    await insertAbsence({ id: "anulada", ...pedro, startsOn: "2026-12-16", endsOn: "2026-12-16", status: "anulada" })
+    const team = async () => (await service.getMyTeam(hrActor("luis"))).members.map(({ workerName, today, next }) => [workerName, today?.id, next?.id])
+    expect(await team()).toEqual([["Tomás Gil", undefined, undefined], ["Pedro Lagos", "hoy", "viene"], ["Ana Soto", undefined, undefined]])
+    await setActive("pedro", false)
+    expect((await team()).map(([name]) => name)).toEqual(["Tomás Gil", "Ana Soto"])
+  })
+
   it("las cifras cuentan lo mismo que las listas a las que llevan, con la misma faena y la misma búsqueda", async () => {
     const pedro = { workerId: hrWorkerId("pedro") }
     await insertAbsence({ id: "hoy-1", startsOn: TODAY, endsOn: TODAY, businessDays: 1, calendarDays: 1 })
@@ -597,12 +811,16 @@ describe("listas y cifras", () => {
   })
 
   it("al resolver se ve quién más falta en esas fechas, sin decir por qué", async () => {
-    const other = (id: string, key: "luis" | "pedro" | "tomas" | "marta", values: object = {}) =>
+    const other = (id: string, key: "luis" | "pedro" | "tomas" | "marta" | "paula", values: object = {}) =>
       insertAbsence({ id, workerId: hrWorkerId(key), startsOn: "2027-01-08", endsOn: "2027-01-12", ...values })
     await other("o-pedro", "pedro", { type: "licencia_medica" })
     await other("o-tomas", "tomas", { status: "solicitada", approverLevel: "jefatura", approverUserId: hrUserId("luis") })
     await other("o-marta", "marta")
     await other("o-antes", "pedro", { startsOn: "2027-01-01", endsOn: "2027-01-01" })
+    await other("o-despues", "marta", { startsOn: "2027-01-11" })
+    await other("o-anulada", "marta", { status: "anulada" })
+    await other("o-se-fue", "paula")
+    await setActive("paula", false)
     await other("o-horas", "luis", { type: "permiso_con_goce", legalKind: "otro", unit: "horas", startsOn: "2027-01-05", endsOn: "2027-01-05", startTime: "09:00", endTime: "10:00" })
     const ana = await service.requestAbsence(hrActor("ana"), vacation("2027-01-04", "2027-01-08"))
     const seenBy = async (key: "ana" | "luis" | "marta") => service.listOthersAway(hrActor(key), await service.getAbsence(hrActor(key), ana.id))

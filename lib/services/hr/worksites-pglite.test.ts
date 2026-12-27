@@ -56,7 +56,69 @@ const openings = (workerId: string) => db.select().from(schema.hrVacationEntries
 const sourceOf = async (workerId: string) =>
   (await db.select().from(schema.hrPeople).where(eq(schema.hrPeople.workerId, workerId)))[0]!.absencesSource
 
+/** Una corrida puesta a mano: por defecto, un traslado de datos aplicado que terminó bien. */
+const insertRun = (startedAt: string, values: Partial<typeof schema.hrTransferRuns.$inferInsert> = {}) => db.insert(schema.hrTransferRuns)
+  .values({ id: `run-${startedAt}`, trigger: "cron", mode: "apply", status: "success", startedAt, ...values })
+/** Quién cambió la faena, por qué y a qué. */
+const trail = async (worksiteId: string) => (await db.select().from(schema.auditLog)
+  .where(and(eq(schema.auditLog.entityType, "hr_worksite"), eq(schema.auditLog.entityId, worksiteId))).orderBy(schema.auditLog.createdAt))
+  .map((entry) => [entry.userId, entry.reason, JSON.parse(entry.newState!)])
+
 describe("abrir una faena", () => {
+  it("no basta con simular, bajar comprobantes, una corrida que falló ni una de anteayer", async () => {
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+    await insertRun(ago(37))
+    await insertRun(ago(4), { mode: "simulate" })
+    await insertRun(ago(3), { scope: "comprobantes" })
+    await insertRun(ago(2), { status: "failed", errorCode: "TALANA_HTTP" })
+    await expect(openHrWorksite(paula, HR_CLOSED_WORKSITE)).rejects.toThrow("36 horas")
+    await insertRun(ago(35))
+    expect(await openHrWorksite(paula, HR_CLOSED_WORKSITE)).toEqual({ switched: 1, waiting: 0 })
+    expect(await trail(HR_CLOSED_WORKSITE)).toEqual([[paula.userId, null, { absencesSource: "chome", personas: 1 }]])
+  })
+
+  it("lista las faenas con gente; una que no existe no se abre ni se devuelve", async () => {
+    await db.insert(schema.worksites).values({ id: "ws-vacia", name: "Faena vacía", code: "HR-V", isActive: true })
+    try {
+      expect((await listHrWorksites(paula)).map((row) => row.worksiteId)).toEqual([HR_OPEN_WORKSITE, HR_CLOSED_WORKSITE])
+      for (const worksiteId of ["ws-vacia", "no-existe"]) {
+        await expect(openHrWorksite(paula, worksiteId)).rejects.toMatchObject({ code: "not_found" })
+        await expect(returnHrWorksite(paula, { worksiteId, reason: "Un error" })).rejects.toMatchObject({ code: "not_found" })
+      }
+    } finally {
+      await db.delete(schema.worksites).where(eq(schema.worksites.id, "ws-vacia"))
+    }
+  })
+
+  it("cuenta los días hábiles seguidos sin diferencias: salta el fin de semana y los corta uno sin traslado o con diferencias", async () => {
+    const difference = (day: string) => db.insert(schema.hrTransferItems).values({
+      id: `item-${day}`, runId: `run-${day}T12:30:00Z`, entity: "saldo", outcome: "diferencia", reasonCode: "saldo_distinto", workerId: TOMAS.workerId,
+    })
+    const ran = (...days: string[]) => Promise.all(days.map((day) => insertRun(`${day}T12:30:00Z`)))
+    const cleanDays = async (now: string) => {
+      vi.setSystemTime(now)
+      return (await view(HR_CLOSED_WORKSITE)).cleanDays
+    }
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      const FRIDAY = "2026-12-18T11:00:00Z"
+      expect(await cleanDays(FRIDAY)).toBe(0)
+      await ran("2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17")
+      expect(await cleanDays(FRIDAY)).toBe(4) // la de hoy todavía no corre
+      await ran("2026-12-18", "2026-12-11", "2026-12-09")
+      expect(await cleanDays(FRIDAY)).toBe(6) // el jueves 10 no corrió: el miércoles 9 ya no cuenta
+      await difference("2026-12-16")
+      expect(await cleanDays(FRIDAY)).toBe(2)
+      await ran("2026-12-19")
+      expect(await cleanDays("2026-12-21T11:00:00Z")).toBe(2)
+      await difference("2026-12-19")
+      expect(await cleanDays("2026-12-21T11:00:00Z")).toBe(0)
+      expect((await view(HR_OPEN_WORKSITE)).cleanDays).toBe(6)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("pide un traslado reciente y sus diferencias explicadas, y sólo a quien tiene el permiso", async () => {
     await expect(openHrWorksite(hrActor("marta"), HR_CLOSED_WORKSITE)).rejects.toMatchObject({ code: "forbidden" })
     await expect(listHrWorksites(hrActor("marta"))).rejects.toMatchObject({ code: "forbidden" })
@@ -131,7 +193,16 @@ describe("quien no tiene con qué saldo partir", () => {
   it("si lleva años y Talana no le tiene ninguno, primero alguien explica por qué; después parte en cero", async () => {
     const talana = await talanaLike(db)
     const who = await newWorker(talana)
+    // Ayer el suyo no se pudo leer, y hoy ya no viene: cuenta lo de hoy.
+    talana.balances.push(rawBalance(who.id, who.rut, 12, 0, TODAY, { saldo: { diasNormales: 12, diasProgresivos: 0, diasZonaExtrema: 3 } }))
+    await run(talana)
+    expect(await view(HR_CLOSED_WORKSITE)).toMatchObject({ withoutBalance: 0, unreadableBalance: 1 })
+    talana.balances = talana.balances.filter((row) => row.empleado_id !== who.id)
     const { runId } = await run(talana)
+    // Que no se pueda leer otro dato suyo no dice nada de su saldo.
+    await db.insert(schema.hrTransferItems).values({
+      id: "otro-dato", runId, entity: "vacaciones", outcome: "rechazado", reasonCode: "dato_ilegible", workerId: who.workerId, explanation: "Está bien allá", explainedAt: "2026-12-14T12:00:00Z",
+    })
     expect(await view(HR_CLOSED_WORKSITE)).toMatchObject({ withoutBalance: 1, unreadableBalance: 0, openBlockers: ["Hay 1 diferencia sin explicar en su gente."] })
     await explainTransferItem(paula, { itemId: (await itemOf(runId, who.workerId, "saldo_ausente")).id, explanation: "Nunca se le cargó" })
     expect(await openHrWorksite(paula, HR_CLOSED_WORKSITE)).toEqual({ switched: 2, waiting: 0 })
@@ -178,9 +249,11 @@ describe("devolver una faena a Talana", () => {
     const seen = await run(talana)
     expect(seen.summary.comparison.confirmed).toBe(1)
     await expect(returnHrWorksite(paula, { ...back, reason: " " })).rejects.toThrow("Escribe por qué")
+    await expect(returnHrWorksite(paula, { ...back, reason: "a".repeat(501) })).rejects.toThrow("hasta 500 caracteres")
     await expect(returnHrWorksite(hrActor("marta"), back)).rejects.toMatchObject({ code: "forbidden" })
     expect(await returnHrWorksite(paula, back)).toEqual({ returned: 5 })
     expect(await view(HR_OPEN_WORKSITE)).toMatchObject({ source: "talana" })
+    expect(await trail(HR_OPEN_WORKSITE)).toEqual([[paula.userId, back.reason, { absencesSource: "talana", personas: 5 }]])
 
     const { runId } = await run(talana)
     const accrued = accruedVacationDays({ since: ANA.since, from: HR_OPENING_ON, to: TODAY })
@@ -223,12 +296,14 @@ describe("devolver una faena a Talana", () => {
     expect(await view(HR_OPEN_WORKSITE)).toMatchObject({ source: "chome", people: 4, inChome: 4 })
   })
 
-  it("quien ya no trabaja y tiene algo por anotar en Talana sigue en Chome", async () => {
+  it("quien ya no trabaja y tiene algo por anotar en Talana, o por resolver, sigue en Chome", async () => {
     const day = addBusinessDays(TODAY, 40)
     await registerAbsence(paula, { workerId: ANA.workerId, type: "vacaciones", startsOn: day, endsOn: day })
-    await db.update(schema.workers).set({ isActive: false }).where(inArray(schema.workers.id, [ANA.workerId, hrWorkerId("pedro")]))
-    expect(await returnHrWorksite(paula, { worksiteId: HR_OPEN_WORKSITE, reason: "Termina el piloto" })).toEqual({ returned: 3 })
-    expect(await Promise.all([ANA.workerId, hrWorkerId("pedro"), hrWorkerId("luis")].map(sourceOf))).toEqual(["chome", "talana", "talana"])
+    await requestAbsence(hrActor("marta"), { type: "vacaciones", startsOn: day, endsOn: day })
+    const gone = [ANA.workerId, hrWorkerId("marta"), hrWorkerId("pedro")]
+    await db.update(schema.workers).set({ isActive: false }).where(inArray(schema.workers.id, gone))
+    expect(await returnHrWorksite(paula, { worksiteId: HR_OPEN_WORKSITE, reason: "Termina el piloto" })).toEqual({ returned: 2 })
+    expect(await Promise.all([...gone, hrWorkerId("luis")].map(sourceOf))).toEqual(["chome", "chome", "talana", "talana"])
   })
 
   it("los días progresivos abonados en Chome no se pierden ni se repiten si después se vuelve a abrir", async () => {

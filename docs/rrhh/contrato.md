@@ -274,7 +274,7 @@ Lo abre la propia persona si `visible_to_worker`, o quien tiene `rrhh:documents:
 
 ## 12. Invitaciones
 
-RR. HH. invita por faena al correo personal, con el rol `trabajador` y la faena fijados en el servidor. Vence en 30 días. No se invita a quien ya tiene cuenta, a quien no tiene correo, a quien tiene uno de la empresa, a dos personas con el mismo ni a quien invitó Administración, porque esa invitación lleva otros permisos.
+RR. HH. invita por faena al correo personal, con el rol `trabajador` y la faena fijados en el servidor. Vence en 30 días. No se invita a quien ya tiene cuenta (si está desactivada, el panel dice que TI la active), a quien no tiene correo, a quien tiene uno de la empresa, a dos personas con el mismo ni a quien invitó Administración, porque esa invitación lleva otros permisos.
 
 - **Una persona, una invitación viva.** Volver a invitarla reemplaza la anterior, aunque haya ido a otro correo. Corregir el correo en la ficha anula la que salió al anterior: pudo llegarle a otro. Si el correo nuevo no sale, la invitación que reemplazaba vuelve a valer, siempre que fuera a la misma dirección.
 - **De a diez.** La pantalla las manda en grupos de diez y muestra el avance: con toda una faena de una vez se pasaría del tiempo de respuesta. Si se corta, lo enviado queda y la lista se puede recargar.

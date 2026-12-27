@@ -92,6 +92,15 @@ describe("avisos diarios de Recursos Humanos", () => {
     expect(await sent("hr_contract_ending")).toHaveLength(1)
   })
 
+  it("si nadie tiene todavía el rol de Recursos Humanos, no se da por avisado: sale cuando alguien lo tenga", async () => {
+    await contract("c-ana", "ana", { endsOn: "2027-01-31" })
+    await testDb.update(schema.users).set({ isActive: false })
+    expect(await run("2027-01-04")).toMatchObject({ contractEndings: 1 })
+    await testDb.update(schema.users).set({ isActive: true })
+    await run("2027-01-05")
+    expect(await sent("hr_contract_ending")).toHaveLength(1)
+  })
+
   it("no avisa por un plazo que un anexo posterior dejó indefinido, ni por contratos terminados", async () => {
     await contract("c-ana", "ana", { endsOn: "2027-01-10" })
     await contract("a-ana", "ana", { kind: "anexo", contractType: "indefinido", startsOn: "2026-06-01" })

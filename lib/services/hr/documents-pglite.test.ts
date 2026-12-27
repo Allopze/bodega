@@ -39,6 +39,9 @@ const accesses = (documentId: string, outcome: "granted" | "denied") => testDb.s
     eq(schema.preventionSensitiveAccessAudit.outcome, outcome),
   ))
 const documentRow = async (id: string) => (await testDb.select().from(schema.hrDocuments).where(eq(schema.hrDocuments.id, id)))[0]!
+/** Lo que quedó en la auditoría de un documento, en orden. */
+const logged = async (id: string) => (await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, id)).orderBy(schema.auditLog.createdAt))
+  .map((entry) => [entry.action, entry.userId, JSON.parse(entry.newState!)])
 
 async function upload(worker: HrCastKey, extra: Record<string, unknown> = {}) {
   const { uploadHrDocument } = await documents()
@@ -102,7 +105,15 @@ describe("quién abre un documento laboral", () => {
     await expect(readHrDocument(hrActor("ana"), hidden, CONTEXT)).rejects.toMatchObject({ code: "not_found" })
     expect((await listMyDocuments(hrActor("ana"))).map((row) => row.id)).not.toContain(hidden)
 
+    await expect(voidHrDocument(hrActor("paula"), { documentId: id, reason: " a " })).rejects.toThrow("Escribe el motivo")
+    await expect(voidHrDocument(hrActor("paula"), { documentId: id, reason: "a".repeat(1001) })).rejects.toThrow("admite hasta")
     await voidHrDocument(hrActor("paula"), { documentId: id, reason: "Archivo equivocado" })
+    expect(await logged(id)).toEqual([
+      ["create", hrUserId("paula"), { workerId: hrWorkerId("ana"), kind: "contrato", source: "chome", absenceId: null }],
+      ["cancel", hrUserId("paula"), { status: "anulado" }],
+    ])
+    // Sólo ése.
+    expect(await documentRow(hidden)).toMatchObject({ status: "vigente", voidedAt: null })
     await expect(readHrDocument(hrActor("ana"), id, CONTEXT)).rejects.toMatchObject({ code: "not_found" })
     expect((await listMyDocuments(hrActor("ana"))).map((row) => row.id)).not.toContain(id)
     // Recursos Humanos sigue viendo lo oculto y lo anulado.
@@ -179,8 +190,15 @@ describe("qué queda guardado", () => {
     await writeFile(stored, encrypted)
     const { readHrDocument } = await documents()
     await expect(readHrDocument(hrActor("paula"), id, CONTEXT)).rejects.toThrow(/integridad/)
-    expect(await accesses(id, "denied")).toHaveLength(1)
-    expect(await accesses(id, "granted")).toHaveLength(0)
+    // Tampoco si lo alterado es la fila que dice dónde está o cuál es su huella.
+    const other = await upload("ana")
+    const tamper = (values: object) => testDb.update(schema.preventionSensitiveFiles).set(values).where(eq(schema.preventionSensitiveFiles.entityId, other))
+    await tamper({ sourceChecksum: "f".repeat(64) })
+    await expect(readHrDocument(hrActor("paula"), other, CONTEXT)).rejects.toThrow(/no coincide con el original/)
+    await tamper({ encryptedFilePath: "../../afuera.bin" })
+    await expect(readHrDocument(hrActor("paula"), other, CONTEXT)).rejects.toThrow(/Ruta de documento/)
+    expect([await accesses(id, "denied"), await accesses(other, "denied")].map((rows) => rows.length)).toEqual([1, 2])
+    expect([await accesses(id, "granted"), await accesses(other, "granted")].flat()).toEqual([])
   })
 
   it("rechaza lo que no es PDF ni imagen aunque diga serlo, y lo que pesa más de 10 MB", async () => {
@@ -190,6 +208,7 @@ describe("qué queda guardado", () => {
       workerId: hrWorkerId("ana"), kind: "otro", title: "Prueba", source: "chome", actorUserId: hrUserId("paula"),
       file: { fileName: "falso.pdf", mimeType: "application/pdf", buffer },
     })
+    await expect(store(Buffer.alloc(0))).rejects.toThrow("está vacío")
     await expect(store(Buffer.from("<script>alert(1)</script>"))).rejects.toMatchObject({ code: "invalid" })
     await expect(store(Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(10 * 1024 * 1024)]))).rejects.toMatchObject({ code: "invalid" })
     expect(await storedFiles()).toEqual(before)
@@ -253,13 +272,38 @@ describe("certificados", () => {
     expect(await storedFiles()).toEqual(before)
   })
 
-  it("adjuntar otro anula el anterior", async () => {
+  it("adjuntar otro anula el anterior, y nada más: ni el de otra ausencia ni otro documento de la misma", async () => {
     const { attachAbsenceCertificate, certificatesByAbsence } = await documents()
-    const first = await attachAbsenceCertificate(hrActor("ana"), "a-nac", pdf(), CONTEXT)
-    expect((await documentRow(first.documentId)).title).toBe("Certificado de nacimiento o resolución de adopción")
-    const second = await attachAbsenceCertificate(hrActor("paula"), "a-nac", pdf(), CONTEXT)
-    expect(await documentRow(first.documentId)).toMatchObject({ status: "anulado", voidReason: "Reemplazado" })
-    expect(await certificatesByAbsence(["a-nac", "a-lic"])).toEqual(new Map([["a-nac", second.documentId]]))
+    const { documentId: wedding } = await attachAbsenceCertificate(hrActor("paula"), "a-boda", pdf(), CONTEXT)
+    const letter = await upload("ana", { kind: "otro", title: "Carta", absenceId: "a-nac" })
+    const { documentId: first } = await attachAbsenceCertificate(hrActor("ana"), "a-nac", pdf(), CONTEXT)
+    expect((await documentRow(first)).title).toBe("Certificado de nacimiento o resolución de adopción")
+    const { documentId: second } = await attachAbsenceCertificate(hrActor("paula"), "a-nac", pdf(), CONTEXT)
+    const { documentId: third } = await attachAbsenceCertificate(hrActor("paula"), "a-nac", pdf(), CONTEXT)
+    expect(await documentRow(first)).toMatchObject({ status: "anulado", voidReason: "Reemplazado" })
+    expect((await logged(first)).slice(1)).toEqual([["cancel", hrUserId("paula"), { status: "anulado", replacedBy: second }]])
+    for (const id of [wedding, letter]) expect((await documentRow(id)).status).toBe("vigente")
+    expect(await certificatesByAbsence(["a-nac", "a-lic"])).toEqual(new Map([["a-nac", third]]))
+    expect(await testDb.select().from(schema.preventionSensitiveAccessAudit).where(eq(schema.preventionSensitiveAccessAudit.entityId, first)))
+      .toMatchObject([{ action: "create", outcome: "granted", actorUserId: hrUserId("ana"), subjectWorkerId: hrWorkerId("ana") }])
+  })
+
+  it("al cambiar las fechas pasa sólo el certificado vigente de esa ausencia", async () => {
+    const { attachAbsenceCertificate, certificatesByAbsence, moveCertificate } = await documents()
+    await testDb.insert(schema.hrAbsences).values([
+      absence("p-nac", "pedro", { legalKind: "nacimiento" }),
+      absence("p-nueva", "pedro", { legalKind: "nacimiento", startsOn: "2027-04-05", endsOn: "2027-04-09" }),
+    ])
+    const { documentId: old } = await attachAbsenceCertificate(hrActor("paula"), "p-nac", pdf(), CONTEXT)
+    const { documentId: current } = await attachAbsenceCertificate(hrActor("paula"), "p-nac", pdf(), CONTEXT)
+    const before = await certificatesByAbsence(["a-boda"])
+    expect(before.size).toBe(1)
+    await testDb.transaction((tx) => moveCertificate(tx as never, {
+      fromAbsenceId: "p-nac", toAbsenceId: "p-nueva", actorUserId: hrUserId("paula"), worksiteId: HR_OPEN_WORKSITE,
+    }))
+    expect(await certificatesByAbsence(["a-boda", "p-nac", "p-nueva"])).toEqual(new Map([...before, ["p-nueva", current]]))
+    expect((await documentRow(old)).absenceId).toBe("p-nac")
+    expect((await logged(current)).at(-1)).toEqual(["update", hrUserId("paula"), { absenceId: "p-nueva" }])
   })
 
   it("de uno de salud no se guarda el nombre que se le puso ni sale a la auditoría por qué se anuló", async () => {
@@ -269,6 +313,8 @@ describe("certificados", () => {
     await voidHrDocument(hrActor("paula"), { documentId: id, reason: "Era otra ecografía" })
     expect((await documentRow(id)).voidReason).toBe("Era otra ecografía")
     expect(JSON.stringify(await testDb.select().from(schema.auditLog))).not.toMatch(/ecograf/i)
+    const { certificatesByAbsence } = await documents()
+    expect((await certificatesByAbsence(["a-exam"])).size).toBe(0)
   })
 
   it("en una licencia no se adjunta nada, ni subiéndolo aparte", async () => {
@@ -278,8 +324,13 @@ describe("certificados", () => {
       .rejects.toThrow(/licencia/)
   })
 
-  it("nadie adjunta a un permiso ajeno, y en Talana no se adjunta", async () => {
-    const { attachAbsenceCertificate, uploadHrDocument } = await documents()
+  it("nadie adjunta a un permiso ajeno, ni a uno que no pide certificado, y en Talana no se adjunta", async () => {
+    const { attachAbsenceCertificate, storeHrDocument, uploadHrDocument } = await documents()
+    await testDb.insert(schema.hrAbsences).values(absence("p-tramite", "pedro", { legalKind: "otro" }))
+    await expect(attachAbsenceCertificate(hrActor("paula"), "p-tramite", pdf(), CONTEXT)).rejects.toThrow("no pide certificado")
+    await expect(storeHrDocument({
+      workerId: hrWorkerId("ana"), kind: "otro", title: "Ajeno", absenceId: "a-tomas", source: "chome", actorUserId: hrUserId("paula"), file: pdf(),
+    })).rejects.toMatchObject({ code: "not_found" })
     await expect(attachAbsenceCertificate(hrActor("luis"), "a-nac", pdf(), CONTEXT)).rejects.toMatchObject({ code: "not_found" })
     await expect(attachAbsenceCertificate(hrActor("tomas"), "a-tomas", pdf(), CONTEXT)).rejects.toMatchObject({ code: "conflict" })
     await expect(uploadHrDocument(hrActor("paula"), { workerId: hrWorkerId("ana"), kind: "certificado", title: "Ajeno", absenceId: "a-tomas" }, pdf(), CONTEXT))
@@ -327,7 +378,10 @@ describe("comprobantes de vacaciones", () => {
       absence(id, "ana", { type: "vacaciones", vacationBucket: "normal", startsOn, endsOn: startsOn, businessDays: 1, calendarDays: 1, ...extra })
     await testDb.insert(schema.hrAbsences).values([
       vacation("v-junio", "2026-06-15"), vacation("v-julio", "2026-07-15"), vacation("v-anulada", "2026-08-14", { status: "anulada" }),
+      vacation("v-pedro", "2026-06-15", { workerId: hrWorkerId("pedro") }),
     ])
+    // Otro documento de esas vacaciones no es su comprobante.
+    await upload("ana", { kind: "otro", title: "Carta", absenceId: "v-junio" })
     const missing = () => listVacationsWithoutReceipt(hrActor("paula"), hrWorkerId("ana"))
     expect(await missing()).toEqual([{ absenceId: "v-julio", period: "15-07-2026" }, { absenceId: "v-junio", period: "15-06-2026" }])
     for (const key of ["ana", "luis", "marta"] as const) {

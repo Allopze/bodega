@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
+import { logger } from "@/lib/logger"
 import { HR_OPEN_WORKSITE, hrActor, hrUserId, hrWorkerId, seedHrFixture } from "@/lib/testing/hr-fixture"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { computeRutDv } from "@/lib/rut"
@@ -24,6 +25,7 @@ const EXTRA = {
   sincorreo: null, empresa: "empresa@hr.test", repite1: "doble@correo.test", repite2: "Doble@correo.test",
   enmascarado: "e•••@gmail.com", sincae: "sincae@correo.test", reenvio: "reenvio@correo.test", parecida: "parecida@correo.test",
   deadmin: "deadmin@correo.test", corrige: "corige@correo.test", fallido: "fallido@correo.test", cambio: "cambio@correo.test",
+  juntas: "juntas@correo.test",
 } as const
 const extraId = (key: keyof typeof EXTRA) => `w-inv-${key}`
 
@@ -45,6 +47,20 @@ afterAll(async () => {
 
 const service = () => import("./user-invitations")
 const invitationsFor = (workerId: string) => testDb.select().from(schema.userInvitations).where(eq(schema.userInvitations.workerId, workerId))
+/** La que manda Administración, con sus propios permisos y al correo que quiera. */
+const inviteFromAdmin = async (key: keyof typeof EXTRA, email: string, linked = true) => (await service()).createUserInvitation({
+  email, name: `Persona ${key}`, workerId: linked ? extraId(key) : null, roleIds: ["rol-admin"], worksiteAssignments: [],
+  expiresInDays: 7, invitedBy: { id: hrUserId("admin") },
+})
+const correctEmail = async (workerId: string, personalEmail: string) => {
+  const [person] = await testDb.select().from(schema.hrPeople).where(eq(schema.hrPeople.workerId, workerId))
+  await (await import("./hr/people")).updatePerson(hrActor("paula"), {
+    workerId, expectedVersion: person!.version, personalEmail, mobile: null, phone: null, address: null, commune: null, birthDate: null,
+    nationality: null, seniorityOn: person!.seniorityOn, priorYears: null, manager: person!.managerWorkerId && `worker:${person!.managerWorkerId}`,
+  })
+}
+const auditOf = async (id: string) => (await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, id)).orderBy(schema.auditLog.createdAt))
+  .map((entry) => [entry.action, entry.userId, entry.reason])
 
 const stateOf = async (key: keyof typeof EXTRA) =>
   (await (await service()).listInvitableWorkers(hrActor("paula"), HR_OPEN_WORKSITE)).find((item) => item.workerId === extraId(key))!
@@ -54,8 +70,9 @@ const invite = async (key: keyof typeof EXTRA, confirm = false) => (await servic
 
 describe("invitar por faena", () => {
   it("sin rrhh:people:manage no se ve ni se invita", async () => {
-    const { listInvitableWorkers, inviteWorkers } = await service()
+    const { listInvitableWorkers, listInviteWorksites, inviteWorkers } = await service()
     await expect(listInvitableWorkers(hrActor("marta"), HR_OPEN_WORKSITE)).rejects.toMatchObject({ code: "forbidden" })
+    await expect(listInviteWorksites(hrActor("marta"))).rejects.toMatchObject({ code: "forbidden" })
     await expect(inviteWorkers(hrActor("marta"), { worksiteId: HR_OPEN_WORKSITE, workerIds: [hrWorkerId("pedro")] }))
       .rejects.toMatchObject({ code: "forbidden" })
     expect(sendInvitationEmail).not.toHaveBeenCalled()
@@ -74,6 +91,35 @@ describe("invitar por faena", () => {
       [extraId("repite2")]: "correo_repetido",
     })
     expect(states).not.toHaveProperty(hrWorkerId("tomas"))
+  })
+
+  it("a quien volvió con su cuenta apagada no se la invita: se dice que hay que activarla; quien se fue no aparece", async () => {
+    const setActive = async (isActive: boolean) => {
+      await testDb.update(schema.users).set({ isActive }).where(eq(schema.users.id, hrUserId("marta")))
+      await testDb.update(schema.workers).set({ isActive }).where(eq(schema.workers.id, hrWorkerId("luis")))
+    }
+    await setActive(false)
+    try {
+      const { listInvitableWorkers, inviteWorkers } = await service()
+      const people = await listInvitableWorkers(hrActor("paula"), HR_OPEN_WORKSITE)
+      expect(people.find((item) => item.workerId === hrWorkerId("marta"))!.state).toBe("cuenta_desactivada")
+      expect(people.map((item) => item.workerId)).not.toContain(hrWorkerId("luis"))
+      expect(await inviteWorkers(hrActor("paula"), { worksiteId: HR_OPEN_WORKSITE, workerIds: [hrWorkerId("marta")] }))
+        .toMatchObject({ invited: 0, skipped: [{ reason: "Su cuenta está desactivada. Pide a TI que la active." }] })
+    } finally {
+      await setActive(true)
+    }
+  })
+
+  it("dice qué falla si la faena no existe o si todavía no se sembró el rol", async () => {
+    const { inviteWorkers } = await service()
+    await expect(inviteWorkers(hrActor("paula"), { worksiteId: "no-existe", workerIds: [] })).rejects.toThrow("Esa faena no está disponible")
+    await pg.exec("UPDATE roles SET name = 'otro' WHERE name = 'trabajador'")
+    try {
+      await expect(invite("sincae")).rejects.toThrow("Falta el rol de trabajador")
+    } finally {
+      await pg.exec("UPDATE roles SET name = 'trabajador' WHERE name = 'otro'")
+    }
   })
 
   it("fija rol y faena aunque se manipule la entrada, omite a quien no corresponde y la cuenta nace con su ficha", async () => {
@@ -113,6 +159,7 @@ describe("invitar por faena", () => {
     expect(assigned).toEqual([{ worksiteId: HR_OPEN_WORKSITE }])
     const [invitation] = await invitationsFor(hrWorkerId("pedro"))
     expect(invitation).toMatchObject({ invitedByUserId: hrUserId("paula"), acceptedAt: expect.any(String) })
+    expect(await auditOf(invitation!.id)).toEqual([["create", hrUserId("paula"), null]])
     expect(Math.round((Date.parse(invitation!.expiresAt) - Date.parse(invitation!.lastSentAt!)) / 86_400_000)).toBe(30)
   })
 
@@ -125,6 +172,22 @@ describe("invitar por faena", () => {
     expect(people.find((item) => item.workerId === extraId("sincae"))!.state).toBe("lista")
   })
 
+  it("si una no se puede crear lo dice, y las demás salen igual", async () => {
+    await pg.exec(`CREATE FUNCTION falla() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'falla'; END $$;
+      CREATE TRIGGER falla BEFORE INSERT ON user_invitations FOR EACH ROW WHEN (NEW.email = '${EXTRA.sincae}') EXECUTE FUNCTION falla()`)
+    const errors = vi.spyOn(logger, "error").mockImplementation(() => undefined)
+    try {
+      const { inviteWorkers } = await service()
+      expect(await inviteWorkers(hrActor("paula"), { worksiteId: HR_OPEN_WORKSITE, workerIds: [extraId("sincae"), extraId("juntas")] })).toMatchObject({
+        invited: 1, skipped: [{ workerId: extraId("sincae"), reason: "No se pudo crear la invitación. Inténtalo de nuevo." }],
+      })
+      expect(JSON.stringify(errors.mock.calls)).not.toContain(EXTRA.sincae)
+    } finally {
+      errors.mockRestore()
+      await pg.exec("DROP TRIGGER falla ON user_invitations; DROP FUNCTION falla")
+    }
+  })
+
   it("reenviar pide marcarla a propósito y deja viva sólo la última", async () => {
     expect((await invite("reenvio")).invited).toBe(1)
     expect(await stateOf("reenvio")).toMatchObject({ state: "ya_invitada", invitedAt: expect.any(String) })
@@ -133,10 +196,16 @@ describe("invitar por faena", () => {
     const sent = await invitationsFor(extraId("reenvio"))
     expect(sent).toHaveLength(2)
     expect(sent.filter((row) => !row.replacedAt)).toEqual([expect.objectContaining({ sendCount: 2 })])
+    // Si el tercero no sale vuelve a valer el segundo, no los dos.
+    sendInvitationEmail.mockRejectedValueOnce(new Error("sin conexión"))
+    await invite("reenvio", true)
+    expect((await invitationsFor(extraId("reenvio"))).filter((row) => !row.replacedAt && !row.cancelledAt)).toEqual([expect.objectContaining({ sendCount: 2 })])
   })
 
   it("si un reenvío no sale, el enlace anterior sigue sirviendo", async () => {
     await invite("fallido")
+    // Invitar a uno no deja sin efecto el enlace de otro.
+    expect((await stateOf("reenvio")).state).toBe("ya_invitada")
     sendInvitationEmail.mockRejectedValueOnce(new Error("sin conexión"))
     expect((await invite("fallido", true)).invited).toBe(0)
     const [first, second] = (await invitationsFor(extraId("fallido"))).sort((a, b) => a.sendCount! - b.sendCount!)
@@ -162,11 +231,13 @@ describe("invitar por faena", () => {
   })
 
   it("no reemplaza una invitación de Administración, que lleva otros permisos", async () => {
-    const { createUserInvitation } = await service()
-    await createUserInvitation({
-      email: "deadmin@empresa.test", name: "Persona deadmin", workerId: extraId("deadmin"), roleIds: ["rol-admin"], worksiteAssignments: [],
-      expiresInDays: 7, invitedBy: { id: hrUserId("admin") },
-    })
+    // La primera fue sin ficha: la segunda, al mismo correo, la reemplaza. Si el correo no sale, Administración ve por qué.
+    sendInvitationEmail.mockRejectedValueOnce(new Error("sin conexión"))
+    const { invitationId, ...delivery } = await inviteFromAdmin("deadmin", "deadmin@empresa.test", false)
+    expect(delivery).toMatchObject({ sent: false, failure: expect.any(String) })
+    await inviteFromAdmin("deadmin", "deadmin@empresa.test")
+    const [first] = await testDb.select().from(schema.userInvitations).where(eq(schema.userInvitations.id, invitationId))
+    expect(first).toMatchObject({ replacedAt: expect.any(String) })
     expect((await stateOf("deadmin")).state).toBe("invitada_por_admin")
     expect((await invite("deadmin", true)).invited).toBe(0)
   })
@@ -181,14 +252,22 @@ describe("invitar por faena", () => {
 
   it("al corregir el correo en la ficha, el enlace que salió al anterior deja de servir", async () => {
     await invite("corrige")
-    const { updatePerson } = await import("./hr/people")
-    await updatePerson(hrActor("paula"), {
-      workerId: extraId("corrige"), expectedVersion: 1, personalEmail: "corrige@correo.test", mobile: null, phone: null, address: null,
-      commune: null, birthDate: null, nationality: null, seniorityOn: null, priorYears: null, manager: null,
-    })
-    expect(await invitationsFor(extraId("corrige"))).toEqual([expect.objectContaining({
+    await correctEmail(extraId("corrige"), "corrige@correo.test")
+    const sent = await invitationsFor(extraId("corrige"))
+    expect(sent).toEqual([expect.objectContaining({
       email: "corige@correo.test", cancelledAt: expect.any(String), cancelledByUserId: hrUserId("paula"),
     })])
+    expect(await auditOf(sent[0]!.id)).toEqual([["create", hrUserId("paula"), null], ["cancel", hrUserId("paula"), "Cambió su correo personal"]])
     expect(await stateOf("corrige")).toMatchObject({ state: "lista", email: "corrige@correo.test" })
+  })
+
+  it("al corregir un correo siguen igual lo que fue a otra casilla, lo de otra persona con ese correo y lo ya aceptado", async () => {
+    await inviteFromAdmin("repite2", "doble@correo.test")
+    await correctEmail(extraId("deadmin"), "deadmin.nuevo@correo.test")
+    await correctEmail(extraId("repite1"), "repite1@correo.test")
+    await correctEmail(hrWorkerId("pedro"), "pedro.nuevo@correo.test")
+    for (const workerId of [extraId("deadmin"), extraId("repite2"), hrWorkerId("pedro")]) {
+      expect((await invitationsFor(workerId)).map((row) => row.cancelledAt)).toEqual([null])
+    }
   })
 })

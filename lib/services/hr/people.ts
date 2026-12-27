@@ -17,7 +17,7 @@ import { reroutePendingAbsences } from "./approvals"
 import { getVacationBalances, reconcileProgressiveDays } from "./balances"
 import { currentContracts } from "./contracts"
 
-export type HrAccountStatus = "sin_cuenta" | "invitada" | "activa"
+export type HrAccountStatus = "sin_cuenta" | "invitada" | "activa" | "desactivada"
 
 export interface HrPeopleFilters {
   worksiteId?: string
@@ -152,9 +152,8 @@ async function loadAccounts(workerIds: string[]): Promise<Map<string, HrAccountS
   for (const invitation of invitations) {
     if (isInvitationUsable(invitation)) accounts.set(invitation.workerId!, "invitada")
   }
-  for (const account of accountRows) {
-    if (isPasswordSetupPending(account.hashedPassword)) accounts.set(account.workerId!, "invitada")
-    else if (account.isActive) accounts.set(account.workerId!, "activa")
+  for (const { workerId, isActive, hashedPassword } of accountRows) {
+    accounts.set(workerId!, isPasswordSetupPending(hashedPassword) ? "invitada" : isActive ? "activa" : "desactivada")
   }
   return accounts
 }
