@@ -99,7 +99,7 @@ Quien resuelve ve, en el teléfono y en el escritorio, quién más falta por dí
 
 ### Certificados
 
-`needsCertificate` es verdadero cuando el motivo lo pide (`LEGAL_KIND_RULES[..].certificate`), está solicitada o aprobada, no vino de Talana (allá lo presentó) y no tiene documento vigente. Lo adjunta la persona o RR. HH. En una licencia no se adjunta nada: se guardan sólo el tipo y las fechas.
+`needsCertificate` es verdadero cuando el motivo lo pide (`LEGAL_KIND_RULES[..].certificate`), está solicitada o aprobada, no vino de Talana (allá lo presentó, también si después RR. HH. le cambió las fechas) y no tiene documento vigente. Lo adjunta la persona o RR. HH. En una licencia no se adjunta nada: se guardan sólo el tipo y las fechas.
 
 Un permiso tiene un solo certificado vigente, y uno nuevo anula el anterior. La persona puede cambiarlo mientras nadie resuelve; ya aprobado, se lo pide a RR. HH. Una ausencia rechazada o anulada no admite certificado.
 
@@ -167,7 +167,7 @@ Fusión a tres bandas por campo, como en `talana-planner.ts`. `talana_base` guar
 - Sin base: se aplica sólo si Chome está vacío.
 - Talana no cambió desde la base: se respeta Chome.
 - Talana cambió y Chome sigue igual a la base: se aplica.
-- Cambiaron los dos: se respeta Chome, se avanza la base y queda `conflicto`, `cambio_manual_en_chome`. Se ve sólo en esa corrida, así que ese día se avisa (§ 10).
+- Cambiaron los dos: se respeta Chome, se avanza la base y queda `conflicto`, `cambio_manual_en_chome`. Se ve sólo en esa corrida, así que ese día se avisa (§ 10), aunque sea igual a uno de ayer o ya haya salido al simular. Si la corrida se corta, pasa a la siguiente.
 - Talana lo trae vacío: no borra nada.
 
 ### Cada mañana
@@ -176,7 +176,7 @@ En este orden, y cada persona en su transacción con su fila bloqueada:
 
 1. Ficha, jefatura y contratos, para todos.
 2. **Personas en Talana:** entran las ausencias nuevas y se actualizan las que cambiaron. Las que Talana ya no trae quedan anuladas, «Ya no está en Talana».
-3. Antes de renovar el saldo inicial se compara: el anterior, más el devengo, menos lo aprobado desde entonces, tiene que dar el de hoy. Si no, diferencia `saldo_distinto`. La cuenta usa la antigüedad que tiene Talana aunque RR. HH. la haya corregido en Chome: el mes de cada lado parte otro día, y con la de Chome saldrían diferencias de centésimos. El saldo se copia igual, así que la diferencia pasa de una corrida a la siguiente hasta que alguien la explique o Talana la corrija, también si una corrida se corta o si un día la persona figura sin contrato. Termina con el finiquito. La explicación vale para esa vez: si vuelven a faltar los mismos días, es otra diferencia.
+3. Antes de renovar el saldo inicial se compara: el anterior, más el devengo, menos lo aprobado desde entonces, tiene que dar el de hoy. Si no, diferencia `saldo_distinto`. El devengo usa la antigüedad que tiene Talana aunque RR. HH. la haya corregido en Chome: el mes de cada lado parte otro día, y con la de Chome saldrían diferencias de centésimos. Los progresivos de quien ya pide en Chome usan la de su ficha, que es con la que se le abonan: si Talana cuenta otros, faltan o sobran días enteros y hay que explicarlo. El saldo se copia igual, así que la diferencia pasa de una corrida a la siguiente hasta que alguien la explique o Talana la corrija, también si una corrida se corta o si un día la persona figura sin contrato. Termina con el finiquito. La explicación vale para esa vez: si vuelven a faltar los mismos días, es otra diferencia.
 4. Se renueva el saldo inicial con la lectura del día (`fecha_corte`), menos los ajustes que esa persona ya tuviera en Chome, y todas sus vacaciones aprobadas quedan `in_opening`. Los días progresivos que se hubieran abonado en Chome se quitan, porque vienen en ese mismo saldo.
 5. **Personas en Chome:** no se les cambia ninguna ausencia. Se compara, se confirman los envíos (§ 7) y se listan como diferencia las que están sólo en Talana (`solo_en_talana`), con la acción de traerlas. Las vacaciones que se habían aprobado antes de fijar el saldo inicial ya venían descontadas en él: al traerlas quedan `in_opening`. El saldo se compara cuando no quedan envíos sin confirmar.
 6. Quien trabaja en una faena abierta y sigue en Talana pasa a Chome. Si Talana no le trae saldo:
@@ -245,7 +245,9 @@ Cada paso de `rrhh-diario` corre aunque el anterior falle: que Talana no respond
 
 `/mi` no lleva barra lateral, como la app del mecánico. Quien sólo tiene el rol `trabajador` entra directo ahí. Al resto se le muestra el enlace en el menú de su cuenta si `hasMyHr` dice que tiene algo que ver. En la app del mecánico sale sólo para la cuenta de la sesión: en un teléfono compartido, quien entra con su PIN vería lo de otra persona.
 
-**Quien ya no trabaja** conserva en `/mi` sus documentos; no ve saldo, ni pide, ni cambia sus datos. Su ficha en `/rrhh/personas/[id]` se consulta, sin saldo y sin editar: no sale en la lista de personas, se llega desde sus ausencias.
+**Quien ya no trabaja** conserva en `/mi` sus documentos; no ve saldo, ni pide, ni cambia sus datos. Su ficha en `/rrhh/personas/[id]` se consulta, sin saldo; editarla o ajustarle el saldo lo rechaza también el servidor. No sale en la lista de personas: se llega desde sus ausencias.
+
+**La ficha y «Mis datos»** se guardan con la versión con que se abrieron. Volver a enviar lo que ya quedó guardado (se perdió la respuesta) no choca ni escribe.
 
 **Texto grande.** `/mi` tiene que servir a 360 px con la letra al 200 %. Los botones usan `MI_BUTTON`, los pares de botones `MI_PAIR` y las fechas `DatedText` (`app/(trabajador)/mi/_components/mi-screen.tsx`): crecen y se apilan en vez de cortarse.
 
@@ -257,8 +259,8 @@ Campana y correo, sin aviso al teléfono. Todos con `dedupeKey`.
 | --- | --- | --- |
 | `hr_absence_requested` | A quien le toca resolver. Si cambia de manos, a quien lo recibe; si es de un grupo, también a quien se suma a él. Es también el recordatorio, «Sin respuesta: …», que además va a RR. HH. | `/mi/equipo/<id>` a la jefatura; `/rrhh/ausencias/<id>` al resto |
 | `hr_absence_approved`, `hr_absence_rejected` | A la persona | `/mi/solicitudes/<id>` |
-| `hr_absence_registered` | A la persona, y a su jefatura cuando no fue ella quien la aprobó, la registró o le cambió las fechas | Según quién la recibe |
-| `hr_absence_cancelled` | A la persona y, si estaba aprobada, a su jefatura y a quien la había aprobado en la faena; nunca a quien anuló | Según quién la recibe |
+| `hr_absence_registered` | A la persona, y a su jefatura cuando no fue ella quien la aprobó, la registró o le cambió las fechas. Si le cambiaron las fechas, también a quien la había aprobado en la faena | Según quién la recibe |
+| `hr_absence_cancelled` | A la persona y, si estaba aprobada, a su jefatura y a quien la había aprobado en la faena, aunque después le cambiaran las fechas; nunca a quien anuló | Según quién la recibe |
 | `hr_certificate_missing` | A la persona, cuando RR. HH. lo pide | `/mi/solicitudes/<id>` |
 | `hr_contract_ending` | A RR. HH., un solo aviso al día con todos los que ese día entran en un plazo de 30, 15 o 5 días. Cuál fue el último queda en el contrato (`ending_notice`) | `/rrhh/personas/<id>`, o `/rrhh?ver=por-terminar` si son varios |
 | `hr_vacation_accumulated` | A RR. HH., un solo aviso al mes con cuántas personas son | `/rrhh?vacaciones=acumuladas` |
@@ -279,7 +281,8 @@ RR. HH. invita por faena al correo personal, con el rol `trabajador` y la faena 
 - **Una persona, una invitación viva.** Volver a invitarla reemplaza la anterior, aunque haya ido a otro correo. Corregir el correo en la ficha anula la que salió al anterior: pudo llegarle a otro. Si el correo nuevo no sale, la invitación que reemplazaba vuelve a valer, siempre que fuera a la misma dirección.
 - **De a diez.** La pantalla las manda en grupos de diez y muestra el avance: con toda una faena de una vez se pasaría del tiempo de respuesta. Si se corta, lo enviado queda y la lista se puede recargar.
 - **Al registrarse,** el enlace usado, reemplazado, anulado o vencido lo dice con su nombre, y a quien invitó RR. HH. lo manda a pedir otro ahí y no al administrador.
-- **Crear la cuenta también entra con ella** (`createAccount`, en `/registro`). Si lo segundo falla, la pantalla dice que la cuenta quedó creada y por qué no entró. Un reintento sobre una invitación ya usada prueba entrar antes de rechazarla: puede ser el mismo envío, que llegó y perdió la respuesta.
+- **Crear la cuenta también entra con ella** (`createAccount`, en `/registro`). Si lo segundo falla, la pantalla dice que la cuenta quedó creada y por qué no entró. Un reintento sobre una invitación ya usada prueba entrar antes de rechazarla: puede ser el mismo envío, que llegó y perdió la respuesta. Si tampoco puede entrar por falta de señal o porque la conexión está bloqueada, dice eso y no que la invitación no sirve.
+- **Con otra cuenta abierta en el mismo equipo,** el enlace dice de quién es y avisa que se cierra al crear la nueva. Si es la de la propia persona, o la invitación ya no sirve, lleva a `/`.
 - **Reenviar** y **cuenta parecida** se marcan una a una, con el aviso a la vista (`confirmedIds`); «Marcar las listas» no las incluye. Cuenta parecida es una cuenta activa sin ficha con el mismo nombre: si es la misma persona, TI la vincula en Administración › Usuarios, para no darle una segunda cuenta.
 
 Administración › Usuarios usa el mismo núcleo (`createUserInvitation` en `lib/services/user-invitations.ts`). Al reenviar conserva la ficha.

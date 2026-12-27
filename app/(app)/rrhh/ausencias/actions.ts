@@ -45,9 +45,10 @@ export type VacationConflict = { id: string; period: string }
 
 function failure(error: unknown): ActionState & { ok: false } {
   if (error instanceof HrError) {
+    if (error.code !== "conflict" && error.code !== "not_found") return { ok: false, message: error.message }
     // Otra persona la resolvió, la cambió o la anuló antes: la pantalla se pone al día junto con el aviso.
-    if (error.code === "conflict" || error.code === "not_found") refresh()
-    return { ok: false, message: error.message }
+    refresh()
+    return { ok: false, message: error.message, data: { refreshed: true } }
   }
   if (error instanceof Error && "issues" in error) return actionErrorResult(error, GENERIC)
   // Sólo el nombre del error: el mensaje de la base trae los parámetros, y ahí va de quién es y de qué.

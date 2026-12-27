@@ -25,10 +25,12 @@ import { notifyManyUser } from "@/lib/services/notification-create"
 import { addDaysToPlainDate, addMonths, formatDate, todayInChile } from "@/lib/utils"
 import { isCivilDate } from "@/lib/validation/dates"
 import {
-  assertNotSelf, getWorksiteAbsenceApproverIds, HR_NOT_FOUND, HrError, hrCan, type HrClient,
+  assertNotSelf, getWorksiteAbsenceApproverIds, HR_GONE, HR_NOT_FOUND, HrError, hrCan, type HrClient,
 } from "./actor"
 import { activeAccountIds, getAbsence, OWN_ABSENCE_MESSAGE } from "./absence-queries"
-import { absenceRights, canViewAbsence, isHealthRecord, selectAbsences, toAbsenceViews, type AbsenceRecord } from "./absence-view"
+import {
+  absenceRights, canViewAbsence, firstVersionOf, isHealthRecord, selectAbsences, toAbsenceViews, type AbsenceRecord,
+} from "./absence-view"
 import { absenceNoun, absenceWhen, managerAccount, notifyAbsenceRequested, resolveApprover } from "./approvals"
 import { getVacationBalance, loadPreviousContractCheck } from "./balances"
 import { moveCertificate } from "./documents"
@@ -37,7 +39,6 @@ import { enqueueTalanaOutbox } from "./talana-outbox"
 export * from "./absence-queries"
 
 const TALANA_MESSAGE = "Las ausencias de esta persona todavía se registran en Talana."
-const GONE_MESSAGE = "Esta persona ya no trabaja en la empresa."
 const NO_WORKER_MESSAGE = "Tu cuenta no está vinculada a una ficha de trabajador. Pídele a Recursos Humanos que la vincule."
 const STATUTORY_REJECT_MESSAGE = "Este permiso lo da la ley y no se rechaza. Si fue un error, anúlalo con el motivo."
 
@@ -165,7 +166,7 @@ async function evaluate(
   const today = todayInChile()
 
   if (person.source !== "chome") errors.push(conflict(TALANA_MESSAGE))
-  if (!person.isActive) errors.push(conflict(GONE_MESSAGE))
+  if (!person.isActive) errors.push(conflict(HR_GONE))
 
   if (mode === "request") {
     if (draft.legalKind && !LEGAL_KIND_RULES[draft.legalKind].selectable) errors.push(invalid("Ese motivo no se puede pedir desde aquí."))
@@ -424,11 +425,12 @@ async function notifyPerson(
 
 /**
  * Quien organiza el turno se entera de lo que hizo otra persona: la jefatura directa y, si la había aprobado quien
- * administra la faena (`approvedBy`), también esa persona.
+ * administra la faena, también esa persona, aunque después Recursos Humanos le haya cambiado las fechas.
  */
-async function notifyOthers(actor: HrActor, record: AbsenceRecord, type: NoticeType, title: string, approvedBy: string | null = null) {
+async function notifyOthers(actor: HrActor, record: AbsenceRecord, type: NoticeType, title: string) {
   const { id, workerId } = record.absence
   const manager = (await managerAccount(db, record))?.userId
+  const { decidedByUserId: approvedBy } = await firstVersionOf(db, record.absence)
   const approver = approvedBy && (await getWorksiteAbsenceApproverIds(record.worksiteId)).includes(approvedBy) ? approvedBy : undefined
   const informed = [actor.userId, ...await activeAccountIds(workerId)]
   for (const userId of new Set([manager, approver])) {
@@ -458,7 +460,7 @@ export async function decideAbsence(actor: HrActor, input: DecideAbsenceInput): 
     const record = await lockAbsence(tx, actor, data.absenceId, data.expectedVersion)
     const { absence } = record
     if (absence.status !== "solicitada") throw new HrError("Esta solicitud ya no está por resolver.", "conflict")
-    if (!record.isActive) throw new HrError(GONE_MESSAGE, "conflict")
+    if (!record.isActive) throw new HrError(HR_GONE, "conflict")
     assertNotSelf(actor, absence.workerId, "No puedes resolver tu propia solicitud.")
     const rights = absenceRights(actor, record)
     if (!rights.approve) throw new HrError("No te toca resolver esta solicitud.", "forbidden")
@@ -556,7 +558,7 @@ export async function cancelAbsence(actor: HrActor, input: CancelAbsenceInput): 
   const noun = absenceNoun(record!.absence)
   await notifyPerson(record!, { type: "hr_absence_cancelled", title: `Anularon ${TO_PERSON[noun]}`, reason: data.reason }, actor.userId)
   if (before.absence.status === "aprobada") {
-    await notifyOthers(actor, record!, "hr_absence_cancelled", `Anularon ${TO_OTHERS[noun]} de ${nameOf(record!)}`, before.absence.decidedByUserId)
+    await notifyOthers(actor, record!, "hr_absence_cancelled", `Anularon ${TO_OTHERS[noun]} de ${nameOf(record!)}`)
   }
   return getAbsence(actor, data.absenceId)
 }
@@ -589,7 +591,7 @@ export async function previewAbsenceDates(actor: HrActor, input: PreviewAbsenceD
 export async function changeAbsenceDates(actor: HrActor, input: ChangeAbsenceDatesInput): Promise<AbsenceView> {
   requireManage(actor)
   const data = parse(changeAbsenceDatesSchema, input)
-  const { id, approvedBy } = await db.transaction(async (tx) => {
+  const id = await db.transaction(async (tx) => {
     const record = await lockAbsence(tx, actor, data.absenceId, data.expectedVersion)
     const { absence } = record
     const draft = withDates(actor, record, data)
@@ -599,13 +601,13 @@ export async function changeAbsenceDates(actor: HrActor, input: ChangeAbsenceDat
     await voidAbsence(tx, actor, record, data.reason)
     const nextId = await insertApproved(tx, actor, person, draft, evaluation.days, absence.id)
     await moveCertificate(tx, { fromAbsenceId: absence.id, toAbsenceId: nextId, actorUserId: actor.userId, worksiteId: record.worksiteId })
-    return { id: nextId, approvedBy: absence.decidedByUserId }
+    return nextId
   })
 
   const [record] = await selectAbsences().where(eq(hrAbsences.id, id))
   const noun = absenceNoun(record!.absence)
   await notifyPerson(record!, { type: "hr_absence_registered", title: `Cambiaron las fechas de ${TO_PERSON[noun]}` })
-  await notifyOthers(actor, record!, "hr_absence_registered", `Cambiaron las fechas de ${TO_OTHERS[noun]} de ${nameOf(record!)}`, approvedBy)
+  await notifyOthers(actor, record!, "hr_absence_registered", `Cambiaron las fechas de ${TO_OTHERS[noun]} de ${nameOf(record!)}`)
   return getAbsence(actor, id)
 }
 

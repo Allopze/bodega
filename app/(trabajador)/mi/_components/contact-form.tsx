@@ -25,11 +25,12 @@ export function ContactForm({ contact, version }: {
   const [expected, setExpected] = React.useState(version)
   const [state, formAction, pending, fieldError, justSucceeded] = useFormAction(async (prev, data: FormData) => {
     const next = await updateMyContactAction(prev, data)
-    if (next.data) setExpected(next.data.version as number)
+    if (next.ok) setExpected(next.data!.version as number)
     return next
   })
   return (
-    <form onSubmit={submitWithoutReset(formAction)} className="flex flex-col gap-4">
+    // `action` cubre a quien toca antes de que cargue la página: sin él, el navegador recargaría con sus datos en la dirección.
+    <form action={formAction} onSubmit={submitWithoutReset(formAction)} className="flex flex-col gap-4">
       <input type="hidden" name="expectedVersion" value={expected} />
       {FIELDS.map((field) => (
         <Field key={field.name} label={field.label} htmlFor={field.name} error={fieldError(field.name)}>

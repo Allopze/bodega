@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { announceResult } from "@/components/hr/announce-result"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { Field } from "@/components/ui/field"
@@ -8,7 +9,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { HR_TEXT_MAX } from "@/lib/hr/text"
 import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
 import { useOperation } from "@/lib/hooks/use-operation"
-import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { approveAbsenceAction, cancelTeamAbsenceAction, rejectAbsenceAction } from "../actions"
 import { MI_BUTTON, MI_PAIR } from "./mi-screen"
@@ -84,13 +84,7 @@ function ReasonForm({ absenceId, version, label, confirm, action, onBack }: Targ
   action: typeof rejectAbsenceAction
   onBack: () => void
 }) {
-  const [state, formAction, pending, fieldError] = useFormAction(async (prev, data: FormData) => {
-    const next = await action(prev, data)
-    // En un aviso y no aquí: al guardar, o si otra persona la resolvió antes, este formulario se va con la pantalla vieja.
-    if (!next.message || next.fieldErrors) return next
-    ;(next.ok ? toast.success : toast.error)(next.message)
-    return { ...next, message: undefined }
-  })
+  const [state, formAction, pending, fieldError] = useFormAction(async (prev, data: FormData) => announceResult(await action(prev, data)))
   const reasonId = `reason-${absenceId}`
   return (
     <form onSubmit={submitWithoutReset(formAction)} className="flex flex-col gap-3">

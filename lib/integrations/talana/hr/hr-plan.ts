@@ -148,14 +148,18 @@ export function isInOpening(entries: EntryRow[], { values, decidedAt }: Pick<Map
 /**
  * Saldo que calcula Chome a esa fecha, para compararlo con el de Talana. Los progresivos van por regla y no por lo
  * abonado: el abono de un aniversario se hace después del traslado (`grantProgressiveDays`) y Talana ya lo trae, así que
- * ese día parecería una diferencia. Por lo mismo cuenta con la antigüedad de Talana: si en Chome se corrigió, el mes de
- * cada lado parte otro día y sin eso faltarían unos centésimos varios días al mes.
+ * ese día parecería una diferencia.
+ *
+ * El devengo cuenta con la antigüedad de Talana: si en Chome se corrigió, el mes de cada lado parte otro día y sin eso
+ * faltarían unos centésimos varios días al mes. Los progresivos de quien ya pide en Chome van con la de su ficha, que es
+ * con la que se le abonan: si no son los de Talana, faltan o sobran días enteros.
  */
 export function chomeBalance(rows: PersonRows, asOf: string, talanaSeniorityOn: string | null = null): Days | null {
   const { person, entries, absences } = rows
   const openedOn = openingOf(entries, "normal")?.effectiveOn
   if (!openedOn) return null
-  const seniorityOn = talanaSeniorityOn ?? person?.seniorityOn ?? null
+  const ownSeniorityOn = person?.seniorityOn ?? null
+  const seniorityOn = talanaSeniorityOn ?? ownSeniorityOn
   const balance = computeVacationBalance({
     workerId: person?.workerId ?? "", asOf, source: "chome", seniorityOn,
     entries: entries.filter((entry) => entry.kind !== "progresivo_anual") as BalanceEntryInput[],
@@ -163,7 +167,9 @@ export function chomeBalance(rows: PersonRows, asOf: string, talanaSeniorityOn: 
       bucket: absence.vacationBucket as VacationBucket, status: absence.status, businessDays: absence.businessDays, inOpening: absence.inOpening ?? false,
     })),
   })
-  const credits = progressiveCredits({ seniorityOn, priorYears: person?.priorYears ?? null, from: openedOn, to: asOf })
+  const credits = progressiveCredits({
+    seniorityOn: person?.absencesSource === "chome" ? ownSeniorityOn : seniorityOn, priorYears: person?.priorYears ?? null, from: openedOn, to: asOf,
+  })
   return { normal: balance.normal.available, progresivo: balance.progressive.available + sumDays(credits) }
 }
 

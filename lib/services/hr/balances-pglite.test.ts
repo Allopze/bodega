@@ -130,7 +130,7 @@ describe("saldo", () => {
     expect(result.get(hrWorkerId("tomas"))).toMatchObject({ source: "talana", total: 21.29 })
   })
 
-  it("sólo RR. HH. ajusta, nunca lo propio ni a quien sigue en Talana", async () => {
+  it("sólo RR. HH. ajusta, nunca lo propio, a quien sigue en Talana ni a quien ya no trabaja", async () => {
     const input = { workerId: hrWorkerId("ana"), bucket: "normal" as const, days: 2, effectiveOn: HR_OPENING_ON, reason: "Acuerdo" }
     await expect(balances.adjustVacationBalance(hrActor("marta"), input)).rejects.toMatchObject({ code: "forbidden" })
     await expect(balances.adjustVacationBalance(hrActor("paula"), { ...input, workerId: hrWorkerId("paula") }))
@@ -138,6 +138,10 @@ describe("saldo", () => {
     await expect(balances.adjustVacationBalance(hrActor("paula"), { ...input, workerId: hrWorkerId("tomas") }))
       .rejects.toThrow("Talana")
     await expect(balances.adjustVacationBalance(hrActor("paula"), { ...input, workerId: "sin-ficha" })).rejects.toMatchObject({ code: "not_found" })
+    const setActive = (isActive: boolean) => testDb.update(schema.workers).set({ isActive }).where(eq(schema.workers.id, hrWorkerId("ana")))
+    await setActive(false)
+    await expect(balances.adjustVacationBalance(hrActor("paula"), input)).rejects.toThrow("ya no trabaja")
+    await setActive(true)
     expect((await balances.adjustVacationBalance(hrActor("paula"), input)).normal.adjustments).toBe(2)
     expect((await balances.listVacationEntries(hrActor("ana"), hrWorkerId("ana")))
       .find((entry) => entry.kind === "ajuste")).toMatchObject({ days: 2, createdByName: "Paula Vera" })

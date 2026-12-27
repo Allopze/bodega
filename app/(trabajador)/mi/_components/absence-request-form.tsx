@@ -100,7 +100,7 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
   ]
 
   return (
-    <form onSubmit={submitWithoutReset(formAction)} className="flex flex-col gap-4">
+    <form action={formAction} onSubmit={submitWithoutReset(formAction)} className="flex flex-col gap-4">
       <input type="hidden" name="payload" value={payload} />
 
       <MiCard title="Qué vas a pedir">

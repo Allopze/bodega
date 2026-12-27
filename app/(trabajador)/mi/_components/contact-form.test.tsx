@@ -14,7 +14,7 @@ const versionsSent = () => save.mock.calls.map(([, data]) => (data as FormData).
 beforeEach(() => save.mockReset())
 
 it("tras un choque no toma la versión nueva: guardar otra vez no pisa lo que cambió otra persona", async () => {
-  save.mockResolvedValue({ ok: false, message: "Alguien cambió estos datos." })
+  save.mockResolvedValue({ ok: false, message: "Alguien cambió estos datos.", data: { refreshed: true } })
   const { rerender } = render(<ContactForm contact={contact} version={3} />)
   fireEvent.change(screen.getByLabelText("Dirección"), { target: { value: "Los Robles 5" } })
   fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }))

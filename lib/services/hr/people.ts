@@ -12,7 +12,7 @@ import { isMaskedContact } from "@/lib/hr/text"
 import type { HrActor, HrContractType, HrSource, VacationBalance } from "@/lib/hr/types"
 import { cancelInvitationsTo, companyEmailDomain, isCompanyEmail } from "@/lib/services/user-invitations"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
-import { assertNotSelf, HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan } from "./actor"
+import { assertNotSelf, HR_GONE, HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan } from "./actor"
 import { reroutePendingAbsences } from "./approvals"
 import { getVacationBalances, reconcileProgressiveDays } from "./balances"
 import { currentContracts } from "./contracts"
@@ -313,14 +313,17 @@ export async function updatePerson(actor: HrActor, input: UpdateHrPersonInput): 
   const notify = await db.transaction(async (tx) => {
     const [person] = await tx.select().from(hrPeople).where(eq(hrPeople.workerId, data.workerId)).for("update")
     if (!person) throw new HrError(HR_NOT_FOUND, "not_found")
-    if (person.version !== data.expectedVersion) throw new HrError(HR_VERSION_CONFLICT, "conflict")
+    const [worker] = await tx.select({ isActive: workers.isActive }).from(workers).where(eq(workers.id, data.workerId))
+    if (!worker?.isActive) throw new HrError(HR_GONE, "conflict")
 
     const changed: string[] = PERSON_FIELDS.filter((field) => (person[field] ?? null) !== data[field])
-    // Sin cambio de jefatura no se valida: la que trajo Talana puede no tener cuenta todavía.
     const managerChanged = managerKey(person) !== data.manager
-    const manager = managerChanged ? await managerColumns(tx, data.workerId, data.manager) : null
     if (managerChanged) changed.push("manager")
+    // Antes que la versión: si es el mismo envío, que llegó y perdió la respuesta, ya quedó guardado.
     if (changed.length === 0) return null
+    if (person.version !== data.expectedVersion) throw new HrError(HR_VERSION_CONFLICT, "conflict")
+    // Sin cambio de jefatura no se valida: la que trajo Talana puede no tener cuenta todavía.
+    const manager = managerChanged ? await managerColumns(tx, data.workerId, data.manager) : null
     assertNotMasked(data, changed)
     if (changed.some((field) => DECIDING_FIELDS.includes(field))) {
       assertNotSelf(actor, data.workerId, OWN_PERSON_MESSAGE)
@@ -408,9 +411,10 @@ export async function updateMyContact(actor: HrActor, input: UpdateMyContactInpu
   return db.transaction(async (tx) => {
     const [person] = await tx.select().from(hrPeople).where(eq(hrPeople.workerId, workerId)).for("update")
     if (!person) throw new HrError(HR_NOT_FOUND, "not_found")
-    if (person.version !== data.expectedVersion) throw new HrError(HR_VERSION_CONFLICT, "conflict")
     const changed = CONTACT_FIELDS.filter((field) => (person[field] ?? null) !== data[field])
+    // Como en `updatePerson`: reenviar lo que ya se guardó no es un choque.
     if (changed.length === 0) return person.version
+    if (person.version !== data.expectedVersion) throw new HrError(HR_VERSION_CONFLICT, "conflict")
     assertNotMasked(data, changed)
     const version = person.version + 1
     await tx.update(hrPeople).set({

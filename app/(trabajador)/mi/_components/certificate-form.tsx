@@ -2,18 +2,19 @@
 
 import * as React from "react"
 import { Camera, Paperclip } from "@phosphor-icons/react"
+import { announceResult } from "@/components/hr/announce-result"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { HR_FILE_ACCEPT, CERTIFICATE_PHOTO_PIXELS, hrFileProblem } from "@/lib/hr/document-file"
 import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
 import { compressPhoto } from "@/lib/pwa/image-compress"
-import { toast } from "@/lib/toast"
 import { attachCertificateAction } from "../actions"
 import { MI_BUTTON } from "./mi-screen"
 
 /** Dos botones: la cámara (`capture`) y los archivos del teléfono. Lo elegido se conserva si el envío falla. */
 export function CertificateForm({ absenceId }: { absenceId: string }) {
   const [file, setFile] = React.useState<File | null>(null)
+  const [sent, setSent] = React.useState<File | null>(null)
   const [preparing, setPreparing] = React.useState(false)
   const camera = React.useRef<HTMLInputElement>(null)
   const files = React.useRef<HTMLInputElement>(null)
@@ -21,14 +22,12 @@ export function CertificateForm({ absenceId }: { absenceId: string }) {
     const data = new FormData()
     data.set("absenceId", absenceId)
     if (file) data.set("file", file)
-    const next = await attachCertificateAction(prev, data)
-    if (!next.message) return next
-    // En un aviso: la pantalla cambia al guardar, o si alguien resolvió la solicitud mientras tanto.
-    ;(next.ok ? toast.success : toast.error)(next.message)
-    return { ...next, message: undefined }
+    setSent(file)
+    return announceResult(await attachCertificateAction(prev, data))
   })
   const problem = file ? hrFileProblem(file) : null
-  const error = problem ?? (state.ok ? null : state.message)
+  // El rechazo es del que se envió: al elegir otro ya no corresponde.
+  const error = problem ?? (state.ok || file !== sent ? null : state.message)
 
   async function pick(event: React.ChangeEvent<HTMLInputElement>) {
     const chosen = event.target.files?.[0]

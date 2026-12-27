@@ -8,7 +8,7 @@ import { adjustVacationSchema, type AdjustVacationInput } from "@/lib/hr/schemas
 import type { HrActor, VacationBalance, VacationBucket } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
 import { todayInChile } from "@/lib/utils"
-import { assertNotSelf, HR_NOT_FOUND, HrError, hrCan, type HrClient } from "./actor"
+import { assertNotSelf, HR_GONE, HR_NOT_FOUND, HrError, hrCan, type HrClient } from "./actor"
 import { eachPerson } from "./each-person"
 
 const TALANA_MESSAGE = "Las ausencias de esta persona todavía se registran en Talana."
@@ -100,7 +100,8 @@ export async function adjustVacationBalance(actor: HrActor, input: AdjustVacatio
       .where(eq(hrPeople.workerId, data.workerId)).for("update")
     if (!person) throw new HrError(HR_NOT_FOUND, "not_found")
     if (person.source !== "chome") throw new HrError(TALANA_MESSAGE, "conflict")
-    const [worker] = await tx.select({ worksiteId: workers.worksiteId }).from(workers).where(eq(workers.id, data.workerId))
+    const [worker] = await tx.select({ worksiteId: workers.worksiteId, isActive: workers.isActive }).from(workers).where(eq(workers.id, data.workerId))
+    if (!worker?.isActive) throw new HrError(HR_GONE, "conflict")
     const id = data.entryId ?? `hrvac-${nanoid()}`
     const entry = {
       workerId: data.workerId, bucket: data.bucket, kind: "ajuste", days: data.days,
@@ -115,7 +116,7 @@ export async function adjustVacationBalance(actor: HrActor, input: AdjustVacatio
       return
     }
     await recordAudit({
-      userId: actor.userId, action: "create", entityType: "hr_vacation_entry", entityId: id, worksiteId: worker?.worksiteId,
+      userId: actor.userId, action: "create", entityType: "hr_vacation_entry", entityId: id, worksiteId: worker.worksiteId,
       newState: { workerId: data.workerId, bucket: data.bucket, days: data.days, effectiveOn: data.effectiveOn }, reason: data.reason,
     }, tx)
   })

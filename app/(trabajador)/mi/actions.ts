@@ -16,7 +16,7 @@ import { attachAbsenceCertificate } from "@/lib/services/hr/documents"
 import { updateMyContact } from "@/lib/services/hr/people"
 import type { ActionState } from "@/lib/validation/masters"
 
-type Failure = { ok: false; message: string; fieldErrors?: Record<string, string[]> }
+type Failure = { ok: false; message: string; fieldErrors?: Record<string, string[]>; data?: { refreshed: true } }
 type Done<T> = { ok: true; value: T } | Failure
 
 /** Permiso, actor y errores en palabras. Del error desconocido se registra sólo su clase: puede traer datos de la persona. */
@@ -27,9 +27,10 @@ async function asMe<T>(operation: string, run: (actor: HrActor) => Promise<T>): 
     return { ok: true, value: await run(await loadHrActor(session)) }
   } catch (caught) {
     if (caught instanceof HrError) {
+      if (caught.code !== "conflict" && caught.code !== "not_found") return { ok: false, message: caught.message }
       // Otra persona la resolvió, la cambió o la anuló antes: la pantalla se pone al día junto con el aviso.
-      if (caught.code === "conflict" || caught.code === "not_found") refresh()
-      return { ok: false, message: caught.message }
+      refresh()
+      return { ok: false, message: caught.message, data: { refreshed: true } }
     }
     if (caught instanceof ZodError) {
       const fieldErrors: Record<string, string[]> = {}

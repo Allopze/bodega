@@ -115,6 +115,17 @@ describe("fichas de Recursos Humanos", () => {
     expect(await audits("luis")).toEqual(logged)
   })
 
+  it("volver a enviar lo que ya se guardó, porque no llegó la respuesta, no choca ni se guarda otra vez", async () => {
+    const { updateMyContact, updatePerson } = await people()
+    const sent = { ...await form("luis"), mobile: "+56944444444" }
+    for (let time = 0; time < 2; time++) await updatePerson(hrActor("paula"), sent)
+    expect((await row("luis")).version).toBe(sent.expectedVersion + 1)
+    const { version, phone, address, commune } = await row("luis")
+    const mine = { expectedVersion: version, mobile: "+56955555555", phone, address, commune }
+    for (let time = 0; time < 2; time++) expect(await updateMyContact(hrActor("luis"), mine)).toBe(version + 1)
+    expect((await row("luis")).version).toBe(version + 1)
+  })
+
   it("registra en la auditoría qué campos cambiaron, sin sus valores", async () => {
     const { updatePerson } = await people()
     await updatePerson(hrActor("paula"), { ...await form("marta"), address: "Calle Inventada 123", personalEmail: "nuevo@correo.test" })
@@ -219,12 +230,13 @@ describe("fichas de Recursos Humanos", () => {
     await testDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, hrWorkerId("marta")))
   })
 
-  it("la ficha de quien ya no trabaja se sigue abriendo, sin nada por completar, y no está en la lista", async () => {
-    const { getPerson, listPeople } = await people()
+  it("la ficha de quien ya no trabaja se sigue abriendo, sin nada por completar; no se edita ni está en la lista", async () => {
+    const { getPerson, listPeople, updatePerson } = await people()
     await testDb.update(schema.workers).set({ isActive: false }).where(eq(schema.workers.id, hrWorkerId("luis")))
     try {
       expect(await getPerson(hrActor("paula"), hrWorkerId("luis"))).toMatchObject({ isActive: false, gaps: [], name: "Luis Rojas" })
       expect((await listPeople(hrActor("paula"))).rows.map((row) => row.workerId)).not.toContain(hrWorkerId("luis"))
+      await expect(updatePerson(hrActor("paula"), { ...await form("luis"), commune: "Los Ángeles" })).rejects.toThrow("ya no trabaja")
     } finally {
       await testDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, hrWorkerId("luis")))
     }

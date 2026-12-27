@@ -93,4 +93,22 @@ describe("cambiar fechas", () => {
     expect(await screen.findByText("Ya tiene una ausencia en esas fechas.")).toBeInTheDocument()
     expect(submit()).toBeDisabled()
   })
+
+  it("si no se pudo guardar lo dice ahí mismo y conserva lo elegido; si otra persona la cambió antes, además avisa", async () => {
+    actions.previewAbsenceDatesAction.mockResolvedValue({ ok: true, preview })
+    render(<ChangeDatesForm absence={absence} />)
+    await pickDay(/^Último día/, /^miércoles, 6 de enero/)
+    fireEvent.change(screen.getByLabelText(/Motivo del cambio/), { target: { value: "Se corrió la faena" } })
+    actions.changeAbsenceDatesAction.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    fireEvent.click(submit())
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión")
+    expect(toast.error).not.toHaveBeenCalled()
+
+    actions.changeAbsenceDatesAction.mockResolvedValueOnce({ ok: false, message: "Alguien la cambió recién.", data: { refreshed: true } })
+    fireEvent.click(submit())
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Alguien la cambió recién."))
+    const [, sent] = actions.changeAbsenceDatesAction.mock.lastCall as [unknown, FormData]
+    expect(Object.fromEntries(sent)).toMatchObject({ startsOn: "2027-01-04", endsOn: "2027-01-06", reason: "Se corrió la faena" })
+    expect(router.replace).not.toHaveBeenCalled()
+  })
 })

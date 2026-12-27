@@ -515,6 +515,18 @@ describe("resolver, anular y cambiar fechas", () => {
     expect(await titlesFor("luis")).not.toContain("Ana Soto estará ausente")
   })
 
+  it("también si Recursos Humanos le cambió antes las fechas, las veces que sea", async () => {
+    let luis = await approve(hrActor("marta"), await service.requestAbsence(hrActor("luis"), vacation("2027-01-04", "2027-01-08")))
+    for (const [startsOn, endsOn] of [["2027-01-11", "2027-01-15"], ["2027-01-18", "2027-01-22"]] as const) {
+      luis = await service.changeAbsenceDates(hrActor("paula"), {
+        absenceId: luis.id, expectedVersion: luis.version, startsOn, endsOn, reason: "Cambio de turno",
+      })
+    }
+    await service.cancelAbsence(hrActor("paula"), { absenceId: luis.id, expectedVersion: luis.version, reason: "Parada de planta" })
+    const changed = "Cambiaron las fechas de las vacaciones de Luis Rojas"
+    expect((await titlesFor("marta")).sort()).toEqual(["Anularon las vacaciones de Luis Rojas", changed, changed, "Luis Rojas pide vacaciones"])
+  })
+
   it("anular vacaciones de un contrato anterior no suma días al saldo del actual", async () => {
     const november = { startsOn: "2026-11-02", endsOn: "2026-11-06", inOpening: true }
     await insertAbsence({ id: "hrabs-old", ...november })
@@ -681,6 +693,22 @@ describe("certificados que se piden", () => {
       expect(await service.getAbsence(hrActor(key), "hrabs-tal")).toMatchObject({ needsCertificate: false, can: { attachCertificate: false } })
     }
     await expect(service.askForCertificate(hrActor("paula"), "hrabs-tal")).rejects.toThrow("no tiene un certificado pendiente")
+  })
+
+  it("ni después de cambiarle las fechas, aunque Talana le haya pasado su número a la nueva", async () => {
+    await insertAbsence({ id: "hrabs-tal", ...wedding, source: "talana", externalId: "aus:1" })
+    const change = (absenceId: string, startsOn: string, endsOn: string) =>
+      service.changeAbsenceDates(hrActor("paula"), { absenceId, expectedVersion: 1, startsOn, endsOn, reason: "Se corrió" })
+    const second = await change("hrabs-tal", "2027-02-08", "2027-02-12")
+    expect(second.needsCertificate).toBe(false)
+    // Lo que hace el traslado (`takeTalanaId`) si allá le cambiaron las fechas a la misma fila.
+    await testDb.update(schema.hrAbsences).set({ externalId: null, source: "chome" }).where(eq(schema.hrAbsences.id, "hrabs-tal"))
+    await testDb.update(schema.hrAbsences).set({ externalId: "aus:1" }).where(eq(schema.hrAbsences.id, second.id))
+    const third = await change(second.id, "2027-02-15", "2027-02-19")
+    expect(third.needsCertificate).toBe(false)
+    // La que se ingresó en Chome sin su certificado sí lo sigue debiendo con las fechas nuevas.
+    const own = await service.registerAbsence(hrActor("paula"), { ...wedding, workerId: hrWorkerId("pedro") })
+    expect((await change(own.id, "2027-02-08", "2027-02-12")).needsCertificate).toBe(true)
   })
 
   it("pedirlo avisa a la persona una vez al día; si no tiene cuenta, se le dice a quien lo pide", async () => {

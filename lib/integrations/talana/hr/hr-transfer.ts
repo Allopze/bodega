@@ -149,6 +149,8 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
     for (const [workerId, item] of previous.unexplained) if (!planned.has(workerId)) items.push(item)
 
     if (mode === "apply") {
+      const listed = new Set(items.map(sameItem))
+      items.push(...previous.conflicts.filter((item) => !listed.has(sameItem(item))))
       await rerouteAfterNewManager(newManager)
       await recordAudit({
         userId: actorUserId, ...(actorUserId ? {} : { userEmail: TALANA_SYSTEM_EMAIL }), action: "update", entityType: "hr_transfer", entityId: runId,
@@ -164,7 +166,7 @@ export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTr
     ))))
     // Las diferencias y el fin de la corrida, juntos: la siguiente parte de lo que dejó la última que terminó.
     const { fresh, result } = await db.transaction(async (tx) => ({
-      fresh: await saveItems(tx, runId, items), result: await finish(tx, failed > 0 ? "partial" : "success", null),
+      fresh: await saveItems(tx, runId, mode, items), result: await finish(tx, failed > 0 ? "partial" : "success", null),
     }))
     if (trigger === "cron" && fresh.differences + fresh.conflicts > 0) await notifyNews(runId, today, fresh)
     return result
@@ -251,11 +253,13 @@ interface PreviousIssues {
   appliedAt: string | null
   /** Ausencias (por id de Talana) y saldos (por trabajador) que ya se sabía que Talana no trae: no son una caída nueva. */
   missing: ReadonlySet<string | null>
+  /** Los de una corrida que se cortó: su ficha ya quedó al día, así que no van a salir otra vez. */
+  conflicts: TransferItem[]
   unexplained: PlanContext["unexplained"]
   explainedWithoutBalance: PlanContext["explainedWithoutBalance"]
 }
 
-/** Lo que quedó sin calzar en el último traslado aplicado y, del saldo que se copió, también en los que se cortaron después. */
+/** Lo que quedó sin calzar en el último traslado aplicado, y lo que alcanzaron a guardar los que se cortaron después. */
 async function loadPreviousIssues(): Promise<PreviousIssues> {
   const applied = await lastCompletedRun(db, "apply")
   const { runId, entity, outcome, reasonCode, workerId, externalId, detail, fingerprint, explanation } = hrTransferItems
@@ -263,7 +267,7 @@ async function loadPreviousIssues(): Promise<PreviousIssues> {
     .innerJoin(hrTransferRuns, eq(hrTransferRuns.id, runId))
     .where(and(
       eq(hrTransferRuns.scope, "datos"), eq(hrTransferRuns.mode, "apply"), applied && gte(hrTransferRuns.startedAt, applied.startedAt),
-      inArray(reasonCode, ["solo_en_chome", "saldo_ausente", "saldo_distinto"]),
+      inArray(reasonCode, ["solo_en_chome", "saldo_ausente", "saldo_distinto", "cambio_manual_en_chome"]),
     )).orderBy(asc(hrTransferRuns.startedAt))
   const withoutBalance = await db.selectDistinct({ workerId }).from(hrTransferItems).where(and(eq(reasonCode, "saldo_ausente"), isNotNull(explanation)))
   // Por persona vale lo último que se guardó junto con su saldo.
@@ -272,6 +276,7 @@ async function loadPreviousIssues(): Promise<PreviousIssues> {
     appliedAt: applied?.startedAt ?? null,
     missing: new Set(rows.filter((row) => row.runId === applied?.id).flatMap(({ item }) =>
       (item.reasonCode === "solo_en_chome" ? [item.externalId] : item.reasonCode === "saldo_ausente" ? [item.workerId] : []))),
+    conflicts: rows.flatMap(({ runId, item }) => (item.outcome === "conflicto" && runId !== applied?.id ? [item as TransferItem] : [])),
     unexplained: new Map([...copied].flatMap(([worker, { item, explanation }]) =>
       (item.detail.comparadoCon && !explanation ? [[worker, item as TransferItem] as const] : []))),
     explainedWithoutBalance: new Set(withoutBalance.map((row) => row.workerId!)),
@@ -356,7 +361,7 @@ function applyPerson(data: TalanaPersonData, ctx: PlanContext): Promise<Planned>
     const state = await loadPersonState(tx, data.workerId, true)
     const plan = planPerson(state, data, ctx)
     await savePersonRows(tx, state, plan.rows, ctx.now)
-    await keepUnexplained(tx, data.workerId, plan, ctx)
+    await keepForNextRun(tx, data.workerId, plan, ctx)
     const previousEmail = state.person?.personalEmail
     const email = plan.rows.person?.personalEmail
     // Taparlo no es cambiarlo.
@@ -388,13 +393,15 @@ function applyPerson(data: TalanaPersonData, ctx: PlanContext): Promise<Planned>
 }
 
 /**
- * El saldo inicial ya se renovó con el de Talana: si la corrida se corta, la siguiente no vería la diferencia al restar. Se
- * guarda con él, también cuando deja de haberla. `saveItems` lo reemplaza por la lista completa.
+ * Lo que la corrida siguiente ya no vería si ésta se corta, porque su ficha quedó al día: los campos que cambiaron en los
+ * dos lados, y la diferencia del saldo inicial, que ya se renovó con el de Talana (también cuando deja de haberla).
+ * `saveItems` lo reemplaza por la lista completa.
  */
-async function keepUnexplained(tx: Tx, workerId: string, plan: PersonPlan, ctx: PlanContext): Promise<void> {
+async function keepForNextRun(tx: Tx, workerId: string, plan: PersonPlan, ctx: PlanContext): Promise<void> {
   const before = ctx.unexplained.get(workerId)
-  const item = plan.items.find(({ detail }) => detail.comparadoCon) ?? (before && { ...before, detail: { comparadoCon: null } })
-  if (item) await tx.insert(hrTransferItems).values({ id: `hritem-${nanoid()}`, runId: ctx.runId, ...item })
+  const balance = plan.items.find(({ detail }) => detail.comparadoCon) ?? (before && { ...before, detail: { comparadoCon: null } })
+  const kept = [...plan.items.filter((item) => item.outcome === "conflicto"), ...(balance ? [balance] : [])]
+  if (kept.length > 0) await tx.insert(hrTransferItems).values(kept.map((item) => ({ id: `hritem-${nanoid()}`, runId: ctx.runId, ...item })))
 }
 
 /** Lo que tenía pendiente quien cambió de jefatura pasa a la nueva. Que falle no deshace el traslado: mañana se revisa otra vez. */
@@ -441,11 +448,11 @@ function addToSummary(summary: HrTransferSummary, data: TalanaPersonData, plan: 
 const sameItem = (item: { entity: string; externalId: string | null; workerId: string | null; reasonCode: string | null; fingerprint: string | null }) =>
   [item.entity, item.externalId ?? item.workerId, item.reasonCode, item.fingerprint].join("|")
 
-/** Lo que no estaba en la corrida anterior. Un conflicto se ve sólo en la suya: si no se avisa, nadie se entera. */
+/** Cuántas diferencias no estaban en la corrida anterior y cuántas fichas tienen un conflicto que no se ha avisado. */
 interface FreshItems { differences: number; conflicts: number }
 
 /** Guarda los ítems con la explicación que ya tuvieran. */
-async function saveItems(tx: Tx, runId: string, items: TransferItem[]): Promise<FreshItems> {
+async function saveItems(tx: Tx, runId: string, mode: HrTransferMode, items: TransferItem[]): Promise<FreshItems> {
   const { entity, externalId, workerId, reasonCode, fingerprint, explanation, explainedAt, explainedByUserId } = hrTransferItems
   const explained = await tx.selectDistinctOn([entity, externalId, workerId, reasonCode, fingerprint],
     { entity, externalId, workerId, reasonCode, fingerprint, explanation, explainedAt, explainedByUserId })
@@ -469,9 +476,11 @@ async function saveItems(tx: Tx, runId: string, items: TransferItem[]): Promise<
   await tx.delete(hrTransferItems).where(eq(hrTransferItems.runId, runId))
   for (let start = 0; start < rows.length; start += CHUNK) await tx.insert(hrTransferItems).values(rows.slice(start, start + CHUNK))
   const fresh = rows.filter((row) => !row.explanation && !seen.has(sameItem(row)))
+  // Al aplicar, un conflicto se ve una sola vez: si se parece a uno de ayer o de una simulación, es otro y se avisa igual.
+  const conflicts = (mode === "apply" ? rows : fresh).filter((row) => row.outcome === "conflicto")
   return {
     differences: fresh.filter((row) => row.outcome === "diferencia" || row.outcome === "rechazado").length,
-    conflicts: fresh.filter((row) => row.outcome === "conflicto").length,
+    conflicts: new Set(conflicts.map((row) => row.workerId)).size,
   }
 }
 

@@ -38,6 +38,13 @@ export function selectAbsences(client: HrClient = db) {
 
 export type AbsenceRecord = Awaited<ReturnType<typeof selectAbsences>>[number]
 
+/** Cambiar las fechas anula una ausencia y crea otra: aquí está quién la aprobó y si venía de Talana. */
+export async function firstVersionOf(client: HrClient, absence: AbsenceRecord["absence"]): Promise<AbsenceRecord["absence"]> {
+  if (!absence.replacesAbsenceId) return absence
+  const [replaced] = await client.select().from(hrAbsences).where(eq(hrAbsences.id, absence.replacesAbsenceId))
+  return firstVersionOf(client, replaced!)
+}
+
 function relation(actor: HrActor, record: AbsenceRecord) {
   const { absence } = record
   const own = actor.workerId !== null && absence.workerId === actor.workerId
@@ -67,7 +74,7 @@ export function hidesKind(actor: HrActor, record: AbsenceRecord): boolean {
   return !relation(actor, record).own && !hrCan(actor, "rrhh:health:view") && isReservedRecord(record)
 }
 
-/** El motivo pide certificado y la ausencia sigue viva. Lo que se registró en Talana lo presentó allá. */
+/** El motivo pide certificado y la ausencia sigue viva. Lo que se registró en Talana lo presentó allá (`missingCertificates`). */
 function asksCertificate({ absence }: AbsenceRecord): boolean {
   const kind = absence.legalKind as LegalKind | null
   return !!kind && LEGAL_KIND_RULES[kind].certificate !== null && absence.source !== "talana"
@@ -97,6 +104,20 @@ export function absenceRights(
   }
 }
 
+/**
+ * A cuáles les falta el certificado. A una que venía de Talana no se le pide tampoco después de cambiarle las fechas. Se la
+ * reconoce por no tener quién la ingresó: su `source` cambia cuando la nueva recibe su número de allá (`takeTalanaId`).
+ */
+async function missingCertificates(client: HrClient, records: AbsenceRecord[], certificates: ReadonlyMap<string, string>): Promise<ReadonlySet<string>> {
+  const missing = new Set<string>()
+  for (const record of records) {
+    const { absence } = record
+    if (!asksCertificate(record) || certificates.has(absence.id)) continue
+    if (!absence.replacesAbsenceId || (await firstVersionOf(client, absence)).requestedByUserId !== null) missing.add(absence.id)
+  }
+  return missing
+}
+
 /** Arma las vistas en lote: una consulta de cuentas y una de certificados, sean cuantas sean las filas. */
 export async function toAbsenceViews(actor: HrActor, records: AbsenceRecord[], client: HrClient = db): Promise<AbsenceView[]> {
   if (records.length === 0) return []
@@ -106,6 +127,7 @@ export async function toAbsenceViews(actor: HrActor, records: AbsenceRecord[], c
     .select({ id: users.id, name: users.name, workerId: users.workerId }).from(users).where(inArray(users.id, userIds))
   const accountById = new Map(accounts.map((account) => [account.id, account]))
   const certificates = await certificatesByAbsence(records.map(({ absence }) => absence.id), client)
+  const missing = await missingCertificates(client, records, certificates)
   const today = todayInChile()
 
   return records.map((record) => {
@@ -148,7 +170,7 @@ export async function toAbsenceViews(actor: HrActor, records: AbsenceRecord[], c
       cancelledAt: absence.cancelledAt,
       cancelReason: hidden ? null : absence.cancelReason,
       comment: hidden ? null : absence.comment,
-      needsCertificate: !hidden && asksCertificate(record) && !certificateId,
+      needsCertificate: !hidden && missing.has(absence.id),
       certificateDocumentId: !hidden && (own || hrCan(actor, "rrhh:documents:view")) ? certificateId : null,
       source: record.personSource === "chome" ? "chome" : "talana",
       version: absence.version,

@@ -442,6 +442,20 @@ describe("mientras sus ausencias siguen en Talana", () => {
     }
   })
 
+  it("los progresivos de quien ya pide en Chome van con la antigüedad de su ficha: si Talana cuenta otros, se avisa", async () => {
+    const talana = talanaWith()
+    const state = await inChome(talana)
+    // Trece años cumplidos el 1 de febrero de 2027. Para Talana entró en 2022.
+    state.person!.seniorityOn = "2014-02-01"
+    talana.balances = [rawBalance(1, RUT, 12.5, 0, "2027-02-14")]
+    const difference = async (from: PersonState) => (await plan(from, talana)).items.find((item) => item.reasonCode === "saldo_distinto")?.detail.diferencia
+    expect(await difference(state)).toEqual({ normal: 0, progresivo: -1 })
+    // Mientras manda Talana se le abonan los de allá: no hay diferencia.
+    const inTalana = { ...newcomer, ...(await plan(newcomer, talanaWith())).rows }
+    inTalana.person!.seniorityOn = "2014-02-01"
+    expect(await difference(inTalana)).toBeUndefined()
+  })
+
   it("a quien lleva años y Talana no le trae saldo no se le inventa uno: pasa a la faena abierta cuando alguien lo explica", async () => {
     const talana = talanaWith({ balances: [] })
     const arrived = { ...newcomer, worksiteIsOpen: true }

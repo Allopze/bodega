@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { HrError } from "@/lib/services/hr/actor"
 
 const service = vi.hoisted(() => ({ decideAbsence: vi.fn(), cancelAbsence: vi.fn() }))
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
+const revalidatePath = vi.hoisted(() => vi.fn())
+vi.mock("next/cache", () => ({ revalidatePath }))
 vi.mock("@/db", () => ({ db: {} }))
 vi.mock("@/lib/auth/can", () => ({ guardPermission: async () => ({ session: {}, error: null }) }))
 vi.mock("@/lib/services/hr/actor", async (importOriginal) => ({
@@ -40,5 +42,15 @@ describe("la jefatura escribe por qué", () => {
     expect(service.decideAbsence.mock.lastCall?.[1]).toEqual({ absenceId: "a1", expectedVersion: "2", decision: "rechazar", reason: "Falta gente" })
     expect(await cancelTeamAbsenceAction({ ok: false }, form("Lo pidió"))).toMatchObject({ ok: true })
     expect(service.cancelAbsence.mock.lastCall?.[1]).toEqual({ absenceId: "a1", expectedVersion: "2", reason: "Lo pidió" })
+  })
+
+  it("si otra persona la resolvió antes, la pantalla se pone al día y la respuesta lo dice; sin permiso, no", async () => {
+    service.decideAbsence.mockRejectedValueOnce(new HrError("No te toca resolver esta solicitud.", "forbidden"))
+    expect(await rejectAbsenceAction({ ok: false }, form("Falta gente"))).toEqual({ ok: false, message: "No te toca resolver esta solicitud." })
+    expect(revalidatePath).not.toHaveBeenCalled()
+    service.decideAbsence.mockRejectedValueOnce(new HrError("Esta solicitud ya no está por resolver.", "conflict"))
+    expect(await rejectAbsenceAction({ ok: false }, form("Falta gente")))
+      .toEqual({ ok: false, message: "Esta solicitud ya no está por resolver.", data: { refreshed: true } })
+    expect(revalidatePath).toHaveBeenCalled()
   })
 })

@@ -8,7 +8,9 @@
  */
 import * as React from "react"
 import { useRouter } from "next/navigation"
+import { announceResult } from "@/components/hr/announce-result"
 import { Button } from "@/components/ui/button"
+import { Callout } from "@/components/ui/callout"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -124,11 +126,10 @@ export function PendingRowActions({ absence }: { absence: AbsenceView }) {
 
 export function ChangeDatesForm({ absence }: { absence: AbsenceView }) {
   const router = useRouter()
-  const [, action, pending, fieldError] = useFormAction(async (prev, data: FormData) => {
-    const next = await changeAbsenceDatesAction(prev, data)
+  const [state, action, pending, fieldError] = useFormAction(async (prev, data: FormData) => {
+    const next = announceResult(await changeAbsenceDatesAction(prev, data))
     // La ausencia anterior queda anulada: se sigue en la que la reemplaza.
     if (next.ok) router.replace(`/rrhh/ausencias/${next.data!.id}`)
-    if (next.message && !next.fieldErrors) (next.ok ? toast.success : toast.error)(next.message)
     return next
   })
   const [startsOn, setStartsOn] = React.useState(absence.startsOn)
@@ -157,6 +158,7 @@ export function ChangeDatesForm({ absence }: { absence: AbsenceView }) {
             <Textarea id="change-reason" name="reason" maxLength={500} required />
           </Field>
           <AbsencePreviewSummary {...preview} unit="dias" type={absence.type} legalKind={absence.legalKind} />
+          {!state.ok && state.message && !state.fieldErrors && <Callout tone="danger" role="alert">{state.message}</Callout>}
         </FieldGroup>
       </div>
       <DialogFooter>

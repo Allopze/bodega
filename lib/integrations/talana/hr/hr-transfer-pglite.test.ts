@@ -61,6 +61,20 @@ const itemsOf = (runId: string, workerId?: string) => db.select().from(schema.hr
 const differencesOf = async (runId: string, workerId: string) => (await itemsOf(runId, workerId)).filter((item) => item.outcome === "diferencia")
 const reasonsOf = async (runId: string, workerId: string) =>
   (await itemsOf(runId, workerId)).flatMap((item) => (item.outcome === "por_resolver" ? [] : item.reasonCode ?? []))
+/** Guarda a cada persona y muere antes de terminar. */
+async function runCutOff(talana: FakeTalana, options: Partial<RunHrTransferOptions> = {}) {
+  const errors = vi.spyOn(logger, "error").mockImplementation(() => undefined)
+  await base.pg.exec(`
+    CREATE FUNCTION cut_off() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cortada'; END $$;
+    CREATE TRIGGER cut_off BEFORE UPDATE ON hr_transfer_runs FOR EACH ROW WHEN (NEW.status = 'success') EXECUTE FUNCTION cut_off();
+  `)
+  await expect(run(talana, options)).rejects.toMatchObject({ code: "HR_TRANSFER_FAILED" })
+  await base.pg.exec("DROP TRIGGER cut_off ON hr_transfer_runs; DROP FUNCTION cut_off()")
+  errors.mockRestore()
+}
+const setTomasPhone = (talana: FakeTalana, phone: string) => {
+  talana.people = talana.people.map((row) => (row.id === TOMAS.id ? rawPerson({ id: TOMAS.id, rut: TOMAS.rut, email: "tomas@correo.test", phone }) : row))
+}
 const setBalance = (talana: FakeTalana, who: { id: number; rut: string }, normal: number, asOf = "2026-12-01") => {
   talana.balances = [...talana.balances.filter((row) => row.empleado_id !== who.id), rawBalance(who.id, who.rut, normal, 0, asOf)]
 }
@@ -121,14 +135,11 @@ describe("traslado desde Talana", () => {
   it("respeta lo corregido en Chome; si cambiaron los dos lados, queda lo de Chome y se avisa una vez", async () => {
     const talana = await talanaLike(db)
     await run(talana)
-    const phoneIs = (phone: string) => {
-      talana.people = talana.people.map((row) => (row.id === TOMAS.id ? rawPerson({ id: TOMAS.id, rut: TOMAS.rut, email: "tomas@correo.test", phone }) : row))
-    }
     await db.update(schema.hrPeople).set({ mobile: "+56933334444", version: 7 }).where(eq(schema.hrPeople.workerId, TOMAS.workerId))
     expect(await reasonsOf((await run(talana)).runId, TOMAS.workerId)).toEqual([])
     expect(await person(TOMAS.workerId)).toMatchObject({ mobile: "+56933334444", version: 7 })
 
-    phoneIs("+56955556666")
+    setTomasPhone(talana, "+56955556666")
     const both = await run(talana)
     expect(await itemsOf(both.runId, TOMAS.workerId)).toMatchObject([{ outcome: "conflicto", reasonCode: "cambio_manual_en_chome", detail: { campos: ["mobile"] } }])
     expect((await person(TOMAS.workerId)).mobile).toBe("+56933334444")
@@ -140,9 +151,49 @@ describe("traslado desde Talana", () => {
 
     // Lo que nadie tocó en Chome sí se actualiza, y vence a quien tenía la ficha abierta.
     await db.update(schema.hrPeople).set({ mobile: "+56955556666" }).where(eq(schema.hrPeople.workerId, TOMAS.workerId))
-    phoneIs("+56977778888")
+    setTomasPhone(talana, "+56977778888")
     await run(talana)
     expect(await person(TOMAS.workerId)).toMatchObject({ mobile: "+56977778888", version: 8 })
+  })
+
+  it("cada choque se avisa: el mismo campo otro día, uno que ya se vio al simular o el de una corrida que se cortó", async () => {
+    const talana = await talanaLike(db)
+    await run(talana)
+    await db.update(schema.hrPeople).set({ mobile: "+56933334444" }).where(eq(schema.hrPeople.workerId, TOMAS.workerId))
+    const told = async () => {
+      const sent = await db.select().from(schema.notifications)
+      await db.delete(schema.notifications)
+      return sent.map((notice) => notice.title)
+    }
+    const morning = (day: string) => run(talana, { now: at(day) })
+    const news = ["1 ficha cambió en Talana y en Chome"]
+    setTomasPhone(talana, "+56955550001")
+    await morning("2026-12-15")
+    expect(await told()).toEqual(news)
+    setTomasPhone(talana, "+56955550002")
+    await morning("2026-12-16")
+    expect(await told()).toEqual(news)
+    await morning("2026-12-17")
+    expect(await told()).toEqual([])
+
+    setTomasPhone(talana, "+56955550003")
+    await run(talana, { trigger: "manual", mode: "simulate", actorUserId: hrUserId("paula"), now: at("2026-12-17") })
+    expect(await told()).toEqual([])
+    await morning("2026-12-18")
+    expect(await told()).toEqual(news)
+
+    // Dos cortadas seguidas, cada una con lo suyo: la que termina las trae todas.
+    setTomasPhone(talana, "+56955550004")
+    await runCutOff(talana, { now: at("2026-12-19") })
+    setTomasPhone(talana, "+56955550005")
+    await runCutOff(talana, { now: at("2026-12-20") })
+    await db.delete(schema.notifications)
+    const { runId } = await morning("2026-12-21")
+    expect(await told()).toEqual(news)
+    expect(await reasonsOf(runId, TOMAS.workerId)).toEqual(["cambio_manual_en_chome", "cambio_manual_en_chome"])
+    await morning("2026-12-22")
+    expect(await told()).toEqual([])
+    expect((await person(TOMAS.workerId)).mobile).toBe("+56933334444")
   })
 
   it("si Talana nombra una jefatura que no está en Chome queda la anterior y se dice; si la eligió Recursos Humanos, no", async () => {
@@ -582,26 +633,15 @@ describe("una diferencia de saldo que nadie ha explicado", () => {
   it("no se pierde si la corrida se corta después de copiar el saldo, ni vuelve si en ésa ya calzaba", async () => {
     const talana = await talanaLike(db)
     await run(talana)
-    // Guarda a cada persona y muere antes de terminar.
-    const cutOff = async () => {
-      await base.pg.exec(`
-        CREATE FUNCTION cut_off() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cortada'; END $$;
-        CREATE TRIGGER cut_off BEFORE UPDATE ON hr_transfer_runs FOR EACH ROW WHEN (NEW.status = 'success') EXECUTE FUNCTION cut_off();
-      `)
-      await expect(run(talana)).rejects.toMatchObject({ code: "HR_TRANSFER_FAILED" })
-      await base.pg.exec("DROP TRIGGER cut_off ON hr_transfer_runs; DROP FUNCTION cut_off()")
-    }
     const available = async () => (await getVacationBalance(TOMAS.workerId, { asOf: "2026-12-01" })).normal.available
-    const errors = vi.spyOn(logger, "error").mockImplementation(() => undefined)
     setBalance(talana, TOMAS, 12)
-    await cutOff()
+    await runCutOff(talana)
     expect(await available()).toBe(12)
     expect(await gaps((await run(talana)).runId)).toEqual([[-8, null]])
     setBalance(talana, TOMAS, 20)
-    await cutOff()
+    await runCutOff(talana)
     expect(await available()).toBe(20)
     expect(await gaps((await run(talana)).runId)).toEqual([])
-    errors.mockRestore()
   })
 
   it("sigue en la lista si un día figura sin contrato, y deja de estarlo con el finiquito", async () => {

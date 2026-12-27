@@ -1,12 +1,12 @@
 "use client"
 
 import * as React from "react"
+import { announceResult } from "@/components/hr/announce-result"
 import { Field } from "@/components/ui/field"
 import { FileInput } from "@/components/ui/file-input"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { HR_FILE_ACCEPT, hrFileProblem } from "@/lib/hr/document-file"
 import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
-import { toast } from "@/lib/toast"
 import { attachCertificateAction } from "./actions"
 
 /** Con `key` por certificado: al guardar uno, el formulario parte limpio. */
@@ -14,13 +14,11 @@ export function CertificateForm({ absenceId, replaces }: { absenceId: string; re
   const [state, action, pending] = useFormAction(async (prev, data: FormData) => {
     // Antes de subirlo: uno muy pesado no llega al servidor, y el error no diría por qué.
     const problem = hrFileProblem(data.get("file") as File)
-    const next = problem ? { ok: false, message: problem } : await attachCertificateAction(absenceId, prev, data)
-    if (next.ok) toast.success(next.message!)
-    return next
+    return problem ? { ok: false, message: problem } : announceResult(await attachCertificateAction(absenceId, prev, data))
   })
 
   return (
-    <form onSubmit={submitWithoutReset(action)} className="flex flex-col items-start gap-3">
+    <form action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col items-start gap-3">
       <Field
         label={replaces ? "Cambiar el certificado" : "Archivo del certificado"}
         htmlFor="certificate-file"

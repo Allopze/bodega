@@ -38,4 +38,19 @@ describe("anular desde el teléfono", () => {
     const [, sent] = actions.cancelTeamAbsenceAction.mock.lastCall as [unknown, FormData]
     expect(Object.fromEntries(sent)).toEqual({ absenceId: "a-1", expectedVersion: "3", reason: "Cambio de turno" })
   })
+
+  it("si no se pudo, lo dice ahí mismo y conserva el motivo; si otra persona la resolvió antes, además avisa", async () => {
+    render(<CancelButton absenceId="a-1" version={3} />)
+    fireEvent.click(screen.getByRole("button", { name: "Anular" }))
+    fireEvent.change(screen.getByLabelText(/Por qué se anula/), { target: { value: "Cambio de turno" } })
+    actions.cancelTeamAbsenceAction.mockReset().mockResolvedValueOnce({ ok: false, message: "No te toca anular esta ausencia." })
+    fireEvent.click(screen.getByRole("button", { name: "Anular" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("No te toca anular esta ausencia.")
+    expect(screen.getByLabelText(/Por qué se anula/)).toHaveValue("Cambio de turno")
+    expect(toast.error).not.toHaveBeenCalled()
+
+    actions.cancelTeamAbsenceAction.mockResolvedValueOnce({ ok: false, message: "Ya no está por resolver.", data: { refreshed: true } })
+    fireEvent.click(screen.getByRole("button", { name: "Anular" }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Ya no está por resolver."))
+  })
 })
