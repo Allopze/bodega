@@ -1,9 +1,12 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { redirect } from "next/navigation"
 import { eq } from "drizzle-orm"
 import { AuthShell } from "@/components/layout/auth-shell"
+import { Callout } from "@/components/ui/callout"
 import { db } from "@/db"
 import { userInvitations } from "@/db/schema"
+import { auth } from "@/lib/auth/auth"
 import { getUserCount, hashInvitationToken } from "@/lib/auth/bootstrap"
 import { getInvitationStatus } from "@/lib/auth/invitations"
 import { RegisterForm } from "./register-form"
@@ -21,6 +24,7 @@ export default async function RegistroPage({ searchParams }: RegistroPageProps) 
   const token = Array.isArray(params.token) ? params.token[0] ?? "" : params.token ?? ""
   const userCount = await getUserCount()
   const mode = userCount === 0 ? "bootstrap" : "invite"
+  const openAccount = (await auth())?.user
 
   let initialEmail = ""
   let initialName = ""
@@ -53,6 +57,8 @@ export default async function RegistroPage({ searchParams }: RegistroPageProps) 
       }
     }
   }
+  // Con la cuenta ya creada, el enlace del correo se sigue usando para entrar.
+  if (openAccount && (!initialEmail || initialEmail === openAccount.email)) redirect("/")
 
   return (
     <AuthShell
@@ -68,6 +74,11 @@ export default async function RegistroPage({ searchParams }: RegistroPageProps) 
         </Link>
       }
     >
+      {openAccount && (
+        <Callout tone="info" className="mb-6">
+          En este equipo está abierta la cuenta de {openAccount.name ?? openAccount.email}. Al crear la tuya, esa se cierra.
+        </Callout>
+      )}
       <RegisterForm
         token={token}
         mode={mode}

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { renderHook, act } from "@testing-library/react"
 import { useLogin } from "@/lib/hooks/use-login"
 import { getProviders, signIn } from "next-auth/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import * as React from "react"
 import type { Mock } from "vitest"
 
@@ -55,12 +55,14 @@ describe("useLogin hook", () => {
     mockGet.mockReturnValue(null)
     getProvidersMock.mockResolvedValue({ credentials: {} })
   })
+  afterEach(() => onlineManager.setOnline(true))
 
   // Sin poder leer los proveedores, `signIn` manda la página a `/api/auth/error`: se pierden lo escrito y el destino.
   it.each([
     ["no pasan datos", () => getProvidersMock.mockResolvedValue(null)],
     ["se corta a medias", () => signInMock.mockRejectedValue(new TypeError("Failed to fetch"))],
     ["se corta justo entre las dos consultas", () => signInMock.mockResolvedValue(undefined)],
+    ["el teléfono sabe que está sin conexión", () => { onlineManager.setOnline(false); getProvidersMock.mockResolvedValue(null) }],
   ])("si %s lo dice y no sale de la pantalla", async (_when, cut) => {
     cut()
     const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })

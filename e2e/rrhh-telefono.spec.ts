@@ -39,9 +39,12 @@ const horizontalOverflow = (page: Page) => page.evaluate(() => document.document
 test.beforeAll(seedRrhh)
 test.afterAll(retireRrhh)
 
-test("la persona invitada crea su cuenta en el teléfono y entra directo a lo suyo", async ({ browser }) => {
+test("la persona invitada crea su cuenta en el teléfono y entra directo a lo suyo, aunque estuviera abierta otra", async ({ browser }) => {
   await onPhone(browser, async (page) => {
+    // Le ayudan en la oficina, con el teléfono de Recursos Humanos.
+    await login(page, RRHH.paula.email, RRHH.password)
     await page.goto(`/registro?token=${RRHH.rosa.token}`)
+    await expect(page.getByText(`En este equipo está abierta la cuenta de ${RRHH.paula.name}.`)).toBeVisible()
     await expect(page.getByLabel("Correo electrónico", { exact: true })).toHaveValue(RRHH.rosa.email)
     await page.getByLabel("Contraseña", { exact: true }).fill(RRHH.password)
     await page.getByLabel("Confirmar contraseña", { exact: true }).fill(RRHH.password)
@@ -51,6 +54,10 @@ test("la persona invitada crea su cuenta en el teléfono y entra directo a lo su
     await expectPageTitle(page, RRHH.rosa.name)
     await expect(page.getByText(`${RRHH.openingDays}días de vacaciones`)).toBeVisible()
     expect(await horizontalOverflow(page)).toBe(0)
+
+    // El enlace del correo le sigue sirviendo para entrar.
+    await page.goto(`/registro?token=${RRHH.rosa.token}`)
+    await expect(page).toHaveURL(/\/mi$/)
   })
 })
 

@@ -49,8 +49,9 @@ export default auth(async (req) => {
   // obligatorio: acá ya no hay sesión que la proteja.
   // La lista y su criterio viven en `lib/security/public-paths.ts`.
   if (isPublicPath(pathname)) {
-    // Con sesión no hay nada que hacer en el login: `/` elige el destino según el rol.
-    if (isLoggedIn && (pathname === "/login" || pathname === "/registro")) {
+    // Con sesión no hay nada que hacer en el login: `/` elige el destino según el rol. Con el enlace de una invitación
+    // decide la página: en un equipo compartido, la sesión abierta puede ser de otra persona.
+    if (isLoggedIn && (pathname === "/login" || (pathname === "/registro" && !req.nextUrl.searchParams.has("token")))) {
       return withSecurityHeaders(NextResponse.redirect(new URL("/", req.url)), csp)
     }
     // Los jobs son públicos sólo para que alcancen su verificador de secreto.

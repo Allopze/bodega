@@ -11,7 +11,7 @@ import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { normalizePassword } from "@/lib/auth/password-policy"
 import { submitWithoutReset, useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
-import { signInWithPassword } from "@/lib/hooks/use-login"
+import { GENERIC_LOGIN_ERROR, loginErrorKind, signInWithPassword } from "@/lib/hooks/use-login"
 import { registerUser } from "./actions"
 
 interface RegisterFormProps {
@@ -36,7 +36,10 @@ async function createAccount(prev: RegisterState, formData: FormData): Promise<R
     normalizePassword(String(formData.get("password") ?? "")),
   )
   if (entered.ok) return { ok: true }
-  return result.ok ? { ok: true, signInError: entered.error } : result
+  const { error = GENERIC_LOGIN_ERROR } = entered
+  if (result.ok) return { ok: true, signInError: error }
+  // Sólo si la clave no entra se sabe que no era este envío. Sin señal o con la conexión bloqueada basta con reintentar.
+  return loginErrorKind(error) === "credentials" ? result : { ok: false, message: error }
 }
 
 export function RegisterForm({ token, mode, initialName, initialEmail, inviteError, inviteNotice }: RegisterFormProps) {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { signInWithPassword } from "@/lib/hooks/use-login"
 import { normalizePassword } from "@/lib/auth/password-policy"
@@ -21,9 +21,7 @@ export function AppLogin({ ot = null }: { /** OT (id ya validado en el servidor)
   const [pending, setPending] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
+  async function enter(form: FormData) {
     const email = String(form.get("email") ?? "").trim().toLowerCase()
     // La clave viaja tal cual; `authorize` aplica la regla de espacios del borde
     // (M23). Aquí sólo se descarta la que es puro espacio.
@@ -38,7 +36,13 @@ export function AppLogin({ ot = null }: { /** OT (id ya validado en el servidor)
   }
 
   return (
-    <form onSubmit={(event) => { void submit(event) }} noValidate style={{ display: "flex", flexDirection: "column", gap: 18, textAlign: "left" }}>
+    <form
+      // Como en `login-form.tsx`: `action` evita que un toque antes de que cargue la página deje la clave en la dirección.
+      action={enter}
+      onSubmit={(event) => { event.preventDefault(); void enter(new FormData(event.currentTarget)) }}
+      noValidate
+      style={{ display: "flex", flexDirection: "column", gap: 18, textAlign: "left" }}
+    >
       <div>
         <label className="lbl" htmlFor="app-email">Correo</label>
         <input

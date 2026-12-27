@@ -86,6 +86,8 @@ export function useLogin() {
   const callbackUrl  = safeInternalPath(searchParams.get("callbackUrl"), "/")
 
   return useMutation({
+    // Sin señal tiene que decirlo: por defecto el envío queda en pausa y el botón dice «Ingresando...» sin fin.
+    networkMode: "always",
     mutationFn: async ({ email, password }: LoginInput): Promise<LoginResult> => {
       const result = await signInWithPassword(email, password)
       if (!result.ok) return result

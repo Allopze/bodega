@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const signIn = vi.fn()
@@ -60,6 +61,10 @@ describe("AppLogin (login propio de la app del mecánico)", () => {
     render(<AppLogin ot={ot} />)
     fill("mecanico@chome.cl", "buena")
     await waitFor(() => expect(assign).toHaveBeenCalledWith(`/m/mantencion?ot=${ot}`))
+  })
+
+  it("enviar antes de que cargue la página no deja la clave en la dirección: React guarda el envío", () => {
+    expect(renderToString(<AppLogin />)).toMatch(/<form[^>]* action="javascript:/)
   })
 
   it("sin correo o contraseña no llama al servidor", () => {
