@@ -98,6 +98,7 @@ export function ComplianceCalendar<S extends string = ComplianceStatus>({
   legend,
   statuses,
   legendCounts = true,
+  legendPlacement = "bottom",
   statusLabels,
   linkNavigation,
   fluid = false,
@@ -117,6 +118,8 @@ export function ComplianceCalendar<S extends string = ComplianceStatus>({
   statuses?: Record<S, ComplianceStatusMeta>
   /** `false` cuando contar celdas no dice nada (días-persona). */
   legendCounts?: boolean
+  /** `top` cuando la matriz suele pasar del alto de la pantalla: al final, la leyenda no se alcanza a ver. */
+  legendPlacement?: "top" | "bottom"
   /**
    * Rótulos propios de los estados, para cuando «Cumplido» o «Vencido sin
    * cumplir» no son el vocabulario de la pantalla (cobertura de datos:
@@ -145,8 +148,26 @@ export function ComplianceCalendar<S extends string = ComplianceStatus>({
   const counts = new Map<S, number>()
   for (const row of rows) for (const cell of row.cells) counts.set(cell.status, (counts.get(cell.status) ?? 0) + 1)
 
+  const legendList = (
+    <ul className={cn("flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-text-muted)]", legendPlacement === "top" ? "mb-3" : "mt-3")} aria-label="Leyenda">
+      {shownLegend.map((status) => {
+        const { icon: Icon, className: statusClass } = meta[status]
+        return (
+          <li key={status} className="inline-flex items-center gap-1.5">
+            <span className={cn("flex size-4 items-center justify-center rounded-[var(--radius-sm)]", statusClass)}>
+              {Icon ? <Icon className="size-3" weight="bold" aria-hidden /> : null}
+            </span>
+            {labelOf(status)}
+            {legendCounts && counts.get(status) ? <span className="tabular-nums text-[var(--color-text)]">{counts.get(status)}</span> : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+
   return (
     <div className={cn("min-w-0", className)}>
+      {legendPlacement === "top" && legendList}
       <div
         role="region"
         aria-label={caption}
@@ -224,20 +245,7 @@ export function ComplianceCalendar<S extends string = ComplianceStatus>({
           </tbody>
         </table>
       </div>
-      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-text-muted)]" aria-label="Leyenda">
-        {shownLegend.map((status) => {
-          const { icon: Icon, className: statusClass } = meta[status]
-          return (
-            <li key={status} className="inline-flex items-center gap-1.5">
-              <span className={cn("flex size-4 items-center justify-center rounded-[var(--radius-sm)]", statusClass)}>
-                {Icon ? <Icon className="size-3" weight="bold" aria-hidden /> : null}
-              </span>
-              {labelOf(status)}
-              {legendCounts && counts.get(status) ? <span className="tabular-nums text-[var(--color-text)]">{counts.get(status)}</span> : null}
-            </li>
-          )
-        })}
-      </ul>
+      {legendPlacement === "bottom" && legendList}
     </div>
   )
 }

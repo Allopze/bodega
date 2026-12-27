@@ -61,6 +61,7 @@ export function AbsenceCalendar({ month, rows, holidays, hrefForMonth, today, em
               statuses={STATUSES}
               legend={LEGEND.filter((status) => grid.present.has(status))}
               legendCounts={false}
+              legendPlacement="top"
               fluid
             />
           </div>
