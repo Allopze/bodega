@@ -1,6 +1,7 @@
 import { AbsenceStatusBadge } from "@/components/hr/absence-status-badge"
 import { absenceLength, absencePeriod } from "@/lib/hr/format"
 import type { AbsenceView } from "@/lib/hr/types"
+import { DatedText } from "./mi-screen"
 
 /** Qué, cuándo, cuánto y en qué está. Con `name`, para quien mira la de otra persona. */
 export function AbsenceSummary({ absence, name }: { absence: AbsenceView; name?: boolean }) {
@@ -12,7 +13,7 @@ export function AbsenceSummary({ absence, name }: { absence: AbsenceView; name?:
       </div>
       {name && <span className="text-sm text-(--color-text)">{absence.label}</span>}
       <span className="text-sm text-(--color-text-muted)">
-        {absencePeriod(absence)} · {absenceLength(absence)}
+        <DatedText text={`${absencePeriod(absence)} · ${absenceLength(absence)}`} />
       </span>
     </div>
   )

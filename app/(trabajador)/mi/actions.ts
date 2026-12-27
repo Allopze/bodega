@@ -122,5 +122,5 @@ export async function updateMyContactAction(_prev: ActionState, formData: FormDa
   }))
   if (!done.ok) return done
   refresh()
-  return { ok: true }
+  return { ok: true, data: { version: done.value } }
 }

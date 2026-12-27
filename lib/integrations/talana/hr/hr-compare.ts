@@ -27,12 +27,8 @@ export function isSettled({ current, contracts }: TalanaPersonData): boolean {
 /** Una rechazada en Talana es como si no estuviera. */
 const approvedIn = (data: TalanaPersonData) => data.absences.filter((absence) => absence.values.status === "aprobada")
 
-/** La de Talana que corresponde a esta: mismo tipo y fechas, y que no sea ya la de otra. `exact` mira además la jornada. */
+/** La de Talana que puede ser ésta: mismo tipo y fechas, y que no sea ya la de otra. `exact` mira además la jornada. */
 function findInTalana(row: AbsenceRow, talana: MappedAbsence[], rows: AbsenceRow[], exact: boolean): MappedAbsence | undefined {
-  if (row.externalId) {
-    const same = talana.find((absence) => absence.externalId === row.externalId)
-    if (same) return same
-  }
   return talana.find(({ externalId, values }) =>
     values.type === row.type && values.vacationBucket === (row.vacationBucket ?? null)
     && values.startsOn === row.startsOn && values.endsOn === row.endsOn
@@ -85,7 +81,7 @@ export function settleSends(plan: PersonPlan, data: TalanaPersonData, ctx: PlanC
     !unreadable && (send.status === "manual" || send.status === "enviado") && !!send.handledAt && todayInChile(send.handledAt) < ctx.today
   const putBack = (send: OutboxRow, lastError: string) => Object.assign(send, { status: "pendiente", lastError })
 
-  for (const send of creates.filter(isOpenSend).filter(isOverdue)) {
+  for (const send of creates.filter(isOverdue)) {
     const row = rowOf(send)
     if (row.status !== "anulada") {
       putBack(send, "Se dio por anotada y no aparece en Talana.")

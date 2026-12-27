@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { listMyAbsences } from "@/lib/services/hr/absences"
 import { AbsenceSummary } from "../_components/absence-summary"
-import { MiScreen } from "../_components/mi-screen"
+import { MI_BUTTON, MiScreen } from "../_components/mi-screen"
 import { requireMi } from "../_components/mi-session"
 
 export default async function SolicitudesPage() {
@@ -15,7 +15,7 @@ export default async function SolicitudesPage() {
       {absences.length === 0 ? (
         <EmptyState
           title="Todavía no has pedido nada"
-          action={<Button asChild size="lg"><Link href="/mi/pedir">Pedir vacaciones o permiso</Link></Button>}
+          action={<Button asChild size="lg" className={MI_BUTTON}><Link href="/mi/pedir">Pedir vacaciones o permiso</Link></Button>}
         />
       ) : (
         <ul className="flex flex-col gap-2">

@@ -2,7 +2,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { HR_DOCUMENT_KIND_LABELS } from "@/lib/hr/catalog"
 import { listMyDocuments } from "@/lib/services/hr/documents"
 import { formatDate } from "@/lib/utils"
-import { MiScreen } from "../_components/mi-screen"
+import { DatedText, MiScreen } from "../_components/mi-screen"
 import { requireMi } from "../_components/mi-session"
 
 export default async function DocumentosPage() {
@@ -25,7 +25,7 @@ export default async function DocumentosPage() {
               >
                 <span className="block text-base font-semibold break-words text-(--color-text)">{document.title}</span>
                 <span className="block text-sm text-(--color-text-muted)">
-                  {HR_DOCUMENT_KIND_LABELS[document.kind]} · {formatDate(document.createdAt)}
+                  <DatedText text={`${HR_DOCUMENT_KIND_LABELS[document.kind]} · ${formatDate(document.createdAt)}`} />
                 </span>
               </a>
             </li>

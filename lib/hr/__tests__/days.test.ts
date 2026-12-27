@@ -48,6 +48,20 @@ describe("choque de fechas", () => {
   it("los permisos por horas chocan sólo si se cruzan", () => {
     const hours = (startTime: string, endTime: string) => span("2026-12-01", "2026-12-01", { unit: "horas", startTime, endTime })
     expect(absencesOverlap(hours("09:00", "11:00"), hours("11:00", "12:00"))).toBe(false)
+    expect(absencesOverlap(hours("11:00", "12:00"), hours("09:00", "11:00"))).toBe(false)
     expect(absencesOverlap(hours("09:00", "11:30"), hours("11:00", "12:00"))).toBe(true)
+    // Media jornada: la mañana llega hasta las 14:00 y la tarde parte a las 12:00.
+    const half = (halfDayPart: "manana" | "tarde") => span("2026-12-01", "2026-12-01", { unit: "medio_dia", halfDayPart })
+    expect(absencesOverlap(half("tarde"), hours("09:00", "10:00"))).toBe(false)
+    expect(absencesOverlap(half("manana"), hours("14:00", "15:00"))).toBe(false)
+    for (const part of ["manana", "tarde"] as const) expect(absencesOverlap(half(part), hours("12:30", "13:30"))).toBe(true)
+  })
+  it("si no se sabe qué parte del día ocupa, ocupa el día", () => {
+    const day = { startsOn: "2026-12-01", endsOn: "2026-12-01" }
+    const early = span("2026-12-01", "2026-12-01", { unit: "horas", startTime: "07:00", endTime: "08:00" })
+    for (const unknown of [{ ...day, unit: "medio_dia" as const }, { ...day, unit: "horas" as const }]) {
+      expect(absencesOverlap(unknown, early)).toBe(true)
+      expect(absencesOverlap(unknown, { ...day, unit: "medio_dia", halfDayPart: "tarde" })).toBe(true)
+    }
   })
 })

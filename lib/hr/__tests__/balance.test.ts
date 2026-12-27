@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  accruedVacationDays, completedYears, computeVacationBalance, progressiveCredits, progressiveDaysPerYear,
+  accruedVacationDays, completedYears, computeVacationBalance, isBeforeContract, progressiveCredits, progressiveDaysPerYear, roundDays,
   type BalanceAbsenceInput, type BalanceEntryInput,
 } from "../balance"
 
@@ -46,6 +46,8 @@ describe("devengo", () => {
   it("no gana días antes de entrar ni hacia atrás", () => {
     expect(units("2026-12-26", "2026-12-26", "2026-01-01")).toBe(0)
     expect(units("2027-01-01", "2026-12-01", "2027-02-01")).toBe(30)
+    // Unas vacaciones de antes del saldo inicial no le restan el tiempo que pasó hasta él.
+    expect(units("2020-03-01", "2026-12-26", "2026-11-01")).toBe(0)
   })
 })
 
@@ -58,6 +60,7 @@ describe("días progresivos (art. 68)", () => {
   })
   it("acredita a lo más diez años de otros empleadores", () => {
     expect(progressiveDaysPerYear({ seniorityOn: "2023-01-01", priorYears: 25, asOf: "2026-01-01" })).toBe(1)
+    expect(progressiveDaysPerYear({ seniorityOn: "2023-01-02", priorYears: 11, asOf: "2026-01-01" })).toBe(0)
     expect(progressiveDaysPerYear({ seniorityOn: "2023-01-01", priorYears: null, asOf: "2026-01-01" })).toBe(0)
   })
   it("los años se cumplen en el aniversario, también el 29 de febrero", () => {
@@ -115,6 +118,18 @@ describe("saldo de vacaciones", () => {
   it("avisa cuando hay más de dos períodos acumulados", () => {
     expect(balance([opening(30)]).overTwoPeriods).toBe(false)
     expect(balance([opening(30.5)]).overTwoPeriods).toBe(true)
+  })
+  it("unas vacaciones son de un contrato anterior sólo si el saldo de éste partió en cero y son de antes", () => {
+    const from = (reason: string | null) => [{ bucket: "normal", kind: "apertura", effectiveOn: "2026-06-01", reason }]
+    const before = (reason: string | null, startsOn: string, vacationBucket = "normal") => isBeforeContract(from(reason), { vacationBucket, startsOn })
+    expect(before("Contrato nuevo", "2026-05-31")).toBe(true)
+    expect(before("Contrato nuevo", "2026-06-01")).toBe(false)
+    expect(before("Contrato nuevo", "2026-05-31", "progresivo")).toBe(false)
+    // El saldo que da Talana ya cuenta las de antes.
+    expect(before(null, "2026-05-31")).toBe(false)
+  })
+  it("un saldo que redondea a cero no se muestra como «-0»", () => {
+    expect(Object.is(roundDays(-0.001), 0)).toBe(true)
   })
   it("sin saldo inicial no inventa uno", () => {
     expect(balance([]).known).toBe(false)

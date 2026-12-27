@@ -4,8 +4,8 @@ import { Callout } from "@/components/ui/callout"
 import { isSelfServiceOnly } from "@/lib/auth/field-landing"
 import { absencePeriod, daysText, formatDays } from "@/lib/hr/format"
 import { getMyHrHome, type MyHrHome } from "@/lib/services/hr/absences"
-import { pluralize, todayInChile } from "@/lib/utils"
-import { MiCard, MiLink, MiScreen } from "./_components/mi-screen"
+import { cn, pluralize, todayInChile } from "@/lib/utils"
+import { MI_BUTTON, MiCard, MiLink, MiScreen } from "./_components/mi-screen"
 import { requireMi } from "./_components/mi-session"
 import { SignOutButton } from "./_components/sign-out-button"
 
@@ -35,7 +35,7 @@ export default async function MiPage() {
       {open && <Balance home={home} />}
 
       {open && (
-        <Button asChild size="lg" className="h-14 w-full text-base sm:h-14">
+        <Button asChild size="lg" className={cn(MI_BUTTON, "min-h-14 pointer-coarse:min-h-14")}>
           <Link href="/mi/pedir">Pedir vacaciones o permiso</Link>
         </Button>
       )}
@@ -68,7 +68,7 @@ export default async function MiPage() {
       </nav>
 
       {!isSelfServiceOnly(session) && (
-        <Button asChild variant="secondary" size="lg" className="h-12 sm:h-12">
+        <Button asChild variant="secondary" size="lg" className={MI_BUTTON}>
           <Link href="/dashboard">Ir a la plataforma</Link>
         </Button>
       )}

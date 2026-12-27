@@ -30,6 +30,7 @@ describe("qué se envía al pedir", () => {
   })
 
   it("medio día de ley pide mañana o tarde", () => {
+    expect(buildRequest(draft({ what: "permiso", legalKind: "vacunacion", startsOn: "" }))).toEqual({ ok: false, missing: "Elige el día" })
     expect(buildRequest(draft({ what: "permiso", legalKind: "vacunacion" }))).toEqual({ ok: false, missing: "Elige mañana o tarde" })
     expect(input({ what: "permiso", legalKind: "vacunacion", dayMode: "tarde" })).toMatchObject({ unit: "medio_dia", halfDayPart: "tarde" })
   })

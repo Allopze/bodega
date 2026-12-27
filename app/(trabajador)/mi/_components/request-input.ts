@@ -64,7 +64,7 @@ export function buildRequest(draft: RequestDraft): BuiltRequest {
   const kind = draft.what === "permiso" ? draft.legalKind : null
   if (draft.what === "permiso" && !kind) return missing("Elige el motivo")
   if (isFreeKind(kind) && !draft.paid) return missing("Elige con o sin goce de sueldo")
-  if (!draft.startsOn) return missing("Elige el primer día")
+  if (!draft.startsOn) return missing(isHalfDayKind(kind) ? "Elige el día" : "Elige el primer día")
 
   const type = draft.what === "vacaciones" ? "vacaciones" : isFreeKind(kind) && draft.paid === "sin" ? "permiso_sin_goce" : "permiso_con_goce"
   const base = {

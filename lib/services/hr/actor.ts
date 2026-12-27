@@ -21,7 +21,7 @@ export class HrError extends Error {
 
 /** Mismo texto cuando no existe y cuando está fuera de alcance: la diferencia no se cuenta. */
 export const HR_NOT_FOUND = "No se encontró el registro o está fuera de tu alcance."
-export const HR_VERSION_CONFLICT = "Alguien cambió este registro mientras lo mirabas. Vuelve a abrirlo."
+export const HR_VERSION_CONFLICT = "Alguien cambió estos datos mientras los mirabas. Vuelve a abrirlos."
 
 /**
  * Un rol global no amplía las faenas donde se aprueba: quien administra un contrato y además tiene, por ejemplo, el rol

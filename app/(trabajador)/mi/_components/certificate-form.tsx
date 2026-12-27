@@ -9,6 +9,7 @@ import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
 import { compressPhoto } from "@/lib/pwa/image-compress"
 import { toast } from "@/lib/toast"
 import { attachCertificateAction } from "../actions"
+import { MI_BUTTON } from "./mi-screen"
 
 /** Dos botones: la cámara (`capture`) y los archivos del teléfono. Lo elegido se conserva si el envío falla. */
 export function CertificateForm({ absenceId }: { absenceId: string }) {
@@ -43,12 +44,12 @@ export function CertificateForm({ absenceId }: { absenceId: string }) {
     <form onSubmit={submitWithoutReset(formAction)} className="flex flex-col gap-3">
       <input ref={camera} type="file" accept="image/jpeg" capture="environment" onChange={pick} className="sr-only" tabIndex={-1} aria-hidden />
       <input ref={files} type="file" accept={HR_FILE_ACCEPT} onChange={pick} className="sr-only" tabIndex={-1} aria-hidden />
-      <div className="grid grid-cols-2 gap-2">
-        <Button type="button" variant="secondary" size="lg" className="h-12 sm:h-12" disabled={pending} onClick={() => camera.current?.click()}>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-2">
+        <Button type="button" variant="secondary" size="lg" className={MI_BUTTON} disabled={pending} onClick={() => camera.current?.click()}>
           <Camera size={18} aria-hidden />
           Sacar foto
         </Button>
-        <Button type="button" variant="secondary" size="lg" className="h-12 sm:h-12" disabled={pending} onClick={() => files.current?.click()}>
+        <Button type="button" variant="secondary" size="lg" className={MI_BUTTON} disabled={pending} onClick={() => files.current?.click()}>
           <Paperclip size={18} aria-hidden />
           Elegir archivo
         </Button>
@@ -56,7 +57,7 @@ export function CertificateForm({ absenceId }: { absenceId: string }) {
       {file && <p className="truncate text-sm text-(--color-text)">{file.name}</p>}
       {error && <Callout tone="danger" role="alert">{error}</Callout>}
       {(file || preparing) && (
-        <Button type="submit" size="lg" className="h-12 sm:h-12" loading={pending || preparing} disabled={!!problem}>
+        <Button type="submit" size="lg" className={MI_BUTTON} loading={pending || preparing} disabled={!!problem}>
           Enviar certificado
         </Button>
       )}
@@ -68,5 +69,5 @@ export function CertificateForm({ absenceId }: { absenceId: string }) {
 export function ReplaceCertificate({ absenceId }: { absenceId: string }) {
   const [open, setOpen] = React.useState(false)
   if (open) return <CertificateForm absenceId={absenceId} />
-  return <Button type="button" variant="ghost" size="lg" className="h-12 sm:h-12" onClick={() => setOpen(true)}>Cambiar el certificado</Button>
+  return <Button type="button" variant="ghost" size="lg" className={MI_BUTTON} onClick={() => setOpen(true)}>Cambiar el certificado</Button>
 }

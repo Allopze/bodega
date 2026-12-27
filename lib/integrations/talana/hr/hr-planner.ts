@@ -19,7 +19,7 @@ import {
 import type { MappedContract, TalanaPersonData } from "./hr-snapshot"
 
 export const GONE_FROM_TALANA = "Ya no está en Talana"
-/** A quien lleva menos que esto contratado puede faltarle el saldo en Talana sin que sea raro. */
+/** A quien Talana le cuenta vacaciones hace menos que esto puede faltarle el saldo sin que sea raro. */
 const NEW_HIRE_DAYS = 60
 
 /** Cuatro decimales, como la columna: con más, la lectura de mañana parecería un cambio. */
@@ -28,7 +28,8 @@ const round4 = (days: number) => Math.round(days * 10_000) / 10_000
 export function planPerson(state: PersonState, data: TalanaPersonData, ctx: PlanContext): PersonPlan {
   const plan = newPlan(state)
   plan.items.push(...data.rejected)
-  if (data.current) planFicha(plan, data, ctx)
+  const rehiredOn = data.current ? rehireDate(state.contracts, plan.rows, data, ctx.today) : null
+  if (data.current) planFicha(plan, data, rehiredOn !== null, ctx)
   planContracts(plan, data, ctx)
   // Nadie la ha explicado: sigue en la lista, aunque hoy no se vuelva a sacar la cuenta.
   const unexplained = ctx.unexplained.get(data.workerId)
@@ -38,14 +39,12 @@ export function planPerson(state: PersonState, data: TalanaPersonData, ctx: Plan
     if (unexplained && !isSettled(data)) plan.items.push(unexplained)
     return plan
   }
-  const rehiredOn = rehireDate(state.contracts, plan.rows, data, ctx.today)
   if (rehiredOn) startOver(plan, data, rehiredOn, state.worksiteIsOpen, ctx)
   const isInChome = plan.rows.person!.absencesSource === "chome"
   if (isInChome) {
     compareWithTalana(plan, data, ctx)
     if (rehiredOn) countAsUpdated(plan.counts.saldos)
   } else {
-    settleSends(plan, data, ctx)
     copyAbsences(plan, data, ctx)
     renewBalance(state, plan, data, ctx)
     if (state.isActive && state.worksiteIsOpen) switchToChome(plan, data, ctx)
@@ -81,7 +80,7 @@ export function mergeField<V extends string | number>(current: V | null, talana:
 const managerKey = (person: PersonRow) =>
   person.managerWorkerId ? `worker:${person.managerWorkerId}` : person.managerUserId ? `user:${person.managerUserId}` : null
 
-function planFicha(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
+function planFicha(plan: PersonPlan, data: TalanaPersonData, isRehired: boolean, ctx: PlanContext) {
   const isNew = plan.rows.person === null
   const person: PersonRow = plan.rows.person ??= { workerId: data.workerId, absencesSource: "talana", talanaBase: {} }
   const base = { ...person.talanaBase }
@@ -89,6 +88,8 @@ function planFicha(plan: PersonPlan, data: TalanaPersonData, ctx: PlanContext) {
   const conflicts: string[] = []
   const merge = <V extends string | number>(field: string, current: V | null, talana: V | null, forms: Array<V | null>) => {
     const result = mergeField(current, talana, base[field], forms.map(fingerprintOf))
+    // La antigüedad que haya corregido RR. HH. era la del contrato anterior.
+    if (isRehired && field === "seniorityOn") Object.assign(result, { value: talana, conflict: false })
     if (result.base !== undefined) base[field] = result.base
     if (result.conflict) conflicts.push(field)
     if (result.value !== current) changed.push(field)
@@ -339,7 +340,11 @@ function renewBalance(state: PersonState, plan: PersonPlan, data: TalanaPersonDa
 }
 
 const hasUnreadableBalance = (data: TalanaPersonData) => data.rejected.some((item) => item.entity === "saldo")
-const isNewHire = ({ hiredOn }: TalanaPersonData, ctx: PlanContext) => hiredOn === null || hiredOn >= addDaysToPlainDate(ctx.today, -NEW_HIRE_DAYS)
+/** Por la antigüedad y no por el contrato: a quien le reconocen años anteriores Talana ya debería traerle un saldo. */
+function isNewHire({ values }: TalanaPersonData, ctx: PlanContext): boolean {
+  const { seniorityOn } = values!
+  return seniorityOn === null || seniorityOn >= addDaysToPlainDate(ctx.today, -NEW_HIRE_DAYS)
+}
 
 /* ── Paso a Chome ─────────────────────────────────────────────────────────── */
 

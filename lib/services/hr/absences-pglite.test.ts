@@ -141,7 +141,7 @@ describe("quién puede qué con una ausencia", () => {
 
   it("una versión vieja se rechaza", async () => {
     const ana = await service.requestAbsence(hrActor("ana"), vacation("2027-01-04", "2027-01-08"))
-    await expect(approve(hrActor("luis"), { id: ana.id, version: ana.version + 1 })).rejects.toThrow("Alguien cambió este registro")
+    await expect(approve(hrActor("luis"), { id: ana.id, version: ana.version + 1 })).rejects.toThrow("Esta ausencia cambió")
   })
 
   it("quien sigue en Talana no pide, y nadie le registra ni le resuelve", async () => {
@@ -443,12 +443,12 @@ describe("resolver, anular y cambiar fechas", () => {
   it("anular vacaciones que ya venían descontadas en el saldo inicial devuelve los días una sola vez", async () => {
     await testDb.insert(schema.hrAbsences).values({
       id: "hrabs-open", workerId: hrWorkerId("ana"), type: "vacaciones", vacationBucket: "normal", startsOn: "2027-01-04",
-      endsOn: "2027-01-08", businessDays: 5, calendarDays: 5, status: "aprobada", inOpening: true, source: "chome",
+      endsOn: "2027-01-11", businessDays: 6, calendarDays: 8, status: "aprobada", inOpening: true, source: "chome",
     })
     const cancel = { absenceId: "hrabs-open", expectedVersion: 1, reason: "Se suspende" }
     await service.cancelAbsence(hrActor("paula"), cancel)
     await expect(service.cancelAbsence(hrActor("paula"), { ...cancel, expectedVersion: 2 })).rejects.toThrow("ya no se puede anular")
-    expect(await entries()).toEqual([expect.objectContaining({ days: 5, absenceId: "hrabs-open" })])
+    expect(await entries()).toEqual([expect.objectContaining({ days: 6, absenceId: "hrabs-open" })])
     expect(outbox.mock.calls.map((call) => call[1])).toEqual([{ absenceId: "hrabs-open", operation: "anular" }])
   })
 

@@ -25,7 +25,7 @@ import { notifyManyUser } from "@/lib/services/notification-create"
 import { addDaysToPlainDate, addMonths, formatDate, todayInChile } from "@/lib/utils"
 import { isCivilDate } from "@/lib/validation/dates"
 import {
-  assertNotSelf, getWorksiteAbsenceApproverIds, HR_NOT_FOUND, HR_VERSION_CONFLICT, HrError, hrCan, type HrClient,
+  assertNotSelf, getWorksiteAbsenceApproverIds, HR_NOT_FOUND, HrError, hrCan, type HrClient,
 } from "./actor"
 import { activeAccountIds, getAbsence, OWN_ABSENCE_MESSAGE } from "./absence-queries"
 import { absenceRights, canViewAbsence, isHealthRecord, selectAbsences, toAbsenceViews, type AbsenceRecord } from "./absence-view"
@@ -447,7 +447,7 @@ async function lockAbsence(tx: Tx, actor: HrActor, absenceId: string, expectedVe
   const [record] = await selectAbsences(tx).where(eq(hrAbsences.id, absenceId))
   if (!record || !canViewAbsence(actor, record)) throw new HrError(HR_NOT_FOUND, "not_found")
   if (record.personSource !== "chome") throw new HrError(TALANA_MESSAGE, "conflict")
-  if (record.absence.version !== expectedVersion) throw new HrError(HR_VERSION_CONFLICT, "conflict")
+  if (record.absence.version !== expectedVersion) throw new HrError("Esta ausencia cambió mientras la mirabas. Revisa cómo quedó.", "conflict")
   return record
 }
 

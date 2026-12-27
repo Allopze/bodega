@@ -114,7 +114,10 @@ export function InviteByWorksite({ worksites, companyDomain }: { worksites: Invi
             )}
             {outcome && (
               <Callout tone={outcome.skipped.length > 0 ? "warning" : "success"}>
-                <p className="font-semibold">{outcome.invited === 1 ? "Salió 1 invitación." : `Salieron ${outcome.invited} invitaciones.`}</p>
+                <p className="font-semibold">
+                  {outcome.invited === 0 ? "No salió ninguna invitación."
+                    : outcome.invited === 1 ? "Salió 1 invitación." : `Salieron ${outcome.invited} invitaciones.`}
+                </p>
                 {outcome.skipped.length > 0 && (
                   <ul className="mt-1 space-y-0.5">
                     {outcome.skipped.map((item) => <li key={item.workerId}>{item.name}: {item.reason}</li>)}

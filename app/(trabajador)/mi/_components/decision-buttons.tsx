@@ -9,7 +9,9 @@ import { HR_TEXT_MAX } from "@/lib/hr/text"
 import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { toast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
 import { approveAbsenceAction, cancelTeamAbsenceAction, rejectAbsenceAction } from "../actions"
+import { MI_BUTTON, MI_PAIR } from "./mi-screen"
 
 interface Target {
   absenceId: string
@@ -37,9 +39,9 @@ export function DecisionButtons({ absenceId, version, canApprove, canReject }: T
   }
 
   return (
-    <div className="grid grid-cols-2 gap-2">
+    <div className={cn("grid gap-2", MI_PAIR)}>
       {canReject && (
-        <Button type="button" variant="secondary" size="lg" className="h-12 sm:h-12" disabled={approve.pending} onClick={() => setRejecting(true)}>
+        <Button type="button" variant="secondary" size="lg" className={MI_BUTTON} disabled={approve.pending} onClick={() => setRejecting(true)}>
           Rechazar
         </Button>
       )}
@@ -47,7 +49,7 @@ export function DecisionButtons({ absenceId, version, canApprove, canReject }: T
         <Button
           type="button"
           size="lg"
-          className={canReject ? "h-12 sm:h-12" : "col-span-2 h-12 sm:h-12"}
+          className={MI_BUTTON}
           loading={approve.pending}
           onClick={() => approve.run(() => approveAbsenceAction({ absenceId, expectedVersion: version }))}
         >
@@ -73,7 +75,7 @@ export function CancelButton({ absenceId, version }: Target) {
       />
     )
   }
-  return <Button type="button" variant="ghost-danger" size="lg" className="h-12 sm:h-12" onClick={() => setOpen(true)}>Anular</Button>
+  return <Button type="button" variant="ghost-danger" size="lg" className={MI_BUTTON} onClick={() => setOpen(true)}>Anular</Button>
 }
 
 function ReasonForm({ absenceId, version, label, confirm, action, onBack }: Target & {
@@ -98,9 +100,9 @@ function ReasonForm({ absenceId, version, label, confirm, action, onBack }: Targ
         <Textarea id={reasonId} name="reason" rows={3} maxLength={HR_TEXT_MAX} autoFocus />
       </Field>
       {!state.ok && state.message && !fieldError("reason") && <Callout tone="danger" role="alert">{state.message}</Callout>}
-      <div className="grid grid-cols-2 gap-2">
-        <Button type="button" variant="secondary" size="lg" className="h-12 sm:h-12" onClick={onBack}>Volver</Button>
-        <Button type="submit" variant="destructive" size="lg" className="h-12 sm:h-12" loading={pending}>{confirm}</Button>
+      <div className={cn("grid gap-2", MI_PAIR)}>
+        <Button type="button" variant="secondary" size="lg" className={MI_BUTTON} onClick={onBack}>Volver</Button>
+        <Button type="submit" variant="destructive" size="lg" className={MI_BUTTON} loading={pending}>{confirm}</Button>
       </div>
     </form>
   )

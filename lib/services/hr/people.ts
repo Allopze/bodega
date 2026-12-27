@@ -399,23 +399,26 @@ export async function getMyProfile(actor: HrActor): Promise<MyHrProfile> {
   }
 }
 
-export async function updateMyContact(actor: HrActor, input: UpdateMyContactInput): Promise<void> {
+/** Devuelve la versión con que quedó la ficha, para el guardado siguiente. */
+export async function updateMyContact(actor: HrActor, input: UpdateMyContactInput): Promise<number> {
   const { workerId } = await ownRow(actor)
   const data = updateMyContactSchema.parse(input)
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [person] = await tx.select().from(hrPeople).where(eq(hrPeople.workerId, workerId)).for("update")
     if (!person) throw new HrError(HR_NOT_FOUND, "not_found")
     if (person.version !== data.expectedVersion) throw new HrError(HR_VERSION_CONFLICT, "conflict")
     const changed = CONTACT_FIELDS.filter((field) => (person[field] ?? null) !== data[field])
-    if (changed.length === 0) return
+    if (changed.length === 0) return person.version
     assertNotMasked(data, changed)
+    const version = person.version + 1
     await tx.update(hrPeople).set({
       mobile: data.mobile, phone: data.phone, address: data.address, commune: data.commune,
-      version: person.version + 1, updatedByUserId: actor.userId, updatedAt: new Date().toISOString(),
+      version, updatedByUserId: actor.userId, updatedAt: new Date().toISOString(),
     }).where(eq(hrPeople.workerId, workerId))
     await recordAudit({
       userId: actor.userId, action: "update", entityType: "hr_person", entityId: workerId,
       newState: { changedFields: changed },
     }, tx)
+    return version
   })
 }

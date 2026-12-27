@@ -7,7 +7,7 @@ import { formatDate, todayInChile } from "@/lib/utils"
 import { AbsenceSummary } from "../../_components/absence-summary"
 import { CertificateForm, ReplaceCertificate } from "../../_components/certificate-form"
 import { loadAbsence } from "../../_components/load-absence"
-import { MiCard, MiScreen } from "../../_components/mi-screen"
+import { MI_BUTTON, MiCard, MiScreen } from "../../_components/mi-screen"
 import { requireMi } from "../../_components/mi-session"
 import { WithdrawButton } from "../../_components/withdraw-button"
 
@@ -38,7 +38,7 @@ export default async function SolicitudPage({ params }: { params: Promise<{ id: 
       )}
 
       {absence.certificateDocumentId && (
-        <Button asChild variant="secondary" size="lg" className="h-12 sm:h-12">
+        <Button asChild variant="secondary" size="lg" className={MI_BUTTON}>
           <a href={`/api/rrhh/documentos/${absence.certificateDocumentId}`} target="_blank" rel="noopener noreferrer">Ver el certificado</a>
         </Button>
       )}

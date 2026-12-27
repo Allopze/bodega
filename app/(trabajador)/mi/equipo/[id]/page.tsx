@@ -5,7 +5,7 @@ import { formatDate } from "@/lib/utils"
 import { AbsenceSummary } from "../../_components/absence-summary"
 import { CancelButton, DecisionButtons } from "../../_components/decision-buttons"
 import { loadAbsence } from "../../_components/load-absence"
-import { MiCard, MiScreen } from "../../_components/mi-screen"
+import { DatedText, MiCard, MiScreen } from "../../_components/mi-screen"
 import { requireMi } from "../../_components/mi-session"
 
 export default async function EquipoSolicitudPage({ params }: { params: Promise<{ id: string }> }) {
@@ -19,7 +19,7 @@ export default async function EquipoSolicitudPage({ params }: { params: Promise<
     <MiScreen title={absence.workerName} subtitle={absence.positionName} back="/mi/equipo">
       <MiCard>
         <AbsenceSummary absence={absence} />
-        <p className="mt-1 text-sm text-(--color-text-muted)">Vuelve el {formatDate(absence.returnsOn)}</p>
+        <p className="mt-1 text-sm text-(--color-text-muted)"><DatedText text={`Vuelve el ${formatDate(absence.returnsOn)}`} /></p>
         {absence.comment && <p className="mt-2 text-sm break-words text-(--color-text)">{absence.comment}</p>}
         {absence.status === "aprobada" && absence.decidedByName && (
           <p className="mt-2 text-sm text-(--color-text-muted)">La aprobó {absence.decidedByName}.</p>
@@ -44,7 +44,7 @@ function OthersAway({ others }: { others: OtherAway[] }) {
           {others.map((other) => (
             <li key={other.absenceId}>
               <span className="block font-semibold text-(--color-text)">{other.name}</span>
-              <span className="text-(--color-text-muted)">{other.period}{other.pending && ", por resolver"}</span>
+              <span className="text-(--color-text-muted)"><DatedText text={other.period} />{other.pending && ", por resolver"}</span>
             </li>
           ))}
         </ul>

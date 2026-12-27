@@ -16,9 +16,9 @@ import type { RequestAbsenceInput } from "@/lib/hr/schemas"
 import { HR_TEXT_MAX } from "@/lib/hr/text"
 import type { AbsencePreview, VacationBalance } from "@/lib/hr/types"
 import { submitWithoutReset, useFormAction } from "@/lib/hooks/use-form-action"
-import { addDaysToPlainDate, formatDate } from "@/lib/utils"
+import { addDaysToPlainDate, cn, formatDate } from "@/lib/utils"
 import { previewAbsenceAction, requestAbsenceAction } from "../actions"
-import { MiCard } from "./mi-screen"
+import { MI_BUTTON, MI_PAIR, MiCard } from "./mi-screen"
 import {
   buildRequest, EMPTY_DRAFT, fieldErrorsOf, isFreeKind, isHalfDayKind, latestOnly, legalKindHint, previewInput, SELECTABLE_KINDS,
   type DayMode, type RequestDraft,
@@ -46,6 +46,7 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
   const halfDayKind = isHalfDayKind(kind)
   const splittable = !!kind && !!LEGAL_KIND_RULES[kind].splittable
   const picksRange = draft.what === "vacaciones" || free || (splittable && draft.splitDays)
+  const startLabel = picksRange ? "Primer día" : halfDayKind ? "Qué día" : "Qué día parte"
   const single = !!draft.startsOn && draft.startsOn === draft.endsOn
   const showDayMode = halfDayKind ? !!draft.startsOn : !statutory && single
   const showTimes = showDayMode && free && draft.dayMode === "horas"
@@ -109,7 +110,7 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
           value={draft.what}
           // Cambiar de tipo parte de cero: las fechas de uno no sirven para el otro.
           onChange={(what) => setDraft({ ...EMPTY_DRAFT, what })}
-          className="grid-cols-2 sm:grid-cols-2"
+          className={MI_PAIR}
         />
         {draft.what === "permiso" && (
           <div className="mt-4">
@@ -133,7 +134,7 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
                 options={[{ value: "con", title: "Con goce", description: "Te pagan ese tiempo" }, { value: "sin", title: "Sin goce", description: "No te lo pagan" }]}
                 value={draft.paid}
                 onChange={(paid) => set({ paid })}
-                className="grid-cols-2 sm:grid-cols-2"
+                className={MI_PAIR}
               />
             </div>
             {kind === "otro" && (
@@ -148,9 +149,9 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
       {draft.what && (draft.what === "vacaciones" || kind) && (
         <MiCard title="Cuándo">
           <div className="flex flex-col gap-4">
-            <div className={picksRange ? "grid grid-cols-1 gap-3 min-[400px]:grid-cols-2" : undefined}>
-              <Field label={picksRange ? "Primer día" : "Qué día parte"} htmlFor="startsOn" error={fieldError("startsOn")}>
-                <DatePicker id="startsOn" ariaLabel={picksRange ? "Primer día" : "Qué día parte"} value={draft.startsOn} onChange={pickStart} min={min} placeholder="Elegir" />
+            <div className={picksRange ? "grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-3" : undefined}>
+              <Field label={startLabel} htmlFor="startsOn" error={fieldError("startsOn")}>
+                <DatePicker id="startsOn" ariaLabel={startLabel} value={draft.startsOn} onChange={pickStart} min={min} placeholder="Elegir" />
               </Field>
               {picksRange && (
                 <Field label="Último día" htmlFor="endsOn" error={fieldError("endsOn")}>
@@ -173,12 +174,12 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
                 options={dayModes}
                 value={draft.dayMode}
                 onChange={(dayMode) => set({ dayMode })}
-                className="grid-cols-2 sm:grid-cols-2"
+                className={MI_PAIR}
               />
             )}
 
             {showTimes && (
-              <div className="grid grid-cols-2 gap-3">
+              <div className={cn("grid gap-3", MI_PAIR)}>
                 <Field label="Desde" htmlFor="startTime" error={fieldError("startTime")}>
                   <Input id="startTime" type="time" value={draft.startTime} onChange={(event) => set({ startTime: event.target.value })} />
                 </Field>
@@ -197,7 +198,7 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
                 ]}
                 value={draft.bucket}
                 onChange={(bucket) => set({ bucket })}
-                className="grid-cols-2 sm:grid-cols-2"
+                className={MI_PAIR}
               />
             )}
 
@@ -213,7 +214,7 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
       {shown?.error && (
         <Callout tone="danger" role="alert">
           <p>{shown.error}</p>
-          <Button type="button" variant="secondary" size="lg" className="mt-2" onClick={() => { setResult({ key: "" }); setAttempt((n) => n + 1) }}>
+          <Button type="button" variant="secondary" size="lg" className={cn(MI_BUTTON, "mt-2")} onClick={() => { setResult({ key: "" }); setAttempt((n) => n + 1) }}>
             Volver a calcular
           </Button>
         </Callout>
@@ -225,7 +226,7 @@ export function AbsenceRequestForm({ today, balance }: { today: string; balance:
 
       <div className="flex flex-col gap-2">
         <p role="status" className="text-center text-sm font-medium text-(--color-text)">{blocked}</p>
-        <Button type="submit" size="lg" loading={pending} disabled={!!blocked} className="h-14 w-full text-base sm:h-14">
+        <Button type="submit" size="lg" loading={pending} disabled={!!blocked} className={cn(MI_BUTTON, "min-h-14 pointer-coarse:min-h-14")}>
           Enviar solicitud
         </Button>
       </div>

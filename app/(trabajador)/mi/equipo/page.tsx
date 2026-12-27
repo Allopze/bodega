@@ -7,7 +7,7 @@ import { getMyTeam, type OtherAway, type TeamMember } from "@/lib/services/hr/ab
 import { formatDate } from "@/lib/utils"
 import { AbsenceSummary } from "../_components/absence-summary"
 import { DecisionButtons } from "../_components/decision-buttons"
-import { MiCard, MiScreen } from "../_components/mi-screen"
+import { DatedText, MiCard, MiScreen } from "../_components/mi-screen"
 import { requireMi } from "../_components/mi-session"
 
 export default async function EquipoPage() {
@@ -68,21 +68,22 @@ function Members({ members, empty }: { members: TeamMember[]; empty: string }) {
         <li key={workerId} className="py-2 first:pt-0 last:pb-0">
           <p className="text-base font-semibold text-(--color-text)">{workerName}</p>
           {today && (
-            <AbsenceLink absence={today}>
-              {today.unit === "dias" ? `${today.label}. Vuelve el ${formatDate(today.returnsOn)}.` : `${today.label}, hoy ${partOfDay(today) ?? "una parte del día"}.`}
-            </AbsenceLink>
+            <AbsenceLink
+              absence={today}
+              text={today.unit === "dias" ? `${today.label}. Vuelve el ${formatDate(today.returnsOn)}.` : `${today.label}, hoy ${partOfDay(today) ?? "una parte del día"}.`}
+            />
           )}
-          {next && <AbsenceLink absence={next}>Próxima: {next.label}, {absencePeriod(next)}</AbsenceLink>}
+          {next && <AbsenceLink absence={next} text={`Próxima: ${next.label}, ${absencePeriod(next)}`} />}
         </li>
       ))}
     </ul>
   )
 }
 
-function AbsenceLink({ absence, children }: { absence: AbsenceView; children: React.ReactNode }) {
+function AbsenceLink({ absence, text }: { absence: AbsenceView; text: string }) {
   return (
     <Link href={`/mi/equipo/${absence.id}`} className="flex min-h-11 items-center justify-between gap-3 text-sm text-(--color-text-muted)">
-      <span className="min-w-0">{children}</span>
+      <span className="min-w-0"><DatedText text={text} /></span>
       <CaretRight size={14} weight="bold" aria-hidden className="shrink-0 text-(--color-text-subtle)" />
     </Link>
   )

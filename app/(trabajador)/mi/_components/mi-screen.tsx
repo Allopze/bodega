@@ -1,6 +1,19 @@
 import Link from "next/link"
 import { CaretLeft } from "@phosphor-icons/react/dist/ssr"
 
+/** Botón de `/mi`. Crece con su texto: con alto fijo, la letra agrandada del teléfono se salía del fondo. */
+export const MI_BUTTON = "h-auto min-h-12 py-2 text-center text-base whitespace-normal pointer-coarse:min-h-12 sm:h-auto"
+
+/** Dos columnas si caben; con la letra agrandada, uno debajo del otro. */
+export const MI_PAIR = "grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] sm:grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))]"
+
+/** Un texto con sus fechas enteras: sin esto el renglón se corta en los guiones («20-01-» y abajo «2027»). */
+export function DatedText({ text }: { text: string }) {
+  return text.split(/(\d\d-\d\d-\d{4})/).map((part, index) => (
+    index % 2 === 1 ? <span key={index} className="whitespace-nowrap">{part}</span> : part
+  ))
+}
+
 /** Encabezado y columna de todas las pantallas de `/mi`. `back` es a dónde vuelve; `aside` va a la derecha. */
 export function MiScreen({ title, subtitle, back, aside, children }: {
   title: string
@@ -48,7 +61,7 @@ export function MiLink({ href, title, detail }: { href: string; title: string; d
     >
       <span className="min-w-0">
         <span className="block text-base font-semibold text-(--color-text)">{title}</span>
-        {detail && <span className="block text-sm text-(--color-text-muted)">{detail}</span>}
+        {detail && <span className="block text-sm text-(--color-text-muted)"><DatedText text={detail} /></span>}
       </span>
       <CaretLeft size={16} weight="bold" aria-hidden className="shrink-0 rotate-180 text-(--color-text-subtle)" />
     </Link>
