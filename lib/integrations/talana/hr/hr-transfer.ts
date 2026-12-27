@@ -1,0 +1,397 @@
+/**
+ * Traslado de Recursos Humanos desde Talana (`docs/rrhh/contrato.md`, § 5). Contra Talana sólo lee.
+ *
+ * 1. Lee personas, contratos, ausencias, vacaciones y saldos.
+ * 2. Si algo viene cortado o cae de golpe, se detiene sin escribir nada.
+ * 3. Planifica persona por persona con `hr-planner.ts`. Al aplicar, cada una va en su transacción, con su fila bloqueada
+ *    y su estado vuelto a leer: si una falla, las demás siguen.
+ * 4. Deja qué cambió, qué no pasó y qué no calza, y avisa si hay algo nuevo que mirar.
+ */
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm"
+import { db } from "@/db"
+import {
+  hrAbsences, hrContracts, hrPeople, hrTransferItems, hrTransferRuns, hrVacationEntries, talanaWorkerLinks, workers, worksites,
+} from "@/db/schema"
+import { recordAudit } from "@/lib/audit"
+import type { HrTransferSummary } from "@/lib/hr/types"
+import { nanoid } from "@/lib/id"
+import { logger } from "@/lib/logger"
+import { cleanRut, validateRut } from "@/lib/rut"
+import { getHrRecipientIds } from "@/lib/services/hr/actor"
+import { reroutePendingAbsences } from "@/lib/services/hr/approvals"
+import { notifyManyUser } from "@/lib/services/notification-create"
+import { cancelInvitationsTo, companyEmailDomain, isCompanyEmail } from "@/lib/services/user-invitations"
+import { todayInChile } from "@/lib/utils"
+import { TALANA_SYSTEM_EMAIL } from "../talana-apply"
+import { TalanaClientError } from "../talana-client"
+import { buildPlannerLookups } from "../talana-planner"
+import { loadTalanaConfig } from "../talana-settings"
+import { FUSIBLE_DROP_RATIO, FUSIBLE_MIN_BASE } from "../talana-snapshot"
+import { createTalanaHrClient, type TalanaHrClient } from "./hr-client"
+import { errorCodeOf, HrTransferFailure } from "./hr-failure"
+import { fingerprintOf, type ContactMode } from "./hr-mapping"
+import { BLOCK_MESSAGES, transferErrorMessage, type TransferBlock } from "./hr-messages"
+import { isGone, type PersonPlan, type PersonState, type PlanContext } from "./hr-plan"
+import { planPerson } from "./hr-planner"
+import { lastCompletedRun } from "./hr-review"
+import { loadHrTransferSettings } from "./hr-settings"
+import {
+  groupSnapshot, isIncomplete, removedPerson, sameVacations, TRANSFER_KEYS,
+  type Directory, type GroupedSnapshot, type HrSnapshot, type TalanaPersonData, type TransferItem,
+} from "./hr-snapshot"
+import { loadPersonState, savePersonRows } from "./hr-store"
+
+/** Candado de la corrida, sea de la mañana, del botón o del guion. */
+export const HR_TRANSFER_JOB = "rrhh-traslado"
+
+export type HrTransferMode = "simulate" | "apply"
+
+export interface HrTransferResult {
+  runId: string
+  mode: HrTransferMode
+  /** `blocked`: se detuvo sin escribir; `partial`: alguna persona no se pudo guardar. */
+  status: "success" | "partial" | "blocked"
+  blockReason: TransferBlock | null
+  summary: HrTransferSummary
+}
+
+/** Una corrida abierta más allá de esto se cortó. */
+const STALLED_AFTER_MS = 15 * 60_000
+const ITEM_RETENTION_DAYS = 180
+const CHUNK = 200
+/** Más ausencias que éstas no desaparecen en un día: es que Talana no las está trayendo. */
+const MAX_MISSING_ABSENCES = 0.1
+/** Cuántas veces se vuelve a leer si alguien aprueba vacaciones mientras tanto. */
+const MAX_READS = 3
+
+export interface RunHrTransferOptions {
+  trigger: "cron" | "manual"
+  mode: HrTransferMode
+  actorUserId?: string | null
+  /** Sólo pruebas. */
+  client?: TalanaHrClient
+  contacts?: ContactMode
+  now?: Date
+}
+
+export async function runHrTransfer(options: RunHrTransferOptions): Promise<HrTransferResult> {
+  const { trigger, mode, actorUserId = null } = options
+  const startedAt = options.now ?? new Date()
+  const startedMs = Date.now()
+  const today = todayInChile(startedAt)
+  const runId = `hrrun-${nanoid()}`
+  await closeAbandonedRuns(startedAt)
+  await db.insert(hrTransferRuns).values({ id: runId, trigger, mode, actorUserId, startedAt: startedAt.toISOString() })
+
+  try {
+    const contacts = options.contacts ?? (await loadHrTransferSettings()).contacts
+    const client = options.client ?? await configuredTalanaClient()
+    const snapshot = await readSnapshot(client, today)
+    const grouped = groupSnapshot(snapshot, await loadDirectory())
+    const summary = startSummary(grouped, contacts)
+    const finish = async (status: HrTransferResult["status"], blockReason: TransferBlock | null): Promise<HrTransferResult> => {
+      Object.assign(summary, { requests: client.requestCount(), durationMs: Date.now() - startedMs })
+      await db.update(hrTransferRuns).set({ status, blockReason, summary: { ...summary }, finishedAt: new Date().toISOString() })
+        .where(eq(hrTransferRuns.id, runId))
+      return { runId, mode, status, blockReason, summary }
+    }
+
+    const block = await findBlock(snapshot, grouped, today)
+    if (block) {
+      const result = await finish("blocked", block)
+      if (trigger === "cron") await notifyProblem(runId, today, "El traslado desde Talana se detuvo", `${BLOCK_MESSAGES[block].title} No se cambió nada.`)
+      return result
+    }
+
+    const ctx: PlanContext = {
+      runId, now: startedAt.toISOString(), today, contacts,
+      isCompanyEmail: await companyEmailCheck(actorUserId),
+      former: new Set(grouped.former.keys()), unreadable: grouped.unreadable, uncertain: grouped.uncertain,
+    }
+    const items = [...grouped.items]
+    const newManager: string[] = []
+    let failed = 0
+    for (const data of await peopleToPlan(grouped)) {
+      try {
+        const { state, plan } = mode === "apply" ? await applyPerson(data, ctx) : await simulatePerson(data, ctx)
+        addToSummary(summary, data, plan)
+        items.push(...plan.items)
+        const { person } = plan.rows
+        if (person && state.person && (person.managerWorkerId !== state.person.managerWorkerId || person.managerUserId !== state.person.managerUserId)) {
+          newManager.push(data.workerId)
+        }
+      } catch (error) {
+        failed++
+        logger.error("[rrhh] una persona no se pudo trasladar", { runId, code: errorCodeOf(error) })
+        for (const key of TRANSFER_KEYS) {
+          summary[key][data.current ? "current" : "archived"] -= data.rows[key]
+          summary[key].rejected += data.rows[key]
+        }
+        items.push({
+          entity: "persona", outcome: "rechazado", reasonCode: "error_al_guardar", workerId: data.workerId, externalId: `per:${data.personId}`,
+          detail: {}, fingerprint: fingerprintOf("error_al_guardar"),
+        })
+      }
+    }
+
+    const fresh = await saveItems(runId, items)
+    if (mode === "apply") {
+      await rerouteAfterNewManager(newManager)
+      await recordAudit({
+        userId: actorUserId, ...(actorUserId ? {} : { userEmail: TALANA_SYSTEM_EMAIL }), action: "update", entityType: "hr_transfer", entityId: runId,
+        newState: Object.fromEntries(TRANSFER_KEYS.map((key) => {
+          const { created, updated, voided, rejected } = summary[key]
+          return [key, { created, updated, voided, rejected }]
+        })),
+      })
+    }
+    await db.delete(hrTransferItems).where(inArray(hrTransferItems.runId, db.select({ id: hrTransferRuns.id }).from(hrTransferRuns)
+      .where(lt(hrTransferRuns.startedAt, new Date(startedAt.getTime() - ITEM_RETENTION_DAYS * 86_400_000).toISOString()))))
+    const result = await finish(failed > 0 ? "partial" : "success", null)
+    if (trigger === "cron" && fresh > 0) {
+      await notifyProblem(
+        runId, today, fresh === 1 ? "Hay una diferencia nueva con Talana" : `Hay ${fresh} diferencias nuevas con Talana`,
+        "Revísalas en Recursos Humanos › Traslado: corrígelas donde corresponda o explica por qué están bien.",
+      )
+    }
+    return result
+  } catch (error) {
+    const known = error instanceof TalanaClientError || error instanceof HrTransferFailure
+    const code = known ? error.code : "HR_TRANSFER_FAILED"
+    if (!known) logger.error("[rrhh] el traslado falló", { runId, code: errorCodeOf(error) })
+    await db.update(hrTransferRuns).set({ status: "failed", errorCode: code, finishedAt: new Date().toISOString() })
+      .where(eq(hrTransferRuns.id, runId)).catch(() => undefined)
+    if (trigger === "cron") await notifyProblem(runId, today, "El traslado desde Talana no terminó", transferErrorMessage(code))
+    throw new HrTransferFailure(code)
+  }
+}
+
+/* ── Lectura ──────────────────────────────────────────────────────────────── */
+
+/** Cliente con la clave de la sincronización de trabajadores. */
+export async function configuredTalanaClient(): Promise<TalanaHrClient> {
+  const { token, hasCredentials } = await loadTalanaConfig()
+  if (!hasCredentials) throw new HrTransferFailure("TALANA_NOT_CONFIGURED")
+  return createTalanaHrClient({ token })
+}
+
+/** Talana descuenta las vacaciones al aprobarlas: el saldo sólo sirve si entre medio no cambió ninguna. */
+async function readSnapshot(client: TalanaHrClient, today: string): Promise<HrSnapshot> {
+  const people = await client.listPeople(today)
+  const contracts = await client.listContracts()
+  const absences = await client.listAbsences()
+  let vacations = await client.listVacations()
+  for (let read = 0; read < MAX_READS; read++) {
+    const balances = await client.listBalances()
+    const again = await client.listVacations()
+    if (sameVacations(vacations, again)) return { people, contracts, vacations, absences, balances }
+    vacations = again
+  }
+  throw new HrTransferFailure("HR_VACATIONS_CHANGING")
+}
+
+async function loadDirectory(): Promise<Directory> {
+  const workerRows = await db.select({ id: workers.id, rut: workers.rut }).from(workers)
+  const links = await db.select({ rut: talanaWorkerLinks.rut, workerId: talanaWorkerLinks.workerId }).from(talanaWorkerLinks)
+  const people = await db.select({ workerId: hrPeople.workerId, personId: hrPeople.talanaPersonId }).from(hrPeople)
+  const worksiteRows = await db.select({ id: worksites.id, name: worksites.name, isActive: worksites.isActive }).from(worksites)
+  const workerIdsByRut = new Map<string, string[]>()
+  for (const { id, rut } of workerRows) {
+    if (!rut || !validateRut(rut)) continue
+    workerIdsByRut.set(cleanRut(rut), [...(workerIdsByRut.get(cleanRut(rut)) ?? []), id])
+  }
+  for (const { rut, workerId } of links) if (workerId && !workerIdsByRut.has(rut)) workerIdsByRut.set(rut, [workerId])
+  const { resolveWorksite } = buildPlannerLookups({ contracts: [], workers: [], positions: [], worksites: worksiteRows })
+  return {
+    workerIdsByRut, worksiteIdFor: (costCenter) => resolveWorksite(costCenter)?.id ?? null,
+    workerIdByPerson: new Map(people.flatMap(({ personId, workerId }) => (personId === null ? [] : [[personId, workerId] as const]))),
+  }
+}
+
+/** Quienes tienen contrato, y quienes ya están en el módulo y dejaron de tenerlo. */
+async function peopleToPlan(grouped: GroupedSnapshot): Promise<TalanaPersonData[]> {
+  const current = new Set(grouped.current.map((person) => person.workerId))
+  const known = await db.select({ workerId: hrPeople.workerId, personId: hrPeople.talanaPersonId }).from(hrPeople)
+  return [...grouped.current, ...known.filter((row) => !current.has(row.workerId)).flatMap(({ workerId, personId }) => {
+    const former = grouped.former.get(workerId)
+    if (former) return [former]
+    return personId !== null && !grouped.knows(personId) ? [removedPerson(workerId, personId)] : []
+  })]
+}
+
+/** El dominio de la empresa sale del correo de las cuentas de Recursos Humanos: no está escrito en ninguna parte. */
+async function companyEmailCheck(actorUserId: string | null): Promise<(email: string) => boolean> {
+  for (const userId of [actorUserId, ...await getHrRecipientIds("rrhh:transfer:manage")]) {
+    const domain = userId ? await companyEmailDomain(userId) : null
+    if (domain) return (email) => isCompanyEmail(email, domain)
+  }
+  return () => false
+}
+
+/* ── Controles ────────────────────────────────────────────────────────────── */
+
+/** Lo que detiene la corrida antes de escribir. Una anomalía pasajera se despeja sola al día siguiente. */
+async function findBlock(snapshot: HrSnapshot, grouped: GroupedSnapshot, today: string): Promise<TransferBlock | null> {
+  if (isIncomplete(snapshot)) return "lista_incompleta"
+  if (!snapshot.contracts.rows.some((contract) => contract.active)) return "sin_contratos_activos"
+  const accepted = await acceptedBlocks()
+  const drops = (block: TransferBlock, before: number, missing: number, ratio: number) =>
+    !accepted.has(block) && before >= FUSIBLE_MIN_BASE && missing > before * ratio
+  const current = new Map(grouped.current.map((person) => [person.workerId, person]))
+
+  const contracts = await db.select({ workerId: hrContracts.workerId, externalId: hrContracts.externalId }).from(hrContracts)
+    .where(and(eq(hrContracts.status, "vigente"), isNull(hrContracts.missingSince)))
+  const left = contracts.filter(({ workerId, externalId }) => {
+    if (current.has(workerId)) return false
+    // Un finiquito o un plazo que venció explican la salida.
+    const values = grouped.former.get(workerId)?.contracts.find((contract) => contract.externalId === externalId)?.values
+    return !values || (values.status !== "finiquitado" && !(values.endsOn !== null && values.endsOn < today))
+  })
+  if (drops("caida_de_personas", contracts.length, left.length, FUSIBLE_DROP_RATIO)) return "caida_de_personas"
+
+  const absences = (await db.select({ workerId: hrAbsences.workerId, externalId: hrAbsences.externalId }).from(hrAbsences)
+    .where(and(eq(hrAbsences.status, "aprobada"), isNotNull(hrAbsences.externalId)))).filter((row) => current.has(row.workerId))
+  const brought = new Set(grouped.current.flatMap((person) => person.absences.map((absence) => absence.externalId)))
+  const missing = absences.filter(({ externalId }) => !brought.has(externalId!) && isGone(externalId!, grouped))
+  if (drops("caida_de_ausencias", absences.length, missing.length, MAX_MISSING_ABSENCES)) return "caida_de_ausencias"
+
+  const openings = (await db.select({ workerId: hrVacationEntries.workerId }).from(hrVacationEntries)
+    .innerJoin(hrPeople, and(eq(hrPeople.workerId, hrVacationEntries.workerId), eq(hrPeople.absencesSource, "talana")))
+    .where(and(eq(hrVacationEntries.kind, "apertura"), eq(hrVacationEntries.bucket, "normal")))).filter((row) => current.has(row.workerId))
+  const withoutBalance = openings.filter((row) => !current.get(row.workerId)!.balance)
+  if (drops("caida_de_saldos", openings.length, withoutBalance.length, FUSIBLE_DROP_RATIO)) return "caida_de_saldos"
+  return null
+}
+
+/** Lo que una persona revisó y aceptó. Vale hasta que una corrida aplique, y sólo para eso: otra caída se vuelve a detener. */
+async function acceptedBlocks(): Promise<ReadonlySet<string | null>> {
+  const applied = await lastCompletedRun(db, "apply")
+  const rows = await db.select({ reason: hrTransferRuns.blockReason }).from(hrTransferRuns).where(and(
+    eq(hrTransferRuns.scope, "datos"), isNotNull(hrTransferRuns.blockAcceptedAt), applied && gt(hrTransferRuns.startedAt, applied.startedAt),
+  ))
+  return new Set(rows.map((row) => row.reason))
+}
+
+/** El proceso murió a mitad de una corrida: que no figure corriendo para siempre. */
+export async function closeAbandonedRuns(now: Date): Promise<void> {
+  await db.update(hrTransferRuns).set({ status: "failed", errorCode: "HR_RUN_ABANDONED", finishedAt: now.toISOString() })
+    .where(and(eq(hrTransferRuns.status, "running"), lt(hrTransferRuns.startedAt, new Date(now.getTime() - STALLED_AFTER_MS).toISOString())))
+}
+
+/* ── Persona por persona ──────────────────────────────────────────────────── */
+
+interface Planned { state: PersonState; plan: PersonPlan }
+
+async function simulatePerson(data: TalanaPersonData, ctx: PlanContext): Promise<Planned> {
+  const state = await loadPersonState(db, data.workerId, false)
+  return { state, plan: planPerson(state, data, ctx) }
+}
+
+function applyPerson(data: TalanaPersonData, ctx: PlanContext): Promise<Planned> {
+  return db.transaction(async (tx) => {
+    const state = await loadPersonState(tx, data.workerId, true)
+    const plan = planPerson(state, data, ctx)
+    await savePersonRows(tx, state, plan.rows, ctx.now)
+    const previousEmail = state.person?.personalEmail
+    if (previousEmail && plan.rows.person?.personalEmail !== previousEmail) {
+      await cancelInvitationsTo(tx, { workerId: data.workerId, email: previousEmail, userId: null, reason: "Cambió su correo personal" })
+    }
+    const changes = plan.items.filter((item) => item.outcome === "creado" || item.outcome === "actualizado" || item.outcome === "anulado")
+    // Los movimientos de saldo que se quitan no salen como un cambio: aquí queda de quién eran.
+    const kept = new Set(plan.rows.entries.map((entry) => entry.id))
+    const dropped = state.entries.filter((entry) => !kept.has(entry.id)).length
+    const source = plan.rows.person?.absencesSource ?? "talana"
+    const switched = source !== (state.person?.absencesSource ?? "talana")
+    if (changes.length > 0 || plan.confirmed > 0 || dropped > 0 || switched) {
+      const changed = (entity: TransferItem["entity"]) => changes.filter((item) => item.entity === entity).length || undefined
+      await recordAudit({
+        userId: null, userEmail: TALANA_SYSTEM_EMAIL, action: state.person ? "update" : "create", entityType: "hr_person", entityId: data.workerId,
+        worksiteId: state.worksiteId, reason: "Traslado desde Talana",
+        newState: {
+          campos: changes.find((item) => item.entity === "persona" && item.detail.campos)?.detail.campos,
+          contratos: changed("contrato"), vacaciones: changed("vacaciones"), ausencias: changed("ausencia"),
+          enviosConfirmados: plan.confirmed || undefined, movimientosDeSaldoQuitados: dropped || undefined,
+          ausenciasEn: switched ? source : undefined,
+        },
+      }, tx)
+    }
+    return { state, plan }
+  })
+}
+
+/** Lo que tenía pendiente quien cambió de jefatura pasa a la nueva. Que falle no deshace el traslado: mañana se revisa otra vez. */
+async function rerouteAfterNewManager(workerIds: string[]): Promise<void> {
+  if (workerIds.length === 0) return
+  try {
+    const { notify } = await reroutePendingAbsences(db, workerIds)
+    await notify()
+  } catch (error) {
+    logger.error("[rrhh] no se pudieron reasignar las solicitudes por cambio de jefatura", { code: errorCodeOf(error) })
+  }
+}
+
+/* ── Resultado ────────────────────────────────────────────────────────────── */
+
+function startSummary(grouped: GroupedSnapshot, contacts: ContactMode): HrTransferSummary {
+  const count = (key: (typeof TRANSFER_KEYS)[number]) => ({ ...grouped.counts[key], created: 0, updated: 0, unchanged: 0, voided: 0 })
+  return {
+    personas: count("personas"), contratos: count("contratos"), saldos: count("saldos"), vacaciones: count("vacaciones"), ausencias: count("ausencias"),
+    balanceCheck: { compared: 0, equal: 0, different: 0 }, comparison: { onlyInTalana: 0, onlyInChome: 0, confirmed: 0 },
+    contactMasked: contacts === "masked", requests: 0, durationMs: 0,
+  }
+}
+
+function addToSummary(summary: HrTransferSummary, data: TalanaPersonData, plan: PersonPlan): void {
+  for (const key of TRANSFER_KEYS) {
+    const { created, updated, unchanged, voided } = plan.counts[key]
+    summary[key].created += created
+    summary[key].updated += updated
+    summary[key].voided += voided
+    // Lo de quien ya no trabaja se contó entre lo que queda fuera.
+    if (data.current) summary[key].unchanged += unchanged
+  }
+  if (plan.balance) {
+    summary.balanceCheck.compared++
+    summary.balanceCheck[plan.balance]++
+  }
+  summary.comparison.confirmed += plan.confirmed
+  summary.comparison.onlyInTalana += plan.items.filter((item) => item.reasonCode === "solo_en_talana").length
+  summary.comparison.onlyInChome += plan.items.filter((item) => item.reasonCode === "solo_en_chome").length
+}
+
+/** La misma diferencia de otra corrida: misma cosa, mismo motivo y misma huella. */
+const sameItem = (item: { entity: string; externalId: string | null; workerId: string | null; reasonCode: string | null; fingerprint: string | null }) =>
+  [item.entity, item.externalId ?? item.workerId, item.reasonCode, item.fingerprint].join("|")
+
+/** Guarda los ítems con la explicación que ya tuvieran. Devuelve cuántas diferencias no estaban en la corrida anterior. */
+async function saveItems(runId: string, items: TransferItem[]): Promise<number> {
+  const { entity, externalId, workerId, reasonCode, fingerprint, explanation, explainedAt, explainedByUserId } = hrTransferItems
+  const explained = await db.selectDistinctOn([entity, externalId, workerId, reasonCode, fingerprint],
+    { entity, externalId, workerId, reasonCode, fingerprint, explanation, explainedAt, explainedByUserId })
+    .from(hrTransferItems).where(isNotNull(explanation))
+    .orderBy(entity, externalId, workerId, reasonCode, fingerprint, desc(explainedAt))
+  const explanations = new Map(explained.map((row) => [sameItem(row), row]))
+  const [previous] = await db.select({ id: hrTransferRuns.id }).from(hrTransferRuns)
+    .where(and(eq(hrTransferRuns.scope, "datos"), ne(hrTransferRuns.id, runId), inArray(hrTransferRuns.status, ["success", "partial"])))
+    .orderBy(desc(hrTransferRuns.startedAt)).limit(1)
+  const seen = new Set(previous
+    ? (await db.select({ entity, externalId, workerId, reasonCode, fingerprint }).from(hrTransferItems).where(eq(hrTransferItems.runId, previous.id))).map(sameItem)
+    : [])
+
+  const rows = items.map((item) => {
+    const known = explanations.get(sameItem(item))
+    return {
+      id: `hritem-${nanoid()}`, runId, ...item,
+      explanation: known?.explanation ?? null, explainedAt: known?.explainedAt ?? null, explainedByUserId: known?.explainedByUserId ?? null,
+    }
+  })
+  for (let start = 0; start < rows.length; start += CHUNK) await db.insert(hrTransferItems).values(rows.slice(start, start + CHUNK))
+  return rows.filter((row) => (row.outcome === "diferencia" || row.outcome === "rechazado") && !row.explanation && !seen.has(sameItem(row))).length
+}
+
+async function notifyProblem(runId: string, today: string, title: string, body: string): Promise<void> {
+  await notifyManyUser(await getHrRecipientIds("rrhh:transfer:manage"), {
+    type: "hr_transfer_problem", title, body, entityType: "hr_transfer", entityId: runId, entityHref: "/rrhh/traslado",
+    dedupeKey: `hr-transfer-problem:${today}`,
+  })
+}

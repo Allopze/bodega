@@ -1,7 +1,18 @@
-/** Faenas abiertas en Chome: abrir una pasa las ausencias de su gente a Chome. Dueña: línea 1 (`docs/rrhh/contrato.md`, § 6). */
+/** Faenas abiertas en Chome: abrir una pasa las ausencias de su gente a Chome (`docs/rrhh/contrato.md`, § 6). */
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm"
+import { db } from "@/db"
+import { hrAbsences, hrPeople, hrTalanaOutbox, hrTransferItems, hrTransferRuns, hrVacationEntries, hrWorksites, users, workers, worksites } from "@/db/schema"
+import { recordAudit } from "@/lib/audit"
+import { HR_TEXT_MAX } from "@/lib/hr/schemas"
 import type { HrActor, HrSource } from "@/lib/hr/types"
-
-const pending = (): never => { throw new Error("Pendiente: línea 1") }
+import { OPEN_SEND_STATUSES } from "@/lib/integrations/talana/hr/hr-compare"
+import { openingOf, type PersonState } from "@/lib/integrations/talana/hr/hr-plan"
+import { startFromZero } from "@/lib/integrations/talana/hr/hr-planner"
+import { loadPersonState, savePersonRows } from "@/lib/integrations/talana/hr/hr-store"
+import { isBusinessDay } from "@/lib/prevention/miper/business-days"
+import { addDaysToPlainDate, pluralize, todayInChile } from "@/lib/utils"
+import { HR_NOT_FOUND, HrError, type HrClient } from "./actor"
+import { requireTransferManager } from "./talana-outbox"
 
 export interface HrWorksiteView {
   worksiteId: string
@@ -15,12 +26,179 @@ export interface HrWorksiteView {
   withoutManager: number
   withoutBalance: number
   unexplainedDifferences: number
+  /** Días hábiles seguidos, hasta hoy, con el traslado aplicado y sin diferencias en su gente. Se muestra; no impide abrir. */
+  cleanDays: number
   pendingRequests: number
   unconfirmedOutbox: number
   /** Qué falta para abrirla (si está en Talana) o para devolverla (si está en Chome). Vacío = se puede. */
   blockers: string[]
 }
 
-export async function listHrWorksites(_actor: HrActor): Promise<HrWorksiteView[]> { return pending() }
-export async function openHrWorksite(_actor: HrActor, _worksiteId: string): Promise<{ switched: number }> { return pending() }
-export async function returnHrWorksite(_actor: HrActor, _input: { worksiteId: string; reason: string }): Promise<{ returned: number }> { return pending() }
+/** Para abrir, el saldo que queda fijo tiene que ser reciente. */
+const FRESH_RUN_MS = 36 * 3_600_000
+const CLEAN_DAYS_LOOKBACK = 14
+
+const count = (total: number, singular: string) => `${total} ${pluralize(total, singular)}`
+
+/** Las corridas aplicadas de los últimos días, con las faenas donde cada una dejó diferencias sin explicar. */
+async function loadAppliedRuns(client: HrClient) {
+  const since = new Date(Date.now() - CLEAN_DAYS_LOOKBACK * 86_400_000).toISOString()
+  const runs = await client.select({ id: hrTransferRuns.id, startedAt: hrTransferRuns.startedAt }).from(hrTransferRuns)
+    .where(and(eq(hrTransferRuns.scope, "datos"), eq(hrTransferRuns.mode, "apply"), inArray(hrTransferRuns.status, ["success", "partial"]), gte(hrTransferRuns.startedAt, since)))
+    .orderBy(asc(hrTransferRuns.startedAt))
+  const differences = runs.length === 0 ? [] : await client.select({
+    runId: hrTransferItems.runId, worksiteId: workers.worksiteId, count: sql<number>`count(*)::int`,
+  }).from(hrTransferItems).innerJoin(workers, eq(workers.id, hrTransferItems.workerId))
+    .where(and(
+      inArray(hrTransferItems.runId, runs.map((run) => run.id)), inArray(hrTransferItems.outcome, ["diferencia", "rechazado"]), isNull(hrTransferItems.explainedAt),
+    ))
+    .groupBy(hrTransferItems.runId, workers.worksiteId)
+  return runs.map((run) => ({
+    ...run, day: todayInChile(run.startedAt),
+    differences: new Map(differences.filter((row) => row.runId === run.id).map((row) => [row.worksiteId, row.count])),
+  }))
+}
+type AppliedRun = Awaited<ReturnType<typeof loadAppliedRuns>>[number]
+
+function countCleanDays(runs: AppliedRun[], worksiteId: string): number {
+  // Un fin de semana no cuenta, pero lo que apareció en él sí la corta.
+  if (runs.at(-1)?.differences.has(worksiteId)) return 0
+  const today = todayInChile()
+  let clean = 0
+  for (let back = 0; back < CLEAN_DAYS_LOOKBACK; back++) {
+    const day = addDaysToPlainDate(today, -back)
+    if (!isBusinessDay(day)) continue
+    const ofDay = runs.filter((run) => run.day === day)
+    // La de hoy puede no haber corrido todavía.
+    if (ofDay.length === 0 && day === today) continue
+    if (ofDay.length === 0 || ofDay.some((run) => run.differences.has(worksiteId))) break
+    clean++
+  }
+  return clean
+}
+
+async function loadWorksites(client: HrClient, worksiteId?: string): Promise<HrWorksiteView[]> {
+  const sites = await client.select({
+    worksiteId: worksites.id, name: worksites.name, isActive: worksites.isActive, source: hrWorksites.absencesSource, openedAt: hrWorksites.openedAt,
+  }).from(worksites).leftJoin(hrWorksites, eq(hrWorksites.worksiteId, worksites.id))
+    .where(worksiteId ? eq(worksites.id, worksiteId) : undefined).orderBy(asc(worksites.name))
+  const people = await client.select({
+    worksiteId: workers.worksiteId, email: hrPeople.personalEmail, managerWorkerId: hrPeople.managerWorkerId, managerUserId: hrPeople.managerUserId,
+    hasAccount: sql<boolean>`EXISTS (SELECT 1 FROM ${users} WHERE ${users.workerId} = ${hrPeople.workerId} AND ${users.isActive})`,
+    hasBalance: sql<boolean>`EXISTS (SELECT 1 FROM ${hrVacationEntries} WHERE ${hrVacationEntries.workerId} = ${hrPeople.workerId} AND ${hrVacationEntries.kind} = 'apertura')`,
+    pending: sql<number>`(SELECT count(*)::int FROM ${hrAbsences} WHERE ${hrAbsences.workerId} = ${hrPeople.workerId} AND ${hrAbsences.status} = 'solicitada')`,
+    unconfirmed: sql<number>`(SELECT count(*)::int FROM ${hrTalanaOutbox} INNER JOIN ${hrAbsences} ON ${hrAbsences.id} = ${hrTalanaOutbox.absenceId}
+      WHERE ${hrAbsences.workerId} = ${hrPeople.workerId} AND ${inArray(hrTalanaOutbox.status, [...OPEN_SEND_STATUSES])})`,
+  }).from(hrPeople).innerJoin(workers, and(eq(workers.id, hrPeople.workerId), eq(workers.isActive, true)))
+    .where(worksiteId ? eq(workers.worksiteId, worksiteId) : undefined)
+  const runs = await loadAppliedRuns(client)
+  const last = runs.at(-1)
+
+  return sites.flatMap((site) => {
+    const own = people.filter((person) => person.worksiteId === site.worksiteId)
+    if (own.length === 0 && site.source !== "chome") return []
+    const sum = (value: (person: (typeof own)[number]) => number | boolean) => own.reduce((total, person) => total + Number(value(person)), 0)
+    const view: HrWorksiteView = {
+      worksiteId: site.worksiteId, name: site.name, source: site.source === "chome" ? "chome" : "talana", openedAt: site.openedAt,
+      people: own.length,
+      withAccount: sum((person) => person.hasAccount),
+      withoutEmail: sum((person) => !person.email),
+      withoutManager: sum((person) => !person.managerWorkerId && !person.managerUserId),
+      withoutBalance: sum((person) => !person.hasBalance),
+      unexplainedDifferences: last?.differences.get(site.worksiteId) ?? 0,
+      cleanDays: countCleanDays(runs, site.worksiteId),
+      pendingRequests: sum((person) => person.pending),
+      unconfirmedOutbox: sum((person) => person.unconfirmed),
+      blockers: [],
+    }
+    if (view.source === "chome") {
+      if (view.pendingRequests > 0) view.blockers.push(`Hay ${count(view.pendingRequests, "solicitud")} por resolver.`)
+      if (view.unconfirmedOutbox > 0) view.blockers.push(`Falta ver en Talana ${count(view.unconfirmedOutbox, "ausencia")} de su gente.`)
+    } else {
+      if (!last || Date.parse(last.startedAt) < Date.now() - FRESH_RUN_MS) view.blockers.push("Falta un traslado aplicado en las últimas 36 horas.")
+      if (view.unexplainedDifferences > 0) view.blockers.push(`Hay ${count(view.unexplainedDifferences, "diferencia")} sin explicar en su gente.`)
+    }
+    return [view]
+  })
+}
+
+export async function listHrWorksites(actor: HrActor): Promise<HrWorksiteView[]> {
+  requireTransferManager(actor)
+  return loadWorksites(db)
+}
+
+/** Fecha desde la que parte en cero quien no tiene saldo en Talana. */
+function hiredOn(state: PersonState): string {
+  const contract = state.contracts.find((row) => row.status === "vigente" && !row.missingSince)
+  return contract?.hiredOn ?? contract?.startsOn ?? state.person?.seniorityOn ?? todayInChile()
+}
+
+/** Personas de la faena, con su fila bloqueada: nadie les registra una ausencia mientras cambia quién manda. */
+async function lockPeople(tx: HrClient, worksiteId: string): Promise<string[]> {
+  const rows = await tx.select({ workerId: hrPeople.workerId }).from(hrPeople)
+    .where(inArray(hrPeople.workerId, db.select({ id: workers.id }).from(workers).where(eq(workers.worksiteId, worksiteId))))
+    .orderBy(asc(hrPeople.workerId)).for("update")
+  return rows.map((row) => row.workerId)
+}
+
+export async function openHrWorksite(actor: HrActor, worksiteId: string): Promise<{ switched: number }> {
+  requireTransferManager(actor)
+  return db.transaction(async (tx) => {
+    if ((await loadWorksites(tx, worksiteId)).length === 0) throw new HrError(HR_NOT_FOUND, "not_found")
+    await tx.insert(hrWorksites).values({ worksiteId }).onConflictDoNothing()
+    await tx.select({ id: hrWorksites.worksiteId }).from(hrWorksites).where(eq(hrWorksites.worksiteId, worksiteId)).for("update")
+    const workerIds = await lockPeople(tx, worksiteId)
+    // Con todo bloqueado, lo que se comprueba es lo que queda.
+    const [worksite] = await loadWorksites(tx, worksiteId)
+    if (worksite!.source === "chome") throw new HrError("Esta faena ya está abierta.", "conflict")
+    if (worksite!.blockers.length > 0) throw new HrError(`Todavía no se puede abrir. ${worksite!.blockers.join(" ")}`, "conflict")
+
+    const now = new Date().toISOString()
+    let switched = 0
+    for (const workerId of workerIds) {
+      const state = await loadPersonState(tx, workerId, false)
+      if (!state.isActive || state.person!.absencesSource === "chome") continue
+      const next = structuredClone(state)
+      if (!openingOf(next.entries, "normal")) startFromZero(next, workerId, hiredOn(state), null)
+      Object.assign(next.person!, { absencesSource: "chome", absencesSwitchedAt: now, absencesSwitchedByUserId: actor.userId })
+      await savePersonRows(tx, state, next, now)
+      switched++
+    }
+    await tx.update(hrWorksites).set({
+      absencesSource: "chome", openedAt: now, openedByUserId: actor.userId, closedAt: null, closedByUserId: null, closeReason: null, updatedAt: now,
+    }).where(eq(hrWorksites.worksiteId, worksiteId))
+    await recordAudit({
+      userId: actor.userId, action: "status_change", entityType: "hr_worksite", entityId: worksiteId, worksiteId,
+      oldState: { absencesSource: "talana" }, newState: { absencesSource: "chome", personas: switched },
+    }, tx)
+    return { switched }
+  })
+}
+
+export async function returnHrWorksite(actor: HrActor, input: { worksiteId: string; reason: string }): Promise<{ returned: number }> {
+  requireTransferManager(actor)
+  const { worksiteId } = input
+  const reason = input.reason.trim()
+  if (reason.length < 3) throw new HrError("Escribe por qué vuelve a Talana.")
+  if (reason.length > HR_TEXT_MAX) throw new HrError(`El motivo puede tener hasta ${HR_TEXT_MAX} caracteres.`)
+  return db.transaction(async (tx) => {
+    const [open] = await tx.select({ source: hrWorksites.absencesSource }).from(hrWorksites).where(eq(hrWorksites.worksiteId, worksiteId)).for("update")
+    if (open?.source !== "chome") throw new HrError("Esta faena no está abierta en Chome.", "conflict")
+    const workerIds = await lockPeople(tx, worksiteId)
+    const [worksite] = await loadWorksites(tx, worksiteId)
+    if (worksite!.blockers.length > 0) throw new HrError(`Todavía no se puede devolver. ${worksite!.blockers.join(" ")}`, "conflict")
+
+    const now = new Date().toISOString()
+    // También quien ya no trabaja: si vuelve a entrar, parte como el resto de la faena.
+    const returned = await tx.update(hrPeople).set({
+      absencesSource: "talana", absencesSwitchedAt: null, absencesSwitchedByUserId: null, version: sql`${hrPeople.version} + 1`, updatedAt: now,
+    }).where(and(inArray(hrPeople.workerId, workerIds), eq(hrPeople.absencesSource, "chome"))).returning({ workerId: hrPeople.workerId })
+    await tx.update(hrWorksites).set({ absencesSource: "talana", closedAt: now, closedByUserId: actor.userId, closeReason: reason, updatedAt: now })
+      .where(eq(hrWorksites.worksiteId, worksiteId))
+    await recordAudit({
+      userId: actor.userId, action: "status_change", entityType: "hr_worksite", entityId: worksiteId, worksiteId, reason,
+      oldState: { absencesSource: "chome" }, newState: { absencesSource: "talana", personas: returned.length },
+    }, tx)
+    return { returned: returned.length }
+  })
+}
