@@ -5,7 +5,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { Card } from "@/components/ui/card"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { listCommandCodeModels } from "@/lib/services/inspection-forms/paper-reader-client"
+import { listAnthropicModels, listCommandCodeModels } from "@/lib/services/inspection-forms/paper-reader-client"
 import {
   ANTHROPIC_READER_MODELS,
   COMMANDCODE_READER_MODELS,
@@ -13,8 +13,8 @@ import {
   PAPER_READER_PROVIDER_LABEL,
 } from "@/lib/services/inspection-forms/paper-reader-options"
 import {
-  loadCommandCodeApiKey,
   loadPaperReaderSettings,
+  loadReaderApiKeys,
   localReaderUrl,
   readPaperReaderAdminStatus,
 } from "@/lib/services/inspection-forms/paper-reader-settings"
@@ -62,9 +62,13 @@ export default async function LectorLetraPage() {
   const { view: settings, ready } = await loadReaderSettingsView()
   const { status } = settings
   const external = settings.provider !== "local"
-  const modelLabel = settings.provider === "local"
-    ? "El que monta el servicio local"
-    : [...ANTHROPIC_READER_MODELS, ...COMMANDCODE_READER_MODELS].find((model) => model.id === settings.model)?.label ?? settings.model
+  const knownModels = settings.provider === "anthropic"
+    ? settings.anthropicModels ?? ANTHROPIC_READER_MODELS
+    : [...COMMANDCODE_READER_MODELS, ...settings.commandCodeModels ?? []]
+  const model = knownModels.find((item) => item.id === settings.model)
+  const modelLabel = settings.provider === "local" ? "El que monta el servicio local" : model?.label ?? settings.model
+  // La misma regla con que se lee: un nivel que el modelo no acepta no se le manda.
+  const effortIgnored = settings.provider === "anthropic" && model?.efforts && !model.efforts.includes(settings.effort)
   // Encendida pero sin un lector que pueda atender: la misma regla con la que avisa «Guardar».
   const unusable = settings.enabled && !ready
 
@@ -82,7 +86,7 @@ export default async function LectorLetraPage() {
         : "Este servidor no tiene un lector local configurado: las páginas se teclean.",
     },
     { term: "Modelo", value: modelLabel },
-    ...(external ? [{ term: "Razonamiento", value: PAPER_READER_EFFORT_LABEL[settings.effort as keyof typeof PAPER_READER_EFFORT_LABEL] ?? settings.effort }] : []),
+    ...(external ? [{ term: "Razonamiento", value: effortIgnored ? "El del modelo: no acepta el nivel elegido" : PAPER_READER_EFFORT_LABEL[settings.effort] }] : []),
     ...(settings.provider === "anthropic"
       ? [{ term: "Registrar solas las páginas limpias", value: settings.autoRegister ? "Sí" : "No" }]
       : []),
@@ -132,17 +136,20 @@ export default async function LectorLetraPage() {
 
 /** Lo que el diálogo necesita, sin ninguna llave, y si el lector configurado puede atender. */
 async function loadReaderSettingsView(): Promise<{ view: ReaderSettingsView; ready: boolean }> {
-  const [status, settings, commandCodeKey] = await Promise.all([
+  const [status, settings, keys] = await Promise.all([
     readPaperReaderAdminStatus(),
     loadPaperReaderSettings(),
-    loadCommandCodeApiKey(),
+    loadReaderApiKeys(),
   ])
-  // El catálogo vivo es un extra: si Command Code no responde, queda la lista de partida.
-  const commandCodeModels = commandCodeKey
-    ? await listCommandCodeModels(commandCodeKey)
-      .then((models) => models.filter((model) => model.vision !== false).map(({ id, label }) => ({ id, label })))
-      .catch(() => null)
-    : null
+  // Los catálogos vivos son un extra: si un proveedor no responde, queda su lista de partida.
+  const [anthropicModels, commandCodeModels] = await Promise.all([
+    keys.anthropic ? listAnthropicModels(keys.anthropic).catch(() => null) : null,
+    keys.commandcode
+      ? listCommandCodeModels(keys.commandcode)
+        .then((models) => models.filter((model) => model.vision !== false).map(({ id, label }) => ({ id, label })))
+        .catch(() => null)
+      : null,
+  ])
   return {
     view: {
       status,
@@ -152,6 +159,7 @@ async function loadReaderSettingsView(): Promise<{ view: ReaderSettingsView; rea
       effort: settings.effort,
       autoRegister: settings.autoRegister,
       localUrl: localReaderUrl(),
+      anthropicModels,
       commandCodeModels,
     },
     ready: settings.config !== null,

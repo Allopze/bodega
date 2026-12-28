@@ -29,11 +29,13 @@ export interface ReaderSettingsView {
   provider: PaperReaderProvider
   enabled: boolean
   model: string
-  effort: string
+  effort: PaperReaderEffort
   /** Registrar solas las páginas limpias (rige sólo con Claude). */
   autoRegister: boolean
   /** URL del lector local según el `.env`; `null` si el servidor no tiene. */
   localUrl: string | null
+  /** Los modelos de la cuenta de Anthropic (con la llave guardada); `null` si no se pudieron leer. */
+  anthropicModels: PaperReaderModelOption[] | null
   /** Catálogo vivo de Command Code (con la llave guardada); `null` si no se pudo leer. */
   commandCodeModels: PaperReaderModelOption[] | null
 }
@@ -48,11 +50,11 @@ const PROVIDER_HINT: Record<PaperReaderProvider, string> = {
  * La ayuda del razonamiento. Con Claude, el recomendado es «Alto»: si el valor elegido es otro, la ayuda lo
  * dice, para que quien ve «Alto es el recomendado» sobre un «Medio» no crea que ya está en el recomendado.
  */
-function effortHelp(provider: PaperReaderProvider, effort: string): string {
+function effortHelp(provider: PaperReaderProvider, effort: PaperReaderEffort): string {
   if (provider !== "anthropic") return "Más razonamiento puede leer mejor la letra difícil, pero tarda y cuesta más."
   const recommended = DEFAULT_READER_EFFORT.anthropic
   const base = `${PAPER_READER_EFFORT_LABEL[recommended]} es el recomendado: con Claude Opus 5.5 leyó mejor los papeles reales que medio, casi al mismo costo. Muy alto y máximo tardan y cuestan más sin leer mejor.`
-  return effort === recommended ? base : `${base} Ahora está en «${PAPER_READER_EFFORT_LABEL[effort as PaperReaderEffort] ?? effort}».`
+  return effort === recommended ? base : `${base} Ahora está en «${PAPER_READER_EFFORT_LABEL[effort]}».`
 }
 
 /**
@@ -70,7 +72,7 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
     anthropic: settings.provider === "anthropic" ? settings.model : DEFAULT_READER_MODEL.anthropic,
     commandcode: settings.provider === "commandcode" ? settings.model : DEFAULT_READER_MODEL.commandcode,
   })
-  const [effort, setEffort] = React.useState(settings.effort)
+  const [effort, setEffort] = React.useState<PaperReaderEffort>(settings.effort)
   const [autoRegister, setAutoRegister] = React.useState(settings.autoRegister)
 
   const commandCodeOptions = React.useMemo(() => {
@@ -80,6 +82,16 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
     const rest = live.filter((model) => !known.has(model.id))
     return [...COMMANDCODE_READER_MODELS, ...rest].map((model) => ({ value: model.id, label: model.label, hint: model.id }))
   }, [settings.commandCodeModels])
+
+  // Los de la cuenta; sin llave o sin respuesta, la lista de partida. El guardado va siempre, aunque ya no se ofrezca:
+  // sin su opción, el campo se vería vacío.
+  const anthropicOptions = React.useMemo(() => {
+    const available = settings.anthropicModels?.length ? settings.anthropicModels : ANTHROPIC_READER_MODELS
+    const saved = settings.provider === "anthropic" ? settings.model : ""
+    return saved && !available.some((model) => model.id === saved) ? [{ id: saved, label: saved }, ...available] : available
+  }, [settings.anthropicModels, settings.provider, settings.model])
+  const anthropicModel: PaperReaderModelOption | undefined = anthropicOptions.find((model) => model.id === models.anthropic)
+  const efforts = readerEffortsFor(provider, provider === "anthropic" ? anthropicModel?.efforts : undefined).filter(Boolean)
 
   const external = provider !== "local"
   // Las llaves se ven apagadas sin llavero: el motivo va junto al campo, no sólo en el aviso de arriba.
@@ -138,13 +150,20 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
 
       {provider === "anthropic" && (
         <>
-          <Field label="Modelo" htmlFor="lector-model-anthropic" helper={ANTHROPIC_READER_MODELS.find((model) => model.id === models.anthropic)?.hint}>
+          <Field label="Modelo" htmlFor="lector-model-anthropic" helper={anthropicModel?.hint ?? (settings.anthropicModels ? undefined : "Con la llave guardada aparecen todos los modelos de la cuenta.")}>
             <OptionSelect
               id="lector-model-anthropic"
               name="model"
               value={models.anthropic}
-              onValueChange={(value) => setModels((current) => ({ ...current, anthropic: value }))}
-              options={ANTHROPIC_READER_MODELS.map((model) => ({ value: model.id, label: model.label }))}
+              onValueChange={(value) => {
+                setModels((current) => ({ ...current, anthropic: value }))
+                // Un nivel que el modelo nuevo no acepta se cambia por el recomendado, o por el más alto que acepte.
+                const supported = readerEffortsFor("anthropic", anthropicOptions.find((model) => model.id === value)?.efforts)
+                if (supported.length > 0 && !supported.includes(effort)) {
+                  setEffort(supported.includes(DEFAULT_READER_EFFORT.anthropic) ? DEFAULT_READER_EFFORT.anthropic : supported[supported.length - 1]!)
+                }
+              }}
+              options={anthropicOptions.map((model) => ({ value: model.id, label: model.label }))}
             />
           </Field>
           <SecretSettingField
@@ -194,7 +213,7 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
         </>
       )}
 
-      {external && (
+      {external && efforts.length > 0 && (
         <Field
           label="Razonamiento"
           htmlFor="lector-effort"
@@ -204,13 +223,16 @@ export function ReaderSettingsDialog({ settings }: { settings: ReaderSettingsVie
             id="lector-effort"
             name="effort"
             value={effort}
-            onValueChange={setEffort}
+            onValueChange={(value) => setEffort(value as PaperReaderEffort)}
             emptyLabel={provider === "anthropic" ? undefined : PAPER_READER_EFFORT_LABEL[""]}
-            options={readerEffortsFor(provider).filter(Boolean).map((value) => ({ value, label: PAPER_READER_EFFORT_LABEL[value] }))}
+            options={efforts.map((value) => ({ value, label: PAPER_READER_EFFORT_LABEL[value] }))}
           />
         </Field>
       )}
-      {!external && <input type="hidden" name="effort" value={effort} />}
+      {external && efforts.length === 0 && (
+        <p className="text-xs text-[var(--color-text-muted)]">Este modelo no permite elegir cuánto razona.</p>
+      )}
+      {(!external || efforts.length === 0) && <input type="hidden" name="effort" value={effort} />}
 
       {/* Va siempre en el envío: guardar con otro lector no debe apagarlo sin que nadie lo toque. */}
       <input type="hidden" name="autoRegister" value={autoRegister ? "on" : ""} />

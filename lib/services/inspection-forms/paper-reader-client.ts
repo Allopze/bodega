@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk"
+import { formatDate } from "@/lib/utils"
 import type { HeaderValues } from "./header-read"
 import { DETAIL_FIELDS, type DetailValues } from "./detail-read"
-import type { PaperReaderEffort, PaperReaderModelOption } from "./paper-reader-options"
+import { ANTHROPIC_READER_MODELS, type PaperReaderEffort, type PaperReaderModelOption } from "./paper-reader-options"
 import type { PaperReaderConfig } from "./paper-reader-settings"
 
 /**
@@ -221,7 +222,8 @@ async function transcribe<T>(config: PaperReaderConfig, mosaic: Buffer, task: Re
     // llama-server informa la ruta del GGUF: basta el nombre del archivo.
     result.model = result.model?.split("/").pop() ?? null
   } else if (config.provider === "anthropic") {
-    result = await anthropicMessages(new Anthropic({ apiKey: config.apiKey, timeout: READ_TIMEOUT_MS, maxRetries: 1 }), config, image, true, task)
+    const effort = await anthropicEffort(config)
+    result = await anthropicMessages(new Anthropic({ apiKey: config.apiKey, timeout: READ_TIMEOUT_MS, maxRetries: 1 }), { ...config, effort }, image, true, task)
   } else {
     const endpoint = await commandCodeEndpoint(config.apiKey, config.model)
     result = endpoint === "messages"
@@ -356,6 +358,9 @@ async function anthropicMessages<T>(
   }
   if (message.stop_reason === "refusal") throw new PaperReaderError(`${label} se negó a leer la página.`)
   if (message.stop_reason === "max_tokens") throw new PaperReaderError(`${label} cortó la respuesta por largo.`)
+  // Desde Opus 5.6 y Sonnet 5.6, una respuesta que no calza con el esquema termina así (con 200): puede venir
+  // a medias, así que se descarta y la página se reintenta. El SDK instalado todavía no trae el valor en su tipo.
+  if ((message.stop_reason as string) === "schema_enforcement_failed") throw new PaperReaderError(`${label} no devolvió los datos en el formato pedido.`)
   const text = message.content.filter((block) => block.type === "text").map((block) => block.text).join("")
   if (!text) throw new PaperReaderError(`${label} no devolvió texto.`)
   return { values: task.parse(text), model: message.model }
@@ -383,7 +388,58 @@ function anthropicError(label: string, error: unknown): PaperReaderError {
   return new PaperReaderError(`${label} falló: ${error instanceof Error ? error.message.slice(0, 160) : "error desconocido"}`)
 }
 
-/* ── Catálogo de Command Code ─────────────────────────────────────────────── */
+/* ── Catálogos ────────────────────────────────────────────────────────────── */
+
+const CATALOG_TTL_MS = 60 * 60_000
+let anthropicCache: { key: string; at: number; models: PaperReaderModelOption[] } | null = null
+
+const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const
+
+/** Los niveles que acepta el modelo; `undefined` si la API no informa sus capacidades. */
+function effortsOf(model: Anthropic.ModelInfo): PaperReaderEffort[] | undefined {
+  const effort = model.capabilities?.effort
+  if (!effort) return undefined
+  return effort.supported ? EFFORT_LEVELS.filter((level) => effort[level]?.supported) : []
+}
+
+/**
+ * Los modelos de la cuenta de Anthropic que sirven para leer (una hora en
+ * memoria), del más nuevo al más antiguo. Quedan fuera los que la API declara
+ * sin imágenes o sin salida estructurada, que la lectura exige. Lanza
+ * `PaperReaderError` si la API no responde o rechaza la llave.
+ */
+export async function listAnthropicModels(apiKey: string): Promise<PaperReaderModelOption[]> {
+  if (anthropicCache?.key === apiKey && Date.now() - anthropicCache.at < CATALOG_TTL_MS) return anthropicCache.models
+  const prices = new Map(ANTHROPIC_READER_MODELS.map((model) => [model.id, model.hint]))
+  const models: PaperReaderModelOption[] = []
+  try {
+    for await (const model of new Anthropic({ apiKey, timeout: 10_000, maxRetries: 0 }).models.list({ limit: 100 })) {
+      if (model.capabilities?.image_input?.supported === false || model.capabilities?.structured_outputs?.supported === false) continue
+      const hint = [
+        prices.get(model.id),
+        model.retires_at ? `Anthropic lo retira el ${formatDate(model.retires_at)}` : undefined,
+      ].filter(Boolean).join(". ")
+      const efforts = effortsOf(model)
+      models.push({ id: model.id, label: model.display_name || model.id, ...(hint ? { hint } : {}), ...(efforts ? { efforts } : {}) })
+    }
+  } catch (error) {
+    throw anthropicError("La API de Anthropic", error)
+  }
+  anthropicCache = { key: apiKey, at: Date.now(), models }
+  return models
+}
+
+/**
+ * El razonamiento que se le manda al modelo. Los de la lista de partida aceptan
+ * los cinco niveles; para el resto manda el catálogo, porque la API rechaza la
+ * consulta entera si el modelo no acepta el nivel. Sin catálogo, va el elegido.
+ */
+async function anthropicEffort(config: Extract<PaperReaderConfig, { provider: "anthropic" }>): Promise<PaperReaderEffort> {
+  if (!config.effort || ANTHROPIC_READER_MODELS.some((model) => model.id === config.model)) return config.effort
+  const catalog = await listAnthropicModels(config.apiKey).catch(() => [])
+  const efforts = catalog.find((model) => model.id === config.model)?.efforts
+  return !efforts || efforts.includes(config.effort) ? config.effort : ""
+}
 
 export interface CommandCodeModel extends PaperReaderModelOption {
   /** Rutas que acepta según el catálogo (`messages`, `chat_completions`); vacío si no lo dice. */
@@ -392,7 +448,6 @@ export interface CommandCodeModel extends PaperReaderModelOption {
   vision: boolean | null
 }
 
-const CATALOG_TTL_MS = 60 * 60_000
 let catalogCache: { key: string; at: number; models: CommandCodeModel[] } | null = null
 
 function endpointsOf(raw: unknown): CommandCodeModel["endpoints"] {
@@ -448,9 +503,10 @@ export async function listCommandCodeModels(apiKey: string, options: { fresh?: b
   return models
 }
 
-/** Olvida el catálogo guardado en memoria (pruebas). */
-export function forgetCommandCodeCatalog(): void {
+/** Olvida los catálogos guardados en memoria (pruebas). */
+export function forgetReaderCatalogs(): void {
   catalogCache = null
+  anthropicCache = null
 }
 
 /**
