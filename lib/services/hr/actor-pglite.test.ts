@@ -1,6 +1,6 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import type { Session } from "next-auth"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -49,6 +49,24 @@ describe("quién ejecuta y a quién se avisa en Recursos Humanos", () => {
     expect(await getHrRecipientIds("rrhh:absences:manage", { exclude: [hrUserId("paula")] })).toEqual([hrUserId("admin")])
   })
 
+  it("quien es de Recursos Humanos lo sigue siendo aunque además administre el sistema", async () => {
+    const { getHrRecipientIds } = await actor()
+    const { userPermissions, userRoles } = schema
+    await testDb.insert(userRoles).values({ userId: hrUserId("paula"), roleId: "rol-admin" })
+    expect(await getHrRecipientIds("rrhh:absences:manage")).toEqual([hrUserId("paula")])
+    expect(await getHrRecipientIds("rrhh:absences:manage", { exclude: [hrUserId("paula")] })).toEqual([hrUserId("admin")])
+
+    // Un permiso dado a la cuenta vale lo mismo que el del cargo.
+    await testDb.insert(userPermissions).values({ userId: hrUserId("bruno"), permissionId: "p-rrhh-abs-manage" })
+    expect(await getHrRecipientIds("rrhh:absences:manage")).toEqual([hrUserId("bruno"), hrUserId("paula")])
+    await testDb.delete(userPermissions).where(eq(userPermissions.userId, hrUserId("bruno")))
+
+    // Sólo con administradores, les llega a todos.
+    await testDb.delete(userRoles).where(and(eq(userRoles.userId, hrUserId("paula")), eq(userRoles.roleId, "rol-gerente-legal")))
+    expect([...await getHrRecipientIds("rrhh:absences:manage")].sort()).toEqual([hrUserId("admin"), hrUserId("paula")])
+    await testDb.update(userRoles).set({ roleId: "rol-gerente-legal" }).where(eq(userRoles.userId, hrUserId("paula")))
+  })
+
   it("aprueba en la faena quien está asignado a ella, no los roles globales", async () => {
     const { getWorksiteAbsenceApproverIds } = await actor()
     expect(await getWorksiteAbsenceApproverIds(HR_OPEN_WORKSITE)).toEqual([hrUserId("marta")])
@@ -66,6 +84,11 @@ describe("quién ejecuta y a quién se avisa en Recursos Humanos", () => {
     // Paula asignada a la faena sigue siendo Recursos Humanos, no quien conoce el turno.
     await testDb.insert(schema.worksiteUsers).values({ userId: hrUserId("paula"), worksiteId: HR_OPEN_WORKSITE })
     expect(await getWorksiteAbsenceApproverIds(HR_OPEN_WORKSITE)).toEqual([hrUserId("marta")])
+    // Administrar además el sistema no saca a Marta, y quien sólo lo administra no entra.
+    await testDb.insert(schema.userRoles).values({ userId: hrUserId("marta"), roleId: "rol-admin" })
+    await testDb.insert(schema.worksiteUsers).values({ userId: hrUserId("admin"), worksiteId: HR_OPEN_WORKSITE })
+    expect(await getWorksiteAbsenceApproverIds(HR_OPEN_WORKSITE)).toEqual([hrUserId("marta")])
+    await testDb.delete(schema.userRoles).where(and(eq(schema.userRoles.userId, hrUserId("marta")), eq(schema.userRoles.roleId, "rol-admin")))
   })
 
   it("quien ya no trabaja no aprueba en ninguna parte aunque su cuenta siga activa", async () => {

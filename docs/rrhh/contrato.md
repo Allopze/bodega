@@ -268,7 +268,7 @@ Campana y correo, sin aviso al teléfono. Todos con `dedupeKey`.
 | `hr_vacation_accumulated` | A RR. HH., un solo aviso al mes con cuántas personas son | `/rrhh?vacaciones=acumuladas` |
 | `hr_transfer_problem` | A RR. HH., si la corrida de la mañana falla, queda bloqueada o trae diferencias o conflictos nuevos. Uno por día | `/rrhh/traslado`, en las diferencias o, si sólo hay conflictos, en esa corrida |
 
-RR. HH. es `getHrRecipientIds`: quienes tienen el permiso por su cargo, y el administrador sólo si no hay nadie más.
+RR. HH. es `getHrRecipientIds`: quienes tienen el permiso por su cargo, aunque además administren el sistema. Quien sólo es administrador recibe el aviso si no hay nadie más.
 
 ## 11. Documentos
 

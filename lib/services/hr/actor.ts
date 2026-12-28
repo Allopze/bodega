@@ -110,27 +110,29 @@ export function scopeAllows(scope: WorksiteScope, worksiteId: string): boolean {
 const ADMIN_ROLE = "administrador"
 
 /**
- * A quién avisar en Recursos Humanos: quienes tienen el permiso por su cargo. El administrador del sistema tiene
- * todos los permisos y no es Recursos Humanos: sólo recibe el aviso si no hay nadie más. `exclude` saca a quien no
- * puede resolver el asunto (lo pidió él mismo): si era la única persona de RR. HH., le llega al administrador.
+ * A quién avisar en Recursos Humanos: quienes tienen el permiso por su cargo. Quien sólo administra el sistema no es
+ * Recursos Humanos y recibe el aviso si no hay nadie más. `exclude` saca a quien no puede resolver el asunto (lo pidió
+ * él mismo): si era la única persona de RR. HH., le llega al administrador.
  */
 export async function getHrRecipientIds(permission: Permission, options: { exclude?: readonly string[] } = {}): Promise<string[]> {
   const excluded = new Set(options.exclude ?? [])
   const holders = (await getUserIdsWithPermission(permission)).filter((userId) => !excluded.has(userId))
   if (holders.length === 0) return []
-  const admins = await db.select({ userId: userRoles.userId }).from(userRoles)
-    .innerJoin(roles, eq(roles.id, userRoles.roleId))
-    .where(and(inArray(userRoles.userId, holders), eq(roles.name, ADMIN_ROLE)))
-  const adminIds = new Set(admins.map((row) => row.userId))
-  const others = holders.filter((userId) => !adminIds.has(userId))
-  return others.length > 0 ? others : holders
+  const byPosition = await db.select({ userId: users.id }).from(users)
+    .where(and(inArray(users.id, holders), holdsByPosition(permission)))
+    .orderBy(users.id)
+  return byPosition.length > 0 ? byPosition.map((row) => row.userId) : holders
 }
 
-/** La cuenta tiene el permiso, por un rol o directo. */
-const accountHolds = (permission: Permission) => sql`EXISTS (
+/**
+ * La cuenta tiene el permiso por su cargo: directo o por un rol que no sea el de administrador del sistema, que los trae
+ * todos. Administrar además el sistema no le quita a nadie su cargo.
+ */
+const holdsByPosition = (permission: Permission) => sql`EXISTS (
   SELECT 1 FROM ${permissions} p WHERE p.name = ${permission} AND (
     EXISTS (SELECT 1 FROM ${userPermissions} up WHERE up.permission_id = p.id AND up.user_id = ${users.id})
     OR EXISTS (SELECT 1 FROM ${userRoles} ur INNER JOIN ${rolePermissions} rp ON rp.role_id = ur.role_id
+      INNER JOIN ${roles} r ON r.id = ur.role_id AND r.name <> ${ADMIN_ROLE}
       WHERE rp.permission_id = p.id AND ur.user_id = ${users.id})
   )
 )`
@@ -139,9 +141,9 @@ const accountHolds = (permission: Permission) => sql`EXISTS (
 export const accountStillWorks = sql`NOT EXISTS (SELECT 1 FROM ${workers} gone WHERE gone.id = ${users.workerId} AND NOT gone.is_active)`
 
 /**
- * Cuentas que aprueban ausencias EN la faena: asignadas a ella y que no son de Recursos Humanos. El administrador y
- * Recursos Humanos también tienen el permiso, pero no son quienes conocen el turno. Es una sola consulta sobre el
- * cliente recibido: se llama dentro de transacciones, y salir por `db` pediría otra conexión con filas bloqueadas.
+ * Cuentas que aprueban ausencias EN la faena: asignadas a ella y que, por su cargo, aprueban y no son Recursos Humanos,
+ * que también tiene el permiso y no conoce el turno. Es una sola consulta sobre el cliente recibido: se llama dentro de
+ * transacciones, y salir por `db` pediría otra conexión con filas bloqueadas.
  */
 export async function getWorksiteAbsenceApproverIds(worksiteId: string, client: HrClient = db): Promise<string[]> {
   const rows = await client.select({ userId: users.id }).from(users)
@@ -149,8 +151,8 @@ export async function getWorksiteAbsenceApproverIds(worksiteId: string, client: 
     .where(and(
       eq(users.isActive, true),
       accountStillWorks,
-      accountHolds("rrhh:absences:approve"),
-      not(accountHolds("rrhh:absences:manage")),
+      holdsByPosition("rrhh:absences:approve"),
+      not(holdsByPosition("rrhh:absences:manage")),
     ))
     .orderBy(users.id)
   return rows.map((row) => row.userId)
