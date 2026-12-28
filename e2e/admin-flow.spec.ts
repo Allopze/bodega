@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
-import { clearRateLimits, enviarAsistenteDeProducto } from "./helpers"
+import { enviarAsistenteDeProducto, login } from "./helpers"
 
 
 let counter = 0
@@ -23,15 +23,6 @@ function validChileanRut(): string {
   const remainder = 11 - (sum % 11)
   const dv = remainder === 11 ? "0" : remainder === 10 ? "K" : String(remainder)
   return `${body}-${dv}`
-}
-
-async function login(page: Page) {
-  await clearRateLimits()
-  await page.goto("/login")
-  await page.getByLabel("Correo electrónico", { exact: true }).fill("admin@e2e.chome.cl")
-  await page.getByLabel("Contraseña", { exact: true }).fill("chome2026")
-  await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-  await expect(page).toHaveURL(/\/dashboard/)
 }
 
 async function selectRadixById(page: Page, id: string, option: string | RegExp) {

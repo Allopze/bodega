@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test"
-import { login, clearRateLimits } from "./helpers"
+import { login } from "./helpers"
 
 /**
  * E2E Spec: Integraciones de TI (`/ti/integraciones`).
@@ -38,12 +38,7 @@ test.describe("Integraciones de TI", () => {
 
   test("un rol sin permiso ti:view es redirigido a /forbidden", async ({ page }) => {
     // jefe.faena@e2e.chome.cl solo tiene permisos de prevención (p-prev-insp-*).
-    await clearRateLimits()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill("jefe.faena@e2e.chome.cl")
-    await page.getByLabel("Contraseña", { exact: true }).fill("chome2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    await expect(page).toHaveURL(/\/dashboard/)
+    await login(page, "jefe.faena@e2e.chome.cl")
 
     await page.goto("/ti/integraciones")
     await expect(page).toHaveURL(/\/forbidden/)

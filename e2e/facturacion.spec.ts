@@ -11,17 +11,8 @@
  * `scoped@e2e.chome.cl` tiene `solicitante_faena`, que no recibe ningún permiso
  * `billing:*`.
  */
-import { test, expect, type Page } from "@playwright/test"
-import { clearRateLimits, login } from "./helpers"
-
-async function loginAs(page: Page, email: string, password: string) {
-  await clearRateLimits()
-  await page.goto("/login")
-  await page.getByLabel("Correo electrónico", { exact: true }).fill(email)
-  await page.getByLabel("Contraseña", { exact: true }).fill(password)
-  await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 })
-}
+import { test, expect } from "@playwright/test"
+import { login } from "./helpers"
 
 test.describe("Facturación — acceso y navegación", () => {
   test("el administrador entra al resumen y ve el módulo identificado", async ({ page }) => {
@@ -35,7 +26,7 @@ test.describe("Facturación — acceso y navegación", () => {
   })
 
   test("un rol sin permiso no alcanza las rutas del módulo, no solo no ve el botón", async ({ page }) => {
-    await loginAs(page, "scoped@e2e.chome.cl", "scoped2026")
+    await login(page, "scoped@e2e.chome.cl", "scoped2026")
 
     for (const route of [
       "/facturacion",

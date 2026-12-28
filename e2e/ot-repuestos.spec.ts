@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { cerrarSesion, clearRateLimits, pickCurrentMonthDate, selectRadixById, textoVisible } from "./helpers"
+import { cerrarSesion, entrarPlataforma, pickCurrentMonthDate, selectRadixById, textoVisible } from "./helpers"
 import { withSql } from "./mantencion-3-helpers"
 
 /**
@@ -26,22 +26,6 @@ const REPUESTO = "QA_ Manguera hidráulica de alta presión"
 let otId = ""
 let folio = ""
 let equipo = { code: "", plate: "" }
-
-async function entrarPlataforma(page: Page, email: string) {
-  for (const intento of [1, 2]) {
-    await clearRateLimits()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill(email)
-    await page.getByLabel("Contraseña", { exact: true }).fill("chome2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    try {
-      await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 })
-      return
-    } catch (error) {
-      if (intento === 2) throw error
-    }
-  }
-}
 
 async function equipoDePrueba(): Promise<{ code: string; plate: string }> {
   return withSql(async (sql) => {

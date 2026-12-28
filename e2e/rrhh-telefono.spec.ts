@@ -1,5 +1,5 @@
 import { devices, expect, test, type Browser, type BrowserContextOptions, type Page } from "@playwright/test"
-import { expectPageTitle, login } from "./helpers"
+import { esperarAReactAlNavegar, expectPageTitle, login } from "./helpers"
 import { pickDay, retireRrhh, RRHH, seedRrhh, vacationWeek, withSql } from "./rrhh-helpers"
 
 /**
@@ -20,7 +20,10 @@ test.setTimeout(120_000)
 async function onScreen(browser: Browser, options: BrowserContextOptions, run: (page: Page) => Promise<void>) {
   const context = await browser.newContext({ ...options, locale: "es-CL", timezoneId: "America/Santiago" })
   try {
-    await run(await context.newPage())
+    const page = await context.newPage()
+    // La persona invitada entra por el registro, no por `login`.
+    esperarAReactAlNavegar(page)
+    await run(page)
   } finally {
     await context.close()
   }

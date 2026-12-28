@@ -264,6 +264,15 @@ Also: `getByRole(role, { name })` matches the accessible name by **substring**.
 `{ name: "Limpiar" }` also matches "Limpiar filtros". Pass `exact: true` whenever
 one label is a prefix of another.
 
+### Clicks right after opening a page
+
+The server HTML already contains the buttons, so Playwright can click before React
+takes over the page, and that click is lost: the failure shows up later, as a dialog
+that never opened. Log in with `login()` or `entrarPlataforma()` from
+`e2e/helpers.ts`: from then on `page.goto` and `page.reload` return only once React
+has taken over, so specs do not need their own retry. A page that gets in some other
+way (second tab, public link) must call `esperarAReactAlNavegar(page)` first.
+
 ## When an audit finds something
 
 Do not blindly fix every generated finding.

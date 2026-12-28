@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test"
-import { abrirDialogo, cerrarSesion, expectPageTitle, pickCurrentMonthDate } from "./helpers"
+import { cerrarSesion, expectPageTitle, pickCurrentMonthDate } from "./helpers"
 import { withSql } from "./mantencion-3-helpers"
 import { anularOtsEnContextoPropio, crearOtComoJefatura, type OtCreada } from "./mantencion-ot-helpers"
 import { CORRIDA, JEFE, NOMBRE_MECANICO, entrarPlataforma, equipoDePrueba, esc, vigilarConsola } from "./notas-pedido-helpers"
@@ -92,7 +92,7 @@ test.describe.serial("Talleres propios", () => {
 
     // Con el catálogo vacío el botón es el llamado del estado vacío y con filas va en la cabecera: nunca están los dos.
     const dialogo = page.getByRole("dialog", { name: "Nuevo taller" })
-    await abrirDialogo(page.getByRole("button", { name: "Nuevo taller", exact: true }), dialogo)
+    await page.getByRole("button", { name: "Nuevo taller", exact: true }).click()
 
     // «Tipo» y «Faena» no traen valor por defecto: hay que elegirlos. «Faena» sólo aparece con el tipo Propio.
     await expect(dialogo.getByRole("combobox", { name: "Faena", exact: true })).toHaveCount(0)
@@ -132,7 +132,7 @@ test.describe.serial("Talleres propios", () => {
 
     // «Registrar ingreso» es de quien gobierna la OT (jefatura) o del mecánico asignado.
     const dialogo = page.getByRole("dialog", { name: new RegExp(`^Registrar ingreso de ${esc(ot.folio)}`) })
-    await abrirDialogo(page.getByRole("button", { name: "Registrar ingreso", exact: true }), dialogo)
+    await page.getByRole("button", { name: "Registrar ingreso", exact: true }).click()
 
     // «Taller» = «Propio». La faena del equipo (Biodiversa) no tiene taller propio: «Taller propio» queda en «Sin taller (en la faena)».
     await elegirOpcion(page, dialogo, "Taller", "Propio")
@@ -174,7 +174,7 @@ test.describe.serial("Talleres propios", () => {
 
     // «Más filtros» → «Hecho por»: «Propio», «Externo» y una opción «Propio · <taller>» por cada taller propio.
     const hoja = page.getByRole("dialog", { name: "Más filtros del historial" })
-    await abrirDialogo(page.getByRole("button", { name: /^Más filtros/ }), hoja)
+    await page.getByRole("button", { name: /^Más filtros/ }).click()
     await elegirOpcion(page, hoja, /hecho por|taller/i, `Propio · ${TALLER}`)
     await expect(page).toHaveURL(new RegExp(`[?&]taller=${esc(taller!.id)}(&|$)`))
     // Cada filtro se aplica al cambiarlo y la hoja sigue abierta: «Listo» la cierra para ver la lista (sólo se pulsa si aún está).
@@ -213,7 +213,7 @@ test.describe.serial("Talleres propios", () => {
     // Tiene uso (la OT del paso b): desactivarlo no lo borra; deja de ofrecerse y lo registrado lo conserva.
     const fila = page.getByRole("row").filter({ hasText: TALLER })
     const confirmar = page.getByRole("alertdialog", { name: /^Desactivar/ }).or(page.getByRole("dialog", { name: /^Desactivar/ }))
-    await abrirDialogo(fila.getByRole("button", { name: /^Desactivar/ }), confirmar)
+    await fila.getByRole("button", { name: /^Desactivar/ }).click()
     await confirmar.getByRole("button", { name: "Desactivar", exact: true }).click()
     await expect(confirmar).toHaveCount(0, { timeout: 30_000 })
     await expect(fila.getByText("Inactiva", { exact: true })).toBeVisible({ timeout: 30_000 })

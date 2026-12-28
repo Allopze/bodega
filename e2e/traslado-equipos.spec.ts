@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { test, expect } from "@playwright/test"
-import { abrirDialogo, login } from "./helpers"
+import { login } from "./helpers"
 import { withSql } from "./mantencion-3-helpers"
 
 /**
@@ -78,7 +78,7 @@ test.describe("Traslado de equipos entre faenas", () => {
     // 4) Anular el traslado exige motivo y deja el equipo otra vez con una sola estadía.
     await page.goto("/flota/traslados")
     const voidDialog = page.getByRole("dialog", { name: /^Anular traslado TR-/ })
-    await abrirDialogo(page.getByRole("row").filter({ hasText: reason }).getByRole("button", { name: /^Anular traslado TR-/ }), voidDialog)
+    await page.getByRole("row").filter({ hasText: reason }).getByRole("button", { name: /^Anular traslado TR-/ }).click()
     await voidDialog.getByRole("textbox", { name: "Motivo de la anulación" }).fill(voidReason)
     await voidDialog.getByRole("button", { name: "Anular traslado", exact: true }).click()
     await expect(page.locator("[data-sonner-toast]").filter({ hasText: /TR-\d+ anulado/ })).toBeVisible()
@@ -128,7 +128,7 @@ test.describe("Traslado de equipos entre faenas", () => {
     // Anular el traslado lo deja marcado en el historial y el equipo vuelve a su faena.
     await page.goto("/flota/traslados")
     const voidDialog = page.getByRole("dialog", { name: /^Anular traslado TR-/ })
-    await abrirDialogo(page.getByRole("row").filter({ hasText: reason }).getByRole("button", { name: /^Anular traslado TR-/ }), voidDialog)
+    await page.getByRole("row").filter({ hasText: reason }).getByRole("button", { name: /^Anular traslado TR-/ }).click()
     await voidDialog.getByRole("textbox", { name: "Motivo de la anulación" }).fill(voidReason)
     await voidDialog.getByRole("button", { name: "Anular traslado", exact: true }).click()
     await expect(voidDialog).toBeHidden()
