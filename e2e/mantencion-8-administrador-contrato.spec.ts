@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { cerrarSesion, login } from "./helpers"
+import { abrirDialogo, cerrarSesion, login } from "./helpers"
 import { withSql } from "./mantencion-3-helpers"
 
 /**
@@ -90,8 +90,8 @@ test("envía un equipo de su faena a una que no administra y puede deshacerlo", 
   await page.goto("/flota/traslados")
   const row = page.getByRole("row").filter({ hasText: reason })
   await expect(row).toContainText("Cholguan")
-  await row.getByRole("button", { name: /^Anular traslado TR-/ }).click()
   const voidDialog = page.getByRole("dialog", { name: /^Anular traslado TR-/ })
+  await abrirDialogo(row.getByRole("button", { name: /^Anular traslado TR-/ }), voidDialog)
   await voidDialog.getByRole("textbox", { name: "Motivo de la anulación" }).fill("QA_ se envió por error")
   await voidDialog.getByRole("button", { name: "Anular traslado", exact: true }).click()
   await expect(voidDialog).toBeHidden()
@@ -150,8 +150,8 @@ test("un equipo en un depósito lo atiende cualquier administrador, sin tener el
 
     await login(page, "admin.contrato@e2e.chome.cl")
     await page.goto("/flota/traslados")
-    await page.getByRole("row").filter({ hasText: reason }).getByRole("button", { name: /^Anular traslado TR-/ }).click()
     const voidDialog = page.getByRole("dialog", { name: /^Anular traslado TR-/ })
+    await abrirDialogo(page.getByRole("row").filter({ hasText: reason }).getByRole("button", { name: /^Anular traslado TR-/ }), voidDialog)
     await voidDialog.getByRole("textbox", { name: "Motivo de la anulación" }).fill("QA_ fin de la prueba")
     await voidDialog.getByRole("button", { name: "Anular traslado", exact: true }).click()
     await expect(voidDialog).toBeHidden()
