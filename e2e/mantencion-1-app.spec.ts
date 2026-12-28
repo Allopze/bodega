@@ -606,6 +606,7 @@ test.describe("Actualización automática tras un deploy", () => {
       let htmlConLogin = false
       let consultasVersion = 0
       let descargasHtml = 0
+      const marca = (version: string) => `<!-- ${version} -->`
       await telefono.route("**/api/mantencion/sync/version", (ruta) => {
         consultasVersion++
         return ruta.fulfill({ status: 200, contentType: "application/json", headers: { "cache-control": "no-store" }, body: JSON.stringify({ version: publicada }) })
@@ -615,18 +616,24 @@ test.describe("Actualización automática tras un deploy", () => {
         descargasHtml++
         // Sesión vencida: la app manda al login (el worker ve una redirección).
         if (htmlConLogin) return ruta.fulfill({ status: 302, headers: { location: "/m/mantencion/entrar" } })
+        // La versión del momento en que se pidió: el worker vuelve a bajar la app después de cada carga, y esa descarga puede terminar
+        // cuando la prueba ya publicó la siguiente.
+        const version = publicada
         const original = await ruta.fetch()
         // El cuerpo cambia de largo y llega ya descomprimido: esas dos cabeceras dejarían de ser ciertas.
         const cabeceras = Object.fromEntries(Object.entries(original.headers()).filter(([nombre]) => !["content-length", "content-encoding"].includes(nombre)))
-        return ruta.fulfill({ status: original.status(), headers: cabeceras, body: `${await original.text()}<!-- ${publicada} -->` })
+        return ruta.fulfill({ status: original.status(), headers: cabeceras, body: `${await original.text()}${marca(version)}` })
       })
 
       // 1 · Desde el inicio: recarga UNA vez y no entra en bucle aunque la página nueva siga viendo «otra versión».
       await volverAlPrimerPlano()
       await expect.poll(() => cargas, { timeout: 60_000 }).toBe(1)
       await expect(inicio(pagina)).toBeVisible({ timeout: 30_000 })
+      // Tres descargas: la que pidió la app, la de la recarga y la que el worker guarda al terminar de cargar, que puede llegar después de
+      // que se ve el inicio.
+      const descargasTrasRecargar = 3
+      await expect.poll(() => descargasHtml).toBe(descargasTrasRecargar)
       const consultasTrasRecargar = consultasVersion
-      const descargasTrasRecargar = descargasHtml
       const intentoTrasRecargar = await intento()
       expect(intentoTrasRecargar).toContain("e2e-despliegue-1")
       await volverAlPrimerPlano()
@@ -683,14 +690,13 @@ test.describe("Actualización automática tras un deploy", () => {
       publicada = "e2e-despliegue-4"
       htmlConLogin = true
       cargas = 0
-      const shellAntes = await textoShell()
-      expect(shellAntes).not.toBe("")
       const descargasAntes = descargasHtml
       await volverAlPrimerPlano()
       await expect.poll(() => descargasHtml).toBeGreaterThan(descargasAntes)
       await dejarPasarTiempo()
       expect(cargas).toBe(0)
-      expect(await textoShell()).toBe(shellAntes)
+      // Sigue guardada la app del despliegue anterior: ni el login ni la versión nueva, que no llegó a bajar.
+      expect(await textoShell()).toContain(marca("e2e-despliegue-3"))
       await expect(inicio(pagina)).toBeVisible()
       expect(await intento()).toContain("e2e-despliegue-4")
 
