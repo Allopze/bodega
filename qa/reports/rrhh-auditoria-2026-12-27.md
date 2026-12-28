@@ -84,6 +84,8 @@ Las reglas del módulo, ya con estos cambios, están en [docs/rrhh/contrato.md](
 | A5 | Mejora | Nadie insistía con una solicitud sin resolver | Un recordatorio si parte en tres días o menos |
 | A6 | Mejora | Los avisos de término salían de a uno: 40 contratos eran 120 correos | Un correo al día con todos |
 
+**A10, media, encontrado después de fusionar.** Al leer los roles de producción se vio que Paulette además administra el sistema. Quien está en ese caso no contaba como Recursos Humanos: los avisos les habrían llegado a todos los administradores. Por lo mismo, un administrador de contrato que también administre el sistema dejaba de recibir las solicitudes de su faena. Ahora cuenta el cargo, tenga o no además el rol de administrador. La auditoría no lo notó porque probaba a esas personas por separado.
+
 ## Traslado desde Talana
 
 | Id | Gravedad | Qué pasaba | Cómo quedó |
@@ -214,13 +216,13 @@ Los dos cambios decididos después, límite de intentos y correo de ingreso, se 
 
 Con Talana real, sólo consultas: los saldos de las 103 personas con contrato vigente calzan, y repetir el traslado no cambia nada. Calzan también al 10 de febrero y al 30 de junio de 2027, salvo los progresivos de 4 personas en junio: les faltan los años acreditados que RR. HH. tiene que completar.
 
-La CI no había corrido al cerrar este informe: corre al subir `main`.
+La CI de `main` pasó completa sobre la fusión (`44828b880`).
 
 ## Límites
 
 - Se usó un teléfono emulado y WebKit de escritorio, no un teléfono físico.
 - Los contactos de Talana se guardaron enmascarados. El modo «reales» sólo se probó con datos inventados.
 - No se envió ninguna invitación real.
-- No se miró producción. Antes de encender el módulo hay que confirmar ahí la llave `PREVENTION_DATA_ENCRYPTION_KEY`, que no exista un rol hecho a mano llamado «Trabajador» y que Paulette tenga el rol `gerente_legal_rrhh`.
+- Producción se revisó después de fusionar, sólo con consultas. La llave `PREVENTION_DATA_ENCRYPTION_KEY` es válida, la última prueba de correo desde ahí (18 de diciembre) salió bien y no hay roles hechos a mano. Falta darle a Paulette el rol `gerente_legal_rrhh`.
 - Teléfonos mínimos: iPhone con iOS 16.4 o Android con Chrome 111. Con uno más viejo se pide a través de RR. HH.
 - Volver a la imagen anterior es seguro sólo mientras no se haya invitado a nadie: esa versión no conoce el rol `trabajador`.
