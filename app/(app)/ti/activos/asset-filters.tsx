@@ -2,10 +2,10 @@
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
-import { useRouter, usePathname, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { IT_ASSET_STATUS_META } from "@/lib/services/ti/constants"
 
 const ALL = "_all"
@@ -55,6 +55,9 @@ const ORDER_OPTIONS = [
   { value: "reciente", label: "Más recientes" },
 ]
 
+/** La vista de la tabla (columnas y orden): «Limpiar filtros» no la borra. */
+const VIEW_KEYS = ["ti-activos_cols", "ti-activos_sort", "ti-activos_dir", "orden"]
+
 function workerLabel(w: { name: string; lastName: string }) {
   return `${w.name} ${w.lastName}`.trim()
 }
@@ -81,36 +84,10 @@ function SelectFilter({ value, onValue, allLabel, ariaLabel, options }: {
 
 export function AssetFilters({ types, workers, worksites, suppliers, current }: AssetFiltersProps) {
   useWorksiteFilterPresence()
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { setFilter, clearFilters } = useUrlFilters({ pageKey: "pagina" })
   // Tipo, estado, faena y orden están en la barra sólo desde `sm`; en el teléfono viven en «Más filtros» y su chip es
   // lo único que dice qué está aplicado. `"sm"` oculta el chip desde `sm` por CSS (sin parpadeo al hidratar).
   const primaryInBar = "sm" as const
-
-  function setParam(key: string, value: string | null) {
-    // URL viva, no el `current` del render del servidor: si el usuario escribe
-    // en el buscador y cambia un select antes del rebote de 350 ms, `current`
-    // todavía no tiene `q` y lo borraría.
-    const params = new URLSearchParams(searchParams.toString())
-    if (value && value !== ALL) params.set(key, value)
-    else params.delete(key)
-    // Cambiar un filtro cambia el conjunto: la página anterior ya no existe.
-    params.delete("pagina")
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }
-
-  // Limpiar filtros no debe borrar la vista de la tabla (columnas y orden).
-  function clearFilters() {
-    const params = new URLSearchParams()
-    for (const key of ["ti-activos_cols", "ti-activos_sort", "ti-activos_dir", "orden"]) {
-      const value = searchParams.get(key)
-      if (value) params.set(key, value)
-    }
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }
 
   const overflowKeys = ["trabajador", "proveedor", "garantia", "antiguedad", "antiguedad_min"] as const
   const activeCount = overflowKeys.filter((key) => typeof current[key] === "string" && current[key]).length
@@ -122,21 +99,21 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
     <>
       <SelectFilter
         value={String(current.tipo ?? "")}
-        onValue={(v) => setParam("tipo", v)}
+        onValue={(v) => setFilter("tipo", v)}
         allLabel="Todos los tipos"
         ariaLabel="Filtrar por tipo"
         options={types.map((t) => ({ value: t.id, label: t.name }))}
       />
       <SelectFilter
         value={String(current.estado ?? "")}
-        onValue={(v) => setParam("estado", v)}
+        onValue={(v) => setFilter("estado", v)}
         allLabel="Todos los estados"
         ariaLabel="Filtrar por estado"
         options={Object.entries(IT_ASSET_STATUS_META).map(([value, meta]) => ({ value, label: meta.label }))}
       />
       <SelectFilter
         value={String(current.faena ?? "")}
-        onValue={(v) => setParam("faena", v)}
+        onValue={(v) => setFilter("faena", v)}
         allLabel="Todas las faenas"
         ariaLabel="Filtrar por faena"
         options={worksites.map((w) => ({ value: w.id, label: w.name }))}
@@ -145,7 +122,7 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
         <span className="shrink-0 text-xs font-medium text-[var(--color-text-muted)]">Ordenar</span>
         <SelectFilter
           value={String(current.orden ?? "")}
-          onValue={(v) => setParam("orden", v === "codigo" ? null : v)}
+          onValue={(v) => setFilter("orden", v === "codigo" ? null : v)}
           allLabel="Código A-Z"
           ariaLabel="Ordenar el inventario"
           options={ORDER_OPTIONS}
@@ -161,35 +138,35 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
       </div>
       <SelectFilter
         value={String(current.trabajador ?? "")}
-        onValue={(v) => setParam("trabajador", v)}
+        onValue={(v) => setFilter("trabajador", v)}
         allLabel="Todos los trabajadores"
         ariaLabel="Filtrar por trabajador"
         options={workers.map((w) => ({ value: w.id, label: workerLabel(w) }))}
       />
       <SelectFilter
         value={String(current.proveedor ?? "")}
-        onValue={(v) => setParam("proveedor", v)}
+        onValue={(v) => setFilter("proveedor", v)}
         allLabel="Todos los proveedores"
         ariaLabel="Filtrar por proveedor"
         options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
       />
       <SelectFilter
         value={String(current.garantia ?? "")}
-        onValue={(v) => setParam("garantia", v)}
+        onValue={(v) => setFilter("garantia", v)}
         allLabel="Toda garantía"
         ariaLabel="Filtrar por garantía"
         options={WARRANTY_OPTIONS}
       />
       <SelectFilter
         value={String(current.antiguedad ?? "")}
-        onValue={(v) => setParam("antiguedad", v)}
+        onValue={(v) => setFilter("antiguedad", v)}
         allLabel="Toda antigüedad"
         ariaLabel="Filtrar por antigüedad máxima"
         options={AGE_OPTIONS}
       />
       <SelectFilter
         value={String(current.antiguedad_min ?? "")}
-        onValue={(v) => setParam("antiguedad_min", v)}
+        onValue={(v) => setFilter("antiguedad_min", v)}
         allLabel="Cualquier antigüedad mínima"
         ariaLabel="Filtrar por antigüedad mínima"
         options={MIN_AGE_OPTIONS}
@@ -232,9 +209,9 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
     <FilterToolbar
       overflowFilters={overflowFilters}
       activeChips={chips}
-      onRemoveChip={(key) => setParam(key, null)}
+      onRemoveChip={(key) => setFilter(key, null)}
       activeCount={activeCount}
-      onClearAll={clearFilters}
+      onClearAll={() => clearFilters(VIEW_KEYS)}
     >
       <FilterSearchInput
         param="q"

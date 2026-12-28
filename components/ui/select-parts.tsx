@@ -4,6 +4,7 @@ import * as React from "react"
 import * as SelectPrimitive from "@radix-ui/react-select"
 import { CaretUp, CaretDown } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { SelectInitialLabelContext } from "./select-context"
 
 // La búsqueda oculta cada SelectItem con `hidden`, pero el grupo no se entera:
 // su rótulo quedaba solo, encabezando una sección vacía. Un grupo sin ninguna
@@ -19,7 +20,15 @@ export const SelectGroup = React.forwardRef<
   />
 ))
 SelectGroup.displayName = SelectPrimitive.Group.displayName
-export const SelectValue = SelectPrimitive.Value
+
+export const SelectValue = React.forwardRef<
+  React.ElementRef<typeof SelectPrimitive.Value>,
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Value>
+>(({ children, ...props }, ref) => {
+  const initialLabel = React.useContext(SelectInitialLabelContext)
+  return <SelectPrimitive.Value ref={ref} {...props}>{children === undefined ? initialLabel : children}</SelectPrimitive.Value>
+})
+SelectValue.displayName = SelectPrimitive.Value.displayName
 
 export const SelectScrollUpButton = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.ScrollUpButton>,

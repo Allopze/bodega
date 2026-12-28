@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test } from "@playwright/test"
 import ExcelJS from "exceljs"
-import { clearRateLimits } from "./helpers"
+import { login } from "./helpers"
 
 
 test("exportes: genera Excel parseable con volumen operativo alto", async ({ page }) => {
@@ -33,15 +33,6 @@ test("exportes: genera Excel parseable con volumen operativo alto", async ({ pag
   expect(worksheet?.rowCount).toBeGreaterThanOrEqual(121)
   expect(worksheet?.getColumn(5).values.join(" ")).toContain("SOL-BULK-E2E-001")
 })
-
-async function login(page: Page) {
-  await clearRateLimits()
-  await page.goto("/login")
-  await page.getByLabel("Correo electrónico", { exact: true }).fill("admin@e2e.chome.cl")
-  await page.getByLabel("Contraseña", { exact: true }).fill("chome2026")
-  await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-  await expect(page).toHaveURL(/\/dashboard/)
-}
 
 
 /**

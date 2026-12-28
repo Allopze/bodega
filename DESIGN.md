@@ -523,7 +523,7 @@ controles distintos y tres maneras de aplicarlos).
 | Granularidad (Mes / Trimestre / Año) | `SegmentedControl` | Inicio |
 | Ventana móvil (7 días / 30 días / Este mes / Todo) | `SegmentedControl` | Mantención |
 
-- Se aplica al cambiar, con `router.replace(url, { scroll: false })` y sin botón
+- Se aplica al cambiar, reemplazando la dirección sin saltar al inicio, y sin botón
   «Aplicar»/«Filtrar». La única excepción es el rango personalizado: son dos
   campos, así que lleva «Aplicar rango» dentro del *popover*.
 - `PeriodControl` va en `PageHeader.actions` (es un control de la página, no del
@@ -876,10 +876,10 @@ Reglas de URL, todas ya vigentes en los componentes de arriba:
 
 - **El filtro de la misma pantalla reemplaza y no salta:** `replace: true, scroll: false`.
   Las primitivas lo traen con `inPlace` (`AgingBar`, `ShareBar`) o
-  `linkNavigation={{ scroll: false, replace: true }}` (`ComplianceCalendar`); en un manejador es
-  `router.replace(url, { scroll: false })`. Es el patrón «Navigation and scroll preservation» de
-  `AGENTS.md`. Un enlace a **otra** pantalla (la lista del módulo) es un `Link` normal: ahí sí hay
-  entrada de historial.
+  `linkNavigation={{ scroll: false, replace: true }}` (`ComplianceCalendar`); en un manejador,
+  `useUrlFilters`. Es el patrón «Navigation and scroll preservation» de `app/AGENTS.md`, que explica
+  por qué ningún control arma su dirección por su cuenta. Un enlace a **otra** pantalla (la lista del
+  módulo) es un `Link` normal: ahí sí hay entrada de historial.
 - **Elegir la parte vigente otra vez quita el filtro** (`approvalAgeHref(path, params, "")`,
   `clearHref`). Un segmento sin elementos no enlaza, salvo que sea el activo.
 - **Se conserva el resto de los filtros y se descarta `page`:** al cambiar el conjunto, el número de

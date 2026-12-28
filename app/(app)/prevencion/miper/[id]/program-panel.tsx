@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { useSearchText } from "@/lib/hooks/use-search-text"
 import type { ProgramProgress } from "@/lib/prevention/miper/progress"
 import type { MiperEntrySnapshot, MiperSnapshot } from "@/lib/prevention/miper/snapshot"
 import type { WorkspaceMode } from "@/lib/prevention/miper/workspace-mode"
@@ -119,13 +120,7 @@ export function ProgramPanel({
   const [generateOpen, setGenerateOpen] = React.useState(false)
   const today = todayInChile()
   const urlSearch = searchParams.get("q") ?? ""
-  const [search, setSearch] = React.useState(urlSearch)
-  React.useEffect(() => { setSearch(urlSearch) }, [urlSearch])
-  React.useEffect(() => {
-    if (search === urlSearch) return
-    const timer = setTimeout(() => setFilter("q", search.trim() || null), 300)
-    return () => clearTimeout(timer)
-  }, [search, urlSearch, setFilter])
+  const search = useSearchText(urlSearch, (text) => setFilter("q", text || null))
   const actions = program.actions
   const programHeader = program.program
   const query = urlSearch.trim().toLowerCase()
@@ -177,7 +172,6 @@ export function ProgramPanel({
   })
   const anyFilter = Boolean(query) || estado !== "todas" || frecuencia !== "todas"
   const retireTarget = actions.find((action) => action.id === retireTargetId) ?? null
-  const resetFilters = () => { setSearch(""); clearFilters() }
   return (
     <div className="space-y-4">
       {mode.readOnlyReason && <Callout tone="info" title="Programa de sólo lectura">{mode.readOnlyReason}</Callout>}
@@ -210,8 +204,7 @@ export function ProgramPanel({
               <Input
                 id="miper-program-search"
                 type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                {...search}
                 placeholder="Actividad, proceso o responsable…"
               />
             </Field>
@@ -223,7 +216,7 @@ export function ProgramPanel({
               <SelectTrigger aria-label="Filtrar por frecuencia de la actividad" className="w-52"><SelectValue /></SelectTrigger>
               <SelectContent>{FRECUENCIA_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
             </Select>
-            {anyFilter && <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>Limpiar filtros</Button>}
+            {anyFilter && <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>Limpiar filtros</Button>}
           </div>
 
         </div>
@@ -243,7 +236,7 @@ export function ProgramPanel({
           compact
           title="No hay actividades en este filtro"
           description="Prueba con otro estado, otra frecuencia o sin buscador."
-          action={<Button size="sm" variant="secondary" onClick={resetFilters}>Ver todas las actividades</Button>}
+          action={<Button size="sm" variant="secondary" onClick={clearFilters}>Ver todas las actividades</Button>}
         />
       ) : (
         <Card className="overflow-hidden">

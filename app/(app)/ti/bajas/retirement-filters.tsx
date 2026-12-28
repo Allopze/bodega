@@ -1,8 +1,8 @@
 "use client"
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { IT_RETIREMENT_REASONS } from "@/lib/validation/ti"
 import { IT_RETIREMENT_REASON_META } from "@/lib/services/ti/constants"
 
@@ -15,19 +15,7 @@ export function RetirementFilters({
   current: { motivo: string; faena: string }
   worksites: { id: string; name: string }[]
 }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-
-  function setParam(key: keyof typeof current, value: string | null) {
-    // Parte de la URL viva para no borrar `_cols`, `_sort` y `_dir` que el
-    // DataTable persiste: `current` es solo el subconjunto de filtros.
-    const params = new URLSearchParams(searchParams.toString())
-    if (value && value !== ALL) params.set(key, value)
-    else params.delete(key)
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }
+  const { setFilter, clearFilters } = useUrlFilters()
 
   // Motivo y faena tienen su select a la vista: sus chips no se repiten bajo la barra (`inBar`), pero siguen contando
   // para «Limpiar filtros».
@@ -39,10 +27,10 @@ export function RetirementFilters({
   return (
     <FilterToolbar
       activeChips={chips}
-      onRemoveChip={(key) => setParam(key as keyof typeof current, null)}
-      onClearAll={() => router.replace(pathname, { scroll: false })}
+      onRemoveChip={(key) => setFilter(key, null)}
+      onClearAll={() => clearFilters()}
     >
-      <Select value={current.motivo || ALL} onValueChange={(v) => setParam("motivo", v)}>
+      <Select value={current.motivo || ALL} onValueChange={(v) => setFilter("motivo", v)}>
         <SelectTrigger className={trigger} aria-label="Filtrar por motivo de baja">
           <SelectValue placeholder="Todos los motivos" />
         </SelectTrigger>
@@ -51,7 +39,7 @@ export function RetirementFilters({
           {IT_RETIREMENT_REASONS.map((r) => <SelectItem key={r} value={r}>{IT_RETIREMENT_REASON_META[r] ?? r}</SelectItem>)}
         </SelectContent>
       </Select>
-      <Select value={current.faena || ALL} onValueChange={(v) => setParam("faena", v)}>
+      <Select value={current.faena || ALL} onValueChange={(v) => setFilter("faena", v)}>
         <SelectTrigger className={trigger} aria-label="Filtrar por faena">
           <SelectValue placeholder="Todas las faenas" />
         </SelectTrigger>

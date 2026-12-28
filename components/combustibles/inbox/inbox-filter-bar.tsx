@@ -22,7 +22,7 @@ const FILTER_KEYS = ["faena", "severidad", "regla", "estado", "ref"] as const
  * (abierto, tomada o reabierto). La regla vive acá y no sólo en el ranking del final
  * de la página: era el único control que escribía `?regla=` y estaba dentro de un
  * bloque plegado tras la lista. Cada filtro activo queda como chip removible bajo la
- * barra. Escriben la URL con `router.replace(…, { scroll: false })`.
+ * barra.
  */
 export function InboxFilterBar({
   worksites,

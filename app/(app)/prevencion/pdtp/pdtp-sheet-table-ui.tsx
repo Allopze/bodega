@@ -9,10 +9,10 @@ import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tooltip } from "@/components/ui/tooltip"
 import type { PdtpActivityStatus, PdtpActivityStatusFilter } from "@/lib/services/pdtp/period"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { pdtpExecutionStatusLabel } from "@/lib/prevention/pdtp"
 import { countOf, formatQty } from "@/lib/utils"
 import { useLocalStorageState } from "@/lib/hooks/use-local-storage-state"
-import { MONTH_LABELS } from "@/lib/utils"
 
 // ---------------------------------------------------------------------------
 // PdtpStatusBadge
@@ -390,8 +390,34 @@ export { MONTH_INDICES as PDT_SHEET_MONTH_INDICES }
 
 const PDT_BASE = "/prevencion/pdtp"
 
-/** Mes del período PDTP (1–12); etiqueta en `MONTH_LABELS[mes - 1]`. */
-const PDTP_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
+/** Con qué se está mirando la hoja, como va en la dirección. */
+function pdtpScopeParams({ programId, sheetCode, viewMode, worksiteId, year, status, month, week, objetivo, hrefBase }: {
+  programId?: string
+  sheetCode?: string
+  viewMode?: "semana" | "anual"
+  worksiteId?: string
+  year?: number
+  status?: string
+  month?: number
+  week?: number
+  objetivo?: string
+  hrefBase?: string
+}) {
+  return {
+    // Sin `hrefBase` es la ficha del programa: su id ya va en la ruta.
+    programa: hrefBase ? programId : null,
+    hoja: sheetCode,
+    vista: viewMode,
+    anio: year,
+    estado: status === "all" ? null : status,
+    mes: month,
+    semana: week,
+    faena: worksiteId,
+    objetivo,
+  }
+}
+
+const pdtpScopePath = (hrefBase?: string, programId?: string) => hrefBase ?? (programId ? `${PDT_BASE}/${programId}` : PDT_BASE)
 
 export function PdtpWorksitePicker({
   current,
@@ -424,6 +450,7 @@ export function PdtpWorksitePicker({
 }) {
   useWorksiteFilterPresence()
   const router = useRouter()
+  const { navigateScope } = useUrlNavigation()
   return (
     <div className="flex items-center gap-1.5">
       <span className="text-eyebrow shrink-0 text-[var(--color-text-faint)]">Faena</span>
@@ -434,15 +461,11 @@ export function PdtpWorksitePicker({
             router.replace(allHref, { scroll: false })
             return
           }
-          const params = new URLSearchParams({ hoja: sheetCode, vista: viewMode })
-          if (year) params.set("anio", String(year))
-          if (status && status !== "all") params.set("estado", status)
-          if (month) params.set("mes", String(month))
-          if (week) params.set("semana", String(week))
-          if (worksiteId !== "all") params.set("faena", worksiteId)
-          if (hrefBase && programId) params.set("programa", programId)
-          if (objetivo) params.set("objetivo", objetivo)
-          router.replace(hrefBase ? `${hrefBase}?${params}` : programId ? `${PDT_BASE}/${programId}?${params}` : `${PDT_BASE}?${params}`, { scroll: false })
+          navigateScope(
+            pdtpScopePath(hrefBase, programId),
+            pdtpScopeParams({ programId, sheetCode, viewMode, worksiteId: current, year, status, month, week, objetivo, hrefBase }),
+            { faena: worksiteId === "all" ? null : worksiteId },
+          )
         }}
       >
         <SelectTrigger className="w-56" aria-label="Seleccionar faena"><SelectValue /></SelectTrigger>
@@ -484,11 +507,17 @@ export function PdtpViewToggle({
   /** Id de objetivo seleccionado (`?objetivo=`); se conserva al cambiar de vista. */
   objetivo?: string
 }) {
+  const { navigateScope } = useUrlNavigation()
   return (
     <SegmentedControl
       eyebrow="Vista"
       ariaLabel="Cambiar vista"
       variant="segmented"
+      onSelect={(vista) => navigateScope(
+        pdtpScopePath(hrefBase, programId),
+        pdtpScopeParams({ programId, sheetCode, viewMode: current, worksiteId, year, status, month, week, objetivo, hrefBase }),
+        { vista },
+      )}
       items={PDTP_VIEW_TOGGLE_OPTIONS.map((option) => ({
         key: option.value,
         label: option.label,
@@ -529,133 +558,21 @@ export function PdtpSheetPicker({
   /** Id de objetivo seleccionado (`?objetivo=`); se conserva al cambiar de hoja. */
   objetivo?: string
 }) {
-  const router = useRouter()
+  const { navigateScope } = useUrlNavigation()
   return (
     <div className="flex items-center gap-1.5">
       <span className="text-eyebrow shrink-0 text-[var(--color-text-faint)]">Hoja</span>
       <Select
         value={current}
-        onValueChange={(sheetCode) => {
-          const params = new URLSearchParams({ hoja: sheetCode, vista: viewMode })
-          if (year) params.set("anio", String(year))
-          if (status && status !== "all") params.set("estado", status)
-          if (month) params.set("mes", String(month))
-          if (week) params.set("semana", String(week))
-          if (worksiteId) params.set("faena", worksiteId)
-          if (hrefBase && programId) params.set("programa", programId)
-          if (objetivo) params.set("objetivo", objetivo)
-          router.replace(hrefBase ? `${hrefBase}?${params}` : programId ? `${PDT_BASE}/${programId}?${params}` : `${PDT_BASE}?${params}`, { scroll: false })
-        }}
+        onValueChange={(sheetCode) => navigateScope(
+          pdtpScopePath(hrefBase, programId),
+          pdtpScopeParams({ programId, sheetCode: current, viewMode, worksiteId, year, status, month, week, objetivo, hrefBase }),
+          { hoja: sheetCode },
+        )}
       >
         <SelectTrigger className="w-64" aria-label="Seleccionar hoja"><SelectValue placeholder="Selecciona hoja" /></SelectTrigger>
         <SelectContent>
           {options.map((option) => <SelectItem key={option.code} value={option.code}>{option.label}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>
-  )
-}
-
-/**
- * Filtro por objetivo del programa (`?objetivo=`). Solo tiene sentido
- * renderizarlo cuando el programa tiene al menos un objetivo declarado; el
- * llamador decide eso, no este componente.
- */
-export function PdtpObjectivePicker({
-  current,
-  objectives,
-  programId,
-  sheetCode,
-  worksiteId,
-  viewMode = "semana",
-  hrefBase,
-  year,
-  status,
-  month,
-  week,
-}: {
-  current?: string
-  objectives: Array<{ id: string; code: string; name: string }>
-  programId: string
-  sheetCode: string
-  worksiteId?: string
-  viewMode?: "semana" | "anual"
-  hrefBase: string
-  year?: number
-  status?: string
-  month?: number
-  week?: number
-}) {
-  const router = useRouter()
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-eyebrow shrink-0 text-[var(--color-text-faint)]">Objetivo</span>
-      <Select
-        value={current ?? "all"}
-        onValueChange={(objectiveId) => {
-          const params = new URLSearchParams({ programa: programId, hoja: sheetCode, vista: viewMode })
-          if (year) params.set("anio", String(year))
-          if (status && status !== "all") params.set("estado", status)
-          if (month) params.set("mes", String(month))
-          if (week) params.set("semana", String(week))
-          if (worksiteId) params.set("faena", worksiteId)
-          if (objectiveId !== "all") params.set("objetivo", objectiveId)
-          router.replace(`${hrefBase}?${params}`, { scroll: false })
-        }}
-      >
-        <SelectTrigger className="w-64" aria-label="Seleccionar objetivo"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">Todos los objetivos</SelectItem>
-          {objectives.map((objective) => <SelectItem key={objective.id} value={objective.id}>{objective.code} · {objective.name}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>
-  )
-}
-
-export function PdtpProgramPicker({
-  current,
-  programs,
-  hrefBase,
-  sheetCode,
-  worksiteId,
-  viewMode,
-  year,
-  status,
-  month,
-  week,
-  objetivo,
-}: {
-  current: string
-  programs: Array<{ id: string; title: string; year: number; version: number }>
-  hrefBase: string
-  sheetCode: string
-  worksiteId?: string
-  viewMode: "semana" | "anual"
-  year?: number
-  status?: string
-  month?: number
-  week?: number
-  /** Id de objetivo seleccionado (`?objetivo=`); se conserva al cambiar de programa. */
-  objetivo?: string
-}) {
-  const router = useRouter()
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-eyebrow shrink-0 text-[var(--color-text-faint)]">Programa</span>
-      <Select value={current} onValueChange={(programId) => {
-        const params = new URLSearchParams({ programa: programId, hoja: sheetCode, vista: viewMode })
-        if (year) params.set("anio", String(year))
-        if (status && status !== "all") params.set("estado", status)
-        if (month) params.set("mes", String(month))
-        if (week) params.set("semana", String(week))
-        if (worksiteId) params.set("faena", worksiteId)
-        if (objetivo) params.set("objetivo", objetivo)
-        router.replace(`${hrefBase}?${params}`, { scroll: false })
-      }}>
-        <SelectTrigger className="w-64" aria-label="Seleccionar programa"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          {programs.map((program) => <SelectItem key={program.id} value={program.id}>{program.title} · {program.year} · v{program.version}</SelectItem>)}
         </SelectContent>
       </Select>
     </div>
@@ -688,74 +605,20 @@ export function PdtpYearPicker({
   /** Id de objetivo seleccionado (`?objetivo=`); se conserva al cambiar de año. */
   objetivo?: string
 }) {
-  const router = useRouter()
+  const { navigateScope } = useUrlNavigation()
   const options = [...new Set([...years, current])].sort((a, b) => b - a)
   return (
     <div className="flex items-center gap-1.5">
       <span className="text-eyebrow shrink-0 text-[var(--color-text-faint)]">Año</span>
-      <Select value={String(current)} onValueChange={(value) => {
-        const params = new URLSearchParams({ anio: value })
-        if (programId) params.set("programa", programId)
-        if (sheetCode) params.set("hoja", sheetCode)
-        if (worksiteId) params.set("faena", worksiteId)
-        if (viewMode) params.set("vista", viewMode)
-        if (status && status !== "all") params.set("estado", status)
-        if (month) params.set("mes", String(month))
-        if (week) params.set("semana", String(week))
-        if (objetivo) params.set("objetivo", objetivo)
-        router.replace(`${hrefBase}?${params}`, { scroll: false })
-      }}>
+      <Select value={String(current)} onValueChange={(anio) => navigateScope(
+        hrefBase,
+        pdtpScopeParams({ programId, sheetCode, viewMode, worksiteId, year: current, status, month, week, objetivo, hrefBase }),
+        { anio },
+      )}>
         <SelectTrigger className="w-28" aria-label="Seleccionar año"><SelectValue /></SelectTrigger>
         <SelectContent>
           {options.map((option) => <SelectItem key={option} value={String(option)}>{option}</SelectItem>)}
         </SelectContent>
-      </Select>
-    </div>
-  )
-}
-
-export function PdtpPeriodPicker({
-  month,
-  week,
-  hrefBase,
-  programId,
-  sheetCode,
-  worksiteId,
-  viewMode,
-  year,
-  status,
-  objetivo,
-}: {
-  month: number
-  week: number
-  hrefBase: string
-  programId: string
-  sheetCode: string
-  worksiteId?: string
-  viewMode: "semana" | "anual"
-  year: number
-  status?: string
-  /** Id de objetivo seleccionado (`?objetivo=`); se conserva al cambiar de período. */
-  objetivo?: string
-}) {
-  const router = useRouter()
-  const navigate = (nextMonth: number, nextWeek: number) => {
-    const params = new URLSearchParams({ programa: programId, hoja: sheetCode, vista: viewMode, anio: String(year), mes: String(nextMonth), semana: String(nextWeek) })
-    if (worksiteId) params.set("faena", worksiteId)
-    if (status && status !== "all") params.set("estado", status)
-    if (objetivo) params.set("objetivo", objetivo)
-    router.replace(`${hrefBase}?${params}`, { scroll: false })
-  }
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-eyebrow shrink-0 text-[var(--color-text-faint)]">Período</span>
-      <Select value={String(month)} onValueChange={(value) => navigate(Number(value), week)}>
-        <SelectTrigger className="w-28" aria-label="Seleccionar mes"><SelectValue /></SelectTrigger>
-        <SelectContent>{PDTP_MONTHS.map((month) => <SelectItem key={MONTH_LABELS[month - 1]} value={String(month)}>{MONTH_LABELS[month - 1]}</SelectItem>)}</SelectContent>
-      </Select>
-      <Select value={String(week)} onValueChange={(value) => navigate(month, Number(value))}>
-        <SelectTrigger className="w-24" aria-label="Seleccionar semana"><SelectValue /></SelectTrigger>
-        <SelectContent>{[1, 2, 3, 4, 5].map((value) => <SelectItem key={value} value={String(value)}>Sem {value}</SelectItem>)}</SelectContent>
       </Select>
     </div>
   )

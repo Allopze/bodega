@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import type { FuelInboxRow } from "@/lib/combustibles/inbox/types"
 import { formatShortDay } from "@/lib/combustibles/panel/format"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { cn, formatDate } from "@/lib/utils"
 import { BulkDecideBar } from "./bulk-decide-bar"
 import { dataMonthLabel, waitLabel } from "./inbox-row-format"
@@ -37,9 +37,7 @@ export function actionLabel(row: FuelInboxRow, view: "pendientes" | "decididas")
  * apila): evita el par tabla + tarjetas con el mismo contenido dos veces en el DOM.
  */
 export function InboxList({ rows, view, userId, today }: { rows: FuelInboxRow[]; view: "pendientes" | "decididas"; userId: string; today: string }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { updateParams } = useUrlFilters()
   const { isNew, markSeen } = useInboxSeen(userId)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const allRef = useRef<HTMLInputElement>(null)
@@ -55,9 +53,7 @@ export function InboxList({ rows, view, userId, today }: { rows: FuelInboxRow[];
 
   function open(row: FuelInboxRow) {
     markSeen(row.key)
-    const params = new URLSearchParams(searchParams.toString())
-    params.set("item", row.key)
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+    updateParams((params) => params.set("item", row.key))
   }
 
   function toggle(id: string, checked: boolean) {

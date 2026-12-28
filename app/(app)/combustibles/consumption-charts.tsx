@@ -12,6 +12,7 @@ import {
 import { ChartLineUp } from "@phosphor-icons/react"
 import type { PeriodoRow, PatenteRankingRow, RendimientoRow } from "@/lib/combustibles/consumption-dashboard"
 import { fuelEquipmentHref, withFuelContext } from "@/lib/combustibles/routes"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { buildLitrosHref } from "./consumption-url"
 import { formatCompactCLP, formatCompactQty, formatPricePerLiter, formatQty } from "@/lib/utils"
 import { useChartMotion } from "@/components/ui/chart-interactions"
@@ -72,7 +73,7 @@ function TooltipPanel({
  */
 function usePatenteDrilldown() {
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const { searchParams, navigate } = useUrlNavigation()
 
   return (target: { vehicleId?: string | null; patente?: string } | undefined) => {
     if (target?.vehicleId) {
@@ -80,7 +81,8 @@ function usePatenteDrilldown() {
       return
     }
     // Filtrar es un cambio de vista, no una navegación: sin historial nuevo ni salto de scroll.
-    if (target?.patente) router.replace(buildLitrosHref(searchParams.toString(), { patente: target.patente }), { scroll: false })
+    const patente = target?.patente
+    if (patente) navigate((params) => buildLitrosHref(params.toString(), { patente }))
   }
 }
 

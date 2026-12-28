@@ -198,9 +198,11 @@ export function activeDateShortcut(current: URLSearchParams, today: string): num
   return DATE_SHORTCUT_DAYS.find((days) => dateShortcutTo(today, days) === to) ?? null
 }
 
-export function dateShortcutHref(pathname: string, current: URLSearchParams, today: string, days: number): string {
+/** `active`: si se ve marcado, y entonces el clic lo quita. */
+export function dateShortcutHref(
+  pathname: string, current: URLSearchParams, today: string, days: number, active = activeDateShortcut(current, today) === days,
+): string {
   const params = copy(current)
-  const active = activeDateShortcut(current, today) === days
   params.delete("fecha")
   params.delete("fecha_desde")
   if (active) params.delete("fecha_hasta")

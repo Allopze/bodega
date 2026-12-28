@@ -1,12 +1,12 @@
 "use client"
 
-import * as React from "react"
 import { Field } from "@/components/ui/field"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { formatFuelVehicleStatus } from "@/lib/combustibles/validation"
 import { FLEET_STOPPED_FILTER, FLEET_STOPPED_FILTER_LABEL } from "@/lib/fleet-overview-filters"
+import { useSearchText } from "@/lib/hooks/use-search-text"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 
 /** Valor de `ubicacion` (URL) que deja sólo los equipos con la ubicación por confirmar (lo lee `page.tsx`). */
@@ -43,31 +43,15 @@ function formatFleetStatusFilter(value: string) {
   return value === FLEET_STOPPED_FILTER ? FLEET_STOPPED_FILTER_LABEL : formatFuelVehicleStatus(value)
 }
 
-/**
- * El buscador escribe en la URL cuando la persona deja de teclear (`router.replace`
- * con `scroll: false`, sin recargar la página). Si la URL cambia desde otro lado
- * —un chip quitado, «Limpiar filtros»—, el campo se vuelve a alinear con ella.
- */
 function SearchInput({ current }: { current: string }) {
   const { setFilter } = useUrlFilters()
-  const [value, setValue] = React.useState(current)
-  const [lastSynced, setLastSynced] = React.useState(current)
-  if (lastSynced !== current) {
-    setLastSynced(current)
-    setValue(current)
-  }
-  React.useEffect(() => {
-    if (value.trim() === current) return
-    const timer = window.setTimeout(() => setFilter("q", value.trim()), 400)
-    return () => window.clearTimeout(timer)
-  }, [value, current, setFilter])
+  const search = useSearchText(current, (text) => setFilter("q", text))
   return (
     <div className="w-full sm:w-64">
       <Input
         id="fleet-search"
         type="search"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
+        {...search}
         placeholder="Código, patente, marca, modelo, faena..."
         aria-label="Buscar"
       />

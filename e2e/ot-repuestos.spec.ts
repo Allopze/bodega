@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { cerrarSesion, clearRateLimits, pickCurrentMonthDate, selectRadixById, textoVisible } from "./helpers"
+import { cerrarSesion, entrarPlataforma, pickCurrentMonthDate, selectRadixById, textoVisible } from "./helpers"
 import { withSql } from "./mantencion-3-helpers"
 
 /**
@@ -26,22 +26,6 @@ const REPUESTO = "QA_ Manguera hidráulica de alta presión"
 let otId = ""
 let folio = ""
 let equipo = { code: "", plate: "" }
-
-async function entrarPlataforma(page: Page, email: string) {
-  for (const intento of [1, 2]) {
-    await clearRateLimits()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill(email)
-    await page.getByLabel("Contraseña", { exact: true }).fill("chome2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    try {
-      await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 })
-      return
-    } catch (error) {
-      if (intento === 2) throw error
-    }
-  }
-}
 
 async function equipoDePrueba(): Promise<{ code: string; plate: string }> {
   return withSql(async (sql) => {
@@ -145,9 +129,8 @@ test.describe("OT · repuestos pedidos", () => {
     const enviar = page.getByRole("button", { name: /Enviar a aprobación/ })
     await expect(enviar).toBeVisible()
     await enviar.click()
-    await expect(enviar).toHaveCount(0, { timeout: 30_000 })
-    // El botón desaparece al empezar el envío, no al confirmarlo: la lista se
-    // reintenta hasta que el servidor haya guardado la solicitud enviada.
+    // El botón pasa a «Enviando…» y sólo esto lo confirma: salir de la página antes corta el envío y queda en borrador.
+    await expect(textoVisible(page, /^Esta solicitud está en estado/)).toBeVisible({ timeout: 30_000 })
     const fila = page.getByRole("row").filter({ hasText: folio })
     await expect(async () => {
       await page.goto("/mantencion/ot?repuestos=pendientes")

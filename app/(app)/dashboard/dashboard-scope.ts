@@ -164,21 +164,25 @@ export function periodFlowTitle(period: OperationalPeriodSpan) {
   }
 }
 
+/** El alcance como va en la URL: lo que vale su valor por omisión es `null` y no viaja. */
+export function dashboardScopeParams({ worksiteId, period, view, defaultView }: DashboardScope) {
+  return {
+    // `vista` primero: es lo que el usuario acaba de elegir y lo que verá en la
+    // barra de direcciones si copia el enlace.
+    // Con otra vista por defecto (subgerencia de operaciones) el Resumen debe pedirse explícito: sin `vista` abre en la suya.
+    vista: view !== (defaultView ?? DEFAULT_DASHBOARD_VIEW) ? view : null,
+    faena: worksiteId !== ALL_WORKSITES ? worksiteId : null,
+    periodo: period !== DEFAULT_DASHBOARD_PERIOD ? period : null,
+  }
+}
+
 /** Href que conserva el alcance completo y cambia sólo lo que el patch pide. */
 export function dashboardScopeHref(
   scope: DashboardScope,
   patch: Partial<Pick<DashboardScope, "worksiteId" | "period" | "view">>,
 ) {
-  const worksiteId = patch.worksiteId ?? scope.worksiteId
-  const period = patch.period ?? scope.period
-  const view = patch.view ?? scope.view
   const params = new URLSearchParams()
-  // `vista` primero: es lo que el usuario acaba de elegir y lo que verá en la
-  // barra de direcciones si copia el enlace.
-  // Con otra vista por defecto (subgerencia de operaciones) el Resumen debe pedirse explícito: sin `vista` abre en la suya.
-  if (view !== (scope.defaultView ?? DEFAULT_DASHBOARD_VIEW)) params.set("vista", view)
-  if (worksiteId !== ALL_WORKSITES) params.set("faena", worksiteId)
-  if (period !== DEFAULT_DASHBOARD_PERIOD) params.set("periodo", period)
+  for (const [key, value] of Object.entries(dashboardScopeParams({ ...scope, ...patch }))) if (value) params.set(key, value)
   const query = params.toString()
   return query ? `/dashboard?${query}` : "/dashboard"
 }

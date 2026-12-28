@@ -26,7 +26,7 @@ function normalize(value: string): string {
 export function MultiSelectPopover({
   label,
   options,
-  values,
+  values: applied,
   onChange,
   searchPlaceholder = "Buscar...",
   emptyLabel = "Todas",
@@ -45,6 +45,8 @@ export function MultiSelectPopover({
 }) {
   const id = React.useId()
   const [query, setQuery] = React.useState("")
+  // Lo marcado se ve al instante y la casilla siguiente parte de ahí. Con lo aplicado, marcar dos faenas seguidas dejaba sólo la segunda.
+  const [values, setValues] = React.useOptimistic(applied)
   const selected = new Set(values)
   const labels = values.map((value) => options.find((option) => option.value === value)?.label ?? value)
   const visible = React.useMemo(() => {
@@ -59,11 +61,18 @@ export function MultiSelectPopover({
       ? labels[0] ?? emptyLabel
       : `${values.length} seleccionados`
 
+  function choose(next: string[]) {
+    React.startTransition(() => {
+      setValues(next)
+      onChange(next)
+    })
+  }
+
   function toggle(value: string) {
     const next = new Set(selected)
     if (next.has(value)) next.delete(value)
     else next.add(value)
-    onChange([...next])
+    choose([...next])
   }
 
   return (
@@ -107,7 +116,7 @@ export function MultiSelectPopover({
             <Checkbox
               id={`${id}-all`}
               checked={values.length === 0}
-              onChange={() => onChange([])}
+              onChange={() => choose([])}
               label={emptyLabel}
             />
           </div>

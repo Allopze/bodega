@@ -2,7 +2,6 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Info, Plus } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
@@ -13,6 +12,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { DriverCandidate, DriverRosterRow } from "@/lib/services/driver-licenses-contract"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { toast } from "@/lib/toast"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
 import { cn, countOf } from "@/lib/utils"
@@ -95,10 +95,7 @@ export function DriversWorkbench({
   editRow,
   allWorksitesLabel = ALL_WORKSITES_LABEL,
 }: DriversWorkbenchProps) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const [isPending, startTransition] = React.useTransition()
+  const { searchParams, updateParams, isPending } = useUrlFilters()
 
   const [estado, setEstado] = useUrlParamState<DriverEstado>(estadoParam, defaultEstado)
   const [faena, setFaena] = useUrlParamState<string | null>(faenaParam, null)
@@ -125,37 +122,24 @@ export function DriversWorkbench({
     if (editSubject) setSheet({ open: true, target: { kind: "edit", subject: editSubject } })
   }
 
-  /** Cambia parámetros de la vista: `replace` y sin saltar al inicio, igual que el resto de los filtros. */
-  const replaceParams = React.useCallback(
-    (mutate: (params: URLSearchParams) => void) => {
-      const params = new URLSearchParams(searchParams.toString())
-      mutate(params)
-      const query = params.toString()
-      startTransition(() => {
-        router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
-      })
-    },
-    [pathname, router, searchParams],
-  )
-
   const changeEstado = React.useCallback(
     (next: DriverEstado) => {
       setEstado(next)
       setAnimateList(true)
-      replaceParams((params) => params.set("estado", next))
+      updateParams((params) => params.set("estado", next))
     },
-    [replaceParams, setEstado],
+    [updateParams, setEstado],
   )
 
   const changeFaena = React.useCallback(
     (next: string | null) => {
       setFaena(next)
-      replaceParams((params) => {
+      updateParams((params) => {
         if (next) params.set("faena", next)
         else params.delete("faena")
       })
     },
-    [replaceParams, setFaena],
+    [updateParams, setFaena],
   )
 
   const openRegister = React.useCallback(() => setSheet({ open: true, target: { kind: "register" } }), [])
@@ -167,8 +151,8 @@ export function DriversWorkbench({
   const closeSheet = React.useCallback(() => {
     setSheet((current) => ({ ...current, open: false }))
     // El parámetro sólo sirvió para llegar acá; si se queda, recargar reabriría la hoja.
-    if (hasEditarParam) replaceParams((params) => params.delete("editar"))
-  }, [hasEditarParam, replaceParams])
+    if (hasEditarParam) updateParams((params) => params.delete("editar"))
+  }, [hasEditarParam, updateParams])
 
   // Un `?editar=` que no lleva a nadie (la persona ya no está activa o no es de tus faenas) se avisa una vez y se limpia.
   const warnedEditar = React.useRef<string | null>(null)
@@ -176,8 +160,8 @@ export function DriversWorkbench({
     if (!editarWorkerId || editSubject || warnedEditar.current === editarWorkerId) return
     warnedEditar.current = editarWorkerId
     toast.error("No encontramos a esa persona entre los trabajadores activos de tus faenas.")
-    replaceParams((params) => params.delete("editar"))
-  }, [editarWorkerId, editSubject, replaceParams])
+    updateParams((params) => params.delete("editar"))
+  }, [editarWorkerId, editSubject, updateParams])
 
   const counts = React.useMemo(() => countDriversByEstado(rows), [rows])
   const visibleRows = React.useMemo(() => filterDriversByEstado(rows, estado), [rows, estado])

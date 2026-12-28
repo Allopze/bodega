@@ -2,13 +2,14 @@
 
 import Link from "next/link"
 import { navTransition } from "@/lib/navigation/transition-types"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { DataTable } from "@/components/ui/data-table"
 import { ORDERS_PAGE_SIZE } from "@/lib/constants"
 import { hasServerListFilters } from "@/components/ui/server-list-filters"
 import { StageTabs, type StageTab } from "@/components/ui/stage-tabs"
 import { OnboardingHint } from "@/components/ui/onboarding-hint"
 import { Button } from "@/components/ui/button"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { OcTableRow, OcMobileCard } from "./oc-list-rows"
 import { ocDisplayDate, type OcRow } from "./oc-list.types"
 
@@ -51,9 +52,8 @@ export function OcList({
   /** Vista «Emitidas en el período»: el vacío habla de la ventana, no de la bandeja. */
   issuedView?: boolean
 }) {
-  const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { searchParams, clearFilters } = useUrlFilters()
   const hasActiveFilters = hasServerListFilters(searchParams)
   const rowsWithDate = orders.map((o) => ({ ...o, displayDate: ocDisplayDate(o) }))
   // Sin el período, la vista sigue abierta: es la salida de un vacío por ventana
@@ -121,7 +121,7 @@ export function OcList({
             <Link href={widenHref} scroll={false}>Ver todas las emitidas</Link>
           </Button>
         ) : hasActiveFilters ? (
-          <Button type="button" size="sm" variant="secondary" onClick={() => router.replace(pathname, { scroll: false })}>
+          <Button type="button" size="sm" variant="secondary" onClick={() => clearFilters()}>
             Limpiar filtros
           </Button>
         ) : undefined}

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test"
-import { clearRateLimits } from "./helpers"
+import { clearRateLimits, esperarAReactAlNavegar } from "./helpers"
 
 /**
  * Ayudas de la app del mecánico (`/m/mantencion`) compartidas por
@@ -15,6 +15,7 @@ export async function nuevoContexto(browser: Browser, viewport: { width: number;
 
 /** Entra por el login PROPIO de la app (no el de la plataforma), como al abrirla instalada o con «Entrar con otra cuenta». */
 export async function entrar(page: Page, email: string) {
+  esperarAReactAlNavegar(page)
   await clearRateLimits()
   if (!/\/m\/mantencion\/entrar/.test(page.url())) await page.goto("/m/mantencion/entrar")
   await page.getByLabel("Correo", { exact: true }).fill(email)

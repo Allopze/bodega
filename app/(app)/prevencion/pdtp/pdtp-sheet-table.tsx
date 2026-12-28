@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { NotePencil } from "@phosphor-icons/react"
 import {
   Table,
@@ -18,6 +18,7 @@ import { Pagination } from "@/components/ui/pagination"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { describePdtpWhen } from "@/lib/prevention/pdtp/activity-summary"
 import { pdtpTriggerEventLabel } from "@/lib/prevention/pdtp/creator-connectors"
 import { pdtpHasOwnDates, type PdtpScheduleDefinition } from "@/lib/services/pdtp/schedule-definition"
@@ -383,9 +384,8 @@ export function PdtpSheetTable({
   const canOperate = canExecute || canManageProgram || canManageAssignees || canDecideDates
   const registrable = React.useMemo(() => registrableActivityIds ? new Set(registrableActivityIds) : null, [registrableActivityIds])
   const withdrawableIds = React.useMemo(() => ownDeviationIds ? new Set(ownDeviationIds) : null, [ownDeviationIds])
-  const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { searchParams, setFilter, updateParams } = useUrlFilters()
   const [statusFilter, setStatusFilter] = React.useState<PdtpActivityStatusFilter | "all">(initialStatusFilter)
   React.useEffect(() => setStatusFilter(initialStatusFilter), [initialStatusFilter])
   const [density, toggleDensity] = usePdtpDensity()
@@ -465,11 +465,6 @@ export function PdtpSheetTable({
   // Derive status for all activities in the current view
   const viewActivities = viewMode === "semana" ? weeklyActivities : objectiveScopedActivities
   const sourceActivities = focused ? [focused] : viewActivities
-  const hrefWithout = (...keys: string[]) => {
-    const params = new URLSearchParams(searchParams.toString())
-    for (const key of keys) params.delete(key)
-    return `${pathname}${params.size ? `?${params}` : ""}`
-  }
   const pendingOfMonthHref = (() => {
     const params = new URLSearchParams(searchParams.toString())
     params.set("vista", "anual")
@@ -535,10 +530,10 @@ export function PdtpSheetTable({
   const displayActivities = filteredActivities.slice((currentPage - 1) * ROWS_PER_PAGE, currentPage * ROWS_PER_PAGE)
   const goToPage = (next: number) => {
     setPage(next)
-    const params = new URLSearchParams(searchParams.toString())
-    if (next > 1) params.set("page", String(next))
-    else params.delete("page")
-    router.replace(`${pathname}${params.size ? `?${params}` : ""}`, { scroll: false })
+    updateParams((params) => {
+      if (next > 1) params.set("page", String(next))
+      else params.delete("page")
+    })
     // La tabla crece con sus filas y el único scroll vertical es el del pozo (sin
     // `stickyHeader`, pedido del usuario 2026-12-23): sin esto la página nueva se
     // abría a la altura donde estaba el botón, al final de la lista.
@@ -630,7 +625,7 @@ export function PdtpSheetTable({
           {focused ? (
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm text-[var(--color-text-muted)]">Viendo sólo la actividad N°{focused.n}</p>
-              <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => router.replace(hrefWithout("actividad"), { scroll: false })}>
+              <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => updateParams((params) => params.delete("actividad"))}>
                 Ver todas
               </Button>
             </div>
@@ -640,11 +635,7 @@ export function PdtpSheetTable({
             onFilter={(next) => {
               setStatusFilter(next)
               setPage(1)
-              const params = new URLSearchParams(searchParams.toString())
-              if (next === "all") params.delete("estado")
-              else params.set("estado", next)
-              params.delete("page")
-              router.replace(`${pathname}${params.size ? `?${params}` : ""}`, { scroll: false })
+              setFilter("estado", next === "all" ? null : next)
             }}
           />}
           {/* Densidad, semántica de las cifras y meses no recortan el
@@ -695,7 +686,7 @@ export function PdtpSheetTable({
           <p className="font-medium text-[var(--color-text)]">
             {objectiveScopedActivities.length === 0 ? "No tienes actividades asignadas" : "No tienes actividades asignadas esta semana"}
           </p>
-          <Button type="button" size="sm" variant="secondary" className="mt-3 pointer-coarse:min-h-11" onClick={() => router.replace(hrefWithout("asignado", "page"), { scroll: false })}>
+          <Button type="button" size="sm" variant="secondary" className="mt-3 pointer-coarse:min-h-11" onClick={() => setFilter("asignado", null)}>
             Ver todas las actividades
           </Button>
         </div>

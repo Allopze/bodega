@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({ addRiskMapMarker: vi.fn() }))
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/prevencion/cgrd/mapa",
 }))
 // La hoja «Catalogar»/las acciones de servidor no se ejercitan aquí: sólo importa
 // que el formulario pueda enviarse.

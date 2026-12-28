@@ -150,9 +150,9 @@ calculaba y se descartaba en los dos gráficos de flota. Derivada de la auditor�
   mecánico) y `local/no-string-kpi-value` (prohíbe `value={String(n)}`).
 - **Período**: un período de calendario se elige con `PeriodControl`
   (`components/ui/period-control.tsx`); granularidad o ventana móvil, con
-  `SegmentedControl`. Se aplica al cambiar (`router.replace` + `scroll: false`),
-  sin botón «Aplicar»/«Filtrar», salvo el rango personalizado dentro de su
-  *popover*.
+  `SegmentedControl`. Se aplica al cambiar, con los ganchos de «Navigation and
+  scroll preservation» (`app/AGENTS.md`), sin botón «Aplicar»/«Filtrar», salvo
+  el rango personalizado dentro de su *popover*.
 - **Exportar**: `ExportButton` (acción de servidor) o `ExportLink` (descarga
   GET), ambos de `components/ui/export-button.tsx`, con el rótulo «Exportar
   Excel», el ícono `EXPORT_ICON` y la variante `secondary`. No se arman

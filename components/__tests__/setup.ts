@@ -4,6 +4,9 @@ import { afterEach } from "vitest"
 
 afterEach(() => {
   cleanup()
+  // Como al llegar una página: el filtro que una prueba dejó a medias no se suma al de la siguiente
+  // (`useUrlNavigation` reconoce lo pedido por la entrada del historial en que se pidió).
+  if (typeof window !== "undefined") window.history.replaceState({}, "")
 })
 
 // jsdom no trae `matchMedia`. `useReducedMotion` lo tolera, pero recharts y

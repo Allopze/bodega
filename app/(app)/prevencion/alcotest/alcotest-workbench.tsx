@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MONTH_LABELS } from "@/lib/services/pdtp/constants"
 import { MONTH_NAMES, formatDateTime, toLocalInputValue } from "@/lib/utils"
 import { isOfflineFailure, useOperation } from "@/lib/hooks/use-operation"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { SignatureCapture, type SignatureCaptureValue } from "@/components/prevention/signature-capture"
 import {
   ALCOTEST_CONSENTS,
@@ -130,6 +131,7 @@ export function AlcotestWorkbench({
   trend?: React.ReactNode
 }) {
   const router = useRouter()
+  const { navigateScope } = useUrlNavigation()
   const controlSlots = React.useMemo(() => slotRows.filter((row) => row.kind === "control"), [slotRows])
   const dispatchSlots = React.useMemo(() => slotRows.filter((row) => row.kind === "envio"), [slotRows])
   // Sólo lo que se MUESTRA se acota por mes. Los diálogos de registro siguen
@@ -142,15 +144,9 @@ export function AlcotestWorkbench({
     () => (selectedMonth ? dispatchSlots.filter((row) => row.scheduledMonth === selectedMonth) : dispatchSlots),
     [dispatchSlots, selectedMonth],
   )
-  /* Faena y mes son estado de la vista: `replace` + `scroll: false` (patrón de
-   * navegación de AGENTS.md), y se conservan entre sí y con el año. */
-  const slotsHref = (worksiteId: string | null, month: number | null) => {
-    const params = new URLSearchParams()
-    if (worksiteId) params.set("faena", worksiteId)
-    params.set("anio", String(slotYear))
-    if (month) params.set("mes", String(month))
-    return `/prevencion/alcotest?${params.toString()}`
-  }
+  /* Faena y mes son estado de la vista y se conservan entre sí y con el año. */
+  const filterSlots = (patch: { faena?: string; mes?: null }) =>
+    navigateScope("/prevencion/alcotest", { faena: selectedWorksiteId, anio: slotYear, mes: selectedMonth }, patch)
   const [registerOpen, setRegisterOpen] = React.useState(false)
   const [dispatchOpen, setDispatchOpen] = React.useState(false)
   const [detail, setDetail] = React.useState<AlcoholTest | null>(null)
@@ -247,7 +243,7 @@ export function AlcotestWorkbench({
           {worksites.length > 1 && (
             <Select
               value={selectedWorksiteId ?? undefined}
-              onValueChange={(value) => router.replace(slotsHref(value, selectedMonth), { scroll: false })}
+              onValueChange={(value) => filterSlots({ faena: value })}
             >
               <SelectTrigger aria-label="Filtrar por faena" className="w-64"><SelectValue placeholder="Elige una faena" /></SelectTrigger>
               <SelectContent>
@@ -268,7 +264,7 @@ export function AlcotestWorkbench({
               value: String(selectedMonth),
               displayValue: `${MONTH_NAMES[selectedMonth - 1]} ${slotYear}`,
             }]}
-            onRemoveChip={() => router.replace(slotsHref(selectedWorksiteId, null), { scroll: false })}
+            onRemoveChip={() => filterSlots({ mes: null })}
           />
         )}
 

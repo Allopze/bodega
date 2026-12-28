@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
+import * as React from "react"
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EMPTY_FILTERS } from "@/lib/prevention/miper/grid-view"
+import { parseMatrixFilters } from "@/lib/prevention/miper/matrix-filters"
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/prevencion/miper/m1", useSearchParams: () => new URLSearchParams("tarea=k1&clasificacion=important&buscar=lodo") }))
+const address = vi.hoisted(() => ({ current: "tarea=k1&clasificacion=important&buscar=lodo" }))
+vi.mock("next/navigation", () => ({ usePathname: () => "/prevencion/miper/m1", useSearchParams: () => new URLSearchParams(address.current) }))
 
 import { MatrixFiltersBar } from "./matrix-filters-bar"
 
@@ -86,7 +89,19 @@ describe("MatrixFiltersBar: navegación de filtros", () => {
     expect(url.searchParams.get("clasificacion")).toBe("important,moderate")
     spy.mockRestore()
   })
-  it("la búsqueda navega una sola vez tras 300 ms", () => {
+  it("lo marcado antes de que se pinte el primer cambio se suma, no lo borra", () => {
+    // El render sigue trayendo los filtros de antes: con una matriz larga, el segundo toque llega primero.
+    render(<MatrixFiltersBar {...props} filters={f} />)
+    fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
+    fireEvent.click(screen.getByLabelText("Moderado"))
+    fireEvent.click(screen.getByLabelText("Tolerable"))
+    fireEvent.click(screen.getByLabelText("Observados"))
+    const url = new URLSearchParams(window.location.search)
+    expect(url.get("clasificacion")).toBe("important,moderate,tolerable")
+    expect(url.get("marca")).toBe("observados")
+    expect(url.get("buscar")).toBe("lodo")
+  })
+  it("la búsqueda navega una sola vez tras la espera", () => {
     vi.useFakeTimers()
     const spy = replace()
     render(<MatrixFiltersBar {...props} filters={{ ...EMPTY_FILTERS }} />)
@@ -94,10 +109,40 @@ describe("MatrixFiltersBar: navegación de filtros", () => {
     fireEvent.change(input, { target: { value: "l" } })
     fireEvent.change(input, { target: { value: "lo" } })
     expect(spy).not.toHaveBeenCalled()
-    act(() => { vi.advanceTimersByTime(300) })
+    act(() => { vi.advanceTimersByTime(350) })
     expect(spy).toHaveBeenCalledTimes(1)
     expect(last(spy).searchParams.get("buscar")).toBe("lo")
     spy.mockRestore()
+    vi.useRealTimers()
+  })
+  it("«Limpiar filtros» recién escrito vacía la búsqueda, y no vuelve sola", async () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, "", "/prevencion/miper/m1?clasificacion=important")
+    /** Como Next: `replaceState` cambia los parámetros en una transición, y dos seguidos se pintan juntos. */
+    function Matrix() {
+      const [query, setQuery] = React.useState(window.location.search)
+      address.current = query
+      React.useEffect(() => {
+        const apply = window.history.replaceState.bind(window.history)
+        const spy = vi.spyOn(window.history, "replaceState").mockImplementation((...args) => {
+          apply(...args)
+          React.startTransition(() => setQuery(window.location.search))
+        })
+        return () => spy.mockRestore()
+      }, [])
+      return <MatrixFiltersBar {...props} filters={parseMatrixFilters(new URLSearchParams(query))} filtered />
+    }
+    render(<Matrix />)
+    const input = screen.getByLabelText("Buscar en la matriz")
+    await act(async () => { fireEvent.change(input, { target: { value: "lodo" } }) })
+    // En un teléfono el toque trae las dos cosas de una vez: salir de la caja y pulsar el botón.
+    await act(async () => {
+      fireEvent.blur(input)
+      fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }))
+    })
+    expect(input).toHaveValue("")
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    expect(window.location.search).toBe("")
     vi.useRealTimers()
   })
   it("ya no ofrece Contraer todo: vive en la cabecera de la matriz", () => {

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { SavedViews } from "@/components/ui/saved-views"
+import { useSearchText } from "@/lib/hooks/use-search-text"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { approvalAgeBucketLabel } from "@/lib/approvals-age"
 import { hasServerListFilters, SERVER_LIST_FILTER_PARAMS } from "./server-list-filter-params"
@@ -36,6 +37,7 @@ interface ServerListFiltersProps {
 }
 
 const ALL = "_all"
+const RESET_PAGE_KEYS = ["pendientes"]
 
 const selectOptions = [
   { key: "estado", label: "estado", allLabel: "Todos los estados", ariaLabel: "Filtrar por estado", prop: "statusOptions" },
@@ -63,24 +65,8 @@ const ServerListFiltersInner = React.memo(function ServerListFiltersInner({
 }: ServerListFiltersProps) {
   useWorksiteFilterPresence(Boolean(worksiteOptions?.length))
   const pathname = usePathname()
-  const { searchParams, setFilter, setFilters } = useUrlFilters({
-    debounceMs: 350,
-    resetPageKeys: ["page", "pendientes"],
-  })
-  const currentQ = searchParams.get("q") ?? ""
-  const [q, setQ] = React.useState(currentQ)
-  const [lastSyncedQ, setLastSyncedQ] = React.useState(currentQ)
-
-  if (lastSyncedQ !== currentQ) {
-    setLastSyncedQ(currentQ)
-    setQ(currentQ)
-  }
-
-  React.useEffect(() => {
-    if (q === currentQ) return
-    const id = setTimeout(() => setFilter("q", q.trim()), 350)
-    return () => clearTimeout(id)
-  }, [q, currentQ, setFilter])
+  const { searchParams, getFilter, setFilter, setFilters } = useUrlFilters({ resetPageKeys: RESET_PAGE_KEYS })
+  const search = useSearchText(getFilter("q"), (text) => setFilter("q", text))
 
   const activeChips = React.useMemo(() => {
     const factura = searchParams.get("factura")
@@ -130,8 +116,7 @@ const ServerListFiltersInner = React.memo(function ServerListFiltersInner({
         <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 shrink-0 text-[var(--color-text-subtle)]" aria-hidden />
         <Input
           type="search"
-          value={q}
-          onChange={(event) => setQ(event.target.value)}
+          {...search}
           placeholder={searchPlaceholder}
           aria-label="Buscar"
           className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-64"

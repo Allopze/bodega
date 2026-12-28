@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useRouter } from "next/navigation"
 import { ShieldWarning } from "@phosphor-icons/react"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
@@ -25,6 +25,7 @@ import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui
 import { RowActions } from "@/components/ui/row-actions"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { PRIVACY_REQUEST_OPEN_STATUSES, PRIVACY_REQUEST_STATUS_META, PRIVACY_RIGHT_LABELS } from "@/lib/prevention/privacy-inventory"
 import { formatDate, formatDateRelative, todayInChile } from "@/lib/utils"
 
@@ -102,27 +103,14 @@ function quickAction(row: PrivacyRequestRow): PendingAction | null {
 
 export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, pagination, attentionCount, onlyAttention }: Props) {
   const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  // Con la ruta delante: `router.replace("")` resuelve contra la URL actual y
-  // conserva su `?page=2`, así que volver a la página 1 no limpiaba el parámetro.
-  const replaceQuery = React.useCallback((edit: (params: URLSearchParams) => void) => {
-    const params = new URLSearchParams(searchParams.toString())
-    edit(params)
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }, [router, pathname, searchParams])
-  const navigatePage = React.useCallback((page: number) => replaceQuery((params) => {
+  const { setFilter, updateParams } = useUrlFilters()
+  const navigatePage = React.useCallback((page: number) => updateParams((params) => {
     if (page > 1) params.set("page", String(page))
     else params.delete("page")
-  }), [replaceQuery])
+  }), [updateParams])
   // El filtro cambia la consulta: vuelve a la primera página porque la tercera
   // de «Todos» no existe necesariamente entre las abiertas.
-  const setAttention = React.useCallback((next: boolean) => replaceQuery((params) => {
-    params.delete("page")
-    if (next) params.set("atencion", "1")
-    else params.delete("atencion")
-  }), [replaceQuery])
+  const setAttention = React.useCallback((next: boolean) => setFilter("atencion", next ? "1" : null), [setFilter])
   const { searchQuery } = useSafeShellHeader()
   const [today] = React.useState(() => todayInChile())
   const [pendingAction, setPendingAction] = React.useState<PendingAction | null>(null)

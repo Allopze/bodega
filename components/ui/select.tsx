@@ -3,8 +3,11 @@
 import * as React from "react"
 import * as SelectPrimitive from "@radix-ui/react-select"
 import { CaretDown, Check, MagnifyingGlass } from "@phosphor-icons/react"
+import { useHydrated } from "@/lib/hooks/use-hydrated"
 import { cn } from "@/lib/utils"
-import { SelectSearchableContext, SelectFilterContext, SelectA11yContext, getNodeText, type SelectA11y } from "./select-context"
+import {
+  SelectSearchableContext, SelectFilterContext, SelectA11yContext, SelectInitialLabelContext, findOptionContent, getNodeText, type SelectA11y,
+} from "./select-context"
 import { SelectScrollDownButton, SelectScrollUpButton } from "./select-parts"
 
 export {
@@ -37,6 +40,9 @@ function Select({
       : null),
     [ariaLabelledBy, ariaDescribedBy, ariaInvalid],
   )
+  const hydrated = useHydrated()
+  const chosen = props.value ?? props.defaultValue
+  const initialLabel = hydrated || !chosen ? undefined : findOptionContent(children, chosen)
 
   // Radix pinta un `<select>` nativo oculto que sigue al valor y, cuando éste cambia, dispara un `change` con lo que el nativo
   // alcanza a mostrar. Si el valor llega antes de que las opciones se registren (un borrador que se restaura, datos que
@@ -53,15 +59,18 @@ function Select({
   if (!searchable) {
     return (
       <SelectA11yContext.Provider value={a11y}>
-        <SelectPrimitive.Root onOpenChange={onOpenChange} {...props} onValueChange={handleValueChange}>
-          {children}
-        </SelectPrimitive.Root>
+        <SelectInitialLabelContext.Provider value={initialLabel}>
+          <SelectPrimitive.Root onOpenChange={onOpenChange} {...props} onValueChange={handleValueChange}>
+            {children}
+          </SelectPrimitive.Root>
+        </SelectInitialLabelContext.Provider>
       </SelectA11yContext.Provider>
     )
   }
 
   return (
     <SelectA11yContext.Provider value={a11y}>
+    <SelectInitialLabelContext.Provider value={initialLabel}>
     <SelectSearchableContext.Provider value={{ query, setQuery, open }}>
       <SelectPrimitive.Root
         onOpenChange={(nextOpen) => {
@@ -75,6 +84,7 @@ function Select({
         {children}
       </SelectPrimitive.Root>
     </SelectSearchableContext.Provider>
+    </SelectInitialLabelContext.Provider>
     </SelectA11yContext.Provider>
   )
 }

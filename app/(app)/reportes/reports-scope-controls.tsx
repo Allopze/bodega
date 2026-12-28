@@ -1,10 +1,9 @@
 "use client"
 
-import * as React from "react"
-import { useRouter } from "next/navigation"
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { DEFAULT_REPORT_PERIOD, REPORT_PERIODS, type ReportPeriod } from "./reportes-period"
 
 /** URL de `/reportes` con el período y la faena elegidos; lo que vale el valor por omisión no viaja en la URL. */
@@ -18,8 +17,8 @@ export function reportsScopeHref(period: ReportPeriod, worksiteId: string | unde
 
 /**
  * Los dos filtros de Reportes: período y faena. Mismo patrón que el alcance del tablero: el período son
- * enlaces (navegan sin una línea de cliente) y la faena es un `Select` que reemplaza la entrada del
- * historial y no mueve el scroll (AGENTS.md, «Navigation and scroll preservation pattern»).
+ * enlaces (navegan antes de hidratar) y la faena es un `Select`; ninguno apila historial ni mueve el
+ * scroll (AGENTS.md, «Navigation and scroll preservation pattern»).
  */
 export function ReportsScopeControls({
   period,
@@ -31,8 +30,10 @@ export function ReportsScopeControls({
   worksites: ReadonlyArray<{ id: string; name: string }>
 }) {
   useWorksiteFilterPresence(worksites.length > 1)
-  const router = useRouter()
-  const [pending, startTransition] = React.useTransition()
+  const { isPending, navigateScope } = useUrlNavigation()
+  // Con su propio gancho: mientras carga otro período, la faena se puede seguir eligiendo.
+  const { navigateScope: navigatePeriod } = useUrlNavigation()
+  const shown = { periodo: period !== DEFAULT_REPORT_PERIOD ? period : null, faena: worksiteId }
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -43,19 +44,16 @@ export function ReportsScopeControls({
           includeAll
           allValue="_all"
           allLabel="Todas las faenas"
-          disabled={pending}
+          disabled={isPending}
           aria-label="Faena del reporte"
           triggerClassName="h-11 sm:h-9 w-[13rem] text-sm"
-          onChange={(value) => {
-            startTransition(() => {
-              router.replace(reportsScopeHref(period, value || undefined), { scroll: false })
-            })
-          }}
+          onChange={(value) => navigateScope("/reportes", shown, { faena: value })}
         />
       )}
       <SegmentedControl
         variant="segmented"
         ariaLabel="Período del reporte"
+        onSelect={(value) => navigatePeriod("/reportes", shown, { periodo: value !== DEFAULT_REPORT_PERIOD ? value : null })}
         items={REPORT_PERIODS.map((entry) => ({
           key: entry.value,
           label: entry.label,

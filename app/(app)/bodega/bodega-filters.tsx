@@ -1,11 +1,11 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { useRouter, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { DatePicker } from "@/components/ui/date-picker"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatDate } from "@/lib/utils"
 import { MOVEMENT_TYPE_LABELS } from "./movement-labels"
 import { ALL_WORKSITES } from "./faena-scope"
@@ -32,10 +32,8 @@ export interface BodegaFiltersProps {
 
 const TYPE_OPTIONS = Object.entries(MOVEMENT_TYPE_LABELS).map(([value, label]) => ({ value, label }))
 
-/** Parámetros que sólo tienen sentido en una vista: "Limpiar" y el cambio de
- *  vista los borran para que ninguna pantalla quede filtrada por un control que
- *  no está en ella. */
-const VIEW_PARAMS = ["tipo", "producto", "desde", "hasta", "page", "kardex_page"]
+/** Existencias y Movimientos paginan con parámetros distintos. */
+const PAGE_KEYS = ["page", "kardex_page"]
 
 /**
  * Filtros de Bodega, sincronizados con la URL y aplicados en el servidor.
@@ -45,26 +43,7 @@ const VIEW_PARAMS = ["tipo", "producto", "desde", "hasta", "page", "kardex_page"
  */
 export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = "", current }: BodegaFiltersProps) {
   useWorksiteFilterPresence()
-  const router = useRouter()
-  const searchParams = useSearchParams()
-
-  function setFilter(key: string, value: string) {
-    const params = new URLSearchParams(Array.from(searchParams.entries()))
-    if (value) params.set(key, value)
-    else params.delete(key)
-    params.delete("page")
-    params.delete("kardex_page")
-    const qs = params.toString()
-    router.replace(qs ? `/bodega?${qs}` : "/bodega", { scroll: false })
-  }
-
-  function clearAll() {
-    const params = new URLSearchParams()
-    const vista = searchParams.get("vista")
-    if (vista) params.set("vista", vista)
-    const qs = params.toString()
-    router.replace(qs ? `/bodega?${qs}` : "/bodega", { scroll: false })
-  }
+  const { setFilter, clearFilters } = useUrlFilters({ resetPageKeys: PAGE_KEYS })
 
   // `inBar`: búsqueda, faena, tipo y producto se leen en su control de la barra. «Mostrar: Sin stock con demanda» llega
   // por el aviso de Stock y el período vive en «Más filtros»: esos chips se quedan.
@@ -147,12 +126,12 @@ export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = 
         </>
       ) : undefined}
       onRemoveChip={(key) => setFilter(key, "")}
-      onClearAll={clearAll}
+      onClearAll={() => clearFilters(["vista"])}
       hasActiveFilters={chips.length > 0}
     >
       <FilterSearchInput
         param="q"
-        pageKeys={VIEW_PARAMS.filter((key) => key === "page" || key === "kardex_page")}
+        pageKeys={PAGE_KEYS}
         placeholder={view === "kardex" ? "Buscar movimiento..." : "Buscar producto o SKU..."}
         ariaLabel="Buscar en bodega"
       />

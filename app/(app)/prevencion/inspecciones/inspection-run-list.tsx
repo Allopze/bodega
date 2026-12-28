@@ -19,6 +19,7 @@ import { DateRangePicker } from "@/components/ui/date-range-picker"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { Pagination } from "@/components/ui/pagination"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
+import { useSearchText } from "@/lib/hooks/use-search-text"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import {
@@ -167,7 +168,7 @@ function runAction(status: string): string {
 
 export function InspectionRunList({ runs, summary, page, pageSize, overdueProgramCount, today, canExecute, canReview, templates, worksites, assignees, subjectsByWorksite, activities, trend }: Props) {
   // Filtros client-side en la URL (shareables + sobreviven refresh) vía useUrlFilters.
-  const { getFilter, setFilters, clearFilters: clearUrlFilters, isPending } = useUrlFilters()
+  const { getFilter, setFilters, clearFilters, isPending } = useUrlFilters()
   const status = getFilter("estado") || "all"
   // El tipo de instrumento era una ruta aparte (/prevencion/auditorias) con la
   // misma pantalla; ahora es un filtro, que es lo que siempre fue en la tabla.
@@ -180,16 +181,7 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
   const desde = getFilter("desde")
   const hasta = getFilter("hasta")
   const urlSearch = getFilter("q")
-  const [searchDraft, setSearchDraft] = React.useState(urlSearch)
-
-  React.useEffect(() => setSearchDraft(urlSearch), [urlSearch])
-
-  React.useEffect(() => {
-    const query = searchDraft.trim()
-    if (query === urlSearch) return
-    const timer = setTimeout(() => setFilters({ q: query || null, pagina: null }), 350)
-    return () => clearTimeout(timer)
-  }, [searchDraft, urlSearch, setFilters])
+  const searchBox = useSearchText(urlSearch, (text) => setFilters({ q: text, pagina: null }))
 
   // Con el filtrado en el servidor, derivar las faenas de las filas visibles
   // dejaría el selector vacío en cuanto se filtrara por una: se usa el alcance
@@ -272,17 +264,11 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
   if (hasta) activeChips.push({ key: "hasta", label: "Ejecutada hasta", value: hasta, displayValue: formatDate(hasta) })
   function handleRemoveChip(key: string) {
     // Quitar un filtro cambia el total: seguir en la página 3 de una lista que
-    // ahora tiene dos caería en una página vacía. Y el borrador del buscador se
-    // vacía a la vez que la URL, o el debounce lo volvería a escribir.
-    if (key === "q") setSearchDraft("")
+    // ahora tiene dos caería en una página vacía.
     // NO `useUrlFilters({ pageKey: "pagina" })`: `setFilters({ pagina: N })` de
     // `Pagination` pondría la clave y el hook la borraría enseguida, dejando la
     // lista sin poder avanzar de página. La página se reinicia explícita, aquí.
     setFilters({ [key]: null, pagina: null })
-  }
-  function clearFilters() {
-    setSearchDraft("")
-    clearUrlFilters()
   }
 
   return (
@@ -363,7 +349,7 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
       <FilterToolbar
         activeChips={activeChips}
         onRemoveChip={handleRemoveChip}
-        onClearAll={clearUrlFilters}
+        onClearAll={clearFilters}
         hasActiveFilters={isFiltered}
         activeCount={secondaryActiveCount}
         overflowFilters={
@@ -400,8 +386,7 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
           <MagnifyingGlass size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-subtle)]" />
           <Input
             type="search"
-            value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
+            {...searchBox}
             placeholder="Código, plantilla, sujeto o faena"
             aria-label="Buscar inspecciones"
             className="pl-9 sm:h-9"
@@ -447,7 +432,7 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
               ? "Ajusta los filtros o el texto de búsqueda."
               : "Habilita un instrumento en Plantillas y prográmalo por faena en Programación. Cada incumplimiento genera un hallazgo, y los graves exigen una acción CAPA antes de cerrar."}
             action={isFiltered
-              ? <Button type="button" variant="secondary" onClick={clearFilters}>Ver todas</Button>
+              ? <Button type="button" variant="secondary" onClick={() => clearFilters()}>Ver todas</Button>
               : canExecute && templates.length > 0 && worksites.length > 0
                 ? <NewRunDialog templates={templates} worksites={worksites} assignees={assignees} subjectsByWorksite={subjectsByWorksite} />
                 : undefined}

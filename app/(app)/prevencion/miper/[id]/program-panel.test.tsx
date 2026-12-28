@@ -90,7 +90,7 @@ describe("ProgramPanel", () => {
     window.history.replaceState(null, "", "/prevencion/miper/m1?tab=programa")
     show()
     fireEvent.change(screen.getByRole("searchbox", { name: "Buscar actividad del programa" }), { target: { value: "extintor" } })
-    act(() => { vi.advanceTimersByTime(300) })
+    act(() => { vi.advanceTimersByTime(350) })
     expect(navigateWorkspace).toHaveBeenCalledWith("/prevencion/miper/m1?tab=programa&q=extintor", "replace")
 
     fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por estado de la actividad" }))

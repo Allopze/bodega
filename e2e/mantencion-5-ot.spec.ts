@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test"
-import { clearRateLimits, cerrarSesion, selectRadixById, textoVisible } from "./helpers"
+import { cerrarSesion, entrarPlataforma, selectRadixById, textoVisible } from "./helpers"
 import { abrirDatosDeLaOrden, campoLectura, definirPin, entrar, jpeg, nuevoContexto, registrarDesdeLaOt } from "./mantencion-app-helpers"
 import { chileDay, withSql } from "./mantencion-3-helpers"
 import { botonDeOtEnApp } from "./mantencion-ot-helpers"
@@ -50,23 +50,6 @@ function vigilarConsola(page: Page): string[] {
   })
   page.on("pageerror", (error) => errores.push(error.message))
   return errores
-}
-
-/** Login de la plataforma sin suponer adónde aterriza el rol (el administrador de contrato no tiene por qué ver el tablero). */
-async function entrarPlataforma(page: Page, email: string) {
-  for (const intento of [1, 2]) {
-    await clearRateLimits()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill(email)
-    await page.getByLabel("Contraseña", { exact: true }).fill("chome2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    try {
-      await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 })
-      return
-    } catch (error) {
-      if (intento === 2) throw error
-    }
-  }
 }
 
 async function estadoOt(folio: string): Promise<{ status: string; rejectionCount: number; linked: number } | null> {

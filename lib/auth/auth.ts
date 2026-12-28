@@ -181,6 +181,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       session.user.isActive         = token.isActive as boolean
       session.user.isGlobal         = token.isGlobal as boolean
       session.user.sessionIssuedAt  = typeof token[SESSION_ISSUED_AT_CLAIM] === "number" ? token[SESSION_ISSUED_AT_CLAIM] as number : undefined
+      // `iat` es la última vez que Auth.js firmó la cookie (ver `session-revocation.ts`).
+      session.user.sessionRenewedAt = typeof token.iat === "number" ? token.iat * 1000 : undefined
       return session
     },
   },

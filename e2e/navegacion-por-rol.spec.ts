@@ -11,19 +11,10 @@
  * Usa las fixtures de e2e/setup-db.ts: `scoped@e2e.chome.cl` tiene el rol
  * `solicitante_faena` y `admin@e2e.chome.cl` es administrador.
  */
-import { test, expect, type Page } from "@playwright/test"
-import { clearRateLimits, login } from "./helpers"
+import { test, expect } from "@playwright/test"
+import { login } from "./helpers"
 
 const NAV = 'nav[aria-label="Navegación"], nav[aria-label="Áreas"]'
-
-async function loginAs(page: Page, email: string, password: string) {
-  await clearRateLimits()
-  await page.goto("/login")
-  await page.getByLabel("Correo electrónico", { exact: true }).fill(email)
-  await page.getByLabel("Contraseña", { exact: true }).fill(password)
-  await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 })
-}
 
 test.describe("Navegación — estado activo y ancestro", () => {
   test("una ruta profunda deja marcado su destino y mantiene visible el área que lo contiene", async ({ page }) => {
@@ -64,7 +55,7 @@ test.describe("Navegación — estado activo y ancestro", () => {
 
 test.describe("Navegación — rol restringido", () => {
   test("no ofrece administración ni privacidad, y esas rutas siguen protegidas", async ({ page }) => {
-    await loginAs(page, "scoped@e2e.chome.cl", "scoped2026")
+    await login(page, "scoped@e2e.chome.cl", "scoped2026")
 
     const nav = page.locator(NAV).first()
     await expect(nav).toBeVisible()
@@ -83,7 +74,7 @@ test.describe("Navegación — rol restringido", () => {
 
   test("el mismo panel a 390 px sigue dando acceso a sus áreas", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await loginAs(page, "scoped@e2e.chome.cl", "scoped2026")
+    await login(page, "scoped@e2e.chome.cl", "scoped2026")
 
     // En móvil la navegación vive tras un disparador; lo que importa es que
     // exista y abra el catálogo completo, no que el panel esté siempre visible.

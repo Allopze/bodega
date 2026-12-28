@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useRouter } from "next/navigation"
 import { DataTable } from "@/components/ui/data-table"
 import { RECEPCION_PAGE_SIZE } from "@/lib/constants"
 import { hasServerListFilters, ServerListFilters, type ServerListFilterOption } from "@/components/ui/server-list-filters"
@@ -14,6 +14,7 @@ import { StageProgressCompact } from "@/components/states/stage-progress-compact
 import type { RequestProgress } from "@/lib/work-queue"
 import { StateLegend } from "@/components/states/state-legend"
 import { Button } from "@/components/ui/button"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatDate } from "@/lib/utils"
 import { canRegisterReceiptForOrder, quietOrderStatusesForTab, receiptGuideActionLabel } from "./recepcion-table.helpers"
 
@@ -88,7 +89,7 @@ function OrderStatus({ status, quiet }: { status: string; quiet: boolean }) {
 export function RecepcionTable({ orders, wsMap, supMap, progressMap, guideMap, canOffice, canFaena, officeName, worksiteOptions = EMPTY_FILTER_OPTIONS, supplierOptions = EMPTY_FILTER_OPTIONS, stageTabs = EMPTY_STAGE_TABS }: RecepcionTableProps) {
   const router = useRouter()
 
-  const searchParams = useSearchParams()
+  const { searchParams, clearFilters } = useUrlFilters()
   const hasActiveFilters = hasServerListFilters(searchParams)
   const quietStatuses = quietOrderStatusesForTab(searchParams.get("estado"))
 
@@ -123,7 +124,7 @@ export function RecepcionTable({ orders, wsMap, supMap, progressMap, guideMap, c
         ? "No hay órdenes que coincidan con los filtros aplicados."
         : "No hay órdenes en esta etapa de recepción."}
       emptyAction={hasActiveFilters ? (
-        <Button type="button" size="sm" variant="secondary" onClick={() => router.replace("/recepcion", { scroll: false })}>
+        <Button type="button" size="sm" variant="secondary" onClick={() => clearFilters()}>
           Limpiar filtros
         </Button>
       ) : undefined}

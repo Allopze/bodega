@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth/auth"
+import { dropEarlyRenewal } from "@/lib/auth/session-renewal"
 import { isPublicPath, matchesRoutePrefix } from "@/lib/security/public-paths"
-import { NextResponse } from "next/server"
+import type { NextAuthRequest } from "next-auth"
+import { NextResponse, type NextRequest } from "next/server"
 import { createCspHeader } from "@/lib/security/csp"
 import { getNavigationToggleState, MODULE_TOGGLE_RECOVERY_PATH, resolveModuleRoute, routeIsEnabled } from "@/lib/services/module-toggles"
 import { validOtParam } from "@/lib/mantencion/app-links"
@@ -9,11 +11,12 @@ import { isCrossOriginMutation } from "@/lib/security/same-origin"
 
 function withSecurityHeaders(response: NextResponse, csp: string) {
   response.headers.set("Content-Security-Policy", csp)
+  // Cloudflare guarda por extensión (`/api/…/foto.jpg`) lo que no se le prohíba, y nada de lo que pasa por aquí es para todos.
+  response.headers.set("CDN-Cache-Control", "no-store")
   return response
 }
 
-
-export default auth(async (req) => {
+async function route(req: NextAuthRequest) {
   const { pathname } = req.nextUrl
   const isLoggedIn = !!req.auth
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64")
@@ -128,7 +131,17 @@ export default auth(async (req) => {
   }
 
   return withSecurityHeaders(NextResponse.next({ request: { headers: requestHeaders } }), csp)
-})
+}
+
+export default async function proxy(request: NextRequest) {
+  let renewedAt: number | undefined
+  const response = await auth((req) => {
+    renewedAt = req.auth?.user.sessionRenewedAt
+    return route(req)
+  })(request, { params: Promise.resolve({}) })
+  if (response) dropEarlyRenewal(response, renewedAt)
+  return response
+}
 
 export const config = {
   matcher: [

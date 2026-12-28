@@ -1,9 +1,9 @@
 "use client"
 
-import { useRouter, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import type { FeedbackListQuery } from "@/lib/services/feedback-list-query"
 import {
   FEEDBACK_ESTADO_LABELS,
@@ -25,16 +25,7 @@ const SLA_OPTIONS = [
 ]
 
 export function FeedbackFilters({ current }: { current: FeedbackListQuery }) {
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  function setFilter(key: string, value: string) {
-    const params = new URLSearchParams(Array.from(searchParams.entries()))
-    if (value) params.set(key, value)
-    else params.delete(key)
-    params.delete("page")
-    const query = params.toString()
-    router.replace(query ? `/soporte?${query}` : "/soporte", { scroll: false })
-  }
+  const { setFilter, clearFilters } = useUrlFilters()
   // Los cinco filtros tienen su control a la vista (búsqueda y cuatro selects): ningún chip se repite bajo la barra
   // (`inBar`), pero todos siguen contando para «Limpiar filtros».
   const chips: ActiveFilterChip[] = []
@@ -52,10 +43,8 @@ export function FeedbackFilters({ current }: { current: FeedbackListQuery }) {
     <FilterToolbar
       activeChips={chips}
       hasActiveFilters={chips.length > 0}
-      onRemoveChip={(key) => {
-        setFilter(key, "")
-      }}
-      onClearAll={() => router.replace("/soporte", { scroll: false })}
+      onRemoveChip={(key) => setFilter(key, null)}
+      onClearAll={() => clearFilters()}
     >
       <FilterSearchInput
         param="q"

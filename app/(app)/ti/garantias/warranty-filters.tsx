@@ -1,9 +1,10 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { FilterToolbar } from "@/components/ui/filter-toolbar"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { cn } from "@/lib/utils"
 import { WARRANTY_BANDS, type WarrantyView } from "./warranty-windows"
 
@@ -23,18 +24,15 @@ export function WarrantyFilters({
   counts: Record<string, number>
   worksites: { id: string; name: string }[]
 }) {
-  const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { searchParams, setFilter } = useUrlFilters()
 
-  function href(nextView: string, nextFaena: string) {
+  function hrefForView(nextView: string) {
     // Parte de la URL viva: el DataTable persiste `_cols`, `_sort` y `_dir`, y
-    // reconstruir desde cero los borraba al cambiar de banda o de faena.
+    // reconstruir desde cero los borraba al cambiar de banda.
     const params = new URLSearchParams(searchParams.toString())
     if (nextView) params.set("ventana", nextView)
     else params.delete("ventana")
-    if (nextFaena) params.set("faena", nextFaena)
-    else params.delete("faena")
     const qs = params.toString()
     return qs ? `${pathname}?${qs}` : pathname
   }
@@ -49,7 +47,7 @@ export function WarrantyFilters({
           return (
             <Link
               key={w.value || "todas"}
-              href={href(w.value, faena)}
+              href={hrefForView(w.value)}
               scroll={false}
               aria-current={active ? "true" : undefined}
               className={cn(
@@ -75,10 +73,10 @@ export function WarrantyFilters({
           displayValue: worksites.find((w) => w.id === faena)?.name ?? "Faena",
           inBar: true,
         }] : []}
-        onRemoveChip={() => router.replace(href(view, ""), { scroll: false })}
-        onClearAll={() => router.replace(href(view, ""), { scroll: false })}
+        onRemoveChip={() => setFilter("faena", null)}
+        onClearAll={() => setFilter("faena", null)}
       >
-        <Select value={faena || ALL} onValueChange={(v) => router.replace(href(view, v === ALL ? "" : v), { scroll: false })}>
+        <Select value={faena || ALL} onValueChange={(v) => setFilter("faena", v)}>
           <SelectTrigger className="h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]" aria-label="Filtrar por faena">
             <SelectValue placeholder="Todas las faenas" />
           </SelectTrigger>

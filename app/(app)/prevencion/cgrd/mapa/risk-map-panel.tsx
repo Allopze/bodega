@@ -15,6 +15,7 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { normalizeRiskLevel } from "@/lib/prevention/risk-levels"
 import { computeMapCoverage, computeMapFreshness, sortMapEntries } from "@/lib/prevention/risk-map"
 import { addRiskMapMarkerAction, confirmRiskMapUpToDateAction, removeRiskMapMarkerAction } from "./actions"
@@ -85,7 +86,7 @@ function resolveRiskMapWorksiteId(worksites: { id: string }[], requested: string
 /**
  * Layout 5 / A3: cargar o reemplazar el plano es la acción de la página, así
  * que va en el header y no en una fila sobre la imagen. Lee la faena de la URL
- * —el selector del panel la escribe ahí con `router.replace`— para subir el
+ * —el selector del panel la escribe ahí— para subir el
  * plano a la faena que se está mirando. El estado vacío conserva su CTA (A4).
  */
 export function RiskMapHeaderActions({ worksites, layoutWorksiteIds, canEdit }: {
@@ -101,8 +102,7 @@ export function RiskMapHeaderActions({ worksites, layoutWorksiteIds, canEdit }: 
 }
 
 export function RiskMapPanel({ worksites, layouts, entriesByWorksite, miperByWorksite, canEdit }: Props) {
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const { searchParams, updateParams } = useUrlFilters()
   const [worksiteId, setWorksiteId] = React.useState(() => resolveRiskMapWorksiteId(worksites, searchParams.get("mapWorksite")))
   const layout = layouts.find((item) => item.worksiteId === worksiteId)
   const entries = entriesByWorksite[worksiteId] ?? []
@@ -110,11 +110,8 @@ export function RiskMapPanel({ worksites, layouts, entriesByWorksite, miperByWor
   const worksiteName = worksites.find((item) => item.id === worksiteId)?.name ?? ""
   const navigateWorksite = React.useCallback((value: string) => {
     setWorksiteId(value)
-    const params = new URLSearchParams(searchParams.toString())
-    params.set("mapWorksite", value)
-    const qs = params.toString()
-    router.replace(qs ? `?${qs}` : "", { scroll: false })
-  }, [router, searchParams])
+    updateParams((params) => params.set("mapWorksite", value))
+  }, [updateParams])
   if (worksites.length === 0) {
     return <EmptyState icon={<MapTrifold size={24} />} title="Sin faenas en tu alcance" description="Cuando tengas faenas asignadas podrás cargar su plano de riesgos." />
   }

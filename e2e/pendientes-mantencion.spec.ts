@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { expect, test, type Page } from "@playwright/test"
 import type postgres from "postgres"
 import { AXE_DISABLED_RULES, AXE_TAGS } from "./accessibility-targets"
-import { clearRateLimits } from "./helpers"
+import { entrarPlataforma } from "./helpers"
 import { chileDay, withSql } from "./mantencion-3-helpers"
 
 /**
@@ -68,23 +68,6 @@ function vigilarConsola(page: Page): string[] {
   })
   page.on("pageerror", (error) => errores.push(error.message))
   return errores
-}
-
-/** Entra como `email` sin suponer adónde aterriza su rol (el mecánico o el administrador de contrato no ven el tablero). */
-async function entrar(page: Page, email: string) {
-  for (const intento of [1, 2]) {
-    await clearRateLimits()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill(email)
-    await page.getByLabel("Contraseña", { exact: true }).fill("chome2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    try {
-      await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 })
-      return
-    } catch (error) {
-      if (intento === 2) throw error
-    }
-  }
 }
 
 const COLA = "/pendientes?module=mantencion"
@@ -280,7 +263,7 @@ async function limpiar(sql: postgres.Sql) {
 test.describe("Mantención en «Mis pendientes»", () => {
   test("a · el administrador de contrato ve sus OT por asignar y las notas, con los avisos del menú iguales a la lista", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, ADMIN_CONTRATO)
+    await entrarPlataforma(page, ADMIN_CONTRATO)
     await page.goto(COLA_DE_LA_PRUEBA)
     await expect(page.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
 
@@ -307,7 +290,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
 
   test("a2 · el administrador de contrato abre la fila, asigna la OT y el aviso de Órdenes de trabajo baja", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, ADMIN_CONTRATO)
+    await entrarPlataforma(page, ADMIN_CONTRATO)
     const antes = await cifrasDeLaLista(page)
     await esperarAvisos(page, antes)
 
@@ -332,7 +315,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
 
   test("b · en móvil la cola se lee en tarjetas y no tiene violaciones de accesibilidad", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await entrar(page, ADMIN_CONTRATO)
+    await entrarPlataforma(page, ADMIN_CONTRATO)
     await page.goto(COLA_DE_LA_PRUEBA)
 
     const tarjetas = page.getByRole("list", { name: "Pendientes operacionales" })
@@ -341,6 +324,8 @@ test.describe("Mantención en «Mis pendientes»", () => {
     const desborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(desborde, "la cola no debe desbordar en 390 px").toBeLessThanOrEqual(0)
 
+    // axe mide el color pintado, y el contador de avisos llega después y entra con un fundido: a medio fundido, no contrasta.
+    await page.emulateMedia({ reducedMotion: "reduce" })
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(COLA)
     await expect(page.getByRole("heading", { level: 2, name: "Lista de pendientes" })).toBeVisible()
@@ -350,7 +335,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
 
   test("c · el administrador de contrato ve «Dar conformidad» y, al cerrarla, la fila desaparece", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, ADMIN_CONTRATO)
+    await entrarPlataforma(page, ADMIN_CONTRATO)
     await page.goto(COLA_DE_LA_PRUEBA)
 
     const conformidad = page.getByRole("link", { name: `Dar conformidad por ${datos.equipoA}` })
@@ -373,7 +358,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
 
   test("d · el supervisor ve UNA fila de registros de su faena, con enlace a «Por revisar»", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, SUPERVISOR)
+    await entrarPlataforma(page, SUPERVISOR)
     await page.goto(COLA)
     await expect(page.getByRole("heading", { level: 2, name: "Lista de pendientes" })).toBeVisible()
 
@@ -397,7 +382,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
 
   test("e · el mecánico ve sus OT asignadas y no las de otro", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, MECANICO)
+    await entrarPlataforma(page, MECANICO)
     await page.goto(COLA_DE_LA_PRUEBA)
     await expect(page.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
 
@@ -411,7 +396,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
 
   test("e2 · «Corrección pedida»: el administrador de contrato ve la fila del registro y la de la nota, con el motivo; el jefe global y el mecánico no", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, ADMIN_CONTRATO)
+    await entrarPlataforma(page, ADMIN_CONTRATO)
     await page.goto(COLA_DE_LA_PRUEBA)
     await expect(page.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
     const tabla = page.getByRole("table", { name: "Pendientes operacionales" })
@@ -431,7 +416,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
     // El jefe global (Biodiversa tiene quien la administre) y el mecánico que lo pidió no la reciben.
     for (const quien of [JEFE, MECANICO]) {
       const otra = await page.context().browser()!.newPage()
-      await entrar(otra, quien)
+      await entrarPlataforma(otra, quien)
       await otra.goto(COLA_DE_LA_PRUEBA)
       await expect(otra.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
       await expect(otra.getByRole("link", { name: /^Corregir (el registro|la nota) / })).toHaveCount(0)
@@ -441,7 +426,7 @@ test.describe("Mantención en «Mis pendientes»", () => {
 
   test("f · quien no tiene permisos de Mantención no recibe filas ni avisos", async ({ page }) => {
     const errores = vigilarConsola(page)
-    await entrar(page, SIN_MANTENCION)
+    await entrarPlataforma(page, SIN_MANTENCION)
     await page.goto(COLA)
     await expect(page.getByRole("heading", { level: 1, name: "Mis pendientes" })).toBeVisible()
     expect((await titulosDeLaCola(page)).filter((titulo) => ES_OT.test(titulo) || ES_NOTA.test(titulo) || REGISTROS.test(titulo))).toEqual([])

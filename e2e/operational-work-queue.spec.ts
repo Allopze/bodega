@@ -1,14 +1,5 @@
-import { test, expect, type Page } from "@playwright/test"
-import { clearRateLimits, login } from "./helpers"
-
-async function loginScopedUser(page: Page) {
-  await clearRateLimits()
-  await page.goto("/login")
-  await page.getByLabel("Correo electrónico", { exact: true }).fill("scoped@e2e.chome.cl")
-  await page.getByLabel("Contraseña", { exact: true }).fill("scoped2026")
-  await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-  await expect(page).toHaveURL(/\/dashboard/)
-}
+import { test, expect } from "@playwright/test"
+import { login } from "./helpers"
 
 test.describe("Centro de control operacional", () => {
   test("admin reaches the complete prioritized queue and quick filters update the URL", async ({ page }) => {
@@ -33,7 +24,7 @@ test.describe("Centro de control operacional", () => {
   })
 
   test("a scoped user sees only authorized worksite data in the queue", async ({ page }) => {
-    await loginScopedUser(page)
+    await login(page, "scoped@e2e.chome.cl", "scoped2026")
     await page.goto("/pendientes")
 
     await expect(page.getByRole("heading", { name: "Mis pendientes" })).toBeVisible()

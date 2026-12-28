@@ -189,6 +189,9 @@ test("descarga real de Excel desde el navegador", async ({ page }) => {
 
 test("cierra sesión y bloquea el acceso al dashboard", async ({ page }) => {
   await login(page)
+  // La sesión se renueva una vez al día, no en cada respuesta: la que llegaba después del cierre la revivía.
+  const tablero = await page.goto("/dashboard")
+  expect((await tablero!.headerValues("set-cookie")).filter((cookie) => cookie.includes("session-token"))).toEqual([])
 
   await page.getByRole("button", { name: "Abrir menú de usuario" }).click()
   await page.getByRole("menuitem", { name: "Cerrar sesión" }).click()

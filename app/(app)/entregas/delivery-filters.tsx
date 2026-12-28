@@ -1,10 +1,10 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { useRouter, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 
 interface DeliveryFiltersProps {
   worksites: Array<{ id: string; name: string }>
@@ -27,19 +27,7 @@ interface DeliveryFiltersProps {
  */
 export function DeliveryFilters({ worksites, faena, q = "" }: DeliveryFiltersProps) {
   useWorksiteFilterPresence()
-  const router = useRouter()
-  const searchParams = useSearchParams()
-
-  function setParam(key: string, value: string) {
-    const params = new URLSearchParams(searchParams.toString())
-    if (value) params.set(key, value)
-    else params.delete(key)
-    // Cambiar un filtro invalida la página actual del paginador.
-    params.delete("page")
-    const qs = params.toString()
-    router.replace(qs ? `/entregas?${qs}` : "/entregas", { scroll: false })
-  }
-  const setFaena = (value: string) => setParam("faena", value)
+  const { setFilter, clearFilters } = useUrlFilters()
 
   // Los dos filtros tienen su control a la vista (búsqueda y faena): ningún chip se repite bajo la barra (`inBar`),
   // pero ambos siguen contando para «Limpiar filtros».
@@ -51,8 +39,8 @@ export function DeliveryFilters({ worksites, faena, q = "" }: DeliveryFiltersPro
   return (
     <FilterToolbar
       activeChips={activeChips}
-      onRemoveChip={(key) => setParam(key, "")}
-      onClearAll={() => router.replace("/entregas", { scroll: false })}
+      onRemoveChip={(key) => setFilter(key, null)}
+      onClearAll={() => clearFilters()}
       hasActiveFilters={activeChips.length > 0}
     >
       <FilterSearchInput
@@ -67,7 +55,7 @@ export function DeliveryFilters({ worksites, faena, q = "" }: DeliveryFiltersPro
         emptyLabel="Todas las faenas"
         options={worksites.map((item) => ({ value: item.id, label: item.name }))}
         value={faena}
-        onValueChange={setFaena}
+        onValueChange={(value) => setFilter("faena", value)}
       />
     </FilterToolbar>
   )

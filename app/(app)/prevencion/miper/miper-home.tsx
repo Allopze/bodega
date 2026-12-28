@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { RiskShareBar, RiskShareLegend } from "@/components/charts/risk-share-bar"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge, metaFor, type StateMetaInput } from "@/components/states/state-badge"
@@ -16,6 +16,7 @@ import { Progress } from "@/components/ui/progress"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { SummaryBar, type SummaryLinkProps } from "@/components/ui/summary-bar"
 import { TableCell, TableRow } from "@/components/ui/table"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import {
   filterPortfolioRows, hasPortfolioFilters, parsePortfolioParams, PORTFOLIO_STATUS_FILTER_OPTIONS, PORTFOLIO_STATUS_LABEL,
   PORTFOLIO_SUMMARY_HREF, portfolioHref, portfolioSummary,
@@ -221,9 +222,8 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
   currentYear: number
   permissions: { canEdit: boolean; canManageCatalog: boolean }
 }) {
-  const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { searchParams, navigate } = useUrlNavigation()
   const params = parsePortfolioParams(searchParams)
   const visible = filterPortfolioRows(rows, params)
   const summary = portfolioSummary(rows)
@@ -242,8 +242,8 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
     })}</div>
   }
 
-  /** Filtrar es estado de la vista: `replace` y sin scroll. `portfolioHref` borra además el `tab` heredado. */
-  const update = (patch: Record<string, string | null>) => router.replace(portfolioHref(searchParams, patch, pathname), { scroll: false })
+  /** `portfolioHref` borra además el `tab` heredado: por eso no es `setFilters`. */
+  const update = (patch: Record<string, string | null>) => navigate((current) => portfolioHref(current, patch, pathname))
   const clearAll = () => update({ vista: null, estado: null, sincontrol: null, faena: null })
 
   // Chips sólo para los filtros que no tienen control a la vista (A2): la faena que llega del PDTP y «sin control».

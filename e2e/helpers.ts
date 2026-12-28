@@ -47,8 +47,67 @@ export async function clearRateLimits() {
   }
 }
 
+const paginasQueEsperanAReact = new WeakSet<Page>()
+
 /**
- * Log in as an E2E user (admin by default) and verify we land on dashboard.
+ * Corre en el navegador: si React ya atiende la página entera, el marco y cada parte que llegó envuelta en un `Suspense`
+ * (lo que está bajo un `loading.tsx`). Con el marco solo no basta: el contenido se atiende después, y el primer clic lo
+ * sorprende a medio dibujar. React no lo avisa; se lee en su árbol, donde la parte pendiente lleva `dehydrated`.
+ */
+function reactAtiendeTodo(): boolean {
+  type Fibra = { child: Fibra | null; sibling: Fibra | null; memoizedState: { isDehydrated?: boolean; dehydrated?: unknown } | null }
+  // Un PDF o un JSON no tienen React que esperar.
+  if (!document.querySelector('script[src*="/_next/"]')) return true
+  const clave = Object.keys(document).find((key) => key.startsWith("__reactContainer$"))
+  if (!clave) return false
+  const raiz = (document as unknown as Record<string, { stateNode: { current: Fibra } }>)[clave]!.stateNode.current
+  if (raiz.memoizedState?.isDehydrated) return false
+  const porMirar: Fibra[] = [raiz]
+  for (let fibra = porMirar.pop(); fibra; fibra = porMirar.pop()) {
+    if (fibra.memoizedState?.dehydrated) return false
+    if (fibra.sibling) porMirar.push(fibra.sibling)
+    if (fibra.child) porMirar.push(fibra.child)
+  }
+  return true
+}
+
+async function esperarAReact(page: Page) {
+  await expect.poll(
+    // Si la página navegó mientras se la miraba, se vuelve a mirar.
+    () => page.evaluate(reactAtiendeTodo).catch(() => false),
+    { message: "React no terminó de tomar la página: los clics todavía se perderían", timeout: 15_000, intervals: [25, 50, 100] },
+  ).toBe(true)
+}
+
+/**
+ * Desde aquí, `goto` y `reload` de esta página terminan recién cuando React la atiende.
+ *
+ * El evento `load` no alcanza: el HTML del servidor ya trae los botones, Playwright los pulsa y ese clic se pierde. El fallo aparece
+ * después, en un diálogo que nunca se abrió. De los 34 recorridos que en CI pasaron sólo al reintentar (09 al 28-12-2026), cerca de
+ * la mitad tenía esa huella. Quien pide `commit` o `domcontentloaded` no quiere esperar la página completa, y no la espera.
+ *
+ * `login` y `entrarPlataforma` ya la llaman: a mano sólo hace falta en una página que entra por otra puerta.
+ */
+export function esperarAReactAlNavegar(page: Page) {
+  if (paginasQueEsperanAReact.has(page)) return
+  paginasQueEsperanAReact.add(page)
+  const goto = page.goto.bind(page)
+  const reload = page.reload.bind(page)
+  const esperaCompleta = (options?: { waitUntil?: string }) => !options?.waitUntil || ["load", "networkidle"].includes(options.waitUntil)
+  page.goto = async (url, options) => {
+    const response = await goto(url, options)
+    if (esperaCompleta(options)) await esperarAReact(page)
+    return response
+  }
+  page.reload = async (options) => {
+    const response = await reload(options)
+    if (esperaCompleta(options)) await esperarAReact(page)
+    return response
+  }
+}
+
+/**
+ * El formulario de `/login`, para las dos maneras de entrar que siguen.
  *
  * **`exact: true` no es decorativo: quitarlo tumba la suite entera.**
  * `getByLabel` y el `name` de `getByRole` buscan por **subcadena**, y casi
@@ -64,7 +123,8 @@ export async function clearRateLimits() {
  * prueba sigue verificando que el label está asociado al control. Un selector
  * por id pasa igual con el etiquetado roto.
  */
-export async function login(page: Page, email = "admin@e2e.chome.cl", password = "chome2026") {
+async function ingresar(page: Page, email: string, password: string, comprobarQueEntro: () => Promise<void>) {
+  esperarAReactAlNavegar(page)
   // Todos los workers comparten la misma IP y la misma tabla `rate_limits`, así
   // que mientras `negative-flows.spec.ts` acumula fallos a propósito para
   // verificar el bloqueo, el login de otro worker en paralelo puede quedar
@@ -77,9 +137,7 @@ export async function login(page: Page, email = "admin@e2e.chome.cl", password =
     await page.getByLabel("Contraseña", { exact: true }).fill(password)
     await page.getByRole("button", { name: "Ingresar", exact: true }).click()
     try {
-      // El mecánico de campo (mant app:use + ot:execute sin jefatura) aterriza en su app, no en el tablero (M10), y
-      // quien sólo tiene el rol `trabajador`, en `/mi`.
-      await expect(page).toHaveURL(/\/(dashboard|m\/mantencion|mi$)/, { timeout: 15_000 })
+      await comprobarQueEntro()
       return
     } catch (error) {
       if (attempt === 2) throw error
@@ -87,11 +145,24 @@ export async function login(page: Page, email = "admin@e2e.chome.cl", password =
   }
 }
 
+/** Log in as an E2E user (admin by default) and verify we land on dashboard. */
+export async function login(page: Page, email = "admin@e2e.chome.cl", password = "chome2026") {
+  // El mecánico de campo (mant app:use + ot:execute sin jefatura) aterriza en su app, no en el tablero (M10), y
+  // quien sólo tiene el rol `trabajador`, en `/mi`.
+  await ingresar(page, email, password, () => expect(page).toHaveURL(/\/(dashboard|m\/mantencion|mi$)/, { timeout: 15_000 }))
+}
+
+/** Entra sin suponer adónde aterriza el rol: el administrador de contrato, por ejemplo, no tiene por qué ver el tablero. */
+export async function entrarPlataforma(page: Page, email: string) {
+  await ingresar(page, email, "chome2026", () => expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 }))
+}
+
 /**
  * Cierra la sesión del navegador para volver a entrar como otra persona.
  *
- * `context.clearCookies()` por sí solo es una carrera: Auth.js reescribe
- * `authjs.session-token` en CADA respuesta autenticada, y las precargas RSC que
+ * `context.clearCookies()` por sí solo es una carrera: Auth.js reescribía
+ * `authjs.session-token` en CADA respuesta autenticada (desde 2026-12-28, una vez
+ * al día: `lib/auth/session-renewal.ts`), y las precargas RSC que
  * dispara la página anterior siguen en vuelo cuando el test borra las cookies —
  * la respuesta llega después y vuelve a sembrar la sesión, así que el `/login`
  * siguiente responde 307 a `/dashboard` y el formulario no aparece nunca.
@@ -390,20 +461,6 @@ export async function waitForToastsToClear(page: Page) {
     }
     await expect(toasts).toHaveCount(0, { timeout: 1_000 })
   }).toPass({ timeout: 15_000 })
-}
-
-/**
- * Abre un diálogo o una hoja cuyo disparador es un botón de React.
- *
- * El botón ya viene en el HTML del servidor: Playwright lo ve y lo pulsa aunque la página todavía no hidrate. Ese clic se pierde y el
- * fallo aparece después, como un `fill` que agota su tiempo contra un campo que nunca existió (`mantencion-8`, intermitente en CI). Se
- * reintenta hasta ver el diálogo; ya abierto no se vuelve a pulsar. Los botones del `PageHeader` no lo necesitan: se montan al hidratar.
- */
-export async function abrirDialogo(disparador: Locator, dialogo: Locator) {
-  await expect(async () => {
-    if (!(await dialogo.isVisible())) await disparador.click()
-    await expect(dialogo).toBeVisible({ timeout: 5_000 })
-  }).toPass({ timeout: 60_000 })
 }
 
 /**

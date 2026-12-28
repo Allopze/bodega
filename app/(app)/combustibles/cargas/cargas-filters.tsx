@@ -1,6 +1,5 @@
 "use client"
 
-import * as React from "react"
 import { CaretDown } from "@phosphor-icons/react"
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
@@ -12,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
 import { SegmentedControl } from "@/components/ui/segmented-control"
+import { useSearchText } from "@/lib/hooks/use-search-text"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import {
   FUEL_LOAD_ORIGIN_LABEL,
@@ -106,20 +106,9 @@ function SelectFilter({ value, onValue, allLabel, ariaLabel, options, className 
 
 /** Un texto libre que se aplica a la URL cuando la persona deja de escribir. */
 function TextParamInput({ param, ariaLabel, placeholder }: { param: string; ariaLabel: string; placeholder: string }) {
-  const { searchParams, setFilter } = useUrlFilters({ resetPageKeys: PAGE_KEYS })
-  const current = searchParams.get(param) ?? ""
-  const [value, setValue] = React.useState(current)
-  const [lastSynced, setLastSynced] = React.useState(current)
-  if (lastSynced !== current) {
-    setLastSynced(current)
-    setValue(current)
-  }
-  React.useEffect(() => {
-    if (value.trim() === current) return
-    const timer = window.setTimeout(() => setFilter(param, value.trim()), 400)
-    return () => window.clearTimeout(timer)
-  }, [value, current, param, setFilter])
-  return <Input value={value} onChange={(event) => setValue(event.target.value)} aria-label={ariaLabel} placeholder={placeholder} className="h-11 text-xs sm:h-8" />
+  const { getFilter, setFilter } = useUrlFilters({ resetPageKeys: PAGE_KEYS })
+  const text = useSearchText(getFilter(param), (next) => setFilter(param, next))
+  return <Input {...text} aria-label={ariaLabel} placeholder={placeholder} className="h-11 text-xs sm:h-8" />
 }
 
 function CheckboxParam({ param, label }: { param: string; label: string }) {

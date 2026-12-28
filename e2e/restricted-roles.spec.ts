@@ -9,17 +9,11 @@
  */
 
 import { test, expect } from "@playwright/test"
-import { clearRateLimits } from "./helpers"
+import { login } from "./helpers"
 
 test.describe("Restricted roles — faena scope enforcement", () => {
   test("scoped user cannot see the ws-restricted worksite in dashboard or solicitudes", async ({ page }) => {
-    // Log in as the scoped user
-    await clearRateLimits()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill("scoped@e2e.chome.cl")
-    await page.getByLabel("Contraseña", { exact: true }).fill("scoped2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    await expect(page).toHaveURL(/\/dashboard/)
+    await login(page, "scoped@e2e.chome.cl", "scoped2026")
 
     // Navigate to solicitudes
     await page.goto("/solicitudes")
@@ -33,13 +27,7 @@ test.describe("Restricted roles — faena scope enforcement", () => {
   })
 
   test("scoped user cannot create a request for a worksite outside their scope", async ({ page }) => {
-    // Log in as scoped user
-    await clearRateLimits()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill("scoped@e2e.chome.cl")
-    await page.getByLabel("Contraseña", { exact: true }).fill("scoped2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    await expect(page).toHaveURL(/\/dashboard/)
+    await login(page, "scoped@e2e.chome.cl", "scoped2026")
 
     // Try to navigate to nueva solicitud
     await page.goto("/solicitudes/nueva")
@@ -59,12 +47,7 @@ test.describe("Restricted roles — faena scope enforcement", () => {
    * facturación, que sigue siendo materia de Compras.
    */
   test("un receptor sin permiso de Compras abre la OC, sin su facturación", async ({ page }) => {
-    await clearRateLimits()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill("scoped@e2e.chome.cl")
-    await page.getByLabel("Contraseña", { exact: true }).fill("scoped2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    await expect(page).toHaveURL(/\/dashboard/)
+    await login(page, "scoped@e2e.chome.cl", "scoped2026")
 
     await page.goto("/compras/oc-e2e")
     await expect(page).not.toHaveURL(/\/forbidden|\/login/)
@@ -83,13 +66,7 @@ test.describe("Restricted roles — faena scope enforcement", () => {
   })
 
   test("admin user can see all worksites across the system", async ({ page }) => {
-    // Log in as admin
-    await clearRateLimits()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill("admin@e2e.chome.cl")
-    await page.getByLabel("Contraseña", { exact: true }).fill("chome2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    await expect(page).toHaveURL(/\/dashboard/)
+    await login(page)
 
     // Admin should have full access — can navigate to admin/faenas
     await page.goto("/admin/faenas")

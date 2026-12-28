@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   signOut: vi.fn(async (): Promise<void> => {}),
-  getSession: vi.fn(async () => null),
+  getSession: vi.fn(async (_options?: { broadcast?: boolean }): Promise<{ user: { id: string } } | null> => null),
   clearAllInspectionDrafts: vi.fn(),
   purgeIncidentOfflineData: vi.fn(async (): Promise<void> => {}),
   clearPpaQueue: vi.fn(async (): Promise<void> => {}),
@@ -146,6 +146,17 @@ describe("useSignOut", () => {
 
     expect(mocks.releasePlatformPush).toHaveBeenCalledTimes(1)
     expect(order).toEqual(["avisos", "signOut"])
+    expect(window.location.href).toBe("/login")
+  })
+
+  // En un equipo compartido, la respuesta que venía en camino al salir dejaba dentro a quien ya se fue.
+  it("si una respuesta tardía revive la sesión, la vuelve a cerrar antes de ir al login", async () => {
+    mocks.getSession.mockResolvedValueOnce({ user: { id: "u-1" } })
+    const { result } = renderHook(() => useSignOut())
+    await act(async () => { await result.current.handleSignOut() })
+    expect(mocks.signOut).toHaveBeenCalledTimes(2)
+    // Avisar a los demás lectores haría que uno la leyera en paralelo, y esa lectura la escribe otra vez.
+    expect(mocks.getSession.mock.calls).toEqual([[{ broadcast: false }], [{ broadcast: false }]])
     expect(window.location.href).toBe("/login")
   })
 

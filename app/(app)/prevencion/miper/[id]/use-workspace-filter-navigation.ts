@@ -9,7 +9,7 @@ import { navigateWorkspace } from "./workspace-nav"
  * fetch RSC por cambio o por tecla): arma la URL aquí y la aplica con
  * `navigateWorkspace(..., "replace")`. Parte de la URL **vigente**
  * (`window.location.search`), no de la del último render: dos cambios seguidos
- * —la búsqueda con su espera de 300 ms y un chip— no se pisan (A2, fila 15).
+ * —la búsqueda con su espera y un chip— no se pisan (A2, fila 15).
  *
  * `keys` acota los filtros que maneja: `setFilter(s)` sólo acepta esas claves y
  * `clearFilters()` borra sólo esas, nunca la vista (`tab`, `fila`, `actividad`…)

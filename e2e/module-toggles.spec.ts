@@ -184,14 +184,9 @@ test.describe("Module toggles", () => {
   })
 
   test("permission check: non-admin cannot access /admin/modulos", async ({ browser }) => {
-    // Login as scoped user
     const context = await browser.newContext()
     const page = await context.newPage()
-    await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill("scoped@e2e.chome.cl")
-    await page.getByLabel("Contraseña", { exact: true }).fill("scoped2026")
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
-    await expect(page).toHaveURL(/\/dashboard/)
+    await login(page, "scoped@e2e.chome.cl", "scoped2026")
 
     // Try to access the module management page
     await page.goto("/admin/modulos")
