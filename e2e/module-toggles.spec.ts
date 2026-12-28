@@ -168,8 +168,10 @@ test.describe("Module toggles", () => {
 
   test("la confirmación es la única vía: cancelar deja el módulo encendido", async ({ page }) => {
     await page.goto("/admin/modulos")
-    const moduleSection = flotaModuleSection(page)
-    await moduleSection.getByLabel("Desactivar módulo Flota").click({ force: true })
+    // Con `force: true` el clic no espera a que el interruptor se vea (ver la prueba de volver a encender).
+    const disableToggle = flotaModuleSection(page).getByLabel("Desactivar módulo Flota")
+    await expect(disableToggle).toBeVisible()
+    await disableToggle.click({ force: true })
 
     const dialog = page.getByRole("dialog")
     await expect(dialog).toBeVisible()
