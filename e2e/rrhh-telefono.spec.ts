@@ -135,3 +135,33 @@ test("nadie abre lo que no es suyo", async ({ browser }) => {
     expect((await page.request.get("/api/rrhh/documentos/no-existe")).status()).toBe(404)
   })
 })
+
+test("si Recursos Humanos le corrige el correo, se cierra lo que tenía abierto y entra con el nuevo", async ({ browser }) => {
+  const corrected = `nueva.${RRHH.rosa.email}`
+  await onPhone(browser, async (mine) => {
+    await login(mine, RRHH.rosa.email, RRHH.password)
+
+    await onDesktop(browser, async (page) => {
+      await login(page, RRHH.paula.email, RRHH.password)
+      await page.goto(`/rrhh/personas/${RRHH.rosa.workerId}`)
+      await page.getByRole("button", { name: "Editar ficha", exact: true }).click()
+      const email = page.getByLabel("Correo personal", { exact: true })
+      await expect(email).toHaveAccessibleDescription("Si lo cambias, también cambia el correo con que entra a la plataforma.")
+      await email.fill(corrected)
+      await page.getByRole("button", { name: "Guardar cambios", exact: true }).click()
+      await expect(page.getByText(`Avísale que vuelva a entrar con ${corrected} y su misma contraseña.`)).toBeVisible()
+    })
+
+    await mine.goto("/mi")
+    await expect(mine).toHaveURL(/\/login/)
+    await mine.getByLabel("Correo electrónico", { exact: true }).fill(RRHH.rosa.email)
+    await mine.getByLabel("Contraseña", { exact: true }).fill(RRHH.password)
+    await mine.getByRole("button", { name: "Ingresar", exact: true }).click()
+    await expect(mine.getByText("Correo o contraseña incorrectos.")).toBeVisible()
+
+    await login(mine, corrected, RRHH.password)
+    await mine.goto("/mi/datos")
+    await expect(mine.getByText(corrected)).toBeVisible()
+    await expect(mine.getByText("También lo usas para entrar.")).toBeVisible()
+  })
+})

@@ -19,7 +19,7 @@ export const ACCOUNT_LABELS: Record<HrAccountStatus, string> = {
   desactivada: "Cuenta desactivada",
 }
 
-/** Con qué correo entra, si no es el personal: quien lo corrige en la ficha creería que ya cambió. */
+/** Con qué correo entra, si no es el personal: pasa si tiene otro rol, o si el correo llegó corregido de Talana. */
 export function accountNote({ accountEmail, personalEmail }: Pick<HrPersonDetail, "accountEmail" | "personalEmail">): string | null {
   if (!accountEmail || accountEmail.toLowerCase() === personalEmail?.toLowerCase()) return null
   return `Entra con ${accountEmail}. Ese correo lo cambia TI.`

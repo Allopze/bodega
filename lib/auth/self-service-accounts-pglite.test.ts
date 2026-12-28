@@ -1,11 +1,11 @@
 import path from "node:path"
 import { PGlite } from "@electric-sql/pglite"
-import { asc, eq } from "drizzle-orm"
+import { asc, eq, type SQL } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as schema from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
-import { operatingAccount } from "@/lib/auth/self-service-accounts"
+import { onlySelfService, operatingAccount } from "@/lib/auth/self-service-accounts"
 import { HR_OPEN_WORKSITE, hrName, hrSession, hrUserId, seedHrFixture } from "@/lib/testing/hr-fixture"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 
@@ -24,8 +24,9 @@ afterAll(async () => {
   await pg.close()
 })
 
-const offered = async () => (await testDb.select({ id: schema.users.id }).from(schema.users).where(operatingAccount).orderBy(asc(schema.users.id)))
+const accounts = async (where: SQL) => (await testDb.select({ id: schema.users.id }).from(schema.users).where(where).orderBy(asc(schema.users.id)))
   .map((row) => row.id)
+const offered = () => accounts(operatingAccount)
 
 describe("cuentas de sólo lo propio", () => {
   it("no se ofrecen; con otro rol o un permiso directo, sí", async () => {
@@ -36,6 +37,7 @@ describe("cuentas de sólo lo propio", () => {
     await testDb.insert(schema.userPermissions).values({ userId: hrUserId("tomas"), permissionId: permission!.id })
     expect(await offered()).toEqual(expect.arrayContaining([hrUserId("luis"), hrUserId("tomas")]))
     expect(await offered()).not.toContain(hrUserId("ana"))
+    expect(await accounts(onlySelfService)).toEqual([hrUserId("ana")])
     await testDb.delete(schema.userRoles).where(eq(schema.userRoles.roleId, "rol-aprobador-np"))
     await testDb.delete(schema.userPermissions)
   })
@@ -44,6 +46,7 @@ describe("cuentas de sólo lo propio", () => {
     await testDb.delete(schema.userRoles).where(eq(schema.userRoles.userId, hrUserId("bruno")))
     await testDb.update(schema.users).set({ isActive: false }).where(eq(schema.users.id, hrUserId("admin")))
     expect(await offered()).toEqual([hrUserId("bruno"), hrUserId("marta"), hrUserId("paula")])
+    expect(await accounts(onlySelfService)).toEqual([hrUserId("ana"), hrUserId("luis"), hrUserId("tomas")])
     await testDb.update(schema.users).set({ isActive: true }).where(eq(schema.users.id, hrUserId("admin")))
   })
 

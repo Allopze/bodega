@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import { createPendingPasswordMarker } from "@/lib/auth/password-setup"
+import { isSessionRevokedByCredentialChange } from "@/lib/auth/session-revocation"
 import { HR_OPENING_ON, hrActor, hrUserId, hrWorkerId, seedHrFixture } from "@/lib/testing/hr-fixture"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
 import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
@@ -263,6 +264,98 @@ describe("fichas de Recursos Humanos", () => {
     await testDb.update(schema.workers).set({ isActive: false }).where(eq(schema.workers.id, hrWorkerId("ana")))
     await expect(getMyProfile(hrActor("ana"))).rejects.toMatchObject({ code: "not_found" })
     await testDb.update(schema.workers).set({ isActive: true }).where(eq(schema.workers.id, hrWorkerId("ana")))
+  })
+})
+
+describe("el correo con que entra", () => {
+  type Key = Parameters<typeof hrWorkerId>[0]
+  const login = async (key: Key) => (await testDb.select().from(schema.users).where(eq(schema.users.id, hrUserId(key))))[0]!
+  const correct = async (key: Key, change: object) => (await people()).updatePerson(hrActor("paula"), { ...await form(key), ...change })
+  const follows = async (key: Key) => (await (await people()).getPerson(hrActor("paula"), hrWorkerId(key))).emailMovesLogin
+  const accountAudits = (key: Key) => testDb.select().from(schema.auditLog)
+    .where(and(eq(schema.auditLog.entityType, "user"), eq(schema.auditLog.entityId, hrUserId(key))))
+  const setAccount = (key: Key, values: Partial<typeof schema.users.$inferInsert>) => testDb.update(schema.users).set(values).where(eq(schema.users.id, hrUserId(key)))
+
+  it("cambia junto con el de la ficha: la contraseña sigue y lo que estaba abierto con el anterior se cierra", async () => {
+    const before = await login("ana")
+    await testDb.insert(schema.passwordResetTokens).values([
+      { id: "reset-ana", userId: hrUserId("ana"), tokenHash: "hash-ana", expiresAt: "2099-01-01T00:00:00Z" },
+      { id: "reset-luis", userId: hrUserId("luis"), tokenHash: "hash-luis", expiresAt: "2099-01-01T00:00:00Z" },
+    ])
+    expect(await follows("ana")).toBe(true)
+    const sent = { ...await form("ana"), personalEmail: " Ana.Nueva@Correo.test" }
+    const openSession = Date.now() - 1000
+    const { updatePerson } = await people()
+    expect(await updatePerson(hrActor("paula"), sent)).toBe("ana.nueva@correo.test")
+
+    const after = await login("ana")
+    expect(after).toMatchObject({ email: "ana.nueva@correo.test", hashedPassword: before.hashedPassword, isActive: true })
+    expect((await row("ana")).personalEmail).toBe("ana.nueva@correo.test")
+    expect(isSessionRevokedByCredentialChange(openSession, after.sessionsValidFrom)).toBe(true)
+    expect(isSessionRevokedByCredentialChange(Date.now(), after.sessionsValidFrom)).toBe(false)
+    const links = await testDb.select().from(schema.passwordResetTokens)
+    expect(Object.fromEntries(links.map((link) => [link.id, !!link.usedAt]))).toEqual({ "reset-ana": true, "reset-luis": false })
+    const [entry, ...more] = await accountAudits("ana")
+    expect(more).toEqual([])
+    expect([entry!.userId, entry!.action, JSON.parse(entry!.oldState!), JSON.parse(entry!.newState!)])
+      .toEqual([hrUserId("paula"), "update", { email: "ana@hr.test" }, { email: "ana.nueva@correo.test" }])
+
+    // El mismo envío otra vez, porque se perdió la respuesta: no vuelve a cerrar la sesión con que ya entró.
+    expect(await updatePerson(hrActor("paula"), sent)).toBeNull()
+    expect((await login("ana")).sessionsValidFrom).toBe(after.sessionsValidFrom)
+  })
+
+  it("no cambia al corregir otro dato ni al borrar el correo, aunque la ficha y la cuenta tengan distintos", async () => {
+    expect((await login("luis")).email).not.toBe((await row("luis")).personalEmail)
+    expect(await correct("luis", { commune: "Laja" })).toBeNull()
+    expect(await correct("luis", { personalEmail: null })).toBeNull()
+    expect(await login("luis")).toMatchObject({ email: "luis@hr.test", sessionsValidFrom: null })
+    // Lo que se escribe en una ficha sin correo también es corregirlo.
+    expect(await correct("luis", { personalEmail: "luis@correo.test" })).toBe("luis@correo.test")
+    await setAccount("luis", { email: "luis@hr.test", sessionsValidFrom: null })
+  })
+
+  it("si la ficha pasa a tener el mismo con que ya entra, no cierra nada", async () => {
+    expect(await correct("luis", { personalEmail: "luis@hr.test" })).toBeNull()
+    expect((await login("luis")).sessionsValidFrom).toBeNull()
+  })
+
+  it("no toca la cuenta que abre algo más que lo propio, la apagada ni la que aún no crea su contraseña", async () => {
+    const [permission] = await testDb.select({ id: schema.permissions.id }).from(schema.permissions).limit(1)
+    const { hashedPassword } = await login("luis")
+    const cases: Array<[why: string, key: Key, set: () => Promise<unknown>, undo: () => Promise<unknown>]> = [
+      ["otro cargo", "marta", async () => null, async () => null],
+      ["dos roles", "luis",
+        () => testDb.insert(schema.userRoles).values({ userId: hrUserId("luis"), roleId: "rol-aprobador-np" }),
+        () => testDb.delete(schema.userRoles).where(eq(schema.userRoles.roleId, "rol-aprobador-np"))],
+      ["un permiso directo", "luis",
+        () => testDb.insert(schema.userPermissions).values({ userId: hrUserId("luis"), permissionId: permission!.id }),
+        () => testDb.delete(schema.userPermissions)],
+      ["apagada", "luis", () => setAccount("luis", { isActive: false }), () => setAccount("luis", { isActive: true })],
+      ["sin contraseña", "luis", () => setAccount("luis", { hashedPassword: createPendingPasswordMarker() }), () => setAccount("luis", { hashedPassword })],
+    ]
+    for (const [index, [why, key, set, undo]] of cases.entries()) {
+      await set()
+      const { email, sessionsValidFrom } = await login(key)
+      expect(await follows(key), why).toBe(false)
+      expect(await correct(key, { personalEmail: `otro-${index}@correo.test` }), why).toBeNull()
+      expect((await row(key)).personalEmail, why).toBe(`otro-${index}@correo.test`)
+      expect(await login(key), why).toMatchObject({ email, sessionsValidFrom })
+      await undo()
+    }
+    // Sin cuenta tampoco hay nada que cambiar.
+    expect(await follows("pedro")).toBe(false)
+    expect(await correct("pedro", { personalEmail: "pedro.nuevo@correo.test" })).toBeNull()
+  })
+
+  it("si otra cuenta ya entra con ese correo, el campo lo dice y no se guarda nada", async () => {
+    await setAccount("bruno", { email: "Bruno@HR.test" })
+    const before = await row("luis")
+    await expect(correct("luis", { personalEmail: "bruno@hr.test", commune: "Nacimiento" }))
+      .rejects.toMatchObject({ issues: [{ path: ["personalEmail"], message: expect.stringContaining("Otra cuenta ya entra con ese correo") }] })
+    expect(await row("luis")).toEqual(before)
+    expect((await login("luis")).email).toBe("luis@hr.test")
+    await setAccount("bruno", { email: "bruno@hr.test" })
   })
 })
 

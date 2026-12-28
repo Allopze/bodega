@@ -1,11 +1,15 @@
 /** Ficha de RR. HH. */
-import { and, eq, inArray, isNull, type SQL } from "drizzle-orm"
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm"
 import { z } from "zod"
-import { db } from "@/db"
-import { hrPeople, userInvitations, users, workerPositions, workers, worksites, type HrPersonRow } from "@/db/schema"
+import { db, type DB, type Tx } from "@/db"
+import {
+  hrPeople, passwordResetTokens, userInvitations, users, workerPositions, workers, worksites, type HrPersonRow,
+} from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { isInvitationUsable } from "@/lib/auth/invitations"
 import { isPasswordSetupPending } from "@/lib/auth/password-setup"
+import { clearUserRbacCache } from "@/lib/auth/rbac"
+import { onlySelfService } from "@/lib/auth/self-service-accounts"
 import { progressiveDaysPerYear } from "@/lib/hr/balance"
 import { updateHrPersonSchema, updateMyContactSchema, type UpdateHrPersonInput, type UpdateMyContactInput } from "@/lib/hr/schemas"
 import { isMaskedContact } from "@/lib/hr/text"
@@ -55,8 +59,10 @@ export interface HrPersonListItem {
 
 export interface HrPersonDetail extends HrPersonListItem {
   personalEmail: string | null
-  /** Con el que entra y donde recibe los avisos; nulo sin cuenta. Corregir `personalEmail` no lo cambia. */
+  /** Con el que entra y donde recibe los avisos; nulo sin cuenta. */
   accountEmail: string | null
+  /** Corregir `personalEmail` cambia también `accountEmail` (`followingAccount`). */
+  emailMovesLogin: boolean
   mobile: string | null
   phone: string | null
   address: string | null
@@ -247,12 +253,15 @@ export async function getPerson(actor: HrActor, workerId: string): Promise<HrPer
   requirePeopleManager(actor)
   const [row] = await selectPeople(eq(hrPeople.workerId, workerId))
   if (!row) throw new HrError(HR_NOT_FOUND, "not_found")
-  const { items: [item], balances, contracts, accounts } = await buildItems(actor, [row])
+  const [{ items: [item], balances, contracts, accounts }, following] = await Promise.all([
+    buildItems(actor, [row]), followingAccount(db, workerId),
+  ])
   const { person } = row
   return {
     ...item!,
     personalEmail: person.personalEmail,
     accountEmail: accounts.get(workerId)?.email ?? null,
+    emailMovesLogin: !!following,
     mobile: person.mobile,
     phone: person.phone,
     address: person.address,
@@ -286,7 +295,7 @@ function assertNotMasked(data: Partial<Record<string, unknown>>, changed: readon
 }
 
 /** La jefatura nueva tiene que poder resolver: una persona con cuenta activa, o una cuenta sin ficha. */
-async function managerColumns(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], workerId: string, manager: string | null) {
+async function managerColumns(tx: Tx, workerId: string, manager: string | null) {
   if (!manager) return { managerWorkerId: null, managerUserId: null }
   const separator = manager.indexOf(":")
   const kind = manager.slice(0, separator)
@@ -304,13 +313,50 @@ async function managerColumns(tx: Parameters<Parameters<typeof db.transaction>[0
 }
 
 /**
+ * La cuenta cuyo correo de ingreso sigue al de la ficha (decisión 2026-12-27): activa, con contraseña y sólo de
+ * trabajador. Las que abren algo más que lo propio las corrige TI.
+ */
+async function followingAccount(client: Pick<DB, "select">, workerId: string, { lock = false } = {}) {
+  const query = client.select({ id: users.id, email: users.email, hashedPassword: users.hashedPassword }).from(users)
+    .where(and(eq(users.workerId, workerId), eq(users.isActive, true), onlySelfService))
+  const [account] = await (lock ? query.for("update") : query)
+  return account && !isPasswordSetupPending(account.hashedPassword) ? account : null
+}
+
+/**
+ * Con el correo corregido entra desde ahora, con su misma contraseña. Se cierran las sesiones y los enlaces de
+ * recuperación que quedaban abiertos: el correo anterior pudo ser de otra persona.
+ */
+async function moveLogin(tx: Tx, { workerId, email, actorUserId }: { workerId: string; email: string; actorUserId: string }) {
+  const account = await followingAccount(tx, workerId, { lock: true })
+  if (!account || account.email.toLowerCase() === email) return null
+  const [taken] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email}`).limit(1)
+  if (taken) {
+    throw new z.ZodError([{
+      code: "custom", path: ["personalEmail"], message: "Otra cuenta ya entra con ese correo. Usa otro o pide a TI que lo revise.", input: undefined,
+    }])
+  }
+  const now = new Date().toISOString()
+  await tx.update(users).set({ email, sessionsValidFrom: now, updatedAt: now }).where(eq(users.id, account.id))
+  await tx.update(passwordResetTokens).set({ usedAt: now })
+    .where(and(eq(passwordResetTokens.userId, account.id), isNull(passwordResetTokens.usedAt)))
+  await recordAudit({
+    userId: actorUserId, action: "update", entityType: "user", entityId: account.id,
+    oldState: { email: account.email }, newState: { email }, reason: "Cambió su correo personal en la ficha",
+  }, tx)
+  return { userId: account.id, email }
+}
+
+/**
  * Si cambia la jefatura, reasigna lo pendiente en la misma transacción (`reroutePendingAbsences`) y avisa al confirmar.
  * Si cambia la antigüedad, deja los días progresivos como corresponden a la nueva.
+ *
+ * Devuelve el correo con que entra desde ahora, si cambió junto con el de la ficha: hay que avisarle.
  */
-export async function updatePerson(actor: HrActor, input: UpdateHrPersonInput): Promise<void> {
+export async function updatePerson(actor: HrActor, input: UpdateHrPersonInput): Promise<string | null> {
   requirePeopleManager(actor)
   const data = updateHrPersonSchema.parse(input)
-  const notify = await db.transaction(async (tx) => {
+  const saved = await db.transaction(async (tx) => {
     const [person] = await tx.select().from(hrPeople).where(eq(hrPeople.workerId, data.workerId)).for("update")
     if (!person) throw new HrError(HR_NOT_FOUND, "not_found")
     const [worker] = await tx.select({ isActive: workers.isActive }).from(workers).where(eq(workers.id, data.workerId))
@@ -340,17 +386,24 @@ export async function updatePerson(actor: HrActor, input: UpdateHrPersonInput): 
       userId: actor.userId, action: "update", entityType: "hr_person", entityId: data.workerId,
       newState: { changedFields: changed },
     }, tx)
-    if (changed.includes("personalEmail") && person.personalEmail) {
+    const emailChanged = changed.includes("personalEmail")
+    if (emailChanged && person.personalEmail) {
       await cancelInvitationsTo(tx, {
         workerId: data.workerId, email: person.personalEmail, userId: actor.userId, reason: "Cambió su correo personal",
       })
     }
+    // Después de anular la invitación: si justo se estaba registrando con ella, aquí su cuenta ya se ve.
+    const login = emailChanged && data.personalEmail
+      ? await moveLogin(tx, { workerId: data.workerId, email: data.personalEmail, actorUserId: actor.userId })
+      : null
     if (changed.includes("seniorityOn") || changed.includes("priorYears")) {
       await reconcileProgressiveDays(tx, data.workerId, { today: todayInChile(), actorUserId: actor.userId })
     }
-    return managerChanged ? (await reroutePendingAbsences(tx, [data.workerId])).notify : null
+    return { login, notify: managerChanged ? (await reroutePendingAbsences(tx, [data.workerId])).notify : null }
   })
-  await notify?.()
+  if (saved?.login) clearUserRbacCache(saved.login.userId)
+  await saved?.notify?.()
+  return saved?.login?.email ?? null
 }
 
 /** Trabajadores con cuenta y cuentas sin ficha que pueden ser jefatura. */

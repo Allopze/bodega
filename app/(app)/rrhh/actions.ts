@@ -65,9 +65,10 @@ export async function updatePersonAction(_prev: ActionState, formData: FormData)
       priorYears: orNull(formData, "priorYears"),
       manager: orNull(formData, "manager"),
     })
-    await updatePerson(who, input)
+    const login = await updatePerson(who, input)
     refresh(input.workerId)
-    return { ok: true, message: "Ficha guardada." }
+    if (!login) return { ok: true, message: "Ficha guardada." }
+    return { ok: true, message: `Ficha guardada. Avísale que vuelva a entrar con ${login} y su misma contraseña.`, data: { login } }
   } catch (error) {
     return failure(error)
   }

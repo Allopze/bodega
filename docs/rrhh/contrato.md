@@ -291,7 +291,11 @@ Administración › Usuarios usa el mismo núcleo (`createUserInvitation` en `li
 
 **Vincular una cuenta a una ficha abre lo de esa persona:** su saldo, sus documentos y lo de su equipo. Lo hacen sólo quien administra administradores y quien tiene `rrhh:people:manage` (`lib/auth/worker-account-link.ts`). También son los únicos que cambian el correo de una cuenta con ficha, porque ahí llega la clave nueva, y que ven su enlace de invitación. El correo de una cuenta con permisos de RR. HH. lo cambia sólo quien administra administradores.
 
-**Corregir el correo personal en la ficha no cambia el de la cuenta,** que es con el que se entra, donde llegan los avisos y con el que se recupera la clave. Cuando no son el mismo, la ficha y «Mis datos» dicen con cuál se entra.
+- **Toda la faena sale por el mismo wifi.** Al entrar, crear la cuenta o recuperar la contraseña, una cuenta se bloquea 15 minutos tras 5 fallos y una conexión tras 20 (`CONNECTION_LIMIT` en `lib/services/rate-limit.ts`), para que los errores de unos no dejen afuera a los demás. Se libera en `/admin/seguridad`.
+
+**Corregir el correo personal en la ficha cambia también el de la cuenta si sólo tiene el rol `trabajador`** (`moveLogin` en `lib/services/hr/people.ts`). Es con el que se entra, donde llegan los avisos y con el que se recupera la clave. La contraseña se conserva. Las sesiones abiertas y los enlaces de recuperación pendientes se cierran, porque el correo anterior pudo ser de otra persona. No sale ningún correo: la pantalla pide avisarle. Si otra cuenta ya entra con ese correo, no se guarda nada y el campo lo dice.
+
+El de la cuenta no cambia, y lo corrige TI en Administración › Usuarios, cuando tiene otro rol o un permiso directo, está desactivada o todavía no crea su contraseña. Tampoco al dejar vacío el de la ficha ni cuando llega corregido de Talana: nadie estaría ahí para avisarle. Si no son el mismo, la ficha y «Mis datos» dicen con cuál se entra.
 
 **Todos los roles llevan `rrhh:self:use`.** Al estrenarse llega también a los creados en Administración › Roles, y un rol nuevo parte con él marcado. Si ahí se quita, se respeta.
 
@@ -299,4 +303,4 @@ Administración › Usuarios usa el mismo núcleo (`createUserInvitation` en `li
 
 ## 13. Auditoría
 
-`recordAudit` en toda escritura, con las entidades `hr_*` de `components/admin/audit-labels.ts`. De una ausencia reservada se registran fechas y estado, nunca el tipo; de una de salud, tampoco el motivo escrito. De la ficha, qué campos cambiaron, sin sus valores.
+`recordAudit` en toda escritura, con las entidades `hr_*` de `components/admin/audit-labels.ts`. De una ausencia reservada se registran fechas y estado, nunca el tipo; de una de salud, tampoco el motivo escrito. De la ficha, qué campos cambiaron, sin sus valores; si con el correo cambió el de la cuenta, queda además en ella (`user`) con el anterior y el nuevo, como al cambiarlo en Administración.

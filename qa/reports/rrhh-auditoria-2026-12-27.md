@@ -1,6 +1,6 @@
 # Recursos Humanos: auditoría de la entrega A (2026-12-27)
 
-Auditoría de todo lo que cambia la rama `feat/rrhh-entrega-a` frente a `main` `070a51885`: errores, seguridad, rendimiento y mejoras. Lo encontrado se corrigió en la misma rama. No se fusionó, no se desplegó y no se tocó producción.
+Auditoría de todo lo que cambia la rama `feat/rrhh-entrega-a` frente a `main` `070a51885`: errores, seguridad, rendimiento y mejoras. Lo encontrado se corrigió en la misma rama. No se desplegó ni se tocó producción.
 
 Las reglas del módulo, ya con estos cambios, están en [docs/rrhh/contrato.md](../../docs/rrhh/contrato.md).
 
@@ -10,7 +10,7 @@ Las reglas del módulo, ya con estos cambios, están en [docs/rrhh/contrato.md](
 - **Ninguno crítico.** En el uso normal nadie veía datos de salud ajenos ni un saldo equivocado.
 - **Uno de los altos lo introdujo una corrección de esta misma auditoría** (Z1). Lo encontró la revisión independiente de los arreglos.
 - **Dieciséis ya estaban en la plataforma** antes del módulo: quince en el registro y el ingreso, y uno en Mantención. Van marcados como «previo». Los del registro pesan más ahora, porque por ahí entrarán todos los trabajadores.
-- **Cuatro cosas quedan como están a propósito** y hay **cuatro decisiones pendientes**.
+- **Cuatro cosas quedan como están a propósito.** De las cuatro decisiones que dejó la auditoría, tres se tomaron el mismo día. Faltan las dudas legales.
 
 ## Cómo se hizo
 
@@ -68,7 +68,7 @@ Las reglas del módulo, ya con estos cambios, están en [docs/rrhh/contrato.md](
 | D8 | Baja | Al cambiar de motivo quedaba pegado el medio día anterior | Parte de cero |
 | D9 | Baja | El error de «Editar ficha» quedaba fuera de la vista | Se ve |
 | D11 | Baja | Si fallaba la carga de «Invitar por faena» no se podía reintentar | «Reintentar» |
-| Consultas | Rendimiento | La ficha hacía 26 consultas y el calendario 12 | 16 y 4 |
+| Consultas | Rendimiento | La ficha hacía 26 consultas y el calendario 12 | 17 y 4 |
 
 ## Ausencias, saldos y avisos
 
@@ -107,7 +107,7 @@ También se quitaron un guion, cuatro columnas y dos estados de envío que nadie
 | --- | --- | --- | --- |
 | S2 | Media | Si fallaba el reenvío de una invitación, la persona quedaba sin ningún enlace | Vuelve a valer el anterior |
 | Z8 | Media, previo | Abrir la invitación con la sesión de otra persona llevaba al inicio de esa persona | Dice de quién es la sesión y deja registrarse |
-| G3 | Media | Corregir el correo en la ficha no cambia el de ingreso, y nada lo decía | La ficha y «Mis datos» dicen con cuál se entra |
+| G3 | Media | Corregir el correo en la ficha no cambiaba el de ingreso, y nada lo decía | Lo cambia en las cuentas que sólo son de trabajador. En las demás, la ficha y «Mis datos» dicen con cuál se entra |
 | P7 | Baja | Los roles creados a mano no podían entrar a lo propio | Entran. Si se les quita, se respeta |
 | S3 | Baja | «La ingresó» delataba en parte que una ausencia era licencia | No se muestra a quien no puede saberlo |
 | P6 | Baja | Suplencias ofrecía cuentas que sólo sirven para ver lo propio | No las ofrece |
@@ -166,7 +166,7 @@ Las consultas se contaron con los datos de prueba. El peso es el JavaScript comp
 
 | Pantalla | Antes | Ahora |
 | --- | --- | --- |
-| Ficha de una persona | 26 consultas | 16 |
+| Ficha de una persona | 26 consultas | 17 |
 | Calendario de ausencias | 12 consultas | 4 |
 | Entrada a cinco pantallas de `/mi` | 9 o 10 consultas | 2 |
 | `/mi/pedir`, primera carga | 266 KB | 234 KB |
@@ -183,12 +183,17 @@ El primer intento de sacar zod del teléfono sólo alcanzó a las pantallas de l
 - **La bandeja de trabajo no se apaga con el módulo (S4, previo).** Es así con todos los módulos: si se apaga Recursos Humanos con solicitudes sin resolver, siguen apareciendo ahí.
 - **Z6.** Si falla una segunda lectura interna del ingreso, aparece la página de error de Auth.js. No se logró que pasara sin forzarlo.
 
-## Decisiones pendientes
+## Decisiones
 
-1. **Límite de intentos por conexión.** Hoy 5 errores bloquean 15 minutos a todos los que comparten esa conexión, y entrar bien no reinicia la cuenta. En una faena con un solo wifi, el día de las invitaciones se bloquean entre ellos. Se propone 20 por conexión y dejar 5 por cuenta. Mientras tanto se libera a mano en `/admin/seguridad`.
-2. **Correo de ingreso.** Que corregir el correo personal en la ficha cambie también el de ingreso, sólo en cuentas que no tienen más rol que `trabajador`. Hoy cada caso pasa por TI.
-3. **Cuatro dudas legales:** si el sábado cuenta en los permisos de los arts. 66, 195 y 207 bis; si el del art. 66 bis se limita a una vez al año; cómo se trata el primer año de feriado (art. 67); y si un duelo suspende vacaciones ya aprobadas.
-4. **Fusión a `main`.** Subirla hace correr la CI y no despliega nada. También lleva la corrección de Z14: sin ella, esa prueba hace fallar la CI de `main` desde el 27 de diciembre.
+Tomadas el 27 de diciembre:
+
+1. **Límite de intentos: 20 por conexión y 5 por cuenta.** Con 5 por conexión, los errores de unos pocos dejaban 15 minutos sin entrar a todos los del mismo wifi. Rige al entrar, al crear la cuenta y al recuperar la contraseña. La recuperación, que sólo contaba por conexión, cuenta ahora también 5 por correo: subir el límite no puede servir para llenarle el buzón a alguien.
+2. **Corregir el correo en la ficha cambia también el de ingreso,** sólo en cuentas que no tienen más que el rol `trabajador`. Conservan su contraseña y se cierran las sesiones y los enlaces de recuperación que tenían abiertos. No alcanza a las cuentas con otro rol ni al correo que llega corregido desde Talana: ésos los cambia TI.
+3. **Fusionar a `main`.** Subirla hace correr la CI y no despliega nada. También lleva la corrección de Z14: sin ella, esa prueba hace fallar la CI de `main` desde el 27 de diciembre.
+
+Pendiente, para Recursos Humanos y Legal:
+
+4. **Cuatro dudas legales:** si el sábado cuenta en los permisos de los arts. 66, 195 y 207 bis; si el del art. 66 bis se limita a una vez al año; cómo se trata el primer año de feriado (art. 67); y si un duelo suspende vacaciones ya aprobadas.
 
 ## Verificación
 
@@ -205,9 +210,11 @@ El primer intento de sacar zod del teléfono sólo alcanzó a las pantallas de l
 
 Las suites completas y las de Postgres real se corrieron sobre el código final (`da7524c22`). Dos pasadas completas anteriores habían encontrado una falla causada por la rama y la prueba vencida de Z14: las dos están corregidas.
 
+Los dos cambios decididos después, límite de intentos y correo de ingreso, se probaron aparte: tipos, lint, 2.558 pruebas en los 208 archivos que usan lo que tocaron, y 21 recorridos en Chromium y Android. De 16 alteraciones a propósito, las pruebas notaron todas. El caso del wifi compartido se repitió en el navegador: cinco personas se equivocan una vez y la sexta entra.
+
 Con Talana real, sólo consultas: los saldos de las 103 personas con contrato vigente calzan, y repetir el traslado no cambia nada. Calzan también al 10 de febrero y al 30 de junio de 2027, salvo los progresivos de 4 personas en junio: les faltan los años acreditados que RR. HH. tiene que completar.
 
-La CI no ha corrido: la rama no se ha subido.
+La CI no había corrido al cerrar este informe: corre al subir `main`.
 
 ## Límites
 

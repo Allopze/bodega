@@ -106,7 +106,8 @@ export async function seedRrhh() {
 /** Da de baja lo sembrado: una faena activa agranda las pantallas de otras suites. */
 export async function retireRrhh() {
   await withSql(async (sql) => {
-    await sql`update users set is_active = false where email in (${RRHH.rosa.email}, ${RRHH.jorge.email}, ${RRHH.paula.email})`
+    // Por su ficha y no por su correo: a Rosa se lo cambian durante el recorrido.
+    await sql`update users set is_active = false where email = ${RRHH.paula.email} or worker_id in (select id from workers where worksite_id = ${RRHH.worksiteId})`
     await sql`update workers set is_active = false where worksite_id = ${RRHH.worksiteId}`
     await sql`update worksites set is_active = false, deactivated_at = now() where id = ${RRHH.worksiteId}`
   })

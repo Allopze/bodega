@@ -15,6 +15,14 @@ import type { HrPersonDetail } from "@/lib/services/hr/people"
 import { toast } from "@/lib/toast"
 import { updatePersonAction } from "../actions"
 
+const LOGIN_CHANGED_TOAST_DURATION = 10_000
+
+/** Qué pasa con el correo de ingreso al corregir el personal; nada que decir si no tiene cuenta. */
+function emailHelper({ accountEmail, emailMovesLogin }: HrPersonDetail): string | undefined {
+  if (emailMovesLogin) return "Si lo cambias, también cambia el correo con que entra a la plataforma."
+  return accountEmail ? "No cambia el correo con que entra a la plataforma: ése lo cambia TI." : undefined
+}
+
 interface PersonEditProps {
   person: HrPersonDetail
   managers: ComboboxOption[]
@@ -59,7 +67,8 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
 
   React.useEffect(() => {
     if (state.ok) {
-      toast.success(state.message ?? "Ficha guardada.")
+      // Si cambió con qué correo entra, tiene que alcanzar a leerlo para avisarle.
+      toast.success(state.message ?? "Ficha guardada.", state.data?.login ? { duration: LOGIN_CHANGED_TOAST_DURATION } : undefined)
       onSaved()
       return
     }
@@ -98,8 +107,7 @@ function PersonForm({ person, managers, locked, onSaved }: PersonEditProps & { o
             <Combobox id="hr-manager" options={options} value={manager} onChange={setManager} clearLabel="Sin jefatura" placeholder="Buscar por nombre" />
           </Field>
         )}
-        {text("personalEmail", "Correo personal", "email",
-          person.accountEmail ? "No cambia el correo con que entra a la plataforma: ése lo cambia TI." : undefined)}
+        {text("personalEmail", "Correo personal", "email", emailHelper(person))}
         <div className="grid gap-4 sm:grid-cols-2">
           {text("mobile", "Celular", "tel")}
           {text("phone", "Teléfono", "tel")}
