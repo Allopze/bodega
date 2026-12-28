@@ -388,7 +388,8 @@ con reglas especiales para los submódulos de Prevención.
 
 ### TopBar
 
-- `h-[3.5rem]` en móvil, `lg:min-h-[4.5rem]` en escritorio; no es sticky (ver
+- `h-[3.5rem]` en móvil, `lg:min-h-[4.5rem]` en escritorio y `xl:min-h-[5rem]` desde 1280 px, donde
+  se ve la ruta: así no crece al recibir el título ni mueve el contenido; no es sticky (ver
   AppShell). **Desktop**: el *breadcrumb* lo pasa cada página por
   `PageHeader.breadcrumb` (no se deriva solo; `/dashboard` no lleva), título en
   Exo 600 (una línea si cabe; hasta dos antes que cortarse) y, **debajo**, la descripción en hasta dos líneas (`line-clamp-2`,

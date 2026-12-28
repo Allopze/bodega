@@ -47,6 +47,9 @@ test.describe("Catálogo de contenedores", () => {
 
   test("la ficha muestra el historial de inspecciones del contenedor", async ({ page }) => {
     await page.goto("/admin/contenedores")
+    // La barra superior recibe el título cuando la página ya responde. Antes de eso el contenido puede moverse, y el
+    // clic caía en la celda y no en el enlace.
+    await expect(page.getByRole("banner").getByTitle("Catálogo de contenedores", { exact: true })).toBeVisible()
     await page.getByRole("link", { name: "CT-E2E-001" }).click()
     await expect(page.getByRole("heading", { name: "CT-E2E-001" }).first()).toBeVisible()
     await expect(page.getByText("Inspecciones de este contenedor")).toBeVisible()
