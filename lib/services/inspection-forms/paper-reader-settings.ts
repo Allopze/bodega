@@ -166,10 +166,10 @@ export async function readPaperReaderAdminStatus(env: EnvSource = process.env): 
   return readSettingsAdminStatus(PAPER_READER_SETTINGS, paperReaderEnvValues(env))
 }
 
-/** La llave de Command Code guardada (para leer su catálogo en el servidor); nunca va al navegador. */
-export async function loadCommandCodeApiKey(env: EnvSource = process.env): Promise<string | null> {
+/** Las llaves de los proveedores externos (para leer sus catálogos en el servidor); nunca van al navegador. */
+export async function loadReaderApiKeys(env: EnvSource = process.env): Promise<{ anthropic: string | null; commandcode: string | null }> {
   const { values } = await readSettingsGroup(PAPER_READER_SETTINGS, paperReaderEnvValues(env))
-  return values.commandcodeApiKey.trim() || null
+  return { anthropic: values.anthropicApiKey.trim() || null, commandcode: values.commandcodeApiKey.trim() || null }
 }
 
 export interface PaperReaderSettingsInput {

@@ -145,17 +145,28 @@ página y sus acciones). Ahí se ve la configuración vigente y, con
 
 - **Quién lee**: el modelo local (el de siempre), la **API de Anthropic** o
   **Command Code** (su Provider API, `https://api.commandcode.ai/provider`).
-- **Modelo**: Claude Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Fable 5.2 con
-  Anthropic. Con Command Code, una lista de modelos con imágenes más el
-  catálogo vivo de la cuenta (`/v1/models`), con búsqueda. Los modelos Claude
+- **Modelo**: con Anthropic, todos los de la cuenta que leen imágenes y dan
+  salida estructurada, del más nuevo al más antiguo (desde el 2026-12-28; antes
+  era una lista fija de cuatro y un modelo nuevo no se podía elegir). Salen de
+  su API (`/v1/models`) con la llave guardada y quedan una hora en memoria. Sin
+  llave, o si la API no responde, se ofrece la lista de partida de
+  `paper-reader-options.ts`, de donde salen también los precios. Con Command
+  Code, una lista de modelos con imágenes más el catálogo vivo de la cuenta
+  (`/v1/models`), con búsqueda. Los modelos Claude
   (y los que el catálogo marque así) van por `/messages` con el SDK de
   Anthropic; el resto por `/chat/completions`.
 - **Razonamiento**: bajo, medio, alto, muy alto o máximo
   (`output_config.effort` en Anthropic; `reasoning_effort` en
-  `/chat/completions`). Con Command Code también «el del modelo».
+  `/chat/completions`). Con Command Code también «el del modelo». Con
+  Anthropic se ofrecen sólo los niveles que acepta el modelo elegido; si el
+  guardado no lo acepta, la lectura va sin nivel, porque la API rechazaría la
+  consulta entera.
 - **Lo recomendado con Anthropic** (desde el 2026-12-16): Claude Opus 5.5 con
   razonamiento alto. Es lo que rige si nadie elige otra cosa, y el diálogo lo
-  trae preseleccionado. Ver «Lo medido del detalle» más abajo.
+  trae preseleccionado. Ver «Lo medido del detalle» más abajo. Opus 5.6 y
+  Sonnet 5.6 se pueden elegir, pero no se han medido contra las 56 páginas.
+  Opus 5.6 exige además que la cuenta de Anthropic acepte retener los datos 30
+  días; una cuenta con retención cero recibe un error al leer.
 - **Lectura automática**: el interruptor de siempre.
 
 También se puede configurar en el `.env` del servidor (tabla de «Variables»).

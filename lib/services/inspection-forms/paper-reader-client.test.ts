@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   commandCodeEndpoint,
-  forgetCommandCodeCatalog,
+  forgetReaderCatalogs,
+  listAnthropicModels,
   PaperReaderError,
   paperReaderHealthy,
   parseCommandCodeCatalog,
@@ -55,6 +56,23 @@ function anthropicStream(text: string, extra: { stop_reason?: string; model?: st
   return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } })
 }
 
+type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max"
+
+function effortInfo(...levels: EffortLevel[]) {
+  const all: EffortLevel[] = ["low", "medium", "high", "xhigh", "max"]
+  return { supported: true, ...Object.fromEntries(all.map((level) => [level, { supported: levels.includes(level) }])) }
+}
+
+/** Un modelo como lo entrega `/v1/models`: sirve para leer salvo que se diga otra cosa. */
+function modelInfo(id: string, name: string, capabilities: Record<string, unknown> = {}) {
+  return {
+    id, type: "model", display_name: name, created_at: "2026-12-01T00:00:00Z", lifecycle: "active", deprecated_at: null, retires_at: null,
+    capabilities: {
+      image_input: { supported: true }, structured_outputs: { supported: true }, effort: effortInfo("low", "medium", "high", "xhigh", "max"), ...capabilities,
+    },
+  }
+}
+
 /** URL, cabeceras y cuerpo de la llamada `n` del `fetch` simulado (el SDK pasa un `Request` o url + init). */
 function call(fetchMock: ReturnType<typeof vi.fn>, n = 0) {
   const [input, init] = fetchMock.mock.calls[n]!
@@ -66,7 +84,7 @@ function call(fetchMock: ReturnType<typeof vi.fn>, n = 0) {
   return { url, headers, body }
 }
 
-beforeEach(() => forgetCommandCodeCatalog())
+beforeEach(() => forgetReaderCatalogs())
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
@@ -184,6 +202,79 @@ describe("API de Anthropic", () => {
     await expect(transcribeHeaderMosaic(ANTHROPIC, Buffer.from("x"))).rejects.toMatchObject({ transient: true })
   })
 
+  it("una respuesta que no calzó con el esquema se descarta y gasta el intento, aunque traiga JSON", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(anthropicStream(JSON.stringify(FIELDS), { stop_reason: "schema_enforcement_failed" })))
+    await expect(transcribeHeaderMosaic({ ...ANTHROPIC, model: "claude-opus-5-6" }, Buffer.from("x")))
+      .rejects.toMatchObject({ message: "La API de Anthropic no devolvió los datos en el formato pedido.", transient: false })
+  })
+
+  it("lista todos los modelos de la cuenta que sirven para leer, de todas las páginas del catálogo", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(reply({
+        data: [
+          modelInfo("claude-opus-9", "Claude Opus 9"),
+          modelInfo("claude-opus-5-6", "Claude Opus 5.6"),
+          modelInfo("claude-texto", "Claude Texto", { image_input: { supported: false } }),
+          modelInfo("claude-libre", "Claude Libre", { structured_outputs: { supported: false } }),
+        ],
+        has_more: true, first_id: "claude-opus-9", last_id: "claude-libre", next_page: "p2",
+      }))
+      .mockResolvedValueOnce(reply({
+        data: [
+          { ...modelInfo("claude-opus-4-5-20251101", "Claude Opus 4.5", { effort: effortInfo("low", "medium", "high") }), lifecycle: "deprecated", retires_at: "2027-01-22T15:00:00Z" },
+          modelInfo("claude-haiku-4-5-20251001", "Claude Haiku 4.5", { effort: { ...effortInfo(), supported: false } }),
+          { ...modelInfo("claude-nuevo", "Claude Nuevo"), capabilities: null },
+        ],
+        has_more: false, first_id: "claude-opus-4-5-20251101", last_id: "claude-nuevo", next_page: null,
+      }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    const all = ["low", "medium", "high", "xhigh", "max"]
+    const models = await listAnthropicModels("sk-ant-prueba")
+    expect(models).toEqual([
+      { id: "claude-opus-9", label: "Claude Opus 9", efforts: all },
+      { id: "claude-opus-5-6", label: "Claude Opus 5.6", hint: "US$4 / US$20 por millón de tokens", efforts: all },
+      { id: "claude-opus-4-5-20251101", label: "Claude Opus 4.5", hint: "Anthropic lo retira el 22-01-2027", efforts: ["low", "medium", "high"] },
+      { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5", efforts: [] },
+      { id: "claude-nuevo", label: "Claude Nuevo" },
+    ])
+    expect(call(fetchMock).url).toContain("https://api.anthropic.com/v1/models")
+
+    // Una hora en memoria por llave: no se vuelve a consultar.
+    expect(await listAnthropicModels("sk-ant-prueba")).toBe(models)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("si el catálogo rechaza la llave, lo dice y no lo guarda en memoria", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, 401)))
+    await expect(listAnthropicModels("sk-mala")).rejects.toThrow("La API de Anthropic rechazó la llave")
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply({ data: [modelInfo("claude-opus-5-6", "Claude Opus 5.6")], has_more: false, next_page: null })))
+    expect(await listAnthropicModels("sk-mala")).toHaveLength(1)
+  })
+
+  it("a un modelo que no acepta el nivel elegido no se le manda; si el catálogo no responde, va el elegido", async () => {
+    const catalog = { data: [
+      modelInfo("claude-haiku-4-5-20251001", "Claude Haiku 4.5", { effort: { ...effortInfo(), supported: false } }),
+      modelInfo("claude-opus-4-6", "Claude Opus 4.6", { effort: effortInfo("low", "medium", "high", "max") }),
+    ], has_more: false, next_page: null }
+    const read = async (model: string, effort: "high" | "xhigh", models: () => Promise<Response>) => {
+      const fetchMock = vi.fn(async (input: unknown) => {
+        const url = input instanceof Request ? input.url : String(input)
+        return url.includes("/v1/models") ? models() : anthropicStream(JSON.stringify(FIELDS))
+      })
+      vi.stubGlobal("fetch", fetchMock)
+      await transcribeHeaderMosaic({ ...ANTHROPIC, model, effort }, Buffer.from("x"))
+      return call(fetchMock, fetchMock.mock.calls.length - 1).body.output_config
+    }
+    const ok = async () => reply(catalog)
+
+    expect((await read("claude-haiku-4-5-20251001", "high", ok)).effort).toBeUndefined()
+    expect((await read("claude-opus-4-6", "xhigh", ok)).effort).toBeUndefined()
+    expect((await read("claude-opus-4-6", "high", ok)).effort).toBe("high")
+    forgetReaderCatalogs()
+    expect((await read("claude-opus-4-6", "high", async () => { throw new TypeError("fetch failed") })).effort).toBe("high")
+  })
+
   it("«Probar conexión» consulta el modelo, no lee ninguna página", async () => {
     const fetchMock = vi.fn().mockResolvedValue(reply({ id: "claude-opus-5-5", display_name: "Claude Opus 5.5", type: "model", created_at: "2026-01-01T00:00:00Z" }))
     vi.stubGlobal("fetch", fetchMock)
@@ -249,7 +340,7 @@ describe("Command Code", () => {
     expect(await commandCodeEndpoint("k", "zai-org/glm-5.4")).toBe("messages")
     expect(await commandCodeEndpoint("k", "gpt-6.1-terra")).toBe("chat_completions")
 
-    forgetCommandCodeCatalog()
+    forgetReaderCatalogs()
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")))
     expect(await commandCodeEndpoint("k", "claude-haiku-5-5")).toBe("messages")
     expect(await commandCodeEndpoint("k", "qwen/qwen3.8-27b")).toBe("chat_completions")
@@ -284,7 +375,7 @@ describe("Command Code", () => {
       .mockResolvedValueOnce(reply({ error: { message: "invalid api key" } }, 401)))
     await expect(testPaperReader(CMD_GEMINI)).rejects.toThrow("Command Code rechazó la llave.")
 
-    forgetCommandCodeCatalog()
+    forgetReaderCatalogs()
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(catalog.clone())
       .mockResolvedValueOnce(reply({ choices: [{ message: { content: "ok" } }] }))

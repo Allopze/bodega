@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const { requirePermission, reader } = vi.hoisted(() => ({
   requirePermission: vi.fn(),
-  reader: { status: vi.fn(), settings: vi.fn(), commandCodeKey: vi.fn(), catalog: vi.fn() },
+  reader: { status: vi.fn(), settings: vi.fn(), keys: vi.fn(), catalog: vi.fn(), anthropicCatalog: vi.fn() },
 }))
 
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRIGE ${url}`) } }))
@@ -14,10 +14,12 @@ vi.mock("@/lib/auth/can", () => ({ requirePermission }))
 vi.mock("@/lib/services/inspection-forms/paper-reader-settings", () => ({
   readPaperReaderAdminStatus: reader.status,
   loadPaperReaderSettings: reader.settings,
-  loadCommandCodeApiKey: reader.commandCodeKey,
+  loadReaderApiKeys: reader.keys,
   localReaderUrl: () => "http://lector-manuscrito:8080",
 }))
-vi.mock("@/lib/services/inspection-forms/paper-reader-client", () => ({ listCommandCodeModels: reader.catalog }))
+vi.mock("@/lib/services/inspection-forms/paper-reader-client", () => ({
+  listCommandCodeModels: reader.catalog, listAnthropicModels: reader.anthropicCatalog,
+}))
 vi.mock("./reader-settings-dialog", () => ({ ReaderSettingsDialog: () => null }))
 vi.mock("@/components/ui/page-header", () => ({ PageHeader: () => null, Breadcrumbs: () => null }))
 vi.mock("@/components/ui/page-container", () => ({ PageContainer: () => null }))
@@ -47,7 +49,7 @@ beforeEach(() => {
   requirePermission.mockReset().mockResolvedValue({ user: { id: "u-1", permissions: ["admin:config"] } })
   for (const mock of Object.values(reader)) mock.mockReset()
   reader.status.mockResolvedValue({ fields: { provider: { source: "system_settings" } }, hasStoredSettings: true, canStoreSecrets: true })
-  reader.commandCodeKey.mockResolvedValue(null)
+  reader.keys.mockResolvedValue({ anthropic: null, commandcode: null })
 })
 
 describe("/admin/lector-letra", () => {
@@ -56,7 +58,7 @@ describe("/admin/lector-letra", () => {
     await expect(LectorLetraPage()).rejects.toThrow("REDIRIGE /forbidden")
     expect(requirePermission).toHaveBeenCalledWith("admin:config")
     expect(reader.status).not.toHaveBeenCalled()
-    expect(reader.commandCodeKey).not.toHaveBeenCalled()
+    expect(reader.keys).not.toHaveBeenCalled()
   })
 
   it("entrega la configuración y el catálogo de Command Code, sin ninguna llave", async () => {
@@ -66,7 +68,7 @@ describe("/admin/lector-letra", () => {
       provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low", autoRegister: false,
       config: { provider: "commandcode", apiKey: "cc-secreta", model: "claude-sonnet-5-5", effort: "low" },
     })
-    reader.commandCodeKey.mockResolvedValue("cc-secreta")
+    reader.keys.mockResolvedValue({ anthropic: null, commandcode: "cc-secreta" })
     reader.catalog.mockResolvedValue([
       { id: "a/vision", label: "Vision", endpoints: [], vision: true },
       { id: "b/texto", label: "Texto", endpoints: [], vision: false },
@@ -79,8 +81,10 @@ describe("/admin/lector-letra", () => {
     expect(settings).toEqual({
       status, provider: "commandcode", enabled: true, model: "claude-sonnet-5-5", effort: "low", autoRegister: false,
       localUrl: "http://lector-manuscrito:8080",
+      anthropicModels: null,
       commandCodeModels: [{ id: "a/vision", label: "Vision" }],
     })
+    expect(reader.anthropicCatalog).not.toHaveBeenCalled()
     expect(strings(element).join(" ")).not.toContain("cc-secreta")
     expect(text).toContain("Command Code")
     expect(text).toContain("Bajo")
@@ -94,6 +98,35 @@ describe("/admin/lector-letra", () => {
     expect(text).toContain("Claude Opus 5.5")
     expect(text).toContain("Alto")
     expect(text).toContain("Falta la llave")
+  })
+
+  it("con la llave de Anthropic trae los modelos de la cuenta, sin la llave, y nombra el vigente con ellos", async () => {
+    const anthropicModels = [{ id: "claude-opus-9", label: "Claude Opus 9", efforts: ["low", "medium"] }]
+    reader.settings.mockResolvedValue({
+      provider: "anthropic", enabled: true, model: "claude-opus-9", effort: "high", autoRegister: true, config: {},
+    })
+    reader.keys.mockResolvedValue({ anthropic: "sk-ant-secreta", commandcode: null })
+    reader.anthropicCatalog.mockResolvedValue(anthropicModels)
+
+    const element = await LectorLetraPage() as unknown as Node
+    const { settings, text } = parts(element)
+    expect(reader.anthropicCatalog).toHaveBeenCalledWith("sk-ant-secreta")
+    expect(settings.anthropicModels).toEqual(anthropicModels)
+    expect(text).toContain("Claude Opus 9")
+    expect(text).toContain("no acepta el nivel elegido")
+    expect(strings(element).join(" ")).not.toContain("sk-ant-secreta")
+  })
+
+  it("si Anthropic no responde, la página abre igual con la lista de partida", async () => {
+    reader.settings.mockResolvedValue({
+      provider: "anthropic", enabled: true, model: "claude-opus-5-6", effort: "high", autoRegister: true, config: {},
+    })
+    reader.keys.mockResolvedValue({ anthropic: "sk-ant-secreta", commandcode: null })
+    reader.anthropicCatalog.mockRejectedValue(new Error("La API de Anthropic no está disponible."))
+    const { settings, text } = parts(await LectorLetraPage() as unknown as Node)
+    expect(settings.anthropicModels).toBeNull()
+    expect(text).toContain("Claude Opus 5.6")
+    expect(text).toContain("Alto")
   })
 
   it("dice de dónde sale lo que se ve: plataforma, servidor o los dos", async () => {

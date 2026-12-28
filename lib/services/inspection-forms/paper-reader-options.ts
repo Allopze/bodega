@@ -30,10 +30,19 @@ export interface PaperReaderModelOption {
   id: string
   label: string
   hint?: string
+  /** Niveles de razonamiento que acepta, según el catálogo; `[]` si no acepta ninguno y ausente si no se sabe. */
+  efforts?: readonly PaperReaderEffort[]
 }
 
-/** Modelos de Anthropic que leen imágenes y aceptan `effort`. */
+/**
+ * Modelos de Anthropic que leen imágenes y aceptan los cinco niveles de
+ * razonamiento. Es la lista de partida: con la llave guardada la pantalla trae
+ * los de la cuenta (`listAnthropicModels`), así que un modelo nuevo aparece
+ * solo. De aquí salen además los precios, que la API no informa.
+ */
 export const ANTHROPIC_READER_MODELS: readonly PaperReaderModelOption[] = [
+  { id: "claude-opus-5-6", label: "Claude Opus 5.6", hint: "US$4 / US$20 por millón de tokens" },
+  { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6", hint: "US$2 / US$10 por millón de tokens" },
   { id: "claude-opus-5-5", label: "Claude Opus 5.5", hint: "US$4 / US$20 por millón de tokens" },
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", hint: "US$2 / US$10 por millón de tokens" },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", hint: "US$0,10 / US$0,50 por millón de tokens" },
@@ -46,7 +55,10 @@ export const ANTHROPIC_READER_MODELS: readonly PaperReaderModelOption[] = [
  * el catálogo vivo de `/provider/v1/models`.
  */
 export const COMMANDCODE_READER_MODELS: readonly PaperReaderModelOption[] = [
-  ...ANTHROPIC_READER_MODELS,
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
+  { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
   { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
   { id: "google/gemini-3.8-flash", label: "Gemini 3.8 Flash" },
   { id: "google/gemini-4-argon", label: "Gemini 4 Argon" },
@@ -69,9 +81,13 @@ export const DEFAULT_READER_EFFORT: Record<Exclude<PaperReaderProvider, "local">
   commandcode: "",
 }
 
-/** Los niveles que ofrece la pantalla: con Anthropic siempre uno explícito, sin «El del modelo». */
-export function readerEffortsFor(provider: PaperReaderProvider): readonly PaperReaderEffort[] {
-  return provider === "anthropic" ? PAPER_READER_EFFORTS.filter((effort) => effort !== "") : PAPER_READER_EFFORTS
+/**
+ * Los niveles que ofrece la pantalla: con Anthropic siempre uno explícito, sin
+ * «El del modelo», y sólo los que acepta el modelo elegido (si se saben).
+ */
+export function readerEffortsFor(provider: PaperReaderProvider, supported?: readonly PaperReaderEffort[]): readonly PaperReaderEffort[] {
+  if (provider !== "anthropic") return PAPER_READER_EFFORTS
+  return PAPER_READER_EFFORTS.filter((effort) => effort !== "" && (!supported || supported.includes(effort)))
 }
 
 export const DEFAULT_READER_MODEL: Record<Exclude<PaperReaderProvider, "local">, string> = {

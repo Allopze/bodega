@@ -3,7 +3,7 @@ import type { Session } from "next-auth"
 
 const { requirePermission, listIntakePages, listWorksites, getReview, kickReads, reader } = vi.hoisted(() => ({
   requirePermission: vi.fn(), listIntakePages: vi.fn(), listWorksites: vi.fn(), getReview: vi.fn(), kickReads: vi.fn(),
-  reader: { status: vi.fn(), settings: vi.fn(), commandCodeKey: vi.fn(), catalog: vi.fn() },
+  reader: { status: vi.fn(), settings: vi.fn(), keys: vi.fn(), catalog: vi.fn() },
 }))
 
 vi.mock("next/navigation", () => ({
@@ -17,7 +17,7 @@ vi.mock("@/lib/auth/can", () => ({
 vi.mock("@/lib/services/inspection-forms/paper-reader-settings", () => ({
   readPaperReaderAdminStatus: reader.status,
   loadPaperReaderSettings: reader.settings,
-  loadCommandCodeApiKey: reader.commandCodeKey,
+  loadReaderApiKeys: reader.keys,
   localReaderUrl: () => "http://lector-manuscrito:8080",
 }))
 vi.mock("@/lib/services/inspection-forms/paper-reader-client", () => ({ listCommandCodeModels: reader.catalog }))
@@ -75,7 +75,7 @@ describe("/mantencion/reportes-turno", () => {
     const element = await ReportesTurnoPage({ searchParams: Promise.resolve({}) }) as unknown as Element
     expect(element.props).not.toHaveProperty("readerSettings")
     expect(reader.status).not.toHaveBeenCalled()
-    expect(reader.commandCodeKey).not.toHaveBeenCalled()
+    expect(reader.keys).not.toHaveBeenCalled()
     expect(reader.catalog).not.toHaveBeenCalled()
   })
 
