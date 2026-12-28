@@ -249,6 +249,42 @@ test.describe("Títulos a 1024 px — se leen completos", () => {
   }
 })
 
+/**
+ * La barra superior recibe el título en un efecto, con la página ya dibujada. Si al recibirlo cambia de alto, todo el
+ * contenido se mueve justo cuando la pantalla empieza a responder, y el clic de quien ya apuntaba cae fuera del enlace
+ * (2026-12-28: 128 de 208 pantallas a este ancho).
+ */
+test.describe("Barra superior a 1280 px — el contenido no se mueve al llegar el título", () => {
+  test("mide lo mismo sin título y con él, sea cual sea el largo de la descripción", async ({ page }) => {
+    const ancho = { width: 1280, height: 800 }
+    await page.setViewportSize(ancho)
+    await login(page)
+    // Sin los scripts de la aplicación queda sólo lo que dibuja el servidor: la barra todavía sin título.
+    const sinScripts = await page.context().newPage()
+    await sinScripts.setViewportSize(ancho)
+    await sinScripts.route(/\/_next\/static\/.*\.js(\?|$)/, (route) => route.abort())
+    const titulo = (donde: Page) => donde.getByRole("banner").locator("p[title]").first()
+    const inicioDelContenido = async (donde: Page) => Math.round((await donde.locator("#main-content").boundingBox())!.y)
+
+    const seMueven: string[] = []
+    // Ninguna redirige: sin scripts, una redirección es otra carga y chocaría con la siguiente.
+    for (const [ruta, caso] of [
+      ["/admin/contenedores", "descripción de dos líneas"],
+      ["/admin/faenas", "descripción de una línea"],
+      ["/mantencion/pautas", "sin descripción"],
+    ] as const) {
+      await sinScripts.goto(ruta)
+      await expect(titulo(sinScripts)).toHaveCount(0)
+      const antes = await inicioDelContenido(sinScripts)
+      await page.goto(ruta)
+      await expect(titulo(page)).toBeVisible({ timeout: 20_000 })
+      const despues = await inicioDelContenido(page)
+      if (despues !== antes) seMueven.push(`${ruta} (${caso}): de ${antes} a ${despues} px`)
+    }
+    expect(seMueven).toEqual([])
+  })
+})
+
 test.describe("Reflow 320 px — la tarea sigue alcanzable", () => {
   test("el contenido principal y la navegación existen en el ancho mínimo", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 })

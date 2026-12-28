@@ -189,7 +189,12 @@ const TopBarInner = React.memo(function TopBarInner({
       // `min-h` y no `h` en desktop: las acciones ahora envuelven (ver su
       // contenedor) y con alto fijo una segunda fila se montaba sobre el
       // contenido. En el caso normal, una sola fila, mide lo mismo que antes.
-      "flex items-center min-h-[3.5rem] py-1 lg:min-h-[4.5rem] lg:py-2 gap-3",
+      // Desde `xl` se ve además la ruta, y con una descripción de dos líneas el bloque del título mide 72px. Como el
+      // título llega en un efecto, la barra crecía de 72 a 88px con la página ya dibujada y todo el contenido bajaba
+      // justo cuando empezaba a responder: un clic en ese instante caía fuera del enlace. Con 5rem y 4px de relleno
+      // mide 80px con y sin título (reflow-anchos.spec.ts lo comprueba); sólo crece si el título ocupa dos líneas o las
+      // acciones no caben en una fila.
+      "flex items-center min-h-[3.5rem] py-1 lg:min-h-[4.5rem] lg:py-2 xl:min-h-[5rem] xl:py-1 gap-3",
       // Misma columna que el contenido (`PageContainer`): mismo gutter y mismo
       // tope centrado con `mx-auto`. Con `md:px-6` la ruta y el título empezaban
       // 8 px CSS antes que pestañas y filtros, y en una ventana más ancha que
