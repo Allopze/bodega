@@ -16,6 +16,8 @@ declare module "next-auth" {
       isGlobal?:         boolean  // Derived from roles.is_global at login; optional for backward compat
       /** Instante (ms) en que empezó esta sesión (AUTH-003). Lo usa la emisión de credenciales de la app del mecánico. */
       sessionIssuedAt?:  number
+      /** Instante (ms) en que se renovó la cookie de esta sesión. Lo usa el proxy para no volver a escribirla en cada respuesta. */
+      sessionRenewedAt?: number
     }
   }
 }

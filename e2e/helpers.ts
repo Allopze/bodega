@@ -90,8 +90,9 @@ export async function login(page: Page, email = "admin@e2e.chome.cl", password =
 /**
  * Cierra la sesión del navegador para volver a entrar como otra persona.
  *
- * `context.clearCookies()` por sí solo es una carrera: Auth.js reescribe
- * `authjs.session-token` en CADA respuesta autenticada, y las precargas RSC que
+ * `context.clearCookies()` por sí solo es una carrera: Auth.js reescribía
+ * `authjs.session-token` en CADA respuesta autenticada (desde 2026-12-28, una vez
+ * al día: `lib/auth/session-renewal.ts`), y las precargas RSC que
  * dispara la página anterior siguen en vuelo cuando el test borra las cookies —
  * la respuesta llega después y vuelve a sembrar la sesión, así que el `/login`
  * siguiente responde 307 a `/dashboard` y el formulario no aparece nunca.
