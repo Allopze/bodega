@@ -50,10 +50,6 @@ const TEMPLATE = "tpl-intake"
 const PERMISSIONS = ["prevention:inspections:view", "prevention:inspections:execute", "prevention:inspections:ingest", "prevention:inspections:manage"]
 const access = { userId, scope: { mode: "some", ids: [worksiteId] } as WorksiteScope, permissions: PERMISSIONS }
 
-/* Cada subida procesa la imagen (cerca de 26 s en el servidor ARM de desarrollo):
- * con dos subidas el límite de 60 s quedaba al borde y cedía bajo carga. */
-const UPLOAD_TWICE_TIMEOUT_MS = 180_000
-
 const COMMON_ROWS = REPORTE_EQUIPOS.sections.find((section) => section.id === "estado_camion")!.items.map((item) => item.id)
 
 /** Una foto distinta por `seed`: el checksum es lo que decide el duplicado. */
@@ -276,7 +272,7 @@ describe("carga masiva del Reporte de Equipos en papel", () => {
     const reuploaded = await upload(40, "Report De Equipos 05-12-2026.jpg")
     expect(reuploaded.created).toHaveLength(1)
     expect(reuploaded.duplicates).toEqual([])
-  }, UPLOAD_TWICE_TIMEOUT_MS)
+  })
 
   it("el mismo N° impreso ya registrado en la faena se marca como posible duplicado", async () => {
     // Se simula un lector que reconoció el folio: la extracción de la página registrada lo trae.
@@ -369,5 +365,5 @@ describe("carga masiva del Reporte de Equipos en papel", () => {
     const newPage = (await upload(502, "Report De Equipos hoy.jpg", { paperDate: today })).created[0]!.id
     await registerIntakePage(input(newPage, "veh-i6", { date: today, folio: "05002", marks }), access)
     expect(await holdsOf("veh-i6")).toHaveLength(1)
-  }, UPLOAD_TWICE_TIMEOUT_MS)
+  })
 })
