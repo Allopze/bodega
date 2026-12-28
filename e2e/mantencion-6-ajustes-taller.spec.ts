@@ -27,7 +27,7 @@ const REPUESTO_OT = `QA_ Retén de caja ${CORRIDA}`
 const INSUMO_TALLER = `QA_ Disco de corte 4,5 ${CORRIDA}`
 const TRABAJO = `QA_ Se reparó la caja y se rellenó con aceite nuevo ${CORRIDA}`
 
-let equipo = { code: "", plate: "" }
+let equipo = { code: "", plate: "", unit: "" }
 let ot: OtCreada = { folio: "", otId: "" }
 let telefono: BrowserContext
 let app: Page
@@ -72,8 +72,8 @@ test.describe("Ajustes de taller (reunión 2026-12-11)", () => {
     const hoja = app.getByRole("dialog", { name: ot.folio, exact: true })
     await hoja.getByRole("button", { name: "Pedir repuestos", exact: true }).click()
     const pedido = app.getByRole("dialog", { name: "Pedir repuestos", exact: true })
-    // La última lectura del equipo, como en el ingreso a taller (la del ingreso es la más reciente que conoce el teléfono o una anterior).
-    await expect(pedido.getByText(new RegExp(`^Lectura al ingresar a taller: ${lectura.toLocaleString("es-CL")} km`))).toBeVisible()
+    // La lectura con que el equipo entró a taller, en su propia unidad (km u horas).
+    await expect(pedido.getByText(`Lectura al ingresar a taller: ${lectura.toLocaleString("es-CL")} ${equipo.unit}`, { exact: true })).toBeVisible()
     await pedido.getByLabel("¿Qué repuesto necesitas?").fill(REPUESTO_OT)
     await pedido.getByRole("button", { name: "Enviar pedido", exact: true }).click()
     await expect.poll(async () => (await notaDeLaOt(ot.otId))?.code ?? "", { timeout: 60_000 }).toMatch(/^NP-\d{4}-\d{4}$/)
