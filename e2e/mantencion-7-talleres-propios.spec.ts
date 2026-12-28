@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test"
-import { cerrarSesion, expectPageTitle, pickCurrentMonthDate } from "./helpers"
+import { abrirDialogo, cerrarSesion, expectPageTitle, pickCurrentMonthDate } from "./helpers"
 import { withSql } from "./mantencion-3-helpers"
 import { anularOtsEnContextoPropio, crearOtComoJefatura, type OtCreada } from "./mantencion-ot-helpers"
 import { CORRIDA, JEFE, NOMBRE_MECANICO, entrarPlataforma, equipoDePrueba, esc, vigilarConsola } from "./notas-pedido-helpers"
@@ -63,14 +63,6 @@ async function elegirOpcion(page: Page, ambito: Locator, campo: string | RegExp,
   }).toPass({ timeout: 30_000 })
 }
 
-/** Abre un diálogo o una hoja cuyo disparador es un botón de React: se reintenta el clic hasta verlo (si el clic llega antes de hidratar, no pasa nada). */
-async function abrir(disparador: Locator, destino: Locator) {
-  await expect(async () => {
-    if (!(await destino.isVisible())) await disparador.click()
-    await expect(destino).toBeVisible({ timeout: 5_000 })
-  }).toPass({ timeout: 60_000 })
-}
-
 test.describe.serial("Talleres propios", () => {
   let equipo = { id: "", code: "", plate: "", worksiteId: "" }
   let ot: OtCreada | null = null
@@ -100,7 +92,7 @@ test.describe.serial("Talleres propios", () => {
 
     // Con el catálogo vacío el botón es el llamado del estado vacío y con filas va en la cabecera: nunca están los dos.
     const dialogo = page.getByRole("dialog", { name: "Nuevo taller" })
-    await abrir(page.getByRole("button", { name: "Nuevo taller", exact: true }), dialogo)
+    await abrirDialogo(page.getByRole("button", { name: "Nuevo taller", exact: true }), dialogo)
 
     // «Tipo» y «Faena» no traen valor por defecto: hay que elegirlos. «Faena» sólo aparece con el tipo Propio.
     await expect(dialogo.getByRole("combobox", { name: "Faena", exact: true })).toHaveCount(0)
@@ -140,7 +132,7 @@ test.describe.serial("Talleres propios", () => {
 
     // «Registrar ingreso» es de quien gobierna la OT (jefatura) o del mecánico asignado.
     const dialogo = page.getByRole("dialog", { name: new RegExp(`^Registrar ingreso de ${esc(ot.folio)}`) })
-    await abrir(page.getByRole("button", { name: "Registrar ingreso", exact: true }), dialogo)
+    await abrirDialogo(page.getByRole("button", { name: "Registrar ingreso", exact: true }), dialogo)
 
     // «Taller» = «Propio». La faena del equipo (Biodiversa) no tiene taller propio: «Taller propio» queda en «Sin taller (en la faena)».
     await elegirOpcion(page, dialogo, "Taller", "Propio")
@@ -182,7 +174,7 @@ test.describe.serial("Talleres propios", () => {
 
     // «Más filtros» → «Hecho por»: «Propio», «Externo» y una opción «Propio · <taller>» por cada taller propio.
     const hoja = page.getByRole("dialog", { name: "Más filtros del historial" })
-    await abrir(page.getByRole("button", { name: /^Más filtros/ }), hoja)
+    await abrirDialogo(page.getByRole("button", { name: /^Más filtros/ }), hoja)
     await elegirOpcion(page, hoja, /hecho por|taller/i, `Propio · ${TALLER}`)
     await expect(page).toHaveURL(new RegExp(`[?&]taller=${esc(taller!.id)}(&|$)`))
     // Cada filtro se aplica al cambiarlo y la hoja sigue abierta: «Listo» la cierra para ver la lista (sólo se pulsa si aún está).
@@ -221,7 +213,7 @@ test.describe.serial("Talleres propios", () => {
     // Tiene uso (la OT del paso b): desactivarlo no lo borra; deja de ofrecerse y lo registrado lo conserva.
     const fila = page.getByRole("row").filter({ hasText: TALLER })
     const confirmar = page.getByRole("alertdialog", { name: /^Desactivar/ }).or(page.getByRole("dialog", { name: /^Desactivar/ }))
-    await abrir(fila.getByRole("button", { name: /^Desactivar/ }), confirmar)
+    await abrirDialogo(fila.getByRole("button", { name: /^Desactivar/ }), confirmar)
     await confirmar.getByRole("button", { name: "Desactivar", exact: true }).click()
     await expect(confirmar).toHaveCount(0, { timeout: 30_000 })
     await expect(fila.getByText("Inactiva", { exact: true })).toBeVisible({ timeout: 30_000 })

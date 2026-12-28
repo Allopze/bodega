@@ -63,14 +63,18 @@ export async function entrarPlataforma(page: Page, email: string) {
 
 /**
  * El equipo de la prueba: el último (por código) de Biodiversa que tiene ficha de mantención, está operativo y no
- * tiene ninguna OT abierta. Puede medirse en km o en horas (la unidad la fija la ficha): la prueba lee el rótulo.
+ * tiene ninguna OT abierta. Puede medirse en km o en horas: depende de los equipos que dejaron las specs anteriores
+ * (`mantencion-3c` incorpora `QA-FL3` en horas). Una lectura con su unidad se compara con `unit`, nunca con «km» a mano:
+ * es la de la ficha y, si no la fija, la del tipo de equipo (la regla de `lib/services/mantencion/unit-sql.ts`).
  */
-export async function equipoDePrueba(): Promise<{ id: string; code: string; plate: string; worksiteId: string }> {
+export async function equipoDePrueba(): Promise<{ id: string; code: string; plate: string; worksiteId: string; unit: "km" | "h" }> {
   return withSql(async (sql) => {
     const [row] = await sql`
-      select v.id as id, v.code as code, v.plate as plate, w.id as worksite_id
+      select v.id as id, v.code as code, v.plate as plate, w.id as worksite_id,
+        coalesce(p.unit, case when t.default_meter_type = 'hour_meter' then 'h' else 'km' end) as unit
       from mant_equipment_profiles p
       join fuel_vehicles v on v.id = p.vehicle_id
+      left join fuel_equipment_types t on t.id = v.equipment_type_id
       join worksites w on w.id = v.worksite_id
       where w.name = 'Biodiversa' and v.is_active = true and v.operational_status = 'operativo' and v.code is not null
         and not exists (
@@ -80,7 +84,7 @@ export async function equipoDePrueba(): Promise<{ id: string; code: string; plat
       order by v.code desc
       limit 1`
     expect(row, "Biodiversa necesita un equipo operativo con ficha de mantención y sin OT abierta").toBeTruthy()
-    return { id: row!.id as string, code: row!.code as string, plate: row!.plate as string, worksiteId: row!.worksite_id as string }
+    return { id: row!.id as string, code: row!.code as string, plate: row!.plate as string, worksiteId: row!.worksite_id as string, unit: row!.unit as "km" | "h" }
   })
 }
 

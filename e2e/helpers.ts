@@ -393,6 +393,20 @@ export async function waitForToastsToClear(page: Page) {
 }
 
 /**
+ * Abre un diálogo o una hoja cuyo disparador es un botón de React.
+ *
+ * El botón ya viene en el HTML del servidor: Playwright lo ve y lo pulsa aunque la página todavía no hidrate. Ese clic se pierde y el
+ * fallo aparece después, como un `fill` que agota su tiempo contra un campo que nunca existió (`mantencion-8`, intermitente en CI). Se
+ * reintenta hasta ver el diálogo; ya abierto no se vuelve a pulsar. Los botones del `PageHeader` no lo necesitan: se montan al hidratar.
+ */
+export async function abrirDialogo(disparador: Locator, dialogo: Locator) {
+  await expect(async () => {
+    if (!(await dialogo.isVisible())) await disparador.click()
+    await expect(dialogo).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 60_000 })
+}
+
+/**
  * Cierra la etapa de faena de una OC `via_oficina` por su guía de despacho.
  *
  * Desde que existe la GDI, esa etapa **ya no se registra desde
