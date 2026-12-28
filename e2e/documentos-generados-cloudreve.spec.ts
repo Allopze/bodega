@@ -121,14 +121,18 @@ test("con Cloudreve caído queda por subir y «Reintentar» lo sube", async ({ p
   try {
     await registerEppDelivery(page, "Receptor sin Cloudreve E2E")
 
-    // Impreso y guardado en disco, pero sin subir.
+    // Impreso y guardado en disco, pero sin subir. Se anota en dos pasos —«Por subir» al guardar el
+    // archivo y la causa recién cuando falla el intento—, así que se espera a que estén los dos.
     const card = await openStorage(page)
-    const pending = card.getByRole("listitem").filter({ hasText: "Comprobante de entrega de EPP · registrada" })
+    const sinSubir = card
+      .getByRole("listitem")
+      .filter({ hasText: "Comprobante de entrega de EPP · registrada" })
+      .filter({ hasText: "Por subir" })
+      .filter({ hasText: "No se pudo conectar con Cloudreve." })
     await expect(async () => {
       await page.reload()
-      await expect(pending.filter({ hasText: "Por subir" }).first()).toBeVisible({ timeout: 5_000 })
+      await expect(sinSubir.first()).toBeVisible({ timeout: 5_000 })
     }).toPass({ timeout: 60_000 })
-    await expect(pending.first().getByText("No se pudo conectar con Cloudreve.")).toBeVisible()
   } finally {
     webdav = await startFakeWebdav(files)
   }
