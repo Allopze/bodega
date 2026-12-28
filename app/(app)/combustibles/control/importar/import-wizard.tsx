@@ -60,7 +60,8 @@ export function ImportWizard({ kind, media, open, onOpenChange }: {
 
   function handleOpenChange(next: boolean) {
     if (!next) {
-      if (pending) return
+      // Ya importado se puede cerrar aunque `pending` siga: dura hasta que la página de fondo termina de actualizarse.
+      if (pending && step !== "done") return
       // Tras importar, la lista de lotes de la página debe mostrar el nuevo.
       if (step === "done") router.refresh()
       reset()
