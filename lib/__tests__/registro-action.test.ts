@@ -363,4 +363,25 @@ describe("registerUser — hardening (M1)", () => {
     expect(blocked.ok).toBe(false)
     expect(blocked.message).toMatch(/Demasiados intentos/)
   })
+
+  it("los errores de una persona no dejan sin registro a las demás del mismo wifi: la conexión admite 20", async () => {
+    await seedExistingUser()
+    const attempt = (email: string) => registerUser(INITIAL, form({
+      name: "Vera", email, password: "segura123", confirmPassword: "segura123", token: "token-incorrecto",
+    }))
+    const failures = async () => (await inMemoryDb.select().from(schema.rateLimits)
+      .where(eq(schema.rateLimits.key, "registro:ip:unresolved")))[0]
+
+    for (let i = 0; i < 5; i++) await attempt("se-equivoca@chome.cl")
+    expect(await attempt("se-equivoca@chome.cl")).toMatchObject({ message: "Demasiados intentos. Intenta de nuevo en 15 minutos." })
+    // La cuenta que ya está bloqueada no sigue gastando los intentos de la conexión.
+    expect(await failures()).toMatchObject({ count: 5, lockUntil: 0 })
+    expect(await attempt("vera@chome.cl")).toMatchObject({ fieldErrors: { token: ["Invitación inválida o ya utilizada"] } })
+
+    await inMemoryDb.update(schema.rateLimits).set({ count: 19 }).where(eq(schema.rateLimits.key, "registro:ip:unresolved"))
+    expect(await attempt("luis@chome.cl")).toMatchObject({ fieldErrors: { token: ["Invitación inválida o ya utilizada"] } })
+    expect(await attempt("ana@chome.cl")).toMatchObject({
+      message: "Demasiados intentos desde esta conexión a internet. Intenta de nuevo en 15 minutos.",
+    })
+  })
 })

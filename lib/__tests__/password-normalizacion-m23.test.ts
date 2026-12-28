@@ -38,6 +38,7 @@ vi.mock("@/db", () => ({
   },
 }))
 vi.mock("@/lib/services/rate-limit", () => ({
+  CONNECTION_LIMIT: {},
   checkRateLimit: async () => ({ allowed: true, waitTimeRemainingMs: 0 }),
   recordFailure: vi.fn(),
   recordSuccess: vi.fn(),

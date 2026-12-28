@@ -13,6 +13,7 @@ import { resolveTrustedClientIp } from "@/lib/security/login-rate-limit-ip"
 
 import { headers } from "next/headers"
 import {
+  CONNECTION_LIMIT,
   checkRateLimit as persistentCheckRateLimit,
   recordFailure as persistentRecordFailure,
   recordSuccess as persistentRecordSuccess,
@@ -117,7 +118,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const valid = await verifyPassword(parsed.data.password, hashToCompare)
 
         if (!userWithAuth || userWithAuth._passwordSetupPending || !valid) {
-          await persistentRecordFailure(clientIp)
+          await persistentRecordFailure(clientIp, CONNECTION_LIMIT)
           await persistentRecordFailure(email)
           return null
         }

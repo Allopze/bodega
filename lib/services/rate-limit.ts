@@ -10,8 +10,8 @@ const LIMIT_ATTEMPTS = 5
 const LOCK_TIME = 15 * 60 * 1000 // 15 minutes
 
 /**
- * Per-surface tuning for `recordFailure`. Defaults match the login limiter
- * (5 attempts / 15 min). Public, NAT-shared surfaces (e.g. the PPA worker
+ * Per-surface tuning for `recordFailure`. Defaults match the per-account limit
+ * of the login (5 attempts / 15 min). Public, NAT-shared surfaces (e.g. the PPA worker
  * lookup) can pass a more generous `maxAttempts` so a faena behind a single
  * IP isn't locked out while still bounding bulk enumeration.
  */
@@ -19,6 +19,13 @@ export interface RateLimitOptions {
   maxAttempts?: number
   lockMs?: number
 }
+
+/**
+ * Fallos que admite una conexión a internet al entrar, crear la cuenta o recuperar la contraseña (decisión 2026-12-27).
+ * Toda una faena sale por el mismo wifi: con los 5 de una cuenta, los errores de unos dejaban a los demás sin entrar.
+ * A quien prueba claves de una persona lo frena el tope de esa cuenta, que sigue en 5.
+ */
+export const CONNECTION_LIMIT: RateLimitOptions = { maxAttempts: 20 }
 
 /** Consume una cuota de ventana fija. A diferencia de `recordFailure`, cuenta
  * también operaciones exitosas y sirve para limitar endpoints públicos caros. */

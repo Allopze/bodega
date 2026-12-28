@@ -278,8 +278,9 @@ consumió los bienes, para no dejar stock negativo.
 
 - **Estrategia**: Credentials (email + contraseña) con JWT sessions.
 - **Hashing**: bcrypt, cost factor 12.
-- **Rate limiting**: persistente en Postgres, doble llave (IP + email). Bloquea
-  tras N intentos fallidos consecutivos.
+- **Rate limiting**: persistente en Postgres, doble llave (IP + email). Bloquea 15 minutos
+  una cuenta tras 5 intentos fallidos y una conexión tras 20 (`CONNECTION_LIMIT`), porque una
+  faena completa sale por el mismo wifi. Lo mismo al crear la cuenta y al recuperar la contraseña.
 - **Registro**: el primer usuario obtiene rol `administrador`; el resto requiere invitación.
 
 ### RBAC — 19 roles

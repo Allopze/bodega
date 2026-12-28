@@ -9,10 +9,11 @@ import { isPasswordSetupPending } from "@/lib/auth/password-setup"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { resolveTrustedClientIp } from "@/lib/security/login-rate-limit-ip"
-import { checkRateLimit, recordFailure, recordSuccess } from "@/lib/services/rate-limit"
+import { checkRateLimit, CONNECTION_LIMIT, recordFailure, recordSuccess } from "@/lib/services/rate-limit"
 import { registerUserSchema, type ActionState } from "@/lib/validation/masters"
 import { hashPassword } from "@/lib/auth/password-hash"
 import { normalizePassword } from "@/lib/auth/password-policy"
+import { countOf } from "@/lib/utils"
 import { headers } from "next/headers"
 
 type WorksiteAssignment = { worksiteId: string; isPrimary: boolean }
@@ -59,7 +60,7 @@ export async function registerUser(
   if (!ipLimit.allowed) {
     return {
       ok: false,
-      message: `Demasiados intentos desde esta conexión a internet. Intenta de nuevo en ${Math.ceil(ipLimit.waitTimeRemainingMs / 60000)} minutos.`,
+      message: `Demasiados intentos desde esta conexión a internet. Intenta de nuevo en ${countOf(Math.ceil(ipLimit.waitTimeRemainingMs / 60000), "minuto")}.`,
     }
   }
 
@@ -67,7 +68,7 @@ export async function registerUser(
   if (!emailLimit.allowed) {
     return {
       ok: false,
-      message: `Demasiados intentos. Intenta de nuevo en ${Math.ceil(emailLimit.waitTimeRemainingMs / 60000)} minutos.`,
+      message: `Demasiados intentos. Intenta de nuevo en ${countOf(Math.ceil(emailLimit.waitTimeRemainingMs / 60000), "minuto")}.`,
     }
   }
 
@@ -221,7 +222,7 @@ export async function registerUser(
     })
   } catch (err) {
     if (err instanceof RegistrationRollback && validationFailure) {
-      await recordFailure(ipRateKey)
+      await recordFailure(ipRateKey, CONNECTION_LIMIT)
       await recordFailure(emailRateKey)
       return validationFailure
     }
