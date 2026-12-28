@@ -3,7 +3,6 @@
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
-import { useRouter, useSearchParams } from "next/navigation"
 import { DataTable } from "@/components/ui/data-table"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -12,6 +11,7 @@ import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
 } from "@/components/ui/select"
 import type { listActionsByProgram } from "@/lib/services/prevention-pdtp"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { PDTP_ACTION_STATUS_LABELS, pdtpActionStatusVariant, pdtpPriorityPresentation } from "@/lib/prevention/pdtp"
 import { formatDate, formatDateSafe } from "@/lib/utils"
 
@@ -45,15 +45,7 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
   programId: string
 }) {
   useWorksiteFilterPresence()
-  const router = useRouter()
-  const searchParams = useSearchParams()
-
-  function updateFilter(key: string, value: string | null) {
-    const params = new URLSearchParams(searchParams.toString())
-    if (value) params.set(key, value)
-    else params.delete(key)
-    router.replace(params.toString() ? `?${params.toString()}` : "", { scroll: false })
-  }
+  const { setFilter } = useUrlFilters()
 
   const rows = items.map((item) => ({
     ...item,
@@ -64,7 +56,7 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={filters.estado ?? "__all"} onValueChange={(v) => updateFilter("estado", v === "__all" ? null : v)}>
+        <Select value={filters.estado ?? "__all"} onValueChange={(v) => setFilter("estado", v === "__all" ? null : v)}>
           <SelectTrigger aria-label="Filtrar por estado" className="w-44"><SelectValue placeholder="Estado" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="__all">Todos los estados</SelectItem>
@@ -75,7 +67,7 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
           </SelectContent>
         </Select>
 
-        <Select value={filters.prioridad ?? "__all"} onValueChange={(v) => updateFilter("prioridad", v === "__all" ? null : v)}>
+        <Select value={filters.prioridad ?? "__all"} onValueChange={(v) => setFilter("prioridad", v === "__all" ? null : v)}>
           <SelectTrigger aria-label="Filtrar por prioridad" className="w-36"><SelectValue placeholder="Prioridad" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="__all">Toda prioridad</SelectItem>
@@ -85,7 +77,7 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
           </SelectContent>
         </Select>
 
-        <Select value={filters.worksiteId ?? "__all"} onValueChange={(v) => updateFilter("faena", v === "__all" ? null : v)}>
+        <Select value={filters.worksiteId ?? "__all"} onValueChange={(v) => setFilter("faena", v === "__all" ? null : v)}>
           <SelectTrigger aria-label="Filtrar por faena" className="w-48"><SelectValue placeholder="Faena" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="__all">Todas las faenas</SelectItem>
@@ -95,7 +87,7 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
           </SelectContent>
         </Select>
 
-        <Select value={filters.soloVencidas ? "1" : "0"} onValueChange={(v) => updateFilter("vencidas", v === "1" ? "1" : null)}>
+        <Select value={filters.soloVencidas ? "1" : "0"} onValueChange={(v) => setFilter("vencidas", v === "1" ? "1" : null)}>
           <SelectTrigger aria-label="Filtrar por vencimiento" className="w-52"><SelectValue placeholder="Vencimiento" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="0">Cualquier vencimiento</SelectItem>

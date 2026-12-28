@@ -27,9 +27,8 @@ describe("contratos React del mapa de riesgos", () => {
     const riskMap = source(PANEL)
 
     expect(riskMap).toContain('searchParams.get("mapWorksite")')
-    expect(riskMap).toContain('params.set("mapWorksite", value)')
+    expect(riskMap).toContain('updateParams((params) => params.set("mapWorksite", value))')
     expect(riskMap).toContain("onValueChange={navigateWorksite}")
-    expect(riskMap).toContain('router.replace(qs ? `?${qs}` : "", { scroll: false })')
   })
 
   it("consume la API del mapa en su ruta de CGRD", () => {

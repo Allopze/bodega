@@ -1,14 +1,15 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import * as React from "react"
-import { useRouter } from "next/navigation"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import {
   ALL_WORKSITES,
   DASHBOARD_PERIODS,
+  DEFAULT_DASHBOARD_PERIOD,
   dashboardScopeHref,
+  dashboardScopeParams,
   type DashboardScope,
 } from "./dashboard-scope"
 import { PERIOD_FIXED_LABEL } from "./dashboard-views"
@@ -21,10 +22,9 @@ import { PERIOD_FIXED_LABEL } from "./dashboard-views"
  * reencuadraba nada: el de faena filtraba en el cliente las 12 filas de la cola
  * mientras los KPIs, las alertas, la tarjeta PDTP y los gráficos lo ignoraban.
  *
- * El período son `Link` (`SegmentedControl`), así que navega sin una línea de
- * cliente. La faena necesita `router.replace` porque `WorksiteSelect` es un
- * `Select` con `onChange`; `replace` y no `push` para no llenar el historial de
- * pasos intermedios al comparar faenas.
+ * El período son `Link` (`SegmentedControl`), así que navega antes de hidratar.
+ * Ya hidratado pasa por `useUrlNavigation`, igual que la faena: elegir faena y
+ * enseguida el período conserva las dos.
  *
  * Ninguno lleva etiqueta visible: "Todas las faenas" y "Mes" se describen
  * solos, y las dos etiquetas gastaban una línea de chrome cada una (además de
@@ -55,16 +55,17 @@ export function DashboardScopeControls({
   periodResponsive?: boolean
 }) {
   useWorksiteFilterPresence(worksites.length > 1)
-  const router = useRouter()
   /*
-   * `useTransition` y no un `useState` propio: el estado a mano se ponía en
-   * `true` al elegir faena y **nadie lo bajaba nunca**. La navegación es un
-   * `replace` sobre el mismo segmento, así que el componente no se desmonta ni
-   * pierde su estado — el selector quedaba `disabled` para siempre y no se podía
-   * volver a cambiar de faena sin recargar. React limpia el pendiente cuando la
-   * transición termina, que es justo el hecho que el `disabled` quiere reflejar.
+   * `isPending` y no un `useState` propio: el estado a mano se ponía en `true` al
+   * elegir faena y **nadie lo bajaba nunca**. La navegación es un `replace` sobre
+   * el mismo segmento, así que el componente no se desmonta ni pierde su estado —
+   * el selector quedaba `disabled` para siempre y no se podía volver a cambiar de
+   * faena sin recargar.
    */
-  const [pending, startTransition] = React.useTransition()
+  const { isPending, navigateScope } = useUrlNavigation()
+  // Con su propio gancho: mientras carga otro período, la faena se puede seguir eligiendo.
+  const { navigateScope: navigatePeriod } = useUrlNavigation()
+  const shown = dashboardScopeParams(scope)
 
   // Un rol de faena única no tiene nada que elegir: el selector sería un control
   // de una sola opción. El período se muestra siempre.
@@ -79,7 +80,7 @@ export function DashboardScopeControls({
           includeAll
           allValue={ALL_WORKSITES}
           allLabel={allWorksitesLabel}
-          disabled={pending}
+          disabled={isPending}
           aria-label="Faena del tablero"
           // `w-` explícito y no `min-w-`: `SelectTrigger` trae `w-full`, que
           // dentro del `<label className="grid">` de antes se limitaba a la
@@ -87,14 +88,8 @@ export function DashboardScopeControls({
           // fila — se comía la línea y empujaba el período abajo. `twMerge`
           // resuelve el conflicto a favor de esta clase.
           triggerClassName="h-11 sm:h-9 w-[13rem] text-sm"
-          onChange={(value) => {
-            // `WorksiteSelect` emite `""` al elegir "todas", no `allValue`.
-            // Sin normalizarlo, `dashboardScopeHref` lo trata como una faena y
-            // deja un `?faena=` vacío colgando en la URL.
-            startTransition(() => {
-              router.replace(dashboardScopeHref(scope, { worksiteId: value || ALL_WORKSITES }), { scroll: false })
-            })
-          }}
+          // `WorksiteSelect` emite `""` al elegir "todas", no `allValue`: el parámetro se quita.
+          onChange={(faena) => navigateScope("/dashboard", shown, { faena })}
         />
       )}
 
@@ -102,6 +97,7 @@ export function DashboardScopeControls({
         <SegmentedControl
           variant="segmented"
           ariaLabel="Período del tablero"
+          onSelect={(periodo) => navigatePeriod("/dashboard", shown, { periodo: periodo === DEFAULT_DASHBOARD_PERIOD ? null : periodo })}
           items={DASHBOARD_PERIODS.map((period) => ({
             key: period.value,
             label: period.label,

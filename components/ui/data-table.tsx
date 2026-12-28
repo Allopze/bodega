@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { useSearchParams, useRouter } from "next/navigation"
 import { CaretUp, CaretDown, CaretUpDown, GearSix } from "@phosphor-icons/react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -15,6 +14,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { SkeletonRow } from "@/components/ui/skeleton"
 import { cn, matchesQuery } from "@/lib/utils"
 import { useSafeShellHeader } from "@/components/layout/header-context"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { clearHighlightParam, markHighlighted, readHighlightId } from "@/lib/navigation/highlight-param"
 import { isSortableColumn } from "./data-table.types"
 import type { ColumnDef, DataTableProps, SortDir, SortValue } from "./data-table.types"
@@ -151,8 +151,7 @@ const DataTableInner = <T extends object>({
 }: DataTableProps<T>) => {
   const { searchQuery, setSearchQuery } = useSafeShellHeader()
   const density = React.useSyncExternalStore(subscribeDensity, getDensitySnapshot, () => "comfortable" as Density)
-  const searchParams = useSearchParams()
-  const router = useRouter()
+  const { searchParams, navigate } = useUrlNavigation()
   // ── E-2 · Vistas guardadas ────────────────────────────────────────────────
   // Cuando viewKey está definido, la visibilidad de columnas y el sort se
   // persisten en URL search params, sobreviviendo la navegación y siendo
@@ -160,12 +159,13 @@ const DataTableInner = <T extends object>({
   const setViewParam = React.useCallback((key: string, value: string | null) => {
     const currentVal = searchParams.get(key)
     if ((currentVal ?? null) === (value ?? null)) return
-    const params = new URLSearchParams(searchParams.toString())
-    if (value === null) params.delete(key)
-    else params.set(key, value)
-    const queryString = params.toString()
-    router.replace(queryString ? `?${queryString}` : window.location.pathname, { scroll: false })
-  }, [searchParams, router])
+    navigate((params) => {
+      if (value === null) params.delete(key)
+      else params.set(key, value)
+      const queryString = params.toString()
+      return queryString ? `?${queryString}` : window.location.pathname
+    })
+  }, [searchParams, navigate])
   // Column visibility state — from URL or defaults
   const [visibleKeys, setVisibleKeys] = React.useState<Set<string>>(() => {
     if (viewKey) {

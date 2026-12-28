@@ -2,8 +2,9 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useSearchParams } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { useScrollEdges } from "@/lib/hooks/use-scroll-edges"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { cn } from "@/lib/utils"
 
 export interface StageTab {
@@ -23,7 +24,9 @@ export interface StageTab {
  * Donde hay estas tabs no va además un select de estado en `ServerListFilters`.
  *
  * Son `<Link>` y no botones a propósito: navegan desde el primer pintado, sin
- * esperar hidratación (misma razón que el chip de "Sin factura").
+ * esperar hidratación (misma razón que el chip de "Sin factura"). Ya hidratadas,
+ * el clic parte de lo último que se pidió y no de lo que se ve: pasar de pestaña
+ * mientras carga la faena o la búsqueda recién elegida las borraba.
  */
 export function StageTabs({
   tabs,
@@ -46,13 +49,13 @@ export function StageTabs({
   historyMode?: "push" | "replace"
 }) {
   const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { searchParams, navigate } = useUrlNavigation({ history: historyMode })
   const current = searchParams.get(param) ?? ""
   // En el móvil las pestañas se desplazan: el borde difuminado dice que hay más (paso 7).
   const { attach, edges, style: scrollStyle } = useScrollEdges<HTMLElement>()
 
-  function hrefFor(value: string) {
-    const params = new URLSearchParams(Array.from(searchParams.entries()))
+  function hrefFor(value: string, from: URLSearchParams) {
+    const params = new URLSearchParams(from)
     if (value) params.set(param, value)
     else params.delete(param)
     params.delete(pageParam)
@@ -74,9 +77,13 @@ export function StageTabs({
         return (
           <Link
             key={tab.value || "all"}
-            href={hrefFor(tab.value)}
+            href={hrefFor(tab.value, searchParams)}
             scroll={false}
             replace={historyMode === "replace"}
+            onNavigate={(event) => {
+              event.preventDefault()
+              navigate((params) => hrefFor(tab.value, params))
+            }}
             aria-current={active ? "page" : undefined}
             className={cn(
               "-mb-px inline-flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-3.5 text-sm font-medium sm:min-h-9",

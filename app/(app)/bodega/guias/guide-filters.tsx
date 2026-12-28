@@ -1,11 +1,11 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { useRouter, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { DatePicker } from "@/components/ui/date-picker"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { DISPATCH_GUIDE_STATE_META } from "@/components/states/state-badge"
 import { formatDate } from "@/lib/utils"
 import { guideAgeBucketLabel } from "@/lib/bodega/guide-transit"
@@ -48,17 +48,7 @@ const STATUS_OPTIONS = Object.entries(DISPATCH_GUIDE_STATE_META).map(([value, me
  */
 export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFiltersProps) {
   useWorksiteFilterPresence()
-  const router = useRouter()
-  const searchParams = useSearchParams()
-
-  function setFilter(key: string, value: string) {
-    const params = new URLSearchParams(searchParams.toString())
-    if (value) params.set(key, value)
-    else params.delete(key)
-    // Cualquier cambio de filtro invalida la página actual del paginador.
-    params.delete("page")
-    router.replace(`?${params.toString()}`, { scroll: false })
-  }
+  const { setFilter, clearFilters } = useUrlFilters()
 
   // `inBar`: búsqueda, estado, faena y las dos fechas se leen en su control de la barra y no se repiten bajo ella.
   // `antiguedad` la elige el gráfico y no tiene control: su chip se queda.
@@ -104,7 +94,7 @@ export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFi
     <FilterToolbar
       activeChips={activeChips}
       onRemoveChip={(key) => setFilter(key, key === "estado" ? ALL_STATUSES : "")}
-      onClearAll={() => router.replace("/bodega/guias", { scroll: false })}
+      onClearAll={() => clearFilters()}
       hasActiveFilters={activeChips.length > 0}
     >
       <FilterSearchInput

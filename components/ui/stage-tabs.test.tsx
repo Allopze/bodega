@@ -6,13 +6,14 @@ let search = "revision=pendiente&page=3&faena=x"
 vi.mock("next/navigation", () => ({
   usePathname: () => "/mantencion/registros",
   useSearchParams: () => new URLSearchParams(search),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }))
 
 // El `Link` real no expone `replace` en el DOM: el mock lo deja en `data-replace` para leer el modo de historial.
 vi.mock("next/link", async () => {
   const React = await import("react")
   return {
-    default: ({ href, replace, scroll: _scroll, children, ...rest }: { href: string; replace?: boolean; scroll?: boolean; children?: React.ReactNode } & React.AnchorHTMLAttributes<HTMLAnchorElement>) =>
+    default: ({ href, replace, scroll: _scroll, onNavigate: _onNavigate, children, ...rest }: { href: string; replace?: boolean; scroll?: boolean; onNavigate?: unknown; children?: React.ReactNode } & React.AnchorHTMLAttributes<HTMLAnchorElement>) =>
       React.createElement("a", { href, "data-replace": String(replace === true), ...rest }, children),
   }
 })

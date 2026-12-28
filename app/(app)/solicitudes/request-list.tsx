@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useRouter } from "next/navigation"
 import { navTransition } from "@/lib/navigation/transition-types"
 import { Plus, Trash } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
@@ -20,6 +20,7 @@ import { formatDate } from "@/lib/utils"
 import { PriorityBadge } from "@/components/ui/priority-badge"
 import { URGENCY_OPTIONS } from "@/lib/urgency-labels"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { deleteRequestAction } from "./actions"
 import { LIST_DELETABLE_REQUEST_STATUSES, deleteRequestConfirmText } from "@/lib/services/requests-delete.constants"
 import { INITIAL_STATE } from "@/lib/form-state"
@@ -134,7 +135,7 @@ export function RequestList({
   stageTabs?: StageTab[]
 }) {
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const { searchParams, clearFilters } = useUrlFilters()
 
   // Lista compartida con la barra de filtros: la copia local se quedaba corta
   // cada vez que aparecía un filtro sin control propio.
@@ -177,7 +178,7 @@ export function RequestList({
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => router.replace("/solicitudes", { scroll: false })}
+              onClick={() => clearFilters()}
             >
               Limpiar filtros
             </Button>

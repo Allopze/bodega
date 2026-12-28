@@ -1,13 +1,14 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useMemo } from "react"
 import { SpinnerGap } from "@phosphor-icons/react"
 import { Label } from "@/components/ui/field"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { fuelRecordSourceLabel } from "@/lib/combustibles/source-labels"
+import { useSearchText } from "@/lib/hooks/use-search-text"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { buildLitrosHref } from "./consumption-url"
 
 interface ConsumptionFiltersProps {
@@ -46,33 +47,13 @@ function buildChips(section: ConsumptionFiltersProps["section"], filters: Consum
  * vista, la fuente (sólo tarjetas) y la patente; tras «Más filtros (N)», si la
  * patente está vinculada a un equipo. El proveedor se fija desde el gráfico de la
  * planilla y aparece como chip. El período no se elige aquí —vive en la cabecera—
- * y la faena es la de toda la pantalla. Todo en la URL, con `router.replace` y
- * sin mover el scroll.
+ * y la faena es la de toda la pantalla.
  */
 export function ConsumptionFiltersBar({ section, fuentes, currentFilters, proveedor }: ConsumptionFiltersProps) {
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const [isPending, startTransition] = useTransition()
-  const [patenteDraft, setPatenteDraft] = useState(currentFilters.patente ?? "")
+  const { isPending, navigate } = useUrlNavigation()
   const chips = useMemo(() => buildChips(section, currentFilters, proveedor), [section, currentFilters, proveedor])
-
-  // Resincroniza el input cuando la patente cambia en la URL (p. ej. al quitar
-  // un chip). Ajustar durante el render en vez de en un efecto evita que el
-  // valor viejo alcance a pintarse.
-  const [lastSyncedPatente, setLastSyncedPatente] = useState(currentFilters.patente ?? "")
-  if (lastSyncedPatente !== (currentFilters.patente ?? "")) {
-    setLastSyncedPatente(currentFilters.patente ?? "")
-    setPatenteDraft(currentFilters.patente ?? "")
-  }
-
-  function go(changes: Record<string, string | null>) {
-    startTransition(() => router.replace(buildLitrosHref(searchParams.toString(), changes, { section }), { scroll: false }))
-  }
-
-  function applyPatente() {
-    const next = patenteDraft.trim().toUpperCase()
-    if (next !== (currentFilters.patente ?? "")) go({ patente: next })
-  }
+  const go = (changes: Record<string, string | null>) => navigate((params) => buildLitrosHref(params.toString(), changes, { section }))
+  const patente = useSearchText(currentFilters.patente ?? "", (text) => go({ patente: text.toUpperCase() }), null)
 
   return (
     <section className="mb-2" aria-labelledby="consumption-filters-title" aria-busy={isPending || undefined}>
@@ -116,9 +97,7 @@ export function ConsumptionFiltersBar({ section, fuentes, currentFilters, provee
             // eslint-disable-next-line local/ui-type-scale -- normaliza el dato, no es un rótulo
             className="w-40 uppercase"
             placeholder="Patente, ej. ABCD12"
-            value={patenteDraft}
-            onChange={(event) => setPatenteDraft(event.target.value.toUpperCase())}
-            onBlur={applyPatente}
+            {...patente}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault()

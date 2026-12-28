@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { Pagination } from "@/components/ui/pagination"
 import { SegmentedControl } from "@/components/ui/segmented-control"
@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { countOf, formatDate, matchesQuery, todayInChile } from "@/lib/utils"
 import { plainDaysUntil, type PdtpMiperClock } from "@/lib/prevention/pdtp/miper-coverage-shared"
 import { useOperation } from "@/lib/hooks/use-operation"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { Field } from "@/components/ui/field"
 import type { getPdtpCoverage } from "@/lib/services/prevention-risk-legal"
 import { linkPdtpActivitySourceAction, resolvePdtpUpdateObligationAction } from "./actions"
@@ -102,9 +103,8 @@ function ActivitySources({ coverage, sourceOptions, worksites, canManage }: {
   worksites: Array<{ id: string; name: string }>
   canManage: boolean
 }) {
-  const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { searchParams, updateParams } = useUrlFilters()
   const { searchQuery } = useSafeShellHeader()
   const onlyUnsourced = searchParams.get("fuente") === "sin"
   const requestedPage = Number.parseInt(searchParams.get("page") ?? "1", 10)
@@ -131,10 +131,10 @@ function ActivitySources({ coverage, sourceOptions, worksites, canManage }: {
 
   function goToPage(next: number) {
     setPage(next)
-    const params = new URLSearchParams(searchParams.toString())
-    if (next > 1) params.set("page", String(next))
-    else params.delete("page")
-    router.replace(`${pathname}${params.size ? `?${params}` : ""}`, { scroll: false })
+    updateParams((params) => {
+      if (next > 1) params.set("page", String(next))
+      else params.delete("page")
+    })
     document.getElementById("actividades")?.scrollIntoView?.()
   }
 

@@ -1,31 +1,22 @@
 "use client"
 
-import * as React from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { CaretLeft, CaretRight } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { addDaysToPlainDate } from "@/lib/utils"
 
 /**
- * Selector del día de la vista «Día»: ‹ anterior · fecha · siguiente ›. Cada gesto aplica de inmediato
- * (`router.replace` + `scroll: false`): el día es estado de la vista, no una navegación. No deja pasar de
- * `max` (hoy): no hay telemetría que mirar en el futuro.
+ * Selector del día de la vista «Día»: ‹ anterior · fecha · siguiente ›. Cada gesto aplica de inmediato.
+ * No deja pasar de `max` (hoy): no hay telemetría que mirar en el futuro.
  */
 export function DayControl({ day, max, defaultDay }: { day: string; max: string; defaultDay: string }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const [, startTransition] = React.useTransition()
+  const { setFilter } = useUrlFilters()
 
   function go(next: string) {
     if (!next || next > max) return
-    const params = new URLSearchParams(searchParams.toString())
     // El día por defecto (ayer) no viaja en la URL: así «hoy mismo» sigue siendo «ayer» mañana.
-    if (next === defaultDay) params.delete("dia")
-    else params.set("dia", next)
-    const query = params.toString()
-    startTransition(() => router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false }))
+    setFilter("dia", next === defaultDay ? null : next)
   }
 
   return (

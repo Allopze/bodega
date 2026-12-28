@@ -9,7 +9,7 @@ import { useWorksiteFilterPresence } from "@/components/layout/header-context"
  */
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -20,6 +20,7 @@ import {
   type LegalFolderAssessment,
   type LegalFolderItemState,
 } from "@/lib/prevention/legal-folder"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatDate } from "@/lib/utils"
 import { TypedUploadForm, type TypedUploadTypeOption, type TypedUploadWorksiteOption } from "./typed-upload-form"
 import { Card } from "@/components/ui/card"
@@ -70,17 +71,16 @@ export function LegalFolderPanel({
   canUploadCorporate: boolean
 }) {
   useWorksiteFilterPresence(worksites.length > 1)
-  const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { searchParams, updateParams } = useUrlFilters()
   const [upload, setUpload] = React.useState<{ typeId: string; worksiteId: string | null } | null>(null)
 
+  // Conserva `?page=`: la página es la de la lista de documentos, que no se filtra por esta faena.
   function selectWorksite(worksiteId: string) {
-    const params = new URLSearchParams(searchParams.toString())
-    if (worksiteId) params.set("faena", worksiteId)
-    else params.delete("faena")
-    // Cambiar de faena es un filtro de la vista, no una navegación.
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+    updateParams((params) => {
+      if (worksiteId) params.set("faena", worksiteId)
+      else params.delete("faena")
+    })
   }
 
   const closeHref = (() => {

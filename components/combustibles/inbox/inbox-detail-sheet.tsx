@@ -1,12 +1,12 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Lock } from "@phosphor-icons/react"
 import { Callout } from "@/components/ui/callout"
 import { Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import type { FuelInboxItem } from "@/lib/combustibles/inbox/detail-types"
 import { fuelEquipmentHref } from "@/lib/combustibles/routes"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatDateTime } from "@/lib/utils"
 import { CaseActions } from "./case-actions"
 import { DecideLoadButtons } from "./decide-load-buttons"
@@ -38,17 +38,10 @@ const EFFECT: Partial<Record<FuelInboxItem["row"]["kind"], string>> = {
  * la vista de un caso.
  */
 export function InboxDetailSheet({ item, canReviewCases, canResolveCases }: { item: FuelInboxItem; canReviewCases: boolean; canResolveCases: boolean }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { updateParams } = useUrlFilters()
   const { row } = item
 
-  function close() {
-    const params = new URLSearchParams(searchParams.toString())
-    params.delete("item")
-    const query = params.toString()
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
-  }
+  const close = () => updateParams((params) => params.delete("item"))
 
   const decided = row.decided
   const load = item.extras.load

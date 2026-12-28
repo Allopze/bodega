@@ -1,9 +1,9 @@
 "use client"
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { IT_TICKET_CATEGORY_META, IT_TICKET_PRIORITY_META } from "@/lib/services/ti/constants"
 import { IT_TICKET_CATEGORIES, IT_TICKET_PRIORITIES } from "@/lib/validation/ti"
 import { DEFAULT_TICKET_ORDER, TICKET_ORDERS, type TicketOrder } from "@/lib/services/ti/ticket-sla"
@@ -43,11 +43,7 @@ export function TicketFilters({
   worksites: { id: string; name: string }[]
   canManage: boolean
 }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-
-  const get = (key: string) => searchParams.get(key) ?? ""
+  const { getFilter: get, setFilter, clearFilters } = useUrlFilters({ pageKey: "pagina" })
   const q = get("q")
   const assignee = canManage ? get("asignado") : ""
   const due = get("vencimiento")
@@ -55,16 +51,6 @@ export function TicketFilters({
   const category = get("categoria")
   const worksite = get("faena")
   const order = (TICKET_ORDERS as readonly string[]).includes(get("orden")) ? get("orden") as TicketOrder : DEFAULT_TICKET_ORDER
-
-  function setParam(key: string, value: string) {
-    const params = new URLSearchParams(Array.from(searchParams.entries()))
-    if (value && !(key === "orden" && value === DEFAULT_TICKET_ORDER)) params.set(key, value)
-    else params.delete(key)
-    // Cambiar un filtro cambia el conjunto: la página 3 de antes ya no existe.
-    params.delete("pagina")
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }
 
   const worksiteOptions: OptionSelectOption[] = worksites.map((w) => ({ value: w.id, label: w.name }))
   const priorityOptions: OptionSelectOption[] = IT_TICKET_PRIORITIES.map((p) => ({ value: p, label: IT_TICKET_PRIORITY_META[p]?.label ?? p }))
@@ -86,23 +72,13 @@ export function TicketFilters({
 
   const overflowActive = [category, worksite].filter(Boolean).length
 
-  function clearAll() {
-    // Conserva el estado (pastilla), «Requiere tu atención» y el orden: no son filtros de esta barra.
-    const params = new URLSearchParams()
-    const status = searchParams.get("estado")
-    if (status) params.set("estado", status)
-    if (searchParams.get("atencion")) params.set("atencion", "1")
-    if (order !== DEFAULT_TICKET_ORDER) params.set("orden", order)
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }
-
   return (
     <FilterToolbar
       activeChips={chips}
       activeCount={overflowActive}
-      onRemoveChip={(key) => setParam(key, "")}
-      onClearAll={clearAll}
+      onRemoveChip={(key) => setFilter(key, null)}
+      // Conserva el estado (pastilla), «Requiere tu atención» y el orden: no son filtros de esta barra.
+      onClearAll={() => clearFilters(["estado", "atencion", "orden"])}
       overflowFilters={(
         <>
           <OptionSelect
@@ -111,7 +87,7 @@ export function TicketFilters({
             emptyLabel="Todas las categorías"
             options={categoryOptions}
             value={category}
-            onValueChange={(v) => setParam("categoria", v)}
+            onValueChange={(v) => setFilter("categoria", v)}
           />
           {worksites.length > 1 && (
             <OptionSelect
@@ -120,7 +96,7 @@ export function TicketFilters({
               emptyLabel="Todas las faenas"
               options={worksiteOptions}
               value={worksite}
-              onValueChange={(v) => setParam("faena", v)}
+              onValueChange={(v) => setFilter("faena", v)}
             />
           )}
         </>
@@ -139,7 +115,7 @@ export function TicketFilters({
           emptyLabel="Todos los responsables"
           options={ASSIGNEE_OPTIONS}
           value={assignee}
-          onValueChange={(v) => setParam("asignado", v)}
+          onValueChange={(v) => setFilter("asignado", v)}
         />
       )}
       <OptionSelect
@@ -148,7 +124,7 @@ export function TicketFilters({
         emptyLabel="Todos los vencimientos"
         options={DUE_OPTIONS}
         value={due}
-        onValueChange={(v) => setParam("vencimiento", v)}
+        onValueChange={(v) => setFilter("vencimiento", v)}
       />
       <OptionSelect
         aria-label="Filtrar por prioridad"
@@ -156,14 +132,14 @@ export function TicketFilters({
         emptyLabel="Toda prioridad"
         options={priorityOptions}
         value={priority}
-        onValueChange={(v) => setParam("prioridad", v)}
+        onValueChange={(v) => setFilter("prioridad", v)}
       />
       <OptionSelect
         aria-label="Ordenar por"
         className={SELECT_CLASS}
         options={ORDER_OPTIONS}
         value={order}
-        onValueChange={(v) => setParam("orden", v)}
+        onValueChange={(v) => setFilter("orden", v === DEFAULT_TICKET_ORDER ? null : v)}
       />
     </FilterToolbar>
   )

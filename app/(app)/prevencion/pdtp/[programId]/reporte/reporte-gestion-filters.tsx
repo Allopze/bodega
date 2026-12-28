@@ -1,7 +1,7 @@
 "use client"
 
-import { useRouter } from "next/navigation"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { MONTH_LABELS } from "@/lib/utils"
 
 const ALL = "__all__"
@@ -31,18 +31,12 @@ export function ReporteGestionFilters({
   activityOptions: Array<{ value: number; label: string }>
   current: Filters
 }) {
-  const router = useRouter()
+  const { navigateScope } = useUrlNavigation()
+  const { faena, actividad, responsable, estado, desde, hasta } = current
 
+  // `current` es lo que resolvió el servidor (la primera faena, el mes en curso), que la dirección puede no decir.
   function navigate(next: Partial<Filters>) {
-    const merged = { ...current, ...next }
-    const params = new URLSearchParams()
-    if (merged.faena) params.set("faena", merged.faena)
-    if (merged.actividad !== undefined) params.set("actividad", String(merged.actividad))
-    if (merged.responsable) params.set("responsable", merged.responsable)
-    if (merged.estado) params.set("estado", merged.estado)
-    if (merged.desde !== undefined) params.set("desde", String(merged.desde))
-    if (merged.hasta !== undefined) params.set("hasta", String(merged.hasta))
-    router.replace(`/prevencion/pdtp/${programId}/reporte?${params}`, { scroll: false })
+    navigateScope(`/prevencion/pdtp/${programId}/reporte`, { faena, actividad, responsable, estado, desde, hasta }, next)
   }
 
   return (

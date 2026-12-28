@@ -3,7 +3,7 @@
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useRouter } from "next/navigation"
 import {
   Buildings,
   CalendarBlank,
@@ -37,6 +37,7 @@ import type {
   TrainingOccurrenceStatusCounts,
   TrainingOccurrenceStatusFilter,
 } from "@/lib/services/prevention-training-occurrences"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { toast } from "@/lib/toast"
 import { MONTH_NAMES, cn, formatDateTime } from "@/lib/utils"
 import { completeOccurrenceWithCourseAction, recordTrainingOccurrenceStatusAction } from "./actions"
@@ -210,9 +211,7 @@ export function TrainingOccurrenceList({
   pagination,
 }: Props) {
   useWorksiteFilterPresence()
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { updateParams } = useUrlFilters()
   const [dialog, setDialog] = React.useState<DialogSnapshot | null>(null)
   const [dialogOpen, setDialogOpen] = React.useState(false)
   const dialogNonce = React.useRef(0)
@@ -226,15 +225,14 @@ export function TrainingOccurrenceList({
 
   /* Faena, mes, estado y texto son estado de la vista y viajan en la URL, así
    * que un cambio parte de lo que ya hay y conserva el resto. La página sí se
-   * suelta: la 3 de «Pendientes» no existe en «Hechas». `replace` + `scroll:
-   * false`, igual que el resto de los filtros (AGENTS.md, navegación). */
+   * suelta: la 3 de «Pendientes» no existe en «Hechas». */
   function navigate(mutate: (params: URLSearchParams) => void) {
-    const params = new URLSearchParams(searchParams.toString())
-    mutate(params)
-    params.delete("page")
-    params.delete("anio")
-    params.set("year", String(selectedYear))
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+    updateParams((params) => {
+      mutate(params)
+      params.delete("page")
+      params.delete("anio")
+      params.set("year", String(selectedYear))
+    })
   }
 
   const openDialog = React.useCallback((row: TrainingOccurrenceListItem, target: DialogTargetStatus) => {

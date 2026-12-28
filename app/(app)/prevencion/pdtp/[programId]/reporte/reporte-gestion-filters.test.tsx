@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ReporteGestionFilters } from "./reporte-gestion-filters"
 
 const mockReplace = vi.hoisted(() => vi.fn())
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mockReplace }) }))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mockReplace }), useSearchParams: () => new URLSearchParams() }))
 
 afterEach(() => {
   cleanup()

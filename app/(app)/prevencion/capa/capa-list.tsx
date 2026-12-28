@@ -3,7 +3,6 @@
 import * as React from "react"
 import Link from "next/link"
 import { navTransition } from "@/lib/navigation/transition-types"
-import { useRouter, useSearchParams } from "next/navigation"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
@@ -62,8 +61,6 @@ interface Props {
 }
 
 export function CapaList({ actions, worksites, counts, statusCounts, pagination }: Props) {
-  const router = useRouter()
-  const sp = useSearchParams()
   const { searchQuery } = useSafeShellHeader()
   // Regla A5: el estado son las pestañas (`?status=`) y las tarjetas son condiciones que
   // cruzan los estados (`?vista=overdue|immediate_stop|unreconciled`, que sigue en la URL
@@ -71,7 +68,7 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
   // servidor y lee directo de la URL, sin useState (evita el drift previo entre useState
   // y searchParams): `actions` llega ya recortado y la tabla sólo suma el buscador de la
   // barra superior.
-  const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
+  const { getFilter, setFilters, updateParams, clearFilters: clearUrlFilters } = useUrlFilters()
   const status = parseCapaStatusView(getFilter("status"))
   const source = getFilter("source") || "all"
   const worksite = getFilter("worksite") || "all"
@@ -84,11 +81,10 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
   const query = searchQuery.trim().toLocaleLowerCase("es-CL")
 
   function navigateToPage(p: number) {
-    const params = new URLSearchParams(sp.toString())
-    if (p > 1) params.set("page", String(p))
-    else params.delete("page")
-    const qs = params.toString()
-    router.replace(qs ? `?${qs}` : "", { scroll: false })
+    updateParams((params) => {
+      if (p > 1) params.set("page", String(p))
+      else params.delete("page")
+    })
   }
 
   const filtered = actions.filter((item) => {

@@ -3,7 +3,6 @@
 import * as React from "react"
 import Link from "next/link"
 import { navTransition } from "@/lib/navigation/transition-types"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -101,20 +100,14 @@ const DRILL_COLUMNS = [
 ]
 
 export function EmergencyList({ plans, drills, worksites, canManage, plansPagination, tab, quickFilter, counts }: Props) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const { setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
+  const { setFilters, updateParams, clearFilters: clearUrlFilters } = useUrlFilters()
   // Paginar es cambiar de página, no recargar el documento: con
   // `window.location.search` se perdían el desplazamiento, la pestaña elegida y
   // el estado del buscador de la barra (misma regla que la lista de CAPA).
-  const navigatePlansPage = React.useCallback((page: number) => {
-    const params = new URLSearchParams(searchParams.toString())
+  const navigatePlansPage = React.useCallback((page: number) => updateParams((params) => {
     if (page > 1) params.set("page", String(page))
     else params.delete("page")
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }, [router, pathname, searchParams])
+  }), [updateParams])
 
   const planRows = plans.map((item) => ({
     ...item,

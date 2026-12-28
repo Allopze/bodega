@@ -292,7 +292,8 @@ one of two reasons:
 
 If your page needs server-side search:
 1. Add the route prefix to `ROUTES_WITH_OWN_SEARCH`
-2. Build your own search input (URL-synced or server action)
+2. Use `FilterSearchInput`; for a custom input, `useSearchText` (`lib/hooks/use-search-text.ts`).
+   Don't write your own debounce: it erases what the person types while the previous search loads.
 3. Do NOT use `useSafeShellHeader()` for filtering — the TopBar search is
    hidden on these routes
 <!-- END:search-architecture -->
@@ -310,24 +311,20 @@ Esto ocurre en todo el sistema porque varios componentes usan `router.push()` o 
 
 ## Patrón correcto
 
-### 1. Cambios de filtro (MUST use `router.replace` + `scroll: false`)
+### 1. Cambios de filtro
 
- Cuando un componente actualiza parámetros de URL que representan **filtros** o **estado de vista** (no navegación intencional del usuario), debe usar:
+Un filtro, el período, una búsqueda o una página de la lista es **estado de la vista**: cambia la dirección con `replace` (no llena el historial) y `scroll: false` (no devuelve al inicio). Los ganchos compartidos ya lo hacen, y **ningún control arma su dirección por su cuenta**:
 
- ```tsx
- router.replace(url, { scroll: false })
- ```
+| Caso | Con qué |
+|------|---------|
+| Filtro, período, chip o página de la lista | `useUrlFilters`: `setFilter`, `setFilters`, `clearFilters`, y `updateParams` para lo que no calza en ésos |
+| Buscador que se aplica solo | `FilterSearchInput`, o `useSearchText` si la caja es propia |
+| Barra que escribe todos sus valores, también los que eligió el servidor (Inicio, Reportes, programa preventivo) | `navigateScope` de `useUrlNavigation` |
+| Enlaces que comparten la barra con filtros | `StageTabs`, o `SegmentedControl` con `onSelect` |
 
- Motivos:
- - `replace` evita llenar el historial con cada cambio de filtro
- - `scroll: false` preserva la posición de scroll del usuario
- - Los filtros son estado de la vista, no acciones de navegación
+**Por qué.** Mientras la página nueva no llega, `useSearchParams` y las props del servidor siguen siendo las anteriores, y Next descarta la navegación en curso apenas se pide otra. Un control que parte de lo que se ve borra el cambio previo: con señal lenta, elegir la faena y enseguida el estado dejaba sólo el estado, y el buscador quitaba la casilla recién marcada (2026-12-28). Los ganchos parten de lo último que se pidió. Para probar un control con la página anterior todavía cargando: `lib/testing/slow-router.tsx`.
 
- Ejemplos de lo que debe usar este patrón:
- - Selección de estado, faena, fecha, búsqueda
- - Navegación entre páginas de paginación
- - Apertura/cierre de tabs que viajan en URL
- - Selección de año, período en dashboards
+`router.replace(url, { scroll: false })` directo queda para ir a una dirección fija: cerrar un panel, «Ver todas».
 
  ### 2. Navegación intencional del usuario (puede usar `router.push`)
 
@@ -360,36 +357,7 @@ Esto ocurre en todo el sistema porque varios componentes usan `router.push()` o 
 ## Checklist para nuevos componentes de filtro
 
 - [ ] ¿El cambio actualiza parámetros de URL que representan filtro/estado de vista?
-- [ ] ¿Se usa `router.replace()` en vez de `router.push()`?
-- [ ] ¿Se pasa `{ scroll: false }` a la navegación?
+- [ ] ¿Navega con `useUrlFilters`, `useSearchText` o `navigateScope`, y no con una dirección armada desde `useSearchParams` o las props?
 - [ ] Si es un `<Link>` de paginación, ¿tiene `scroll={false}`?
-- [ ] Si usa `useUrlFilters` hook, ¿verificar que el hook tiene `scroll = false` por defecto?
-
-## Archivos afectados por este patrón
-
-Esta sección documenta los cambios realizados para corregir el problema:
-
-| Componente | Cambio |
-|------------|--------|
-| `flota/fleet-filters.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `bodega/guias/guide-filters.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `analitica/analytics-filters.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `facturacion/facturas/invoice-filters.tsx` | `startTransition(() => router.push)` → `router.replace` + `scroll: false` |
-| `combustibles/reportes/reports-view.tsx` | `router.push` → `router.replace` + `scroll: false` (retirado el 2026-10-22: `/combustibles/reportes` redirige a «Consumo y rendimiento») |
-| `prevencion/miper/miper-workbench.tsx` | `router.push` → `router.replace` + `scroll: false` (navegación imports) |
-| `prevencion/capa/capa-list.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `prevencion/pdtp/acciones/acciones-table.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `prevencion/pdtp/[programId]/reporte/reporte-gestion-filters.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `prevencion/pdtp/pdtp-sheet-table-ui.tsx` | 6 instancias `router.push` → `router.replace` + `scroll: false` |
-| `prevencion/pdtp/pdtp-sheet-table.tsx` | `router.replace` + `scroll: false` (faltaba) |
-| `ti/activos/asset-filters.tsx` | `router.replace` + `scroll: false` (faltaba) |
-| `prevencion/privacidad/solicitudes/privacy-requests-workbench.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `prevencion/indicadores-material-ambiental/material-environmental-dashboard.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `prevencion/cgrd/cgrd-workbench.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `prevencion/cphs/[committeeId]/programa/program-panel.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `prevencion/cphs/[committeeId]/certificacion/certification-panel.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `prevencion/indicadores/canonical-indicators-dashboard.tsx` | `router.push` → `router.replace` + `scroll: false` |
-| `components/ui/server-pagination.tsx` | Agregado `scroll={false}` a `<Link>`s |
-| `components/ui/data-table.tsx` | Ya tenía `scroll: false` (confirmado) |
 
 <!-- END:navigation-scroll-pattern -->

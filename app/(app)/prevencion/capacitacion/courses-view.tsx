@@ -2,7 +2,6 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useRouter, useSearchParams } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
@@ -12,6 +11,7 @@ import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { RowActions } from "@/components/ui/row-actions"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { toast } from "@/lib/toast"
 import { useCourseActiveToggle } from "./course-active"
 import { CourseSheet } from "./course-sheet"
@@ -62,17 +62,16 @@ export function CoursesView({ courses, hasMore, page, year, search, years, canRe
   /** El servidor no pudo armar la lista (permiso o falla): se dice en vez de mostrar un vacío falso. */
   loadError?: string | null
 }) {
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const { searchParams, navigate } = useUrlNavigation()
   const [courseId, setCourseId] = useUrlBackedState(parseCourseParam(searchParams.get("curso")))
   const [newOpen, setNewOpen] = useUrlBackedState(searchParams.get("nuevo") === "1")
   const returnHref = safeReturnHref(searchParams.get("volver"))
   const toggle = useCourseActiveToggle()
 
-  /** Estado de la vista que viaja en la URL: `replace` + `scroll: false`, como el resto de los filtros. */
+  /** Estado de la vista que viaja en la URL, como el resto de los filtros. */
   const go = React.useCallback((patch: Record<string, string | null>, options?: { keepPage?: boolean }) => {
-    router.replace(withTrainingParams(searchParams, patch, { keepPage: true, ...options }), { scroll: false })
-  }, [router, searchParams])
+    navigate((params) => withTrainingParams(params, patch, { keepPage: true, ...options }))
+  }, [navigate])
 
   const courseHref = (id: string) => withTrainingParams(searchParams, { curso: id }, { keepPage: true })
 

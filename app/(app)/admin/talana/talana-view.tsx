@@ -2,7 +2,6 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -10,6 +9,7 @@ import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { EmptyState } from "@/components/ui/empty-state"
 import { TableCell, TableCellNum, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import type { DifferenceFixIn } from "@/lib/integrations/talana/talana-differences"
 import type { TalanaItemKind, TalanaItemOutcome } from "@/lib/integrations/talana/talana-read"
 import { formatDateTime } from "@/lib/utils"
@@ -127,23 +127,17 @@ function changeText(row: ChangeTableRow): string {
 }
 
 export function TalanaView({ differences, changes, runs, selectedRun, hasSyncedData, canViewWorkers, syncEnabled, canConfigure }: TalanaViewProps) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { searchParams, updateParams } = useUrlFilters()
 
   // La pestaña sale de la URL, pero se cambia de inmediato: `useOptimistic`
   // sostiene la elegida mientras el servidor resuelve la navegación.
   const urlVista = parseVista(searchParams.get("vista"))
-  const [, startTransition] = React.useTransition()
   const [vista, setOptimisticVista] = React.useOptimistic(urlVista)
 
   function navigate(mutate: (params: URLSearchParams) => void, next: Vista) {
-    const params = new URLSearchParams(searchParams.toString())
-    mutate(params)
-    const query = params.toString()
-    startTransition(() => {
+    React.startTransition(() => {
       setOptimisticVista(next)
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+      updateParams(mutate)
     })
   }
 

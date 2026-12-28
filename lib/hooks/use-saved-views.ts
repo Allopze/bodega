@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { usePathname, useRouter } from "next/navigation"
+import { usePathname } from "next/navigation"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { nanoid } from "@/lib/id"
 
 /**
@@ -85,7 +86,7 @@ function subscribe(scopeKey: string, onChange: () => void) {
  *   `"solicitudes"`). Vistas de scopes distintos nunca se mezclan.
  */
 export function useSavedViews(scopeKey: string) {
-  const router = useRouter()
+  const { navigate } = useUrlNavigation()
   const pathname = usePathname()
 
   const views = React.useSyncExternalStore(
@@ -114,9 +115,8 @@ export function useSavedViews(scopeKey: string) {
     writeViews(scopeKey, readViews(scopeKey).filter((v) => v.id !== id))
   }, [scopeKey])
 
-  const apply = React.useCallback((view: SavedView) => {
-    router.replace(view.search ? `${pathname}${view.search}` : pathname, { scroll: false })
-  }, [router, pathname])
+  // La vista reemplaza todo lo que haya, también un filtro que venga en camino.
+  const apply = React.useCallback((view: SavedView) => navigate(() => `${pathname}${view.search}`), [navigate, pathname])
 
   return { views, saveCurrent, remove, apply }
 }

@@ -300,6 +300,8 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
             current={selectedWorksiteId}
             sheetCode="pdtp_general"
             worksites={effectiveWorksites}
+            // El operativo no se escribe: un enlace guardado hoy seguiría en este año el próximo.
+            year={requestedYear ? year : undefined}
           />
           {focusProgram && (
             <span className="text-xs text-[var(--color-text-muted)]">

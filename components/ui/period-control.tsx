@@ -8,7 +8,7 @@
  *
  * - **Período de calendario** (un mes o un rango de fechas que la persona elige)
  *   → `PeriodControl`. Va en `PageHeader.actions`, cambia la URL con
- *   `router.replace(..., { scroll: false })` y no tiene botón «Aplicar»: cada
+ *   `useUrlFilters` y no tiene botón «Aplicar»: cada
  *   gesto aplica. La única excepción es el rango personalizado, que son dos
  *   campos y por eso trae su propio «Aplicar rango».
  * - **Granularidad** de un mismo corte (Inicio: Mes / Trimestre / Año)
@@ -33,11 +33,11 @@
  */
 
 import * as React from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { CalendarBlank, CaretDown, CaretLeft, CaretRight } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { DateRangePicker } from "@/components/ui/date-range-picker"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { addDaysToPlainDate, cn, MONTH_LABELS, MONTH_NAMES, todayInChile, trailingDaysRange } from "@/lib/utils"
 
 /* ---------- Motor genérico ---------- */
@@ -125,11 +125,8 @@ export function PeriodControlCore<P>({
   today: todayProp,
   className,
 }: PeriodControlCoreProps<P>) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { updateParams, isPending: pending } = useUrlFilters()
   const [open, setOpen] = React.useState(false)
-  const [pending, startTransition] = React.useTransition()
   const today = todayProp ?? todayInChile()
   const [gridYear, setGridYear] = React.useState(() => yearOf(from, today))
   const [range, setRange] = React.useState({ from, to })
@@ -149,15 +146,13 @@ export function PeriodControlCore<P>({
 
   /** `null` quita el período de la URL y deja que la pantalla use el suyo por defecto. */
   function navigate(period: P | null) {
-    const params = new URLSearchParams(searchParams.toString())
-    for (const key of [...clearParams, ...pageParams]) params.delete(key)
-    if (period !== null) {
-      for (const [key, paramValue] of Object.entries(model.toParams(period))) params.set(key, paramValue)
-      onSelect?.(period)
-    }
+    if (period !== null) onSelect?.(period)
     setOpen(false)
-    const query = params.toString()
-    startTransition(() => router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false }))
+    updateParams((params) => {
+      for (const key of [...clearParams, ...pageParams]) params.delete(key)
+      if (period === null) return
+      for (const [key, paramValue] of Object.entries(model.toParams(period))) params.set(key, paramValue)
+    })
   }
 
   const currentYear = Number(today.slice(0, 4))

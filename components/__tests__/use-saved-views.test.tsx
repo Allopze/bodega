@@ -8,6 +8,7 @@ const replace = vi.fn()
 vi.mock("next/navigation", () => ({
   usePathname: () => "/compras",
   useRouter: () => ({ replace }),
+  useSearchParams: () => new URLSearchParams(),
 }))
 
 function Harness({ scopeKey }: { scopeKey: string }) {

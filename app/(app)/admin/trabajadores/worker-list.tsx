@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { CheckCircle } from "@phosphor-icons/react"
 import { DataTable } from "@/components/ui/data-table"
 import { useCatalogSheet } from "@/components/admin/use-catalog-sheet"
@@ -22,6 +21,7 @@ import type { TalanaChip } from "@/lib/integrations/talana/worker-hr-status"
 import type { WorkerTalanaInfo } from "./talana-info"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { useReducedMotion } from "@/lib/hooks/use-reduced-motion"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { cn, matchesQuery } from "@/lib/utils"
 import type { SizeFamilyOption } from "@/app/(app)/admin/productos/product-form.types"
 import type { WorkerPositionOption } from "@/app/(app)/admin/cargos/types"
@@ -139,9 +139,7 @@ export function WorkerList({
     openEdit, closeSheet, toggleAction,
   } = useCatalogSheet<WorkerRow>(toggleWorkerActive)
 
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { searchParams, setFilter } = useUrlFilters()
   const { searchQuery } = useSafeShellHeader()
   const reducedMotion = useReducedMotion()
 
@@ -150,7 +148,6 @@ export function WorkerList({
   // sola con la URL cuando termina. Sin esto el cambio esperaba el viaje al
   // servidor (la página se vuelve a renderizar con cada parámetro).
   const urlVista = parseVista(searchParams.get("vista"))
-  const [, startTransition] = React.useTransition()
   const [vista, setOptimisticVista] = React.useOptimistic(urlVista)
 
   const [selectedIds, setSelectedIds] = React.useState<ReadonlySet<string>>(() => new Set())
@@ -203,14 +200,10 @@ export function WorkerList({
   }, [someSelected, vista])
 
   function changeVista(next: Vista) {
-    const params = new URLSearchParams(searchParams.toString())
-    if (next === "activos") params.delete("vista")
-    else params.set("vista", next)
-    const query = params.toString()
     setSelectedIds(new Set())
-    startTransition(() => {
+    React.startTransition(() => {
       setOptimisticVista(next)
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+      setFilter("vista", next === "activos" ? null : next)
     })
   }
 

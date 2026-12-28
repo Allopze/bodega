@@ -1,13 +1,12 @@
 "use client"
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { useTransition } from "react"
 import { formatPeriodOption, recentPeriods } from "@/components/ui/period-picker"
 import { OptionSelect } from "@/components/ui/option-select"
-import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field } from "@/components/ui/field"
+import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 
 /**
  * Filtros del listado de facturas.
@@ -22,23 +21,8 @@ import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-too
  * aplicados» que repetía cada select).
  */
 export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: string; rut: string }[] }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const [, startTransition] = useTransition()
+  const { getFilter: get, setFilter, clearFilters } = useUrlFilters({ pageKey: "pagina" })
   const periods = recentPeriods(24)
-
-  function setParam(key: string, value: string) {
-    const params = new URLSearchParams(searchParams.toString())
-    if (value) params.set(key, value)
-    else params.delete(key)
-    // Cambiar un filtro invalida la página actual.
-    params.delete("pagina")
-    const query = params.toString()
-    startTransition(() => router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false }))
-  }
-
-  const get = (key: string) => searchParams.get(key) ?? ""
   const periodo = get("periodo")
   const cliente = get("cliente")
   const pago = get("pago")
@@ -61,8 +45,8 @@ export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: st
   return (
     <FilterToolbar
       activeChips={activeChips}
-      onRemoveChip={(key) => setParam(key, "")}
-      onClearAll={() => startTransition(() => router.replace(pathname, { scroll: false }))}
+      onRemoveChip={(key) => setFilter(key, null)}
+      onClearAll={() => clearFilters()}
       activeCount={overflowCount}
       overflowTitle="Más filtros de facturas"
       overflowDescription="Estado ante el SII, origen de la factura, vencidas y facturas sin vínculo operacional."
@@ -72,7 +56,7 @@ export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: st
             <OptionSelect
               id="factura-documento"
               value={get("documento")}
-              onValueChange={(value) => setParam("documento", value)}
+              onValueChange={(value) => setFilter("documento", value)}
               emptyLabel="Vigentes (excluye anuladas)"
               options={Object.entries(DOCUMENT_LABELS).map(([value, label]) => ({ value, label }))}
             />
@@ -81,7 +65,7 @@ export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: st
             <OptionSelect
               id="factura-fuente"
               value={get("fuente")}
-              onValueChange={(value) => setParam("fuente", value)}
+              onValueChange={(value) => setFilter("fuente", value)}
               emptyLabel="Todas las fuentes"
               options={Object.entries(SOURCE_LABELS).map(([value, label]) => ({ value, label }))}
             />
@@ -89,12 +73,12 @@ export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: st
           <Checkbox
             label="Solo vencidas"
             checked={get("vencidas") === "1"}
-            onChange={(event) => setParam("vencidas", event.target.checked ? "1" : "")}
+            onChange={(event) => setFilter("vencidas", event.target.checked ? "1" : null)}
           />
           <Checkbox
             label="Sin vínculo operacional"
             checked={get("sinVinculo") === "1"}
-            onChange={(event) => setParam("sinVinculo", event.target.checked ? "1" : "")}
+            onChange={(event) => setFilter("sinVinculo", event.target.checked ? "1" : null)}
           />
         </>
       )}
@@ -104,7 +88,7 @@ export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: st
           (UI/UX 2026-08-05, M8). */}
       <OptionSelect
         value={periodo}
-        onValueChange={(value) => setParam("periodo", value)}
+        onValueChange={(value) => setFilter("periodo", value)}
         emptyLabel="Todos los períodos"
         options={periods.map((value) => ({ value, label: formatPeriodOption(value) }))}
         className={selectClass}
@@ -112,7 +96,7 @@ export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: st
       />
       <OptionSelect
         value={cliente}
-        onValueChange={(value) => setParam("cliente", value)}
+        onValueChange={(value) => setFilter("cliente", value)}
         emptyLabel="Todos los clientes"
         options={clients.map((client) => ({ value: client.id, label: client.name }))}
         className={selectClass}
@@ -120,27 +104,13 @@ export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: st
       />
       <OptionSelect
         value={pago}
-        onValueChange={(value) => setParam("pago", value)}
+        onValueChange={(value) => setFilter("pago", value)}
         emptyLabel="Cualquier estado de pago"
         options={Object.entries(PAYMENT_LABELS).map(([value, label]) => ({ value, label }))}
         className={selectClass}
         aria-label="Estado de pago"
       />
-      <Input
-        // La clave reinicia el campo cuando la URL cambia por fuera («Limpiar filtros»): es no controlado.
-        key={q}
-        type="search"
-        defaultValue={q}
-        placeholder="Folio o RUT"
-        aria-label="Buscar por folio o RUT"
-        onKeyDown={(event) => {
-          if (event.key === "Enter") setParam("q", event.currentTarget.value)
-        }}
-        onBlur={(event) => {
-          if (event.target.value !== q) setParam("q", event.target.value)
-        }}
-        className="w-full sm:w-52"
-      />
+      <FilterSearchInput param="q" pageKeys={["pagina"]} debounceMs={null} placeholder="Folio o RUT" ariaLabel="Buscar por folio o RUT" className="w-full pl-8 sm:w-52" />
     </FilterToolbar>
   )
 }

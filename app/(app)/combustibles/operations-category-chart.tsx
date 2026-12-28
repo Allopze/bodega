@@ -1,6 +1,6 @@
 "use client"
 
-import { useRouter, useSearchParams } from "next/navigation"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { CategoryBarChart } from "./fuel-charts-lazy"
 import { buildLitrosHref } from "./consumption-url"
 
@@ -19,11 +19,10 @@ interface ChartDataPoint { group: string | null; totalLiters: number; totalAmoun
  * no filtra nada.
  */
 export function OperationsProveedorChart({ data, metric = "amount" }: { data: ChartDataPoint[]; metric?: "amount" | "liters" }) {
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const { navigate } = useUrlNavigation()
 
   function handleSelect(group: string) {
-    router.replace(buildLitrosHref(searchParams.toString(), { proveedor: group }, { section: "planilla" }), { scroll: false })
+    navigate((params) => buildLitrosHref(params.toString(), { proveedor: group }, { section: "planilla" }))
   }
 
   return <CategoryBarChart data={data} title="Proveedores" onSelect={handleSelect} metric={metric} />

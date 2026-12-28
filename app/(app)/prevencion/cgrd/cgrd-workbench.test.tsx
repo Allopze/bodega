@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/prevencion/cgrd",
+  useSearchParams: () => new URLSearchParams(),
 }))
 vi.mock("./actions", () => ({
   addGrdMemberAction: vi.fn(),

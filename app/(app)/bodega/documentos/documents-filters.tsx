@@ -1,11 +1,11 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { useRouter, useSearchParams } from "next/navigation"
 import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { DatePicker } from "@/components/ui/date-picker"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatDate } from "@/lib/utils"
 import { ALL_WORKSITES } from "../faena-scope"
 
@@ -15,6 +15,9 @@ const KIND_OPTIONS = [
   { value: "devolucion", label: "Devoluciones" },
   { value: "conteo",     label: "Conteos físicos" },
 ]
+
+/** Un filtro nuevo invalida el documento resaltado por el enlace anterior. */
+const RESET_KEYS = ["doc"]
 
 export function DocumentsFilters({
   worksites,
@@ -27,19 +30,7 @@ export function DocumentsFilters({
   current: { q?: string; faena?: string; tipo?: string; desde?: string; hasta?: string }
 }) {
   useWorksiteFilterPresence()
-  const router = useRouter()
-  const searchParams = useSearchParams()
-
-  function setFilter(key: string, value: string) {
-    const params = new URLSearchParams(Array.from(searchParams.entries()))
-    if (value) params.set(key, value)
-    else params.delete(key)
-    params.delete("page")
-    // Un filtro nuevo invalida el documento resaltado por el enlace anterior.
-    params.delete("doc")
-    const qs = params.toString()
-    router.replace(qs ? `/bodega/documentos?${qs}` : "/bodega/documentos", { scroll: false })
-  }
+  const { setFilter, clearFilters } = useUrlFilters({ resetPageKeys: RESET_KEYS })
 
   // Todos los filtros de esta barra tienen su control a la vista (búsqueda, tipo, faena y las dos fechas): ningún chip
   // se repite bajo ella (`inBar`), pero todos siguen contando para «Limpiar filtros».
@@ -67,7 +58,7 @@ export function DocumentsFilters({
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, "")}
       // Limpiar vuelve al alcance por defecto, no a "todas".
-      onClearAll={() => router.replace("/bodega/documentos", { scroll: false })}
+      onClearAll={() => clearFilters()}
       hasActiveFilters={chips.length > 0}
     >
       <FilterSearchInput

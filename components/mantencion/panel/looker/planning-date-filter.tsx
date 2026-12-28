@@ -63,8 +63,8 @@ export function PlanningDateFilter({ filters, today, part = "all" }: {
             eyebrow="Filtrar por fecha de"
             ariaLabel="Filtrar por fecha de"
             items={[
-              { key: "proxima", label: "Próxima mantención (estimada)", active: upcoming, onClick: () => !upcoming && navigate(dateFieldHref(pathname, current, "proxima")) },
-              { key: "ultima", label: "Última mantención", active: !upcoming, onClick: () => upcoming && navigate(dateFieldHref(pathname, current, "ultima")) },
+              { key: "proxima", label: "Próxima mantención (estimada)", active: upcoming, onClick: () => !upcoming && navigate((params) => dateFieldHref(pathname, params, "proxima")) },
+              { key: "ultima", label: "Última mantención", active: !upcoming, onClick: () => upcoming && navigate((params) => dateFieldHref(pathname, params, "ultima")) },
             ]}
           />
           <div className="space-y-1">
@@ -91,7 +91,7 @@ export function PlanningDateFilter({ filters, today, part = "all" }: {
               key: String(days),
               label: `${days} días`,
               active: activeShortcut === days,
-              onClick: () => navigate(dateShortcutHref(pathname, current, today, days)),
+              onClick: () => navigate((params) => dateShortcutHref(pathname, params, today, days, activeShortcut === days)),
             }))}
           />
         </div>

@@ -11,6 +11,7 @@ import { PeriodControl } from "@/components/ui/period-control"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { earlyMonthAwareRange } from "@/lib/indicators/period"
 import { UNIT_OPTIONS } from "@/lib/mantencion/format"
+import type { MantUnit } from "@/lib/mantencion/types"
 import { frequencyLabel } from "@/lib/services/mantencion/looker/filters"
 import { rememberPanelFaena } from "@/lib/services/mantencion/looker/panel-faena-memory"
 import { clearFiltersHref, removeChipHref, unitHref } from "@/lib/services/mantencion/looker/filter-hrefs"
@@ -136,15 +137,16 @@ export function LookerFilterBar({
   function setMulti(param: "faena" | "equipo" | "frecuencia", values: string[]) {
     // «Todas» borra la faena recordada antes de navegar: si no, el Panel la volvería a poner al abrir sin `faena`.
     if (param === "faena" && values.length === 0) rememberPanelFaena([])
-    const params = new URLSearchParams(Array.from(searchParams.entries()))
-    if (values.length > 0) params.set(param, values.join(","))
-    else params.delete(param)
-    if (param === "faena") for (const key of ["x_faena", "x_equipo", "x_ot", "x_check"]) params.delete(key)
-    if (param === "equipo") for (const key of ["x_equipo", "x_ot", "x_check", "ficha", "pauta"]) params.delete(key)
-    if (param === "frecuencia") params.delete("x_equipo")
-    params.delete("page")
-    const query = params.toString()
-    navigate(query ? `${pathname}?${query}` : pathname)
+    navigate((params) => {
+      if (values.length > 0) params.set(param, values.join(","))
+      else params.delete(param)
+      if (param === "faena") for (const key of ["x_faena", "x_equipo", "x_ot", "x_check"]) params.delete(key)
+      if (param === "equipo") for (const key of ["x_equipo", "x_ot", "x_check", "ficha", "pauta"]) params.delete(key)
+      if (param === "frecuencia") params.delete("x_equipo")
+      params.delete("page")
+      const query = params.toString()
+      return query ? `${pathname}?${query}` : pathname
+    })
   }
 
   const clear = () => {
@@ -152,7 +154,7 @@ export function LookerFilterBar({
     rememberPanelFaena([])
     const href = clearFiltersHref(pathname, filters.tab, filters.unit)
     // Sin el control a la vista, borrar filtros no puede llevarse el período que se eligió en otra pestaña.
-    navigate(showPeriod ? href : keepPeriod(href, new URLSearchParams(Array.from(searchParams.entries()))))
+    navigate((params) => showPeriod ? href : keepPeriod(href, params))
   }
 
   const frequencyControl = (
@@ -174,7 +176,7 @@ export function LookerFilterBar({
           if (!chip) return
           // Quitar una faena deja recordadas sólo las que quedan (la cookie se lee antes de que corra el efecto).
           if (chip.param === "faena") rememberPanelFaena(filters.worksiteIds.filter((id) => id !== chip.value))
-          navigate(removeChipHref(pathname, new URLSearchParams(Array.from(searchParams.entries())), chip))
+          navigate((params) => removeChipHref(pathname, params, chip))
         }}
         onClearAll={clear}
         hasActiveFilters={chips.length > 0}
@@ -188,6 +190,7 @@ export function LookerFilterBar({
           <SegmentedControl
             variant="segmented"
             ariaLabel="Unidad"
+            onSelect={(unit) => navigate((params) => unitHref(pathname, params, unit as MantUnit))}
             items={UNIT_OPTIONS.map(({ value: unit, label }) => ({
               key: unit,
               label: unitSegmentLabel(label, unitCounts?.[unit]),

@@ -1,13 +1,13 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { CaretDown } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { summarizeCaseSelection } from "@/lib/combustibles/inbox/case-selection"
 import type { FuelInboxCaseGroup, FuelInboxCaseMember, FuelInboxRow } from "@/lib/combustibles/inbox/types"
 import { formatShortDay } from "@/lib/combustibles/panel/format"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { cn } from "@/lib/utils"
 import { BulkCaseBar } from "./bulk-case-bar"
 import { actionLabel } from "./inbox-list"
@@ -74,9 +74,7 @@ export function CaseGroupList({
   canReview: boolean
   canResolve: boolean
 }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { updateParams } = useUrlFilters()
   const { isNew, markSeen } = useInboxSeen(userId)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -94,9 +92,7 @@ export function CaseGroupList({
 
   function open(row: FuelInboxRow) {
     markSeen(row.key)
-    const params = new URLSearchParams(searchParams.toString())
-    params.set("item", row.key)
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+    updateParams((params) => params.set("item", row.key))
   }
 
   function toggle(set: Set<string>, key: string, on: boolean): Set<string> {

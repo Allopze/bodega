@@ -42,6 +42,11 @@ interface SegmentedControlProps {
   ariaLabel: string
   /** Optional eyebrow label above the control */
   eyebrow?: string
+  /**
+   * Con ítems `href` que comparten la barra con otros filtros: recibe la `key` del clic en vez de seguir el enlace, para navegar con
+   * `useUrlNavigation` y no borrar un cambio que todavía no llega. Siguen siendo enlaces (antes de hidratar, o en otra pestaña).
+   */
+  onSelect?: (key: string) => void
   className?: string
 }
 
@@ -81,7 +86,11 @@ function itemClassName(item: SegmentedControlItem, variant: "pills" | "segmented
   )
 }
 
-function SegmentedControlLink({ item, className }: { item: Extract<SegmentedControlItem, { href: string }>; className: string }) {
+function SegmentedControlLink({ item, className, onSelect }: {
+  item: Extract<SegmentedControlItem, { href: string }>
+  className: string
+  onSelect?: (key: string) => void
+}) {
   const pathname = usePathname()
   // Un ítem que sólo cambia la query de esta misma página es estado de la vista
   // (AGENTS.md, «Navigation and scroll preservation»): `replace` para no llenar
@@ -90,7 +99,14 @@ function SegmentedControlLink({ item, className }: { item: Extract<SegmentedCont
   // conserva el comportamiento por defecto.
   const sameView = staysOnPage(item.href, pathname)
   return (
-    <Link href={item.href} replace={sameView} scroll={!sameView} className={className} aria-current={item.active ? "page" : undefined}>
+    <Link
+      href={item.href}
+      replace={sameView}
+      scroll={!sameView}
+      onNavigate={onSelect ? (event) => { event.preventDefault(); onSelect(item.key) } : undefined}
+      className={className}
+      aria-current={item.active ? "page" : undefined}
+    >
       {item.label}
     </Link>
   )
@@ -121,6 +137,7 @@ export function SegmentedControl({
   variant = "pills",
   ariaLabel,
   eyebrow,
+  onSelect,
   className,
 }: SegmentedControlProps) {
   const itemsRef = React.useRef<HTMLDivElement>(null)
@@ -147,7 +164,7 @@ export function SegmentedControl({
           {items.map((item, i) => {
             const itemClass = itemClassName(item, variant, i, items.length)
             return item.href !== undefined
-              ? <SegmentedControlLink key={item.key} item={item} className={itemClass} />
+              ? <SegmentedControlLink key={item.key} item={item} className={itemClass} onSelect={onSelect} />
               : <SegmentedControlButton key={item.key} item={item} className={itemClass} />
           })}
         </div>

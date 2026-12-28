@@ -1,9 +1,9 @@
 "use client"
 
-import * as React from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { MagnifyingGlass } from "@phosphor-icons/react"
 import { Input } from "@/components/ui/input"
+import { useSearchText } from "@/lib/hooks/use-search-text"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 
 export interface FilterSearchInputProps {
   /** Parámetro de URL que escribe. */
@@ -12,7 +12,8 @@ export interface FilterSearchInputProps {
   ariaLabel?: string
   /** Parámetros de paginación que se borran al cambiar la búsqueda. */
   pageKeys?: string[]
-  debounceMs?: number
+  /** `null`: sólo al salir de la caja o con Enter, para lo que se compara exacto (un folio, una patente). */
+  debounceMs?: number | null
   className?: string
 }
 
@@ -34,37 +35,12 @@ export function FilterSearchInput({
   debounceMs = 350,
   className = "h-11 sm:h-8 w-full sm:w-64 pl-8",
 }: FilterSearchInputProps) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const current = searchParams.get(param) ?? ""
-
-  const [value, setValue] = React.useState(current)
-  // Sincroniza durante el render y no en un efecto: React vuelve a correr el
-  // componente antes de pintar, así que el valor viejo nunca llega a pantalla
-  // cuando la URL cambia por fuera (p. ej. al pulsar "Limpiar").
-  const [lastSynced, setLastSynced] = React.useState(current)
-  if (lastSynced !== current) {
-    setLastSynced(current)
-    setValue(current)
-  }
-
-  // Como cadena y no como array: el padre construye una lista nueva en cada
-  // render y usarla de dependencia reiniciaría el temporizador a cada rato.
-  const pageKeysKey = pageKeys.join(",")
-
-  React.useEffect(() => {
-    if (value === current) return
-    const timer = window.setTimeout(() => {
-      const params = new URLSearchParams(Array.from(searchParams.entries()))
-      if (value) params.set(param, value)
-      else params.delete(param)
-      for (const key of pageKeysKey.split(",").filter(Boolean)) params.delete(key)
-      const qs = params.toString()
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-    }, debounceMs)
-    return () => window.clearTimeout(timer)
-  }, [value, current, param, pageKeysKey, debounceMs, router, pathname, searchParams])
+  const { getFilter, updateParams } = useUrlFilters()
+  const search = useSearchText(getFilter(param), (text) => updateParams((params) => {
+    if (text) params.set(param, text)
+    else params.delete(param)
+    for (const key of pageKeys) params.delete(key)
+  }), debounceMs)
 
   return (
     <div className="relative flex w-full items-center sm:w-auto">
@@ -75,8 +51,7 @@ export function FilterSearchInput({
       />
       <Input
         type="search"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
+        {...search}
         placeholder={placeholder}
         aria-label={ariaLabel}
         className={className}

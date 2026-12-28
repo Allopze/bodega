@@ -3,7 +3,7 @@
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { ArrowRight, MagnifyingGlass, WarningCircle } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
@@ -18,6 +18,8 @@ import { cn, formatDate, formatDateTime } from "@/lib/utils"
 import type { OperationalQueueResult, OperationalWorkItem } from "@/lib/services/operational-work-queue"
 import { Table, TableBody, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { toast } from "@/lib/toast"
+import { useSearchText } from "@/lib/hooks/use-search-text"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { startPdtpScheduledInstanceAction } from "@/app/(app)/prevencion/pdtp/actions/scheduled-instances"
 
 // Sin "Sin responsable" ni "Asignadas a mí" desde 2026-10-05 (decisión de
@@ -54,25 +56,17 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
   useWorksiteFilterPresence()
   const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const [term, setTerm] = React.useState(searchParams.get("q") ?? "")
+  const { searchParams, setFilter, setFilters, updateParams, clearFilters } = useUrlFilters({ pageKey: "cursor" })
+  // Con botón «Buscar», así que no se aplica mientras se escribe: al pulsarlo, con Enter o al salir de la caja.
+  const search = useSearchText(searchParams.get("q") ?? "", (text) => setFilter("q", text), null)
 
-  React.useEffect(() => setTerm(searchParams.get("q") ?? ""), [searchParams])
-
-  function update(next: Record<string, string | null>, resetCursor = true) {
-    const params = new URLSearchParams(searchParams.toString())
-    for (const [key, value] of Object.entries(next)) {
-      if (!value || value === "all") params.delete(key)
-      else params.set(key, value)
-    }
-    if (resetCursor) params.delete("cursor")
-    const query = params.toString()
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+  function update(next: Record<string, string | null>) {
+    setFilters(Object.fromEntries(Object.entries(next).map(([key, value]) => [key, value === "all" ? null : value])))
   }
 
   function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    update({ q: term.trim() || null })
+    search.onBlur()
   }
 
   /**
@@ -108,11 +102,8 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
 
   /** Vuelve al principio limpiando el cursor: nunca sale de la aplicación. */
   function firstPage() {
-    const params = new URLSearchParams(searchParams.toString())
-    params.delete("cursor")
     try { sessionStorage.removeItem(advancedKey) } catch { /* modo privado */ }
-    const query = params.toString()
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+    updateParams((params) => params.delete("cursor"))
   }
 
   // Una sola lectura por render: todas las filas comparan contra la misma fecha.
@@ -175,8 +166,7 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
         <Input
           id="work-queue-search"
           type="search"
-          value={term}
-          onChange={(event) => setTerm(event.target.value)}
+          {...search}
           placeholder="Buscar código, tarea o faena"
           className="min-w-0 sm:h-8 sm:flex-1"
         />
@@ -243,7 +233,7 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
         activeCount={advancedFilterCount}
         hasActiveFilters={activeFilters > 0}
         onRemoveChip={(key) => update({ [key]: null })}
-        onClearAll={() => router.replace(pathname, { scroll: false })}
+        onClearAll={clearFilters}
         overflowFilters={
           <>
             <Select value={searchParams.get("module") ?? "all"} onValueChange={(value) => update({ module: value })}>
@@ -286,7 +276,7 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
         activeView === "mine" && activeFilters === 0 && result.summary.otherCount > 0 ? (
         <EmptyState compact title="No tienes pendientes propios" description={`Hay ${result.summary.otherCount} asignados a otras personas del equipo.`} action={<Button type="button" size="sm" onClick={() => update({ vista: "equipo" })}>Ver los del equipo</Button>} />
       ) : (
-        <EmptyState compact title="No hay pendientes con estos filtros" description="Cambia o limpia los filtros para revisar otras acciones disponibles." action={activeFilters > 0 ? <Button type="button" size="sm" onClick={() => router.replace(pathname)}>Limpiar filtros</Button> : undefined} />
+        <EmptyState compact title="No hay pendientes con estos filtros" description="Cambia o limpia los filtros para revisar otras acciones disponibles." action={activeFilters > 0 ? <Button type="button" size="sm" onClick={() => clearFilters()}>Limpiar filtros</Button> : undefined} />
       )
       ) : (
         <>

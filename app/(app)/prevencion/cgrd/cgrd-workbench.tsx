@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { MONTH_NAMES, formatDateTime, toLocalInputValue } from "@/lib/utils"
 import { isOfflineFailure } from "@/lib/hooks/use-operation"
+import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import {
   GRD_COMMITTEE_MIN_HEADCOUNT, GRD_MATRIX_STATUS_LABELS, GRD_STRUCTURE_LABELS,
 } from "@/lib/prevention/cgrd"
@@ -116,6 +117,7 @@ export function CgrdWorkbench({
   scheduledPanel?: React.ReactNode
 }) {
   const router = useRouter()
+  const { navigateScope } = useUrlNavigation()
   const [constituteOpen, setConstituteOpen] = React.useState(false)
   const [designateOpen, setDesignateOpen] = React.useState(false)
   const [addMemberOpen, setAddMemberOpen] = React.useState(false)
@@ -144,16 +146,10 @@ export function CgrdWorkbench({
     router.refresh()
   }
 
-  /* Faena y mes son estado de la vista: `replace` + `scroll: false` (patrón de navegación de
-   * AGENTS.md), y se conservan entre sí y con el año. Registrar un acta de otro mes sigue siendo
-   * válido: el diálogo recibe todas las casillas, el filtro sólo acota la lista. */
-  const slotsHref = (worksiteId: string | null, month: number | null) => {
-    const params = new URLSearchParams()
-    if (worksiteId) params.set("faena", worksiteId)
-    params.set("anio", String(slotYear))
-    if (month) params.set("mes", String(month))
-    return `/prevencion/cgrd?${params.toString()}`
-  }
+  /* Faena y mes son estado de la vista y se conservan entre sí y con el año. Registrar un acta de
+   * otro mes sigue siendo válido: el diálogo recibe todas las casillas, el filtro sólo acota la lista. */
+  const filterSlots = (patch: { faena?: string; mes?: null }) =>
+    navigateScope("/prevencion/cgrd", { faena: selectedWorksiteId, anio: slotYear, mes: selectedMonth }, patch)
   const visibleMeetingSlots = selectedMonth ? meetingSlots.filter((row) => row.scheduledMonth === selectedMonth) : meetingSlots
 
   const latestMatrix = matrices.length > 0 ? [...matrices].sort((a, b) => b.matrixVersion - a.matrixVersion)[0]! : null
@@ -168,7 +164,7 @@ export function CgrdWorkbench({
       />
 
       <div className="mt-4">
-        <Select value={selectedWorksiteId ?? ""} onValueChange={(value) => router.replace(slotsHref(value, selectedMonth), { scroll: false })}>
+        <Select value={selectedWorksiteId ?? ""} onValueChange={(value) => filterSlots({ faena: value })}>
           <SelectTrigger className="w-64" aria-label="Faena"><SelectValue /></SelectTrigger>
           <SelectContent>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
         </Select>
@@ -208,7 +204,7 @@ export function CgrdWorkbench({
                 value: String(selectedMonth),
                 displayValue: `${MONTH_NAMES[selectedMonth - 1]} ${slotYear}`,
               }]}
-              onRemoveChip={() => router.replace(slotsHref(selectedWorksiteId, null), { scroll: false })}
+              onRemoveChip={() => filterSlots({ mes: null })}
             />
           )}
           <ProgramSlotList

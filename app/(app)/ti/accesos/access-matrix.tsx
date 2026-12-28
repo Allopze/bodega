@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Switch } from "@/components/ui/switch"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { IT_ACCESS_STATUS_META } from "@/lib/services/ti/constants"
 import { AccessSheet } from "./access-sheets"
 
@@ -50,6 +51,7 @@ const CELL_FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus
 export function AccessMatrix({ workers, systems, canManage, showAll, systemFiltered, inactiveWithAccessCount }: AccessMatrixProps) {
   const router = useRouter()
   const pathname = usePathname()
+  const { setFilter } = useUrlFilters()
   const [editing, setEditing] = React.useState<Editing | null>(null)
 
   /* Roving tabindex: la grilla es UNA parada de tabulación y las flechas se
@@ -80,13 +82,7 @@ export function AccessMatrix({ workers, systems, canManage, showAll, systemFilte
     cellRefs.current.get(`${nextRow}:${nextCol}`)?.focus()
   }
 
-  function toggleShowAll(next: boolean) {
-    const params = new URLSearchParams(window.location.search)
-    if (next) params.set("todos", "1")
-    else params.delete("todos")
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }
+  const toggleShowAll = (next: boolean) => setFilter("todos", next ? "1" : null)
 
   const systemIds = new Set(systems.map((s) => s.id))
   const filteredSystemName = systemFiltered ? systems[0]?.name : undefined

@@ -1,9 +1,9 @@
 "use client"
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Field } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { FOLDER_MANDANTES } from "@/lib/prevention/legal-folder"
 
 const NO_MANDANTE = "_none"
@@ -17,16 +17,7 @@ export function CarpetaControls({ worksites, worksiteId, mandante }: {
   worksiteId: string
   mandante: string | null
 }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-
-  function update(key: "faena" | "mandante", value: string) {
-    const params = new URLSearchParams(searchParams.toString())
-    if (value) params.set(key, value)
-    else params.delete(key)
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
-  }
+  const { setFilter } = useUrlFilters()
 
   return (
     <div className="mb-4 flex flex-wrap items-end gap-3">
@@ -41,14 +32,14 @@ export function CarpetaControls({ worksites, worksiteId, mandante }: {
             aria-label="Faena de la carpeta"
             worksites={worksites}
             value={worksiteId}
-            onChange={(value) => update("faena", value)}
+            onChange={(value) => setFilter("faena", value)}
             includeAll={false}
             placeholder="Elige la faena"
           />
         </Field>
       )}
       <Field label="Mandante" htmlFor="carpeta-mandante" className="min-w-52" hint="Opcional: suma lo que el mandante pide.">
-        <Select value={mandante ?? NO_MANDANTE} onValueChange={(value) => update("mandante", value === NO_MANDANTE ? "" : value)}>
+        <Select value={mandante ?? NO_MANDANTE} onValueChange={(value) => setFilter("mandante", value === NO_MANDANTE ? null : value)}>
           <SelectTrigger id="carpeta-mandante" aria-label="Mandante de la carpeta"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value={NO_MANDANTE}>Sin mandante (fiscalización)</SelectItem>
