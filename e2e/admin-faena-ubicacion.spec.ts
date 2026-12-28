@@ -21,7 +21,11 @@ test("admin: la región se elige de la lista, la comuna se sugiere y ambas se gu
 
   // Región: una lista de Chile, no texto libre.
   await selectRadixById(page, "ws-region", "Ñuble")
-  await expect(dialog.getByRole("combobox", { name: "Región" })).toHaveText("Ñuble")
+  const region = dialog.getByRole("combobox", { name: "Región" })
+  await expect(region).toHaveText("Ñuble")
+  // Al cerrarse, la lista devuelve el foco a «Región» un instante después. Si la comuna ya se escribió, ese cambio
+  // de foco la confirma y cierra sus sugerencias: hay que esperarlo.
+  await expect(region).toBeFocused()
 
   // Comuna: sugiere sin tildes ni mayúsculas y entrega el nombre oficial.
   const comuna = dialog.getByRole("combobox", { name: "Comuna" })
