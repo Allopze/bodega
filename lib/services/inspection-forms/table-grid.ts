@@ -210,6 +210,14 @@ export function lineExtent(
 }
 
 /**
+ * Lo que se acepta como columnas de marca: ancho medio de las tres primeras (fracción de la página), cuánto puede
+ * apartarse cada una de ese medio y ancho de la cuarta respecto de él.
+ */
+const MARK_COLUMNS = { minMean: 0.045, maxMean: 0.1, maxDeviation: 0.15, minNarrow: 0.6, maxNarrow: 0.95 }
+/** Holgura en píxeles para que un redondeo no descarte antes de tiempo una combinación justo en el límite. */
+const ROUNDING = 1e-6
+
+/**
  * Las cinco verticales de las columnas de marca: camión NORMAL | FALLA, acoplado
  * NORMAL | FALLA. En el talonario las tres primeras columnas tienen el mismo
  * ancho y la cuarta (FALLA del acoplado) es más angosta, ~0,78 de las otras
@@ -218,22 +226,34 @@ export function lineExtent(
  */
 export function pickMarkColumns(lines: FittedLine[], pageWidth: number): FittedLine[] | null {
   const sorted = [...lines].sort((a, b) => a.offset - b.offset)
+  const gapBetween = (from: number, to: number) => sorted[to]!.offset - sorted[from]!.offset
+  const { minMean, maxMean, maxDeviation, minNarrow, maxNarrow } = MARK_COLUMNS
   let best: { columns: FittedLine[]; score: number } | null = null
   for (let index = 0; index + 4 < sorted.length; index++) {
     for (let fifth = index + 4; fifth < sorted.length; fifth++) {
+      // El ancho total (tres columnas iguales más la angosta) ya acota el de cada una. Se descarta aquí sólo lo que las
+      // condiciones de abajo rechazarían, así que el resultado no cambia. Sin esto, una hoja fotografiada sobre una mesa
+      // oscura (una candidata cada 8 px) eran millones de combinaciones: 8 s por página en un Mac, sin atender a nadie más.
+      const span = gapBetween(index, fifth)
+      if (span > pageWidth * maxMean * (3 + maxNarrow) + ROUNDING) break
+      if (span < pageWidth * minMean * (3 + minNarrow) - ROUNDING) continue
+      const minGap = (span / (3 + maxNarrow)) * (1 - maxDeviation) - ROUNDING
+      const maxGap = (span / (3 + minNarrow)) * (1 + maxDeviation) + ROUNDING
       // Las cuatro primeras deben ser consecutivas entre las candidatas, salvo ruido: se prueban
-      // todas las combinaciones de 4 ordenadas a partir de `index`.
-      for (let b = index + 1; b < fifth; b++) {
-        for (let c = b + 1; c < fifth; c++) {
-          for (let d = c + 1; d < fifth; d++) {
+      // las combinaciones de 4 ordenadas a partir de `index`.
+      for (let b = index + 1; b < fifth && gapBetween(index, b) <= maxGap; b++) {
+        if (gapBetween(index, b) < minGap) continue
+        for (let c = b + 1; c < fifth && gapBetween(b, c) <= maxGap; c++) {
+          if (gapBetween(b, c) < minGap) continue
+          for (let d = c + 1; d < fifth && gapBetween(c, d) <= maxGap; d++) {
             const columns = [sorted[index]!, sorted[b]!, sorted[c]!, sorted[d]!, sorted[fifth]!]
             const gaps = columns.slice(1).map((line, k) => line.offset - columns[k]!.offset)
             const mean = (gaps[0]! + gaps[1]! + gaps[2]!) / 3
-            if (mean < pageWidth * 0.045 || mean > pageWidth * 0.1) continue
+            if (mean < pageWidth * minMean || mean > pageWidth * maxMean) continue
             const deviation = Math.max(...gaps.slice(0, 3).map((gap) => Math.abs(gap - mean))) / mean
-            if (deviation > 0.15) continue
+            if (deviation > maxDeviation) continue
             const narrow = gaps[3]! / mean
-            if (narrow < 0.6 || narrow > 0.95) continue
+            if (narrow < minNarrow || narrow > maxNarrow) continue
             const score = columns.reduce((sum, line) => sum + line.support, 0) * (1 - deviation) * (1 - Math.abs(narrow - 0.78))
             if (!best || score > best.score) best = { columns, score }
           }
