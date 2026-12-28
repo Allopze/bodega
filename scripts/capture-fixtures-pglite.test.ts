@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as schema from "@/db/schema"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
-import { itAssignmentCaptureFixture } from "./capture-all-routes"
+import { hrCaptureFixture, itAssignmentCaptureFixture } from "./capture-all-routes"
 
 /**
  * Los fixtures de captura sólo se ejercitaban ejecutando `npm run ss` completo:
@@ -87,5 +87,20 @@ describe("fixtures de captura frente a las restricciones de la base", () => {
     const cause = (thrown as { cause?: { message?: string } }).cause
     expect(`${(thrown as Error).message}\n${cause?.message ?? ""}`)
       .toMatch(/it_asset_assignments_acceptance_coherent/)
+  })
+
+  it("la siembra de Recursos Humanos entra completa y deja una solicitud en manos de la cuenta de la captura", async () => {
+    const hr = hrCaptureFixture({ now, worksiteId, userId: deliveredByUserId })
+    await db.insert(schema.workers).values(hr.worker)
+    await db.insert(schema.hrWorksites).values(hr.worksite)
+    const people = await db.insert(schema.hrPeople).values(hr.people).returning()
+    await db.insert(schema.hrContracts).values(hr.contracts)
+    await db.insert(schema.hrVacationEntries).values(hr.entries)
+    const absences = await db.insert(schema.hrAbsences).values(hr.absences).returning()
+
+    // `/mi/equipo/[id]` sólo abre si quien mira es la jefatura, y `/mi/solicitudes/[id]` si es suya.
+    expect(absences.find((absence) => absence.id === "hrabs-audit-1")).toMatchObject({ status: "solicitada", approverUserId: deliveredByUserId })
+    expect(absences.find((absence) => absence.id === "hrabs-audit-2")?.workerId).toBe(hr.worker.id)
+    expect(people.find((person) => person.workerId === "worker-audit-1")?.managerWorkerId).toBe(hr.worker.id)
   })
 })

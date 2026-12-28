@@ -756,6 +756,22 @@ const routeTargets: RouteTarget[] = [
    * rutas sin sesión la alcanza antes del login, que es justo el estado que hay
    * que documentar: quien abre la app sin sesión ve este formulario. */
   { slug: "mantencion-app-entrar", path: "/m/mantencion/entrar", auth: false, notes: "Login propio de la app del mecánico (sin sesión, sin datos)." },
+  { slug: "rrhh", path: "/rrhh", auth: true },
+  { slug: "rrhh-persona-detalle", path: "/rrhh/personas/worker-audit-1", auth: true },
+  { slug: "rrhh-ausencias", path: "/rrhh/ausencias", auth: true },
+  { slug: "rrhh-ausencias-calendario", path: "/rrhh/ausencias?vista=calendario&mes=2026-06", auth: true, notes: "Mes de los ejemplos de captura." },
+  { slug: "rrhh-ausencias-todas", path: "/rrhh/ausencias?vista=todas", auth: true },
+  { slug: "rrhh-ausencia-detalle", path: "/rrhh/ausencias/hrabs-audit-1", auth: true },
+  { slug: "rrhh-traslado", path: "/rrhh/traslado", auth: true },
+  // Lo de cada persona en el teléfono. La cuenta de la captura tiene ficha propia y es la jefatura de Daniela.
+  { slug: "rrhh-mi", path: "/mi", auth: true },
+  { slug: "rrhh-mi-pedir", path: "/mi/pedir", auth: true },
+  { slug: "rrhh-mi-solicitudes", path: "/mi/solicitudes", auth: true },
+  { slug: "rrhh-mi-solicitud-detalle", path: "/mi/solicitudes/hrabs-audit-2", auth: true },
+  { slug: "rrhh-mi-documentos", path: "/mi/documentos", auth: true },
+  { slug: "rrhh-mi-datos", path: "/mi/datos", auth: true },
+  { slug: "rrhh-mi-equipo", path: "/mi/equipo", auth: true },
+  { slug: "rrhh-mi-equipo-detalle", path: "/mi/equipo/hrabs-audit-1", auth: true, notes: "Solicitud que espera a su jefatura." },
   { slug: "ti", path: "/ti", auth: true },
   { slug: "ti-activos", path: "/ti/activos", auth: true },
   { slug: "ti-activo-detalle", path: "/ti/activos/it-asset-audit-1", auth: true },
@@ -1059,6 +1075,7 @@ const seedCoverage: CaptureSeedArea[] = [
   { section: "repuestos", fixtures: ["solicitud de repuestos", "ítem libre", "cotización pendiente"] },
   { section: "servicios", fixtures: ["solicitud de servicios", "ítem libre", "cotización pendiente"] },
   { section: "prevencion", fixtures: ["fiscalización de la Dirección del Trabajo con medida prescrita", "coordinación de información entregada al mandante", "evaluación nueva", "evaluación seguimiento", "plan de acción", "acción CAPA en progreso con evidencia y seguimiento", "requisito legal publicado con aplicabilidad por faena", "solicitud de privacidad con identidad verificada", "incidente en investigación con evidencia y difusión RE-20", "inspección revisada con hallazgo CAPA", "inspección en curso con respuestas parciales", "Reporte de Equipos en transcripción con planilla física", "ejecución PDTP aprobada con checklist y plan de acción", "gestión de cambio evaluada con CAPA", "plan de emergencia con simulacro y roles", "permiso activo con AST, medición y aislamiento", "comité CPHS paritario con acta", "grupo de exposición con medición", "programa de vigilancia con matrículas", "documento vigente distribuido con acuse", "control MIPER crítico verificado", "indicadores mensuales de seguridad y salud en el trabajo", "indicadores material y ambiental", "control de alcotest negativo con equipo y envío mensual del lote DO-48", "coordinador GRD en faena chica y comité GRD con matriz publicada y acta cerrada", "actividad de constancia PDTP planificada sin ejecución (deuda abierta)"] },
+  { section: "rrhh", fixtures: ["faena con las ausencias en Chome", "persona con contrato por terminar", "solicitud de vacaciones por resolver", "vacaciones aprobadas de la propia cuenta", "licencia médica en el calendario"] },
   { section: "admin-faenas", fixtures: ["faenas activas", "faena que representa la bodega de la oficina central"] },
   { section: "admin-inventario-faena", fixtures: ["extintor operativo con plan de emergencias, asignaciones y eventos", "kit de derrame sin asignar a punto"] },
   { section: "admin-contenedores", fixtures: ["contenedor operativo con inspección ejecutada", "contenedor sin inspecciones"] },
@@ -1769,6 +1786,40 @@ export function itAssignmentCaptureFixture(input: {
   }
 }
 
+/**
+ * Recursos Humanos: dos fichas en una faena abierta. La cuenta de la captura tiene la suya y es la jefatura de Daniela;
+ * por eso `/mi` muestra algo propio y `/mi/equipo/[id]` abre una solicitud que espera respuesta. Exportado por lo mismo que
+ * `itAssignmentCaptureFixture`: los CHECK de `hr_*` son muchos y conviene que los pruebe una puerta barata.
+ */
+export function hrCaptureFixture({ now, worksiteId, userId }: { now: string; worksiteId: string; userId: string }) {
+  const own = "worker-audit-hr-1"
+  const report = "worker-audit-1"
+  const stamps = { createdAt: now, updatedAt: now }
+  const person = { absencesSource: "chome", absencesSwitchedAt: now, absencesSwitchedByUserId: userId, ...stamps }
+  const absence = { source: "chome", calendarDays: 5, businessDays: 5, requestedAt: now, ...stamps }
+  return {
+    worker: { id: own, rut: "15.222.333-4", firstName: "Admin", lastName: "Auditoría", position: "Administradora", worksiteId, isActive: true, createdAt: now },
+    worksite: { worksiteId, absencesSource: "chome", openedAt: now, openedByUserId: userId, updatedAt: now },
+    people: [
+      { workerId: own, personalEmail: "admin.audit@correo.test", mobile: "+56911112222", commune: "Concepción", seniorityOn: "2019-03-04", ...person },
+      { workerId: report, personalEmail: "daniela.fuentes@correo.test", mobile: "+56933334444", commune: "Coronel", seniorityOn: "2025-08-04", managerWorkerId: own, ...person },
+    ],
+    contracts: [
+      { id: "hrcon-audit-1", workerId: own, contractType: "indefinido", status: "vigente", positionLabel: "Administradora", worksiteId, hiredOn: "2019-03-04", startsOn: "2019-03-04", source: "chome", ...stamps },
+      { id: "hrcon-audit-2", workerId: report, contractType: "plazo_fijo", status: "vigente", positionLabel: "Operadora", worksiteId, hiredOn: "2025-08-04", startsOn: "2025-08-04", endsOn: "2027-01-31", source: "chome", ...stamps },
+    ],
+    entries: [
+      { id: "hrvac-audit-1", workerId: own, bucket: "normal", kind: "apertura", days: 18.5, effectiveOn: "2026-06-01", ...stamps },
+      { id: "hrvac-audit-2", workerId: report, bucket: "normal", kind: "apertura", days: 9.75, effectiveOn: "2026-06-01", ...stamps },
+    ],
+    absences: [
+      { id: "hrabs-audit-1", workerId: report, type: "vacaciones", vacationBucket: "normal", startsOn: "2026-06-22", endsOn: "2026-06-26", status: "solicitada", approverLevel: "jefatura", approverUserId: userId, comment: "Viaje familiar", ...absence },
+      { id: "hrabs-audit-2", workerId: own, type: "vacaciones", vacationBucket: "normal", startsOn: "2026-07-06", endsOn: "2026-07-10", status: "aprobada", requestedByUserId: userId, decidedByUserId: "user-audit-jefa", decidedAt: now, ...absence },
+      { id: "hrabs-audit-3", workerId: report, type: "licencia_medica", startsOn: "2026-06-08", endsOn: "2026-06-12", status: "aprobada", requestedByUserId: "user-audit-jefa", decidedByUserId: "user-audit-jefa", decidedAt: now, ...absence },
+    ],
+  }
+}
+
 async function prepareDatabase(captureDbUrl: string) {
   assertSafeDestructiveDatabase({
     databaseUrl: captureDbUrl,
@@ -2149,6 +2200,15 @@ async function prepareDatabase(captureDbUrl: string) {
     { id: "worker-audit-2", rut: "17.444.555-6", firstName: "Marco", lastName: "Silva", position: "Mecánico", worksiteId, isActive: true, createdAt: now },
     { id: "worker-audit-3", rut: "16.777.888-9", firstName: "Paula", lastName: "Mella", position: "Supervisora", worksiteId: "ws-audit-2", isActive: true, createdAt: now },
   ])
+
+  const hr = hrCaptureFixture({ now, worksiteId, userId })
+  await db.insert(schema.workers).values(hr.worker)
+  await db.update(schema.users).set({ workerId: hr.worker.id }).where(sql`${schema.users.id} = ${userId}`)
+  await db.insert(schema.hrWorksites).values(hr.worksite)
+  await db.insert(schema.hrPeople).values(hr.people)
+  await db.insert(schema.hrContracts).values(hr.contracts)
+  await db.insert(schema.hrVacationEntries).values(hr.entries)
+  await db.insert(schema.hrAbsences).values(hr.absences)
 
   // Detalles TI: las páginas dinámicas y el acta se respaldan en una misma
   // custodia abierta, no en IDs inventados que oculten un 404 durante la QA.

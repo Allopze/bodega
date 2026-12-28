@@ -37,6 +37,7 @@ export const MODULE_LABELS: Record<string, string> = {
   peajes:          "Peajes",
   mantencion_equipos: "Mantención de equipos",
   prevention:      "Prevención",
+  rrhh:            "Recursos Humanos",
   operations:      "Pendientes operacionales",
   billing:         "Facturación y cobranza",
   ti:              "TI",

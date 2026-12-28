@@ -3,6 +3,7 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 import { can, requirePermission } from "@/lib/auth/can"
 import { serviceWorksiteScope, worksiteScopeSql } from "@/lib/auth/scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { db } from "@/db"
 import { itAssets, suppliers, workers, worksites, users } from "@/db/schema"
 import { and, eq, asc } from "drizzle-orm"
@@ -52,7 +53,7 @@ export default async function LicenciasPage({
       .from(worksites).where(and(eq(worksites.isActive, true), worksiteScope)).orderBy(asc(worksites.name)),
     listAssetOptions(assetScope),
     db.select({ id: users.id, name: users.name })
-      .from(users).where(eq(users.isActive, true)).orderBy(asc(users.name)),
+      .from(users).where(operatingAccount).orderBy(asc(users.name)),
   ])
 
   const renewingCount = licenses.filter((license) => licenseRenewal(license.renewalDate, license.isActive).urgent).length

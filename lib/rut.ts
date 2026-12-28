@@ -26,6 +26,13 @@ export function cleanRut(rut: string): string {
   return `${compact.slice(0, -1)}-${compact.slice(-1)}`
 }
 
+/** Las formas en que alguien escribe un RUT al buscarlo: con guion, con puntos y sin nada. */
+export function rutSearchText(rut: string | null | undefined): string {
+  if (!rut) return ""
+  const [body = "", dv = ""] = cleanRut(rut).split("-")
+  return `${body}-${dv} ${body.replace(/\B(?=(\d{3})+$)/g, ".")}-${dv} ${body}${dv}`
+}
+
 /** Compute the verification digit for a RUT body (the digits before the dash). */
 export function computeRutDv(body: string): string {
   let sum = 0

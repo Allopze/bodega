@@ -6,6 +6,7 @@ import { permissions, rolePermissions, roles, userPermissions, userRoles, users,
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
 import { requirePermission, can } from "@/lib/auth/can"
 import { canGrantPermission, canGrantRole, grantCeilingFor } from "@/lib/auth/grant-ceiling"
+import { accountEmailBlock, canLinkWorkerAccount, WORKER_LINK_BLOCK } from "@/lib/auth/worker-account-link"
 import { requiresWorksiteAssignment } from "@/lib/auth/role-scope"
 import { visibleUserIdsForAdminScope } from "@/lib/auth/admin-user-scope"
 import { worksiteScopeSql } from "@/lib/auth/scope"
@@ -95,6 +96,7 @@ export default async function UsuariosPage() {
     permissionsByRoleId.set(assignment.roleId, granted)
   }
   const ceiling = grantCeilingFor(session)
+  const workerLinkBlock = canLinkWorkerAccount(session) ? null : WORKER_LINK_BLOCK
   const availableRoles = allRolesData.flatMap((role) => canGrantRole({
     name: role.name,
     permissions: permissionsByRoleId.get(role.id) ?? [],
@@ -160,6 +162,13 @@ export default async function UsuariosPage() {
       roleLabels:  uRoles.map((r) => r.roleLabel),
       permissionIds: uPermissions.map((p) => p.permissionId),
       workerId: u.workerId,
+      emailBlock: accountEmailBlock(session, {
+        workerId: u.workerId,
+        permissionNames: [
+          ...uRoles.flatMap((role) => permissionsByRoleId.get(role.roleId) ?? []).map((permission) => permission.name),
+          ...uPermissions.flatMap((permission) => permissionById.get(permission.permissionId)?.name ?? []),
+        ],
+      }),
       worksiteAssignments: uWs.map((w) => ({ worksiteId: w.worksiteId, isPrimary: w.isPrimary })),
       worksiteCount: uWs.length,
     }]
@@ -183,6 +192,7 @@ export default async function UsuariosPage() {
             allPermissions={availablePermissions}
             allWorksites={availableWorksites}
             allWorkers={availableWorkers}
+            workerLinkBlock={workerLinkBlock}
           />
         }
       />
@@ -194,6 +204,7 @@ export default async function UsuariosPage() {
         allPermissions={availablePermissions}
         allWorksites={availableWorksites}
         allWorkers={availableWorkers}
+        workerLinkBlock={workerLinkBlock}
         currentUserId={session.user.id}
       />
     </PageContainer>

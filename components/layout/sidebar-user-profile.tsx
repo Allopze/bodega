@@ -17,6 +17,12 @@ import {
 import { useSignOut } from "./use-sign-out"
 import { getAdminAreas } from "./admin-nav"
 
+/**
+ * ¿Mostrar «Mis vacaciones y permisos»? Lo decide el layout del servidor (`hasMyHr`) y lo publica `AppShell`: así el
+ * dato llega al menú sin pasar por las barras de escritorio y de teléfono.
+ */
+export const MyHrLinkContext = React.createContext(false)
+
 interface SidebarUserProfileProps {
   session: Session
   collapsed?: boolean
@@ -103,6 +109,7 @@ function UserDropdownContent({
   // en el sidebar (ver components/layout/admin-nav.ts), llevándolos a un
   // callejón sin salida.
   const hasAdminAccess = getAdminAreas(session).length > 0
+  const showMyHr = React.useContext(MyHrLinkContext)
 
   return (
     <DropdownMenuContent side="top" align="start" sideOffset={8} className="min-w-[13rem]">
@@ -126,6 +133,13 @@ function UserDropdownContent({
           Mi perfil
         </Link>
       </DropdownMenuItem>
+      {showMyHr && (
+        <DropdownMenuItem asChild>
+          <Link href="/mi" className="flex items-center gap-2 text-sm text-(--color-text) w-full cursor-pointer">
+            Mis vacaciones y permisos
+          </Link>
+        </DropdownMenuItem>
+      )}
       {hasAdminAccess && (
         <DropdownMenuItem asChild>
           <Link

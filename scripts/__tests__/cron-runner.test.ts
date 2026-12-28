@@ -173,6 +173,18 @@ describe("cron runner", () => {
     expect(wrongPrefix).toBe(1)
   })
 
+  it("accepts the RRHH_CRON_ contract for both Recursos Humanos jobs", async () => {
+    for (const job of ["rrhh-diario", "rrhh-comprobantes"]) {
+      const run = (status: number, body: Record<string, unknown>) => runCronJob(job, {
+        secret: "cron-secret", log: vi.fn(), fetchImpl: vi.fn().mockResolvedValue(jsonResponse(status, body)),
+      })
+      expect(await run(200, { ok: true, outcome: "success", code: "RRHH_CRON_SUCCESS" })).toBe(0)
+      expect(await run(200, { ok: true, outcome: "disabled", code: "RRHH_CRON_DISABLED" })).toBe(0)
+      expect(await run(503, { ok: false, outcome: "partial", code: "RRHH_CRON_PARTIAL" })).toBe(1)
+      expect(await run(200, { ok: true, outcome: "success", code: "TALANA_CRON_SUCCESS" })).toBe(1)
+    }
+  })
+
   it("sends the second secret only to Fleet GPS jobs", async () => {
     const gpsFetch = vi.fn().mockResolvedValue(jsonResponse(200, {
       ok: true,

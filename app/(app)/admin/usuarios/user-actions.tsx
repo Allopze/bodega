@@ -13,9 +13,10 @@ interface UserActionsProps {
   allPermissions: Permission[]
   allWorksites: Worksite[]
   allWorkers: WorkerOption[]
+  workerLinkBlock?: string | null
 }
 
-export function UserActions({ allRoles, allPermissions, allWorksites, allWorkers }: UserActionsProps) {
+export function UserActions({ allRoles, allPermissions, allWorksites, allWorkers, workerLinkBlock }: UserActionsProps) {
   const [userFormOpen, setUserFormOpen] = useState(false)
   const [inviteFormOpen, setInviteFormOpen] = useState(false)
 
@@ -36,6 +37,7 @@ export function UserActions({ allRoles, allPermissions, allWorksites, allWorkers
         allPermissions={allPermissions}
         allWorksites={allWorksites}
         allWorkers={allWorkers}
+        workerLinkBlock={workerLinkBlock}
       />
       <UserInviteForm
         open={inviteFormOpen}
@@ -43,6 +45,7 @@ export function UserActions({ allRoles, allPermissions, allWorksites, allWorkers
         allRoles={allRoles}
         allWorksites={allWorksites}
         allWorkers={allWorkers}
+        workerLinkBlock={workerLinkBlock}
       />
     </>
   )

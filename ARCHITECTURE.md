@@ -68,7 +68,7 @@ contienen lógica de negocio; solo declaran permisos, entradas de nav (por
 
 Permisos, sidebar y seed RBAC se derivan automáticamente del registry.
 
-### Módulos registrados (22)
+### Módulos registrados (23)
 
 | ID | Permisos | Descripción |
 |---|---|---|
@@ -93,9 +93,10 @@ Permisos, sidebar y seed RBAC se derivan automáticamente del registry.
 | `peajes` | 3 | Costo de los peajes, consulta a los portales de las concesionarias y conciliación con el GPS |
 | `mantencion_equipos` | 26 | Mantención preventiva y correctiva de equipos, órdenes de trabajo y notas de pedido de repuestos (app del mecánico + jefatura) |
 | `prevention` | 130 | Documentación SST, capacitaciones, incidentes, inspecciones, PDTP, indicadores |
+| `rrhh` | 7 | Recursos Humanos: ficha, contratos, vacaciones, permisos, licencias y documentos, y su traslado desde Talana — ver [docs/rrhh/](docs/rrhh/contrato.md) |
 | `ti` | 10 | Módulo de TI |
 
-**Total: 322 permisos**, derivados automáticamente. Recalcular con:
+**Total: 329 permisos**, derivados automáticamente. Recalcular con:
 
 ```bash
 npx tsx -e "import { registry } from './modules/registry'; \
@@ -130,9 +131,11 @@ plataforma-chome/
 │   │   ├── mantencion/               # Mantención preventiva y correctiva de equipos
 │   │   ├── prevencion/               # SST: evaluaciones, documentación, PDTP, PPA, indicadores
 │   │   ├── soporte/                  # Feedback / soporte interno
+│   │   ├── rrhh/                     # Recursos Humanos: personas, ausencias y traslado desde Talana
 │   │   ├── perfil/                   # Perfil de usuario
 │   │   ├── admin/                    # Usuarios, faenas, trabajadores, productos, proveedores, config, auditoría
 │   │   └── forbidden/                # Página 403
+│   ├── (trabajador)/mi/              # Lo propio desde el teléfono: vacaciones, permisos y documentos, sin AppShell
 │   ├── (print)/                      # Rutas de impresión A4 (OC, acta SST, comprobante de entrega,
 │   │                                 #   guía de despacho interna), con auth check, sin AppShell
 │   └── api/                          # API routes (ver abajo)
@@ -275,11 +278,12 @@ consumió los bienes, para no dejar stock negativo.
 
 - **Estrategia**: Credentials (email + contraseña) con JWT sessions.
 - **Hashing**: bcrypt, cost factor 12.
-- **Rate limiting**: persistente en Postgres, doble llave (IP + email). Bloquea
-  tras N intentos fallidos consecutivos.
+- **Rate limiting**: persistente en Postgres, doble llave (IP + email). Bloquea 15 minutos
+  una cuenta tras 5 intentos fallidos y una conexión tras 20 (`CONNECTION_LIMIT`), porque una
+  faena completa sale por el mismo wifi. Lo mismo al crear la cuenta y al recuperar la contraseña.
 - **Registro**: el primer usuario obtiene rol `administrador`; el resto requiere invitación.
 
-### RBAC — 18 roles
+### RBAC — 19 roles
 
 Fuente de verdad: `SYSTEM_ROLES` en `lib/auth/system-rbac.ts`.
 
@@ -302,9 +306,10 @@ Fuente de verdad: `SYSTEM_ROLES` en `lib/auth/system-rbac.ts`.
 | `gerente_legal_rrhh` | Todas | Gerencia Legal y Recursos Humanos |
 | `subgerente_operaciones` | Todas | Subgerente de operaciones |
 | `aprobador_np` | Todas | Aprueba notas de pedido de repuestos (acepta y envía a compra) |
+| `trabajador` | Faenas asignadas | Sólo lo suyo: vacaciones, permisos y documentos desde el teléfono (`/mi`) |
 | `tecnico_ti` | Todas | Técnico TI |
 
-**322 permisos granulares** derivados del registry (`modules/registry.ts` vía
+**329 permisos granulares** derivados del registry (`modules/registry.ts` vía
 `modules/permissions.ts`). La lista completa vive en el registry, no se mantiene a mano.
 
 ### Guards

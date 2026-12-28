@@ -187,7 +187,7 @@ export function Combobox({
             type="button"
             aria-label={clearLabel}
             onMouseDown={(event) => { event.preventDefault(); commit("") }}
-            className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-(--color-text-subtle) transition-colors duration-(--duration-fast) hover:text-(--color-danger)"
+            className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-(--color-text-subtle) transition-colors duration-(--duration-fast) hover:text-(--color-danger)"
           >
             <X size={12} weight="bold" />
           </button>

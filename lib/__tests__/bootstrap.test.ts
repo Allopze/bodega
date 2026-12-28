@@ -177,6 +177,25 @@ describe("auth bootstrap service", () => {
     expect(grants.some((g) => g.roleId === "rol-admin")).toBe(true)
   })
 
+  it("lo propio de Recursos Humanos llega también a un rol creado a mano, y quitarlo después se respeta", async () => {
+    await ensureSystemRbac()
+    await inMemoryDb.insert(schema.roles).values({ id: "rol-a-mano", name: "coordinador", label: "Coordinador" })
+    const own = and(eq(schema.rolePermissions.roleId, "rol-a-mano"), eq(schema.rolePermissions.permissionId, "p-rrhh-self"))
+    // Simula la primera vez que el permiso llega a esta BD.
+    await inMemoryDb.delete(schema.rolePermissions).where(eq(schema.rolePermissions.permissionId, "p-rrhh-self"))
+    await inMemoryDb.delete(schema.permissions).where(eq(schema.permissions.id, "p-rrhh-self"))
+
+    await ensureSystemRbac()
+    expect(await inMemoryDb.select().from(schema.rolePermissions).where(own)).toHaveLength(1)
+    // Sólo eso: el resto de los permisos nuevos sigue sin tocar los roles hechos a mano.
+    expect(await inMemoryDb.select().from(schema.rolePermissions).where(eq(schema.rolePermissions.roleId, "rol-a-mano"))).toHaveLength(1)
+
+    await inMemoryDb.delete(schema.rolePermissions).where(own)
+    await ensureSystemRbac()
+    expect(await inMemoryDb.select().from(schema.rolePermissions).where(own)).toHaveLength(0)
+    await inMemoryDb.delete(schema.roles).where(eq(schema.roles.id, "rol-a-mano"))
+  })
+
   it("un rol nuevo estrena sus permisos aunque ya existan en la BD", async () => {
     // Sin la condición por rol, un rol recién agregado al manifiesto nacería
     // sin permisos: los suyos ya existían, así que nada se consideraría nuevo.

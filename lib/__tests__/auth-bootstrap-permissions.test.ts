@@ -219,8 +219,9 @@ describe("system-rbac → manifest parity", () => {
     const perms = rolePermissions("rol-cond-lider")
 
     // Más la denuncia de Ley Karin, que es de todo rol interno y no abre casos ajenos,
-    // y la declaración de riesgo grave e inminente (Tanda 3), que es de quien está en terreno.
-    expect([...perms].sort()).toEqual(["prevention:imminent_risk:declare", "prevention:reserved_case:report", "sst:evaluate_acompanamiento"])
+    // y la declaración de riesgo grave e inminente (Tanda 3), que es de quien está en terreno. Y lo suyo en
+    // Recursos Humanos, que también es de todos los roles (2026-12-26).
+    expect([...perms].sort()).toEqual(["prevention:imminent_risk:declare", "prevention:reserved_case:report", "rrhh:self:use", "sst:evaluate_acompanamiento"])
     expect(perms).not.toContain("sst:view")
     expect(perms).not.toContain("sst:create")
     expect(perms).not.toContain("sst:close")

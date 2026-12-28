@@ -44,4 +44,11 @@ describe("RootPage · aterrizaje por permisos (M10)", () => {
     mocks.auth.mockResolvedValue(null)
     expect(await destino()).toBe("/dashboard")
   })
+
+  it("quien sólo tiene lo propio de RR. HH. va a /mi, y al tablero si el módulo está apagado", async () => {
+    mocks.auth.mockResolvedValue(withPermissions(["rrhh:self:use"]))
+    expect(await destino()).toBe("/mi")
+    mocks.isRouteOperational.mockResolvedValue(false)
+    expect(await destino()).toBe("/dashboard")
+  })
 })

@@ -8,6 +8,7 @@ import { users, worksites } from "@/db/schema"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
 import { resolveWorksiteScope } from "@/lib/auth/scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { getInvoiceDetail, listActiveClients, listActiveContracts } from "@/lib/services/billing/queries"
 import { formatMoney } from "@/lib/services/billing/money"
 import {
@@ -80,7 +81,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       : Promise.resolve([]),
     canManage
       ? db.select({ id: users.id, name: users.name })
-          .from(users).where(eq(users.isActive, true)).orderBy(asc(users.name))
+          .from(users).where(operatingAccount).orderBy(asc(users.name))
       : Promise.resolve([]),
   ])
   const visibleWorksites = scope.mode === "some"

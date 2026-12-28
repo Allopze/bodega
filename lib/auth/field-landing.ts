@@ -30,3 +30,14 @@ export function isFieldMechanic(session: Session | null): boolean {
   if (!permissions?.includes("mant:app:use") || !permissions.includes("mant:ot:execute")) return false
   return permissions.every((permission) => !permission.startsWith("mant:") || MECHANIC_APP_PERMISSIONS.has(permission))
 }
+
+/**
+ * Quien sólo usa `/mi` (rol `trabajador`): su único permiso es `rrhh:self:use`, que tienen todos los roles. Un permiso
+ * más, de cualquier módulo, significa que hace algo en la plataforma y entra al tablero.
+ */
+export function isSelfServiceOnly(session: Session | null): boolean {
+  const permissions = session?.user?.permissions
+  if (!permissions?.length) return false
+  const selfService: Permission = "rrhh:self:use"
+  return permissions.every((permission) => permission === selfService)
+}

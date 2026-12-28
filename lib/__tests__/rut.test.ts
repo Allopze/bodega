@@ -2,8 +2,19 @@
  * Audit A-15: tests for the shared Chilean RUT helpers.
  */
 import { describe, expect, it } from "vitest"
-import { cleanRut, computeRutDv, describeRutProblem, validateRut } from "@/lib/rut"
+import { cleanRut, computeRutDv, describeRutProblem, rutSearchText, validateRut } from "@/lib/rut"
 import { workerSchema } from "@/lib/validation/masters"
+
+describe("rutSearchText", () => {
+  it("lo encuentra como se escriba: con guion, con puntos o sin nada", () => {
+    expect(rutSearchText("12.345.678-k")).toBe("12345678-K 12.345.678-K 12345678K")
+    expect(rutSearchText("9876543-3")).toBe("9876543-3 9.876.543-3 98765433")
+  })
+  it("sin RUT no hay nada que buscar", () => {
+    expect(rutSearchText(null)).toBe("")
+    expect(rutSearchText("")).toBe("")
+  })
+})
 
 describe("cleanRut", () => {
   it("strips dots, trims and upper-cases", () => {

@@ -54,6 +54,27 @@ test.describe("CSP con nonce — hidratación del HTML servido", () => {
     }
   })
 
+  for (const ruta of ["/login", "/m/mantencion/entrar"]) {
+    test(`${ruta}: entrar antes de que cargue la página no deja la clave en la dirección`, async ({ page }) => {
+      let cargar = () => {}
+      const retenido = new Promise<void>((resolve) => { cargar = resolve })
+      await page.route("**/_next/static/**/*.js*", async (route) => { await retenido; await route.continue() })
+      // Sin llegar a la autenticación: un intento fallido contaría para el bloqueo que comparten las demás specs.
+      await page.route("**/api/auth/**", (route) => route.abort())
+      await page.goto(ruta, { waitUntil: "commit" })
+      await page.getByLabel(/^Correo/).fill("nadie@e2e.chome.cl")
+      await page.getByLabel("Contraseña", { exact: true }).fill("clave-escrita")
+      await page.locator("form button[type=submit]").click({ noWaitAfter: true })
+      await page.waitForTimeout(500)
+      expect(page.url()).not.toContain("clave")
+
+      // React guardó el envío y lo repite apenas carga: la persona no tiene que tocar otra vez.
+      cargar()
+      await expect(page.getByText("No pudimos conectarnos. Revisa la señal y vuelve a intentarlo.")).toBeVisible()
+      expect(page.url()).not.toContain("clave")
+    })
+  }
+
   test("/ppa no recibe desde el servidor el aviso de falta de conexión", async ({ page }) => {
     // El servidor no puede saber si el trabajador está en línea, así que no
     // puede ser quien decida el aviso: si lo renderiza, el cliente lo quita al

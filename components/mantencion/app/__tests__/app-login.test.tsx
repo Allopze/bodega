@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const signIn = vi.fn()
-vi.mock("next-auth/react", () => ({ signIn: (...args: unknown[]) => signIn(...args) }))
+const getProviders = vi.fn(async (): Promise<object | null> => ({ credentials: {} }))
+vi.mock("next-auth/react", () => ({ signIn: (...args: unknown[]) => signIn(...args), getProviders: () => getProviders() }))
 
 const { AppLogin } = await import("../app-login")
 
@@ -18,11 +20,28 @@ describe("AppLogin (login propio de la app del mecánico)", () => {
   afterEach(() => { signIn.mockReset(); vi.unstubAllGlobals() })
 
   it("con credenciales inválidas muestra el mismo mensaje de la plataforma y no sale de la pantalla", async () => {
-    signIn.mockResolvedValue({ error: "CredentialsSignin" })
+    signIn.mockResolvedValue({ error: "CredentialsSignin", code: "credentials" })
     render(<AppLogin />)
     fill("Mecanico@Chome.cl", "mala")
     expect(await screen.findByRole("alert")).toHaveTextContent("Correo o contraseña incorrectos.")
     expect(signIn).toHaveBeenCalledWith("credentials", { email: "mecanico@chome.cl", password: "mala", redirect: false })
+  })
+
+  it("si está bloqueado por intentos lo dice, y no que la contraseña esté mala", async () => {
+    signIn.mockResolvedValue({ error: "CredentialsSignin", code: "ip_rate_limited" })
+    render(<AppLogin />)
+    fill("mecanico@chome.cl", "buena")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Espera 15 minutos")
+  })
+
+  it("sin señal lo dice y conserva lo escrito", async () => {
+    getProviders.mockResolvedValueOnce(null)
+    render(<AppLogin />)
+    fill("mecanico@chome.cl", "buena")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Revisa la señal")
+    expect(signIn).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("Contraseña")).toHaveValue("buena")
+    expect(screen.getByRole("button", { name: "Entrar" })).toBeEnabled()
   })
 
   it("al entrar recarga la app, nunca el escritorio de la plataforma", async () => {
@@ -42,6 +61,10 @@ describe("AppLogin (login propio de la app del mecánico)", () => {
     render(<AppLogin ot={ot} />)
     fill("mecanico@chome.cl", "buena")
     await waitFor(() => expect(assign).toHaveBeenCalledWith(`/m/mantencion?ot=${ot}`))
+  })
+
+  it("enviar antes de que cargue la página no deja la clave en la dirección: React guarda el envío", () => {
+    expect(renderToString(<AppLogin />)).toMatch(/<form[^>]* action="javascript:/)
   })
 
   it("sin correo o contraseña no llama al servidor", () => {

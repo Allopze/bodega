@@ -32,6 +32,13 @@ describe("isSensitiveGrant", () => {
     expect(isSensitiveGrant({ name: "ti:reverse_retirement", module: "ti" })).toBe(true)
   })
 
+  it("marca los datos laborales y de salud de toda la dotación", () => {
+    for (const name of ["rrhh:health:view", "rrhh:documents:view", "rrhh:transfer:manage"]) {
+      expect(isSensitiveGrant({ name, module: "rrhh" })).toBe(true)
+    }
+    expect(isSensitiveGrant({ name: "rrhh:self:use", module: "rrhh" })).toBe(false)
+  })
+
   it("no marca un permiso operativo corriente", () => {
     expect(isSensitiveGrant({ name: "prevention:capa:complete", module: "prevention" })).toBe(false)
     expect(isSensitiveGrant({ name: "receiving:register_faena", module: "receiving" })).toBe(false)
@@ -42,6 +49,6 @@ describe("isSensitiveGrant", () => {
     // Un permiso que "parece" de gobierno pero no está declarado NO se bloquea:
     // la lista se mantiene a mano justamente para que agregarlo sea deliberado.
     expect(isSensitiveGrant({ name: "prevention:override_algo_nuevo", module: "prevention" })).toBe(false)
-    expect(SENSITIVE_GRANT_PERMISSIONS.size).toBe(5)
+    expect(SENSITIVE_GRANT_PERMISSIONS.size).toBe(8)
   })
 })

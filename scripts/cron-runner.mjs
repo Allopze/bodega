@@ -124,6 +124,19 @@ const JOBS = Object.freeze({
     kind: "sync",
     codePrefix: "TALANA_CRON_",
   },
+  // Recursos Humanos. La diaria espacia sus consultas a Talana; la nocturna baja hasta 100 comprobantes, unos 6 minutos.
+  "rrhh-diario": {
+    url: "http://app:3000/api/cron/rrhh-diario",
+    timeoutMs: 10 * 60 * 1_000,
+    kind: "sync",
+    codePrefix: "RRHH_CRON_",
+  },
+  "rrhh-comprobantes": {
+    url: "http://app:3000/api/cron/rrhh-comprobantes",
+    timeoutMs: 10 * 60 * 1_000,
+    kind: "sync",
+    codePrefix: "RRHH_CRON_",
+  },
   "feedback-sla-reminders": {
     url: "http://app:3000/api/cron/feedback-sla-reminders",
     timeoutMs: 5 * 60 * 1_000,

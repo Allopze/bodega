@@ -5,6 +5,15 @@ import { sanitizeCell as safeCell } from "@/lib/reports/export-module/excel-buil
 import type { RequestContext } from "@/lib/services/prevention-documents/utils"
 import { personSexLabel } from "@/lib/person-sex"
 import {
+  ABSENCE_STATUS_LABELS,
+  ABSENCE_UNIT_LABELS,
+  absenceLabel,
+  HR_CONTRACT_STATUS_LABELS,
+  HR_CONTRACT_TYPE_LABELS,
+  HR_DOCUMENT_KIND_LABELS,
+} from "@/lib/hr/catalog"
+import type { AbsenceStatus, AbsenceType, AbsenceUnit, HrContractStatus, HrContractType, HrDocumentKind, LegalKind } from "@/lib/hr/types"
+import {
   getPreventionPrivacyExportDataset,
   recordPreventionPrivacyDelivery,
 } from "@/lib/services/prevention-privacy"
@@ -29,6 +38,73 @@ function flattenJson(value: unknown, path = "$"): Array<{ path: string; value: s
   const entries = Object.entries(value as Record<string, unknown>)
   if (entries.length === 0) return [{ path, value: "{}" }]
   return entries.flatMap(([key, entry]) => flattenJson(entry, `${path}.${key}`))
+}
+
+type Dataset = Awaited<ReturnType<typeof getPreventionPrivacyExportDataset>>
+
+function addHrSheet(
+  workbook: ExcelJS.Workbook,
+  name: string,
+  headers: string[],
+  rows: Array<{ values: unknown[]; classification?: string }>,
+) {
+  const sheet = workbook.addWorksheet(name)
+  sheet.columns = [...headers, "Clasificación"].map((header) => ({ header, width: 26 }))
+  for (const row of rows) sheet.addRow([...row.values.map(safeCell), row.classification ?? "personal"])
+  styleSheet(sheet, sheet.getColumn(headers.length + 1).letter)
+}
+
+/** Recursos Humanos: una hoja por tipo de dato, sólo cuando hay algo que entregar. */
+function addHrSheets(workbook: ExcelJS.Workbook, hr: Dataset["hr"]) {
+  const person = hr.person
+  if (person) {
+    addHrSheet(workbook, "Ficha RRHH", ["Campo", "Valor"], ([
+      ["Correo personal", person.personalEmail], ["Celular", person.mobile], ["Teléfono", person.phone],
+      ["Dirección", person.address], ["Comuna", person.commune], ["Fecha de nacimiento", person.birthDate],
+      ["Nacionalidad", person.nationality], ["Antigüedad reconocida desde", person.seniorityOn],
+      ["Años acreditados con otros empleadores", person.priorYears],
+    ] as const).map((values) => ({ values: [...values] })))
+  }
+  if (hr.contracts.length > 0) {
+    addHrSheet(workbook, "Contratos",
+      ["Documento", "Tipo", "Estado", "Cargo", "Centro de costo", "Empleador", "Jornada", "Contratación", "Desde", "Hasta"],
+      hr.contracts.map((row) => ({
+        values: [
+          row.kind === "anexo" ? "Anexo" : "Contrato", HR_CONTRACT_TYPE_LABELS[row.contractType as HrContractType],
+          HR_CONTRACT_STATUS_LABELS[row.status as HrContractStatus], row.positionLabel, row.costCenterLabel,
+          row.employerName, row.scheduleLabel, row.hiredOn, row.startsOn, row.endsOn,
+        ],
+      })))
+  }
+  if (hr.absences.length > 0) {
+    addHrSheet(workbook, "Ausencias",
+      ["Tipo", "Primer día", "Último día", "Unidad", "Días hábiles", "Días corridos", "Estado", "Comentario",
+        "Motivo registrado", "Motivo de la resolución", "Motivo de la anulación"],
+      hr.absences.map((row) => ({
+        values: [
+          row.type === null ? "No incluido"
+            : absenceLabel({ type: row.type as AbsenceType, legalKind: row.legalKind as LegalKind | null, vacationBucket: row.vacationBucket }),
+          row.startsOn, row.endsOn, ABSENCE_UNIT_LABELS[row.unit as AbsenceUnit],
+          row.businessDays, row.calendarDays, ABSENCE_STATUS_LABELS[row.status as AbsenceStatus], row.comment,
+          row.sourceReason, row.decisionReason, row.cancelReason,
+        ],
+        classification: row.reserved ? "sensitive_preventive" : "personal",
+      })))
+  }
+  if (hr.vacationEntries.length > 0) {
+    const kinds: Record<string, string> = { apertura: "Saldo inicial", ajuste: "Ajuste", progresivo_anual: "Días progresivos del año" }
+    addHrSheet(workbook, "Vacaciones", ["Saldo", "Movimiento", "Días", "Fecha", "Motivo"], hr.vacationEntries.map((row) => ({
+      values: [row.bucket === "progresivo" ? "Días progresivos" : "Normal", kinds[row.kind] ?? row.kind, row.days, row.effectiveOn, row.reason],
+    })))
+  }
+  if (hr.documents.length > 0) {
+    addHrSheet(workbook, "Documentos laborales", ["Clase", "Nombre", "Mes", "Estado", "Archivo", "Guardado el"], hr.documents.map((row) => ({
+      values: [
+        HR_DOCUMENT_KIND_LABELS[row.kind as HrDocumentKind], row.title, row.period,
+        row.status === "anulado" ? "Anulado" : "Vigente", row.fileName, row.createdAt,
+      ],
+    })))
+  }
 }
 
 export async function buildPreventionPrivacySubjectExport(args: {
@@ -60,6 +136,9 @@ export async function buildPreventionPrivacySubjectExport(args: {
     ["Aptitud y restricciones incluidas", dataset.includesFitness
       ? "Sí"
       : "No: requiere permiso de aptitud ocupacional. Completar la entrega con quien lo tenga.", "sensitive_preventive"],
+    ["Motivo de las ausencias de salud y de los permisos de ley incluido", dataset.includesHrReserved
+      ? "Sí"
+      : "No: requiere permiso de Recursos Humanos sobre datos de salud. Completar la entrega con quien lo tenga.", "sensitive_preventive"],
     ["Custodia", "Archivo confidencial. Entregar sólo al titular cuya identidad fue validada y por canal autorizado.", "personal"],
     ["Exclusión deliberada", "No incluye auditorías internas, datos de terceros ni casos reservados sin vinculación estructurada al titular.", "reserved_investigation"],
   ] as const
@@ -140,6 +219,8 @@ export async function buildPreventionPrivacySubjectExport(args: {
     }
     styleSheet(clinicalSheet, "D")
   }
+
+  addHrSheets(workbook, dataset.hr)
 
   const bytes = Buffer.from(await workbook.xlsx.writeBuffer())
   const checksumSha256 = createHash("sha256").update(bytes).digest("hex")

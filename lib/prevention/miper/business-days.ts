@@ -37,7 +37,7 @@
  * eligen las tarifas de peaje de día festivo (`lib/fleet/tolls/engine.ts`).
  */
 import { addDaysToPlainDate } from "@/lib/utils"
-import { isCivilDate } from "@/lib/validation/dates"
+import { isCivilDate } from "@/lib/validation/civil-date"
 
 /**
  * Tope defensivo del recorrido día a día: cien años de calendario.

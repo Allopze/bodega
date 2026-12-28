@@ -46,9 +46,10 @@ const mockCheckRateLimit = vi.fn()
 const mockRecordFailure = vi.fn()
 const mockRecordSuccess = vi.fn()
 
-vi.mock("@/lib/services/rate-limit", () => ({
+vi.mock("@/lib/services/rate-limit", async (importOriginal) => ({
+  CONNECTION_LIMIT: (await importOriginal<typeof import("@/lib/services/rate-limit")>()).CONNECTION_LIMIT,
   checkRateLimit: (key: string) => mockCheckRateLimit(key),
-  recordFailure: (key: string) => mockRecordFailure(key),
+  recordFailure: (...args: unknown[]) => mockRecordFailure(...args),
   recordSuccess: (key: string) => mockRecordSuccess(key),
 }))
 
@@ -144,7 +145,11 @@ describe("NextAuth configuration", () => {
 
       const result = await authorize({ email: "missing@example.com", password: "pwd" })
       expect(result).toBeNull()
-      expect(mockRecordFailure).toHaveBeenCalledWith("203.0.113.1")
+      // La conexión admite 20 fallos, porque la comparte toda la faena. La cuenta sigue en los 5 de siempre.
+      expect(mockRecordFailure.mock.calls).toEqual([
+        ["203.0.113.1", { maxAttempts: 20 }],
+        ["missing@example.com"],
+      ])
     })
 
     it("mantiene la clave IP aunque rote X-Forwarded-For", async () => {

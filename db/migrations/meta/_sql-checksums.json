@@ -435,5 +435,11 @@
   "0433_ancient_medusa": "9ca527c51d91906c4cbad47f7d6455fedbb50fd64d9edc7e8e1f3f8bcbcdea18",
   "0434_fleet_tolls": "46b427e6d88388fb91a0b9bb7ec1cc3532756f6d8a0458cc8220b855c3dbe774",
   "0435_fleet_toll_time_known": "2882abfffd4bfa71b2c9930e81902c4e3acfed75931b2dc2718282fcccb91b03",
-  "0436_pdtp_vinculacion_bidireccional": "8eda7fa646b2742a5bb12e2683b4efea8e69b99821d798ea0b907145ea5ddb70"
+  "0436_pdtp_vinculacion_bidireccional": "8eda7fa646b2742a5bb12e2683b4efea8e69b99821d798ea0b907145ea5ddb70",
+  "0437_fleet_toll_charge_category": "4d3dc3bc5ab7dfc635695f2863e35a5c8e7aacfb0e2924039973e49a2e5aa8a1",
+  "0438_fleet_toll_queries": "c3e4767d5b5001f372406413e909c295be058cf3e80b533e0265ba6262af8fec",
+  "0439_fleet_toll_portals": "442c68209c3ca1662ddbd218be7df1ed721421c4edae0dc13c364f54a7bac200",
+  "0440_hr_module": "4a6ad70858a905d645422a679f389267e432be7e1dcd3fcb3241c172eeb8000d",
+  "0441_hr_reglas": "951e34cf2644fb83b587944555c138fc0896b9675cea1ae02a05e646137a5ec7",
+  "0442_rrhh_columnas_sin_uso": "cc3f98a2e3811d29b623b608cfb21aec93e0ce2e50b31e1054737ff3fc0614f8"
 }

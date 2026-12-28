@@ -18,18 +18,24 @@ interface WorkerSelectorProps {
   currentUserId?: string
   onValueChange: (workerId: string) => void
   error?: string
+  /** Por qué esta sesión no puede asociar trabajadores. El campo muestra el que haya y lo conserva al guardar. */
+  blocked?: string | null
 }
 
-export function WorkerSelector({ workers, selectedId, currentUserId, onValueChange, error }: WorkerSelectorProps) {
+export function WorkerSelector({ workers, selectedId, currentUserId, onValueChange, error, blocked }: WorkerSelectorProps) {
   return (
     <Field
       label="Trabajador asociado"
       htmlFor="workerId"
-      helper="Opcional. Al seleccionarlo, se incorpora su faena al acceso del usuario."
+      helper={blocked ?? "Opcional. Al seleccionarlo, se incorpora su faena al acceso del usuario."}
       error={error}
     >
       <input type="hidden" name="workerId" value={selectedId} />
-      <Select value={selectedId || "none"} onValueChange={(value) => onValueChange(value === "none" ? "" : value)}>
+      <Select
+        value={selectedId || "none"}
+        onValueChange={(value) => onValueChange(value === "none" ? "" : value)}
+        disabled={!!blocked}
+      >
         <SelectTrigger id="workerId" error={!!error}>
           <SelectValue placeholder="Sin trabajador asociado" />
         </SelectTrigger>

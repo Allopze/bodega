@@ -30,6 +30,8 @@ export interface UserForEdit {
   roleIds: string[]
   permissionIds: string[]
   workerId?: string | null
+  /** Por qué esta sesión no puede cambiarle el correo; nulo si puede. */
+  emailBlock?: string | null
   worksiteAssignments: { worksiteId: string; isPrimary: boolean }[]
 }
 
@@ -42,6 +44,8 @@ export interface UserFormProps {
   allPermissions: Permission[]
   allWorksites: Worksite[]
   allWorkers?: WorkerOption[]
+  /** Por qué esta sesión no puede asociar una cuenta a un trabajador; nulo si puede. */
+  workerLinkBlock?: string | null
 }
 
 export interface UserSelectionState {

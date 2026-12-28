@@ -29,7 +29,7 @@ interface Loaded {
  * (cola, cuentas, catálogo, señal). IndexedDB es la única fuente de verdad: una
  * pantalla nunca guarda una copia propia de la cola.
  */
-export function useDeviceData(activeUserId: string | null, base: { deviceId: string; appVersion: string } | null): { data: AppData | null; readError: boolean } {
+export function useDeviceData(activeUserId: string | null, base: Pick<AppData, "deviceId" | "appVersion" | "myHrUserId"> | null): { data: AppData | null; readError: boolean } {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   /** IndexedDB no se pudo leer: la app dice que no abre y da «Reintentar», en vez de quedarse en «Preparando la app…» (UI-APP-4). */
   const [readError, setReadError] = useState(false)
@@ -59,7 +59,7 @@ export function useDeviceData(activeUserId: string | null, base: { deviceId: str
 
   const data = useMemo(() => {
     if (!loaded || !base || loaded.userId !== activeUserId) return null
-    return { deviceId: base.deviceId, appVersion: base.appVersion, account: loaded.account, accounts: loaded.accounts, stored: loaded.stored, rows, queue: loaded.queue, online: isOnline(), now }
+    return { ...base, account: loaded.account, accounts: loaded.accounts, stored: loaded.stored, rows, queue: loaded.queue, online: isOnline(), now }
   // `tick` fuerza releer `isOnline()` (es estado de módulo, no de React).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, base, rows, now, activeUserId, tick])

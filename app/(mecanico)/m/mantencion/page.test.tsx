@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest"
 
 const { requirePermission } = vi.hoisted(() => ({ requirePermission: vi.fn() }))
 
-vi.mock("@/lib/auth/can", () => ({ requirePermission }))
+vi.mock("@/lib/auth/can", () => ({ requirePermission, can: (session: { user: { permissions?: string[] } }, permission: string) => !!session.user.permissions?.includes(permission) }))
+const { hasMyHr, isRouteOperational } = vi.hoisted(() => ({ hasMyHr: vi.fn(), isRouteOperational: vi.fn() }))
+vi.mock("@/lib/services/hr/actor", () => ({ hasMyHr }))
+vi.mock("@/lib/services/module-toggles", () => ({ isRouteOperational }))
 const { redirect } = vi.hoisted(() => ({ redirect: vi.fn() }))
 vi.mock("next/navigation", () => ({ redirect }))
 // Más de 40 caracteres: la página y la ruta de versión deben recortar igual.
@@ -33,6 +36,31 @@ describe("entrada de la app del mecánico (APP-1)", () => {
   it("una sesión sin hora de emisión (anterior a la marca) deja issuedAt indefinido, sin inventarla", async () => {
     const sessionUser = await sessionUserFor({ id: "u-1", name: "Ana Mecánica", email: "ana@example.test" })
     expect(sessionUser.issuedAt).toBeUndefined()
+  })
+})
+
+describe("el enlace a sus vacaciones y permisos", () => {
+  async function offered(permissions?: string[]) {
+    requirePermission.mockResolvedValueOnce({ user: { id: "u-1", name: "Ana Mecánica", email: "ana@example.test", permissions } })
+    const element = await MantencionAppPage({ searchParams: Promise.resolve({}) }) as unknown as { props: { myHr: boolean } }
+    return element.props.myHr
+  }
+
+  it("sólo con el permiso, con el módulo encendido y cuando su faena ya está abierta", async () => {
+    isRouteOperational.mockResolvedValue(true)
+    hasMyHr.mockResolvedValue(true)
+    expect(await offered(["rrhh:self:use"])).toBe(true)
+    expect(await offered()).toBe(false)
+    isRouteOperational.mockResolvedValueOnce(false)
+    expect(await offered(["rrhh:self:use"])).toBe(false)
+    hasMyHr.mockResolvedValueOnce(false)
+    expect(await offered(["rrhh:self:use"])).toBe(false)
+  })
+
+  it("si no se puede saber, la app abre igual", async () => {
+    isRouteOperational.mockResolvedValue(true)
+    hasMyHr.mockRejectedValueOnce(new Error("sin base"))
+    expect(await offered(["rrhh:self:use"])).toBe(false)
   })
 })
 

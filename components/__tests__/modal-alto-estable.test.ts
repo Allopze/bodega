@@ -52,6 +52,8 @@ const EXENTOS: Record<string, string> = {
     "El `SegmentedControl` de «Requiere tu atención» es de la lista; los diálogos (transición y exportación) son de una sola vista cada uno.",
   "app/(app)/prevencion/epp-preventivo/epp-gap-list.tsx":
     "El `SegmentedControl` de agrupación está en la barra de filtros de la lista; el diálogo de escalar a CAPA es de una sola vista.",
+  "app/(app)/rrhh/traslado/issue-list.tsx":
+    "El `SegmentedControl` separa en la lista lo pendiente de lo explicado; el diálogo de explicar es de una sola vista.",
 }
 
 function scannedFiles(): string[] {

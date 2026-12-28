@@ -74,6 +74,7 @@ import type {
 } from "./paper-intake-types"
 import type { ChecklistDefinition } from "@/lib/sst/types"
 import type { WorksiteScope } from "@/lib/auth/scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { REPORTE_EQUIPOS_SECTION_VEHICLE_TYPES, REPORTE_EQUIPOS_SECTIONS } from "@/lib/sst/definitions/reporte-equipos-sections"
 import { generateStorageName } from "@/lib/services/prevention-documents/utils"
 import { mkdirp, removeFile, writeBuffer } from "@/lib/storage/helpers"
@@ -509,9 +510,9 @@ const OPERATOR_POSITION = /^(?:operador|operadora|conductor|conductora|chofer)\b
 /**
  * Las personas elegibles como operador entrante, saliente o supervisor de una
  * página (2026-12-16): los trabajadores activos de las faenas que ve quien
- * revisa —los operadores están ahí: no tienen cuenta— y las cuentas activas
- * asignadas a la faena de la página que no son ya uno de esos trabajadores (por
- * vínculo o por llamarse igual que uno de la faena). Mismo registro que la
+ * revisa —los operadores están ahí: no tienen cuenta, o sólo la de lo propio— y
+ * las cuentas activas asignadas a la faena de la página que no son ya uno de esos
+ * trabajadores (por vínculo o por llamarse igual que uno de la faena). Mismo registro que la
  * lista de operadores de Turnos de flota. En orden alfabético.
  */
 export async function listIntakePeople(worksiteId: string, scope: WorksiteScope): Promise<IntakePerson[]> {
@@ -532,8 +533,8 @@ export async function listIntakePeople(worksiteId: string, scope: WorksiteScope)
     db.select({ id: users.id, name: users.name, workerId: users.workerId })
       .from(users)
       .innerJoin(worksiteUsers, and(eq(worksiteUsers.userId, users.id), eq(worksiteUsers.worksiteId, worksiteId)))
-      .where(eq(users.isActive, true)),
-    db.select({ workerId: users.workerId }).from(users).where(and(eq(users.isActive, true), isNotNull(users.workerId))),
+      .where(operatingAccount),
+    db.select({ workerId: users.workerId }).from(users).where(and(operatingAccount, isNotNull(users.workerId))),
   ])
   const withAccount = new Set(linkedRows.map((row) => row.workerId))
   const people: IntakePerson[] = workerRows.map((worker) => {

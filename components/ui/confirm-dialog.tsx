@@ -8,7 +8,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
-import { isValidReason, REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
+import { isValidReason, REASON_MAX_LENGTH, REASON_MIN_LENGTH } from "@/lib/validation/reason-rules"
 
 interface ConfirmDialogProps {
   open: boolean
@@ -37,7 +37,7 @@ interface ConfirmDialogProps {
    * Patrones P5 y P6 de la auditoría 2026-09-14: un acto irreversible se
    * explica. Cuando se pasa una etiqueta, el diálogo muestra el campo y no deja
    * confirmar hasta que el motivo alcanza el umbral único del repositorio
-   * (`lib/validation/reason-thresholds.ts`).
+   * (`lib/validation/reason-rules.ts`).
    */
   reasonLabel?: string
   reasonPlaceholder?: string

@@ -19,6 +19,7 @@ import { can, canAny } from "@/lib/auth/can"
 import { PARTS_NOTES_VIEW_PERMISSIONS } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-format"
 import { getNavigationToggleState, routeIsEnabled, type NavigationToggleState } from "@/lib/services/module-toggles"
 import { registry } from "@/modules/registry"
+import { hasMyHr } from "@/lib/services/hr/actor"
 import { getOperationalWorkCounts, type OperationalWorkCounts } from "@/lib/services/operational-work-queue"
 import { actionableQueueSources } from "@/lib/services/work-queue-eligibility"
 import { badgeCountsTags } from "@/lib/services/operational-cache"
@@ -175,7 +176,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     || canAny(session, "mant:np:purchase", "mant:np:view_own")
   const badgeTags = badgeCountsTags({ isGlobal, worksiteIds: session.user.worksiteIds ?? [] })
 
-  const [ws, rawBadgeCounts, operationalCounts] = await Promise.all([
+  const [ws, rawBadgeCounts, operationalCounts, showMyHr] = await Promise.all([
     session.user.primaryWorksiteId
       ? db.query.worksites.findFirst({ where: eq(worksites.id, session.user.primaryWorksiteId) })
       : Promise.resolve(undefined),
@@ -183,6 +184,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     canViewOperations || hasMantencionWork
       ? operationalWorkCountsLoader(badgeTags)(session.user.id, session.user.roles, session.user.permissions, wsIds, isGlobal)
       : Promise.resolve(NO_WORK_COUNTS),
+    // Enlace «Mis vacaciones y permisos» del menú de la cuenta. Si la consulta falla, no se muestra y la página sigue.
+    can(session, "rrhh:self:use") && routeIsEnabled("/mi", toggleState)
+      ? hasMyHr(session.user.id).catch(() => false)
+      : Promise.resolve(false),
   ])
   // No serializar conteos de módulos que esta sesión no puede abrir. Los
   // controles visuales respetan el permiso y el propio dato también.
@@ -225,6 +230,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         badgeCounts={badgeCounts}
         enabledModuleIds={Array.from(toggleState.enabledModuleIds)}
         disabledSubmoduleHrefs={Array.from(toggleState.disabledSubmoduleHrefs)}
+        showMyHr={showMyHr}
       >
         {children}
       </AppShell>

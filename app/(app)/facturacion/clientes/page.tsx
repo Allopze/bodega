@@ -7,6 +7,7 @@ import { db } from "@/db"
 import { costCenters, users, worksites } from "@/db/schema"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { listClientsWithContracts } from "@/lib/services/billing/queries"
 import { formatMoney } from "@/lib/services/billing/money"
 import { formatDateShort } from "@/lib/services/billing/labels"
@@ -42,7 +43,7 @@ export default async function ClientsPage() {
     db.select({ id: costCenters.id, name: costCenters.name, code: costCenters.code })
       .from(costCenters).where(eq(costCenters.isActive, true)).orderBy(asc(costCenters.code)),
     db.select({ id: users.id, name: users.name })
-      .from(users).where(eq(users.isActive, true)).orderBy(asc(users.name)),
+      .from(users).where(operatingAccount).orderBy(asc(users.name)),
   ])
 
   return (

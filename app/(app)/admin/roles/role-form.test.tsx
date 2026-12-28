@@ -10,8 +10,11 @@ import { RoleForm, type RoleRow } from "./role-form"
 
 afterEach(cleanup)
 
-const PERMISSIONS = [{ id: "p-1", name: "requests:view", module: "requests", description: "Ver solicitudes" }]
-const GROUPED = [{ module: "requests", permissions: PERMISSIONS }]
+const PERMISSIONS = [
+  { id: "p-1", name: "requests:view", module: "requests", description: "Ver solicitudes" },
+  { id: "p-own", name: "rrhh:self:use", module: "rrhh", description: "Pedir sus vacaciones" },
+]
+const GROUPED = PERMISSIONS.map((permission) => ({ module: permission.module, permissions: [permission] }))
 
 const IN_USE: RoleRow = {
   id: "role-1", name: "jefe_bodega", label: "Jefe de bodega", description: "", isGlobal: false,
@@ -63,6 +66,15 @@ describe("RoleForm — etiqueta primero, identificador derivado (D4)", () => {
     renderForm({ ...IN_USE, userCount: 0, identifierLockReason: null })
 
     expect(screen.getByRole("textbox", { name: /Identificador interno/ })).not.toHaveAttribute("readonly")
+  })
+
+  it("un rol nuevo parte con lo propio de cada persona; uno que ya existe, con lo que tenga", () => {
+    renderForm(null)
+    expect(screen.getByRole("checkbox", { name: "Pedir sus vacaciones" })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "Ver solicitudes" })).not.toBeChecked()
+    cleanup()
+    renderForm(IN_USE)
+    expect(screen.getByRole("checkbox", { name: "Pedir sus vacaciones" })).not.toBeChecked()
   })
 
   it("dice una sola vez cuántos usuarios tienen el rol", () => {

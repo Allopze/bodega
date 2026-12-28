@@ -781,6 +781,8 @@ export const pgliteTestFiles = [
   // Reglas de alertas OnWay tras un traslado: la alerta se procesa en la faena del día en que
   // ocurrió y una alerta que falla queda bloqueada sin detener la cola.
   "lib/integrations/onway/onway-automation-pglite.test.ts",
+  // Un intento de clave que sólo se demoró no cuenta como rechazo.
+  "lib/integrations/onway/onway-run-attempts-pglite.test.ts",
   // Turnos y ralentí (docs/superpowers/plans/2026-11-20-turnos-ralenti.md): esquema, sync de tramos
   // por hora, registro de turnos y lecturas de las tres vistas.
   "lib/fleet/shifts/schema-pglite.test.ts",
@@ -969,4 +971,27 @@ export const pgliteTestFiles = [
   "lib/__tests__/push-revoke-device-pglite.test.ts",
   // M11: renovación deslizante de la credencial del teléfono (nunca una revocada o vencida; bitácora; carrera con la revocación).
   "lib/__tests__/mantencion-credencial-renovacion-pglite.test.ts",
+  // Recursos Humanos (0440): licencias sin texto, rechazo con motivo, un saldo inicial por persona, ids de Talana y archivos cifrados.
+  "db/__tests__/hr-constraints.test.ts",
+  // Quién ejecuta, a quién se avisa y quién aprueba en la faena.
+  "lib/services/hr/actor-pglite.test.ts",
+  // Traslado desde Talana (repetirlo no cambia nada, respeta lo corregido a mano, fija el saldo al abrir), faenas y envíos.
+  "lib/integrations/talana/hr/hr-transfer-pglite.test.ts",
+  "lib/services/hr/worksites-pglite.test.ts",
+  "lib/services/hr/talana-outbox-pglite.test.ts",
+  // Ausencias (nadie resuelve lo suyo, salud oculta, choques), saldos, quién resuelve y cola de pendientes.
+  "lib/services/hr/absences-pglite.test.ts",
+  "lib/services/hr/approvals-pglite.test.ts",
+  "lib/services/hr/balances-pglite.test.ts",
+  "lib/__tests__/operational-work-queue-rrhh-pglite.test.ts",
+  // Ficha, avisos diarios e invitaciones por faena con el rol fijo.
+  "lib/services/hr/people-pglite.test.ts",
+  "lib/services/hr/alerts-pglite.test.ts",
+  "lib/services/user-invitations-pglite.test.ts",
+  // Administrar usuarios no alcanza para entrar como un trabajador (ficha asociada, correo y enlace de invitación).
+  "app/(app)/admin/usuarios/actions/worker-link-pglite.test.ts",
+  // Documentos laborales cifrados: nadie abre uno ajeno y cada lectura queda registrada.
+  "lib/services/hr/documents-pglite.test.ts",
+  // Selectores de personas: las cuentas de sólo lo propio no se ofrecen como responsables ni destinatarios.
+  "lib/auth/self-service-accounts-pglite.test.ts",
 ]

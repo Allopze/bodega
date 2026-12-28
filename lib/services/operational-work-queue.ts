@@ -10,6 +10,7 @@ import { canActOnQueueSource } from "./work-queue-eligibility"
 import { incidentsSourceBranches } from "./operational-work-queue-incidents"
 import { ppaSourceBranches } from "./operational-work-queue-ppa"
 import { permitsSourceBranches } from "./operational-work-queue-permisos"
+import { rrhhSourceBranches } from "./operational-work-queue-rrhh"
 import { correctionSourceBranches } from "./operational-work-queue-correcciones"
 import { cphsSourceBranches } from "./operational-work-queue-cphs"
 import { reservedCasesSourceBranches } from "./operational-work-queue-casos-reservados"
@@ -1904,6 +1905,16 @@ async function loadOperationalQueueContext(session: Session, scope: WorksiteScop
   const generalBranches = scope.mode === "none" ? [] : operationalSourceBranches(session, scope)
   let ownership: MantencionQueueOwnership = EMPTY_OWNERSHIP
   const sourceErrors: OperationalQueueResult["sourceErrors"] = []
+  // Aparte y también sin faenas: las ausencias de quienes tienen a esta cuenta como jefatura directa no dependen de una.
+  try {
+    generalBranches.push(...await rrhhSourceBranches(session))
+  } catch (error) {
+    logger.warn("Operational queue could not resolve the HR account", {
+      event: "operational_queue_rrhh_actor_failed",
+      error: error instanceof Error ? error.message : String(error),
+    })
+    sourceErrors.push({ module: "rrhh", message: `No fue posible cargar las tareas de ${moduleNameForMessage("rrhh")}. El resto de la cola permanece disponible.` })
+  }
   if (scope.mode !== "none") {
     try {
       ownership = await loadMantencionQueueOwnership(session)
@@ -1922,9 +1933,9 @@ async function loadOperationalQueueContext(session: Session, scope: WorksiteScop
   }
 }
 
-/** Una sesión sin faenas sólo puede tener trabajo si es de las OT que ejecuta (`loadOperationalQueueContext`). */
+/** Una sesión sin faenas sólo puede tener trabajo si es de las OT que ejecuta o de su equipo (`loadOperationalQueueContext`). */
 function hasNoQueueScope(session: Session, scope: WorksiteScope): boolean {
-  return scope.mode === "none" && !hasMyWorkOrderSources(session)
+  return scope.mode === "none" && !hasMyWorkOrderSources(session) && !canActOnQueueSource(session.user.permissions, "rrhh_absence")
 }
 
 export async function getOperationalWorkQueue(session: Session, rawFilters: OperationalQueueFilters = {}): Promise<OperationalQueueResult> {
@@ -2101,7 +2112,7 @@ export function parseOperationalQueueFilters(input: Record<string, string | stri
     const value = input[key]
     return Array.isArray(value) ? value[0] : value
   }
-  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "incidentes", "permisos", "casos_reservados", "mantencion"]
+  const allowedModules: OperationalModule[] = ["solicitudes", "aprobaciones", "compras", "recepciones", "entregas", "pdtp", "capa", "inspecciones", "documentacion", "ppa", "sst", "cphs", "miper", "incidentes", "permisos", "casos_reservados", "mantencion", "rrhh"]
   const allowedPriorities: WorkPriority[] = ["critical", "high", "normal", "low"]
   // "unassigned" y "mine" ya no tienen chip en /pendientes (decisión de producto
   // 2026-10-05): un ?quick= viejo cae en la vista por defecto, sin error.

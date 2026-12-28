@@ -32,6 +32,8 @@ export const OPERATIONAL_MODULE_LABELS: Record<OperationalModule, string> = {
   // Órdenes de trabajo, notas de pedido y registros por revisar de Mantención:
   // el rótulo nombra el módulo, igual que en el menú.
   mantencion:    "Mantención",
+  // Vacaciones y permisos por resolver, a la jefatura directa o a quien la reemplaza.
+  rrhh:          "Recursos Humanos",
 }
 
 export const STAGES = ["Solicitado", "Aprobación", "Compra", "Recepción", "Entrega"]

@@ -7,11 +7,10 @@
  * perdida aunque el servidor la terminara. Ahora la acción vuelve apenas toma
  * el lock y la pantalla pregunta por `isCronJobRunning`.
  *
- * Contra Postgres real y no PGlite: `isCronJobRunning` depende de que el lock de
- * SESIÓN que toma `withCronLock` en una conexión choque con el lock de
- * TRANSACCIÓN que pide otra conexión. PGlite tiene una sola sesión, y dentro de
- * la misma sesión un advisory lock se vuelve a tomar sin conflicto: ahí la
- * prueba pasaría por la razón equivocada.
+ * Contra Postgres real y no PGlite: lo que se prueba es que el lock de SESIÓN que
+ * toma `withCronLock` en una conexión se vea desde otra. PGlite tiene una sola
+ * sesión, y dentro de la misma sesión un advisory lock se vuelve a tomar sin
+ * conflicto: ahí la prueba pasaría por la razón equivocada.
  *
  * Requires a real PostgreSQL database.
  * Gate: CRON_LOCK_ALLOW_DESTRUCTIVE_RESET=true
@@ -104,6 +103,25 @@ describeIf("corrida de cron iniciada en segundo plano, sobre Postgres real", () 
     expect(await isCronJobRunning("prueba-libre")).toBe(false)
     // Si la consulta dejara el lock tomado, esta corrida se saltaría.
     expect(await withCronLock("prueba-libre", async () => "corrió")).toBe("corrió")
+  })
+
+  it("dos páginas que preguntan a la vez no se responden «en curso» una a la otra", async () => {
+    const { isCronJobRunning, withCronLock } = await import("@/lib/services/cron-lock")
+    const askTogether = () => Promise.all(Array.from({ length: 8 }, () => isCronJobRunning("prueba-a-la-vez")))
+    for (let round = 0; round < 10; round++) expect(await askTogether()).not.toContain(true)
+    // El hash de esta llave es negativo, como el de la sincronización Copec: también se reconoce tomado.
+    expect(await withCronLock("prueba-a-la-vez", askTogether)).toEqual(Array(8).fill(true))
+  })
+
+  it("preguntar justo cuando parte una corrida no la hace saltarse", async () => {
+    const { isCronJobRunning, withCronLock } = await import("@/lib/services/cron-lock")
+    for (let round = 0; round < 20; round++) {
+      const ask = () => isCronJobRunning("prueba-cruce")
+      const [, , , outcome] = await Promise.all([
+        ask(), ask(), ask(), withCronLock("prueba-cruce", async () => "corrió", { ledger: false }), ask(), ask(),
+      ])
+      expect(outcome).toBe("corrió")
+    }
   })
 })
 

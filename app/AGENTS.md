@@ -209,6 +209,14 @@ usaban warning/signal como color de texto; no lo reintroduzcas. Botones primario
 `<Button variant="primary">` (texto blanco) — nunca una clase local con un token
 inventado (`--color-primary-contrast` no existe y así nació el peor bug de contraste
 de la plataforma).
+
+## 9. Selectores de personas con cuenta: `operatingAccount`
+
+Cada trabajador puede tener una cuenta que sólo sirve para sus vacaciones y permisos (rol
+`trabajador`). Al ofrecer personas como responsable, técnico o destinatario, filtra con
+`operatingAccount` (`@/lib/auth/self-service-accounts`), no con `eq(users.isActive, true)`:
+quien tiene sólo ese rol no puede abrir lo que se le asigna. Si el trabajo exige un permiso,
+usa el helper que lo comprueba (`getUserIdsWithPermissionForWorksite`).
 <!-- END:page-layout -->
 
 <!-- BEGIN:search-architecture -->

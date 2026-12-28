@@ -43,6 +43,8 @@ export const SYSTEM_ROLES = [
   { id: "rol-sup-mantencion", name: "supervisor_mantencion", label: "Supervisor de faena (mantención)", description: "Revisa, observa y exporta los registros de mantención de sus faenas asignadas", isGlobal: false },
   // Aprobación de notas de pedido (2026-12-02, ADR 0001 D35). Sin usuarios asignados: quien lo tenga se asigna a mano.
   { id: "rol-aprobador-np", name: "aprobador_np", label: "Aprobador de notas de pedido", description: "Aprueba las notas de pedido de repuestos: las acepta y envía sus líneas a compra. No las resuelve, no las rechaza ni recibe", isGlobal: true },
+  // Quien sólo usa `/mi`: sus vacaciones, permisos y documentos. Se asigna al invitar a la gente de una faena.
+  { id: "rol-trabajador", name: "trabajador", label: "Trabajador", description: "Ve sus vacaciones, permisos y documentos, y pide ausencias desde el teléfono", isGlobal: false },
   { id: "rol-tecnico-ti", name: "tecnico_ti", label: "Técnico TI", description: "Administra activos, asignaciones, tickets, mantenciones y licencias del módulo TI", isGlobal: true },
 ] satisfies Array<typeof roles.$inferInsert>
 

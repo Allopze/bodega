@@ -53,6 +53,7 @@ const APP_META: Record<string, AppMeta> = {
   prevention:         { href: "/prevencion",            iconName: "ShieldCheck" },
   sst:                { href: "/prevencion/evaluaciones", iconName: "ClipboardText" },
   ppa:                { href: "/prevencion/ppa",        iconName: "FileText" },
+  rrhh:               { href: "/rrhh",                  iconName: "UsersThree" },
   ti:                 { href: "/ti",                    iconName: "Desktop" },
   feedback:           { href: "/soporte",               iconName: "Lifebuoy" },
   admin:              { href: "/admin",                 iconName: "GearSix", areaId: "admin" },

@@ -9,6 +9,7 @@ export const WORKSITE_SCOPED_ROLE_NAMES = [
   "cphs",
   "mecanico",
   "supervisor_mantencion",
+  "trabajador",
 ] as const
 
 export function requiresWorksiteAssignment(roleName: string) {

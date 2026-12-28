@@ -24,7 +24,7 @@ import {
   Mountains,
   UserCircle, FileText, EnvelopeSimple, ToggleLeft, HardDrives, ShippingContainer, Briefcase, WarningCircle,
   ListChecks, Tray, Database, IdentificationCard, GridFour, ClockCountdown, Flask,
-  RoadHorizon, ListMagnifyingGlass, PlugsConnected,
+  RoadHorizon, ListMagnifyingGlass, PlugsConnected, CalendarCheck,
 } from "@phosphor-icons/react"
 
 export type IconCmp = React.ComponentType<{ size?: number; weight?: IconWeight; className?: string }>
@@ -54,5 +54,5 @@ export const NAV_ICONS: Record<string, IconCmp> = {
   Mountains,
   UserCircle, FileText, EnvelopeSimple, ToggleLeft, HardDrives, ShippingContainer, Briefcase, WarningCircle,
   ListChecks, Tray, Database, IdentificationCard, GridFour, ClockCountdown, Flask,
-  RoadHorizon, ListMagnifyingGlass, PlugsConnected,
+  RoadHorizon, ListMagnifyingGlass, PlugsConnected, CalendarCheck,
 }

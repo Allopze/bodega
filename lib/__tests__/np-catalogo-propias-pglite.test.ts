@@ -122,6 +122,8 @@ describe("«Mis notas» del catálogo: sólo las propias, con y sin OT", () => {
     await testDb.update(schema.mantPartsNotes).set({ status: "en_espera", holdReason: "Espera la cotización del proveedor" }).where(eq(schema.mantPartsNotes.id, waiting))
     await testDb.update(schema.mantPartsNotes).set({
       status: "anulada", voidedAt: new Date().toISOString(), voidedByUserId: IDS.jefe, voidReason: "Se pidió dos veces",
+      // Las cerradas salen por 30 días, y las de estos datos son del 27 de noviembre de 2026.
+      updatedAt: new Date().toISOString(),
     }).where(eq(schema.mantPartsNotes.id, voided))
     const notes = (await catalogOf(IDS.mecBio)).ownPartsNotes ?? []
     const reasonOf = (id: string) => notes.find((note) => note.id === id)?.statusReason

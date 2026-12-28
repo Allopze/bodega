@@ -140,6 +140,7 @@ export const SENSITIVE_ACCESS_DOMAIN_LABELS: Record<string, string> = {
   reserved_case: "Caso reservado",
   privacy_request: "Solicitud de derechos",
   incident: "Incidente con datos sensibles",
+  hr: "Documento laboral",
 }
 
 /** `prevention_sensitive_access_audit.action`. */
@@ -149,6 +150,7 @@ export const SENSITIVE_ACCESS_ACTION_LABELS: Record<string, string> = {
   read_clinical: "Leyó datos clínicos",
   read_reserved: "Leyó casos reservados",
   read_incident_sensitive: "Leyó datos sensibles del incidente",
+  read_hr_document: "Abrió un documento laboral",
   update: "Actualizó",
   export: "Exportó",
   archive: "Archivó",

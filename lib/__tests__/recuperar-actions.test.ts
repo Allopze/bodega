@@ -16,11 +16,14 @@ const mockRecordFailure = vi.hoisted(() => vi.fn())
 const mockRequestPasswordReset = vi.hoisted(() => vi.fn())
 const mockApplyPasswordReset = vi.hoisted(() => vi.fn())
 
-vi.mock("@/lib/services/rate-limit", () => ({
+vi.mock("@/lib/services/rate-limit", async (importOriginal) => ({
+  CONNECTION_LIMIT: (await importOriginal<typeof import("@/lib/services/rate-limit")>()).CONNECTION_LIMIT,
   checkRateLimit: mockCheckRateLimit,
   recordFailure: mockRecordFailure,
   recordSuccess: vi.fn(),
 }))
+
+vi.mock("@/db", () => ({ db: {} }))
 
 vi.mock("@/lib/services/password-reset", () => ({
   requestPasswordReset: mockRequestPasswordReset,
@@ -28,7 +31,7 @@ vi.mock("@/lib/services/password-reset", () => ({
 }))
 
 vi.mock("next/headers", () => ({
-  headers: () => Promise.resolve(new Map([["cf-connecting-ip", "192.168.1.1"]])),
+  headers: () => Promise.resolve(new Headers({ "cf-connecting-ip": "203.0.113.7" })),
 }))
 
 // ── forgotPasswordAction ─────────────────────────────────────────────────────
@@ -87,23 +90,40 @@ describe("forgotPasswordAction", () => {
     expect(mockRequestPasswordReset).toHaveBeenCalledWith("mec@test.cl", { origin: null })
   })
 
-  it("blocks when rate limit exceeded", async () => {
-    mockCheckRateLimit.mockResolvedValue({ allowed: false, waitTimeRemainingMs: 300000 })
+  it("rechaza un correo más largo de lo que admite un correo", async () => {
     const { forgotPasswordAction } = await import("@/app/(auth)/recuperar/actions")
     const fd = new FormData()
-    fd.set("email", "user@test.cl")
+    fd.set("email", `${"a".repeat(250)}@test.cl`)
     const result = await forgotPasswordAction({ ok: false }, fd)
-    expect(result.ok).toBe(false)
-    expect(result.message).toContain("Demasiados intentos")
-    expect(mockRequestPasswordReset).not.toHaveBeenCalled()
+    expect(result.fieldErrors?.email).toEqual(["Ingresa un correo válido"])
+    expect(mockCheckRateLimit).not.toHaveBeenCalled()
   })
 
-  it("records failure for rate tracking", async () => {
+  it.each([
+    ["la conexión", "recuperar:ip:203.0.113.7"],
+    ["el correo", "recuperar:email:user@test.cl"],
+  ])("no manda nada cuando %s llegó a su tope", async (_, locked) => {
+    mockCheckRateLimit.mockImplementation(async (key: string) => (
+      key === locked ? { allowed: false, waitTimeRemainingMs: 300_000 } : { allowed: true, waitTimeRemainingMs: 0 }
+    ))
+    const { forgotPasswordAction } = await import("@/app/(auth)/recuperar/actions")
+    const fd = new FormData()
+    fd.set("email", "User@test.cl ")
+    const result = await forgotPasswordAction({ ok: false }, fd)
+    expect(result).toEqual({ ok: false, message: "Demasiados intentos. Espera 5 minutos." })
+    expect(mockRequestPasswordReset).not.toHaveBeenCalled()
+    expect(mockRecordFailure).not.toHaveBeenCalled()
+  })
+
+  it("cuenta cada solicitud: 20 por conexión y las 5 de siempre por correo", async () => {
     const { forgotPasswordAction } = await import("@/app/(auth)/recuperar/actions")
     const fd = new FormData()
     fd.set("email", "user@test.cl")
     await forgotPasswordAction({ ok: false }, fd)
-    expect(mockRecordFailure).toHaveBeenCalledWith(expect.stringContaining("recuperar:ip:"))
+    expect(mockRecordFailure.mock.calls).toEqual([
+      ["recuperar:ip:203.0.113.7", { maxAttempts: 20 }],
+      ["recuperar:email:user@test.cl"],
+    ])
   })
 })
 

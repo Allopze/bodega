@@ -13,7 +13,7 @@ import {
 import { Pagination } from "@/components/ui/pagination"
 import { EmptyState } from "@/components/ui/empty-state"
 import { SkeletonRow } from "@/components/ui/skeleton"
-import { cn } from "@/lib/utils"
+import { cn, matchesQuery } from "@/lib/utils"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { clearHighlightParam, markHighlighted, readHighlightId } from "@/lib/navigation/highlight-param"
 import { isSortableColumn } from "./data-table.types"
@@ -283,13 +283,8 @@ const DataTableInner = <T extends object>({
   // ── Filter ──────────────────────────────────────────────────────────────────
   const filtered = React.useMemo(() => {
     if (!currentSearch.trim()) return rows
-    const q = currentSearch.toLowerCase()
-    return rows.filter((row) =>
-      searchKeys.some((k) => {
-        const val = row[k]
-        return val != null && String(val).toLowerCase().includes(q)
-      })
-    )
+    // Sin tildes de por medio: «gonzalez» encuentra a «González».
+    return rows.filter((row) => matchesQuery(currentSearch, searchKeys.map((k) => (row[k] == null ? null : String(row[k])))))
   }, [rows, currentSearch, searchKeys])
   // ── Sort ────────────────────────────────────────────────────────────────────
   // Estable por construcción: los empates conservan el orden de entrada

@@ -20,6 +20,8 @@ export interface AppData {
   online: boolean
   /** Epoch ms, se refresca cada minuto (para «hoy 14:05» y los avisos de 24 h). */
   now: number
+  /** La cuenta de la sesión de la plataforma, si tiene algo que ver en `/mi`. Ahí manda esa sesión, no la cuenta elegida con PIN. */
+  myHrUserId?: string | null
 }
 
 export interface AppActions {

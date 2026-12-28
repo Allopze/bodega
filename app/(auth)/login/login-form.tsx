@@ -38,11 +38,9 @@ export function LoginForm() {
   const errorKind = error ? loginErrorKind(error) : null
   const fieldInvalid = errorKind === "credentials"
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
+  async function enter(formData: FormData) {
     setError(null)
 
-    const formData = new FormData(e.currentTarget)
     const email    = String(formData.get("email") ?? "").trim().toLowerCase()
     // La clave viaja tal cual: `authorize` la normaliza y, si no calza, prueba
     // la escrita (M23). Recortarla aquí dejaba fuera a quien la guardó con un
@@ -68,7 +66,15 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate data-auth-state={authState}>
+    <form
+      // `action` cubre a quien toca antes de que cargue la página: React guarda ese envío y lo repite. Sin él, el
+      // navegador recargaba la página con el correo y la contraseña escritos en la dirección.
+      action={enter}
+      // Enviado así no se reinicia: un error no borra el correo.
+      onSubmit={(event) => { event.preventDefault(); void enter(new FormData(event.currentTarget)) }}
+      noValidate
+      data-auth-state={authState}
+    >
       {showCallbackInfo && (
         <Callout
           tone="info"
@@ -103,7 +109,11 @@ export function LoginForm() {
         <div className="flex flex-col gap-0">
           <div className="mb-1.5 flex items-center justify-between">
             <Label htmlFor="password" className="mb-0">Contraseña</Label>
-            <Link href="/recuperar" className="text-xs font-medium text-[var(--color-primary)] hover:underline">
+            {/* Con el dedo, el área crece hacia afuera sin correr el resto. */}
+            <Link
+              href="/recuperar"
+              className="inline-flex items-center text-xs font-medium text-[var(--color-primary)] hover:underline pointer-coarse:-my-3.5 pointer-coarse:min-h-11"
+            >
               ¿La olvidaste?
             </Link>
           </div>

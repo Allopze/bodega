@@ -100,6 +100,8 @@ const OWN_SEARCH_PATTERNS = [
   // Mantención: `/mantencion/ir?folio=` resuelve un folio y redirige; si no lo encuentra muestra un estado vacío,
   // sin lista que la shell pueda filtrar.
   /^\/mantencion\/ir$/,
+  // Recursos Humanos: el detalle de una ausencia y la ficha de una persona no tienen lista que filtrar.
+  /^\/rrhh\/(ausencias|personas)\/[^/]+$/,
   // Administración: el detalle de una faena agrupa sus contratos y equipos en
   // tarjetas, sin tabla que la shell pueda filtrar. La lista `/admin/faenas` lo conserva.
   /^\/admin\/faenas\/[^/]+$/,

@@ -3081,6 +3081,27 @@
       "when": 1798050768143,
       "tag": "0439_fleet_toll_portals",
       "breakpoints": true
+    },
+    {
+      "idx": 440,
+      "version": "7",
+      "when": 1798339515490,
+      "tag": "0440_hr_module",
+      "breakpoints": true
+    },
+    {
+      "idx": 441,
+      "version": "7",
+      "when": 1798345493123,
+      "tag": "0441_hr_reglas",
+      "breakpoints": true
+    },
+    {
+      "idx": 442,
+      "version": "7",
+      "when": 1798402279160,
+      "tag": "0442_rrhh_columnas_sin_uso",
+      "breakpoints": true
     }
   ]
 }

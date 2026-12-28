@@ -37,7 +37,7 @@ if (databaseUrl?.startsWith("postgres:///")) {
  * pasos se certifican en WebKit, y lo que queda sin certificar es exactamente
  * lo que el motor no puede ejecutar, ni un escenario más.
  */
-const MOBILE_FIELD_FLOWS = /(ppa-flow|ppa-formulario|tae-public-flow|print-mobile|delivery-print|worker-delivery-flow|reflow-anchos)\.spec\.ts/
+const MOBILE_FIELD_FLOWS = /(ppa-flow|ppa-formulario|tae-public-flow|print-mobile|delivery-print|worker-delivery-flow|reflow-anchos|rrhh-telefono)\.spec\.ts/
 
 export default defineConfig({
   testDir: "./e2e",
@@ -115,7 +115,8 @@ export default defineConfig({
      * chromium.
      *
      * El alcance son los flujos de terreno, que es donde el navegador móvil
-     * decide: PPA, TAE público, entregas, impresión y reflow.
+     * decide: PPA, TAE público, entregas, impresión, reflow y las vacaciones
+     * y permisos de cada persona.
      */
     ...(process.env.E2E_MOBILE_BROWSERS === "1"
       ? [

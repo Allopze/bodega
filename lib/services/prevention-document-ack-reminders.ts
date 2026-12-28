@@ -8,7 +8,7 @@ import {
   sstDocumentVersions,
   users,
 } from "@/db/schema"
-import { createNotifications, getUserIdsWithPermissionForWorksite } from "@/lib/services/notifications"
+import { createNotifications, getUserIdsWithPermission, getUserIdsWithPermissionForWorksite } from "@/lib/services/notifications"
 
 export interface DocumentAckReminderResult {
   pendingTargets: number
@@ -66,6 +66,8 @@ export async function runPreventionDocumentAckReminders(now = new Date()): Promi
     managersByWs.set(wsId, await getUserIdsWithPermissionForWorksite("prevention:docs:distribute", wsId))
   }))
 
+  const canAcknowledge = new Set(rows.length > 0 ? await getUserIdsWithPermission("prevention:docs:ack") : [])
+
   for (const row of rows) {
     try {
       const target = row.target
@@ -83,6 +85,8 @@ export async function runPreventionDocumentAckReminders(now = new Date()): Promi
       const managers = worksiteId
         ? (managersByWs.get(worksiteId) ?? [])
         : []
+      // Una cuenta que no puede acusar (la de sólo lo propio) no recibe un aviso que no puede cumplir: le toca a quien distribuye.
+      recipientIds = recipientIds.filter((id) => canAcknowledge.has(id))
       if (recipientIds.length === 0) recipientIds = managers
       const href = `/prevencion/documentacion/${row.documentId}`
       const recipients = Array.from(new Set(recipientIds))

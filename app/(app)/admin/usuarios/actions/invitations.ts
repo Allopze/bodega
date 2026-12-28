@@ -12,6 +12,7 @@ import { generateInvitationToken, hashInvitationToken } from "@/lib/auth/bootstr
 import { canAccessWorksite } from "@/lib/auth/can"
 import { buildInvitationUrl, getInvitationStatus, isInvitationUsable, parseInvitationJson } from "@/lib/auth/invitations"
 import { isPasswordSetupPending } from "@/lib/auth/password-setup"
+import { canLinkWorkerAccount } from "@/lib/auth/worker-account-link"
 import { getAppBaseUrl, sendInvitationEmail } from "@/lib/email/smtp"
 import type { ActionState } from "@/lib/validation/masters"
 import { canManageAdministratorRole } from "../actions.helpers"
@@ -181,6 +182,8 @@ export async function resendInvitation(
       id: newInvitationId,
       email: invitation.email,
       name: invitation.name,
+      // Sin la ficha, la cuenta nacería sin vincular a su trabajador.
+      workerId: invitation.workerId,
       tokenHash: hashInvitationToken(token),
       roleIdsJson: invitation.roleIdsJson,
       worksiteAssignmentsJson: invitation.worksiteAssignmentsJson,
@@ -197,8 +200,10 @@ export async function resendInvitation(
     return { ok: false, message: "La invitación ya no está pendiente" }
   }
 
+  // El enlace abre la cuenta sin pasar por el correo: el de un trabajador no se le muestra a quien no puede asociarla.
+  const linkVisible = canLinkWorkerAccount(session) || !(invitation.workerId ?? existingUser?.workerId)
   let message = `Invitación reenviada a ${invitation.email}`
-  let pendingInviteUrl: string | undefined
+  let sent = true
   try {
     const delivery = await sendInvitationEmail({
       to: invitation.email,
@@ -206,13 +211,13 @@ export async function resendInvitation(
       invitedByName: session.user.name,
     })
     if (!delivery.sent) {
-      message = "Invitación recreada. SMTP no está configurado; comparte el enlace de registro."
-      pendingInviteUrl = inviteUrl
+      message = `Invitación recreada. SMTP no está configurado; ${linkVisible ? "comparte el enlace de registro" : "pide a un administrador que la reenvíe"}.`
+      sent = false
     }
   } catch (error) {
     const reason = safeActionMessage(error, "error desconocido")
     message = `Invitación recreada, pero no se pudo enviar el correo (${reason}).`
-    pendingInviteUrl = inviteUrl
+    sent = false
   }
 
   await recordAudit({
@@ -222,13 +227,13 @@ export async function resendInvitation(
     entityType: "user_invitation_resend",
     entityId: newInvitationId,
     oldState: { id, email: invitation.email, sendCount: invitation.sendCount ?? 0 },
-    newState: { id: newInvitationId, email: invitation.email, sendCount, expiresAt: newExpiresAt, smtpSent: !pendingInviteUrl },
+    newState: { id: newInvitationId, email: invitation.email, sendCount, expiresAt: newExpiresAt, smtpSent: sent },
   })
 
   revalidatePath(REVALIDATE)
   return {
     ok: true,
     message,
-    data: pendingInviteUrl ? { email: invitation.email, inviteUrl: pendingInviteUrl } : undefined,
+    data: !sent && linkVisible ? { email: invitation.email, inviteUrl } : undefined,
   }
 }

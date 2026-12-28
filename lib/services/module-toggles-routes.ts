@@ -21,6 +21,12 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   // el interruptor del módulo; lo mismo sus rutas de API.
   { moduleId: "peajes", prefix: "/api/peajes" },
   { moduleId: "peajes", prefix: "/api/cron/fleet-tolls" },
+  // Recursos Humanos: lo que cada persona ve de sí misma en el teléfono, sus archivos y sus tareas programadas. Los
+  // usan varias pantallas del módulo, así que sólo los corta el interruptor del módulo.
+  { moduleId: "rrhh", prefix: "/mi" },
+  { moduleId: "rrhh", prefix: "/api/rrhh" },
+  { moduleId: "rrhh", prefix: "/api/cron/rrhh-diario" },
+  { moduleId: "rrhh", prefix: "/api/cron/rrhh-comprobantes" },
   // Administración no declara navegación en su manifest; toda su superficie
   // comparte un único toggle, salvo la puerta de recuperación exacta.
   { moduleId: "admin", submoduleHref: "/admin", prefix: "/admin" },

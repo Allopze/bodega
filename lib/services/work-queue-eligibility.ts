@@ -70,6 +70,7 @@ export type WorkQueueSource =
   | "permit_approve"
   | "permit_activate"
   | "reserved_case"
+  | "rrhh_absence"
 
 /**
  * El permiso que exige de verdad el destino de la CTA de cada rama. Cada uno
@@ -214,6 +215,11 @@ export const WORK_QUEUE_ACTION_PERMISSIONS: Record<WorkQueueSource, readonly str
    * investigador, que es lo que el servicio valida. No es un `NOTICE_OWNER_RULES`: el aviso del caso nuevo va a los miembros.
    */
   reserved_case: ["prevention:reserved_case:investigate"],
+  /*
+   * Recursos Humanos: resolver una ausencia. Lo hace RR. HH., quien aprueba en la faena o la jefatura directa, que no es un
+   * permiso sino un dato de la ficha: por eso entra `rrhh:self:use` y la fuente exige en el SQL ser la jefatura de esa persona.
+   */
+  rrhh_absence: ["rrhh:absences:manage", "rrhh:absences:approve", "rrhh:self:use"],
 }
 
 /**

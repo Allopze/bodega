@@ -10,6 +10,7 @@ import { canManageUserInAdminScope } from "@/lib/auth/admin-user-scope"
 import { userUpdateSchema, type ActionState } from "@/lib/validation/masters"
 import {
   SELF_EDIT_GUARD_MESSAGE,
+  accountPermissionNames,
   buildWorksiteAssignments,
   canManageAdministratorRole,
   validateWorksiteAssignmentScope,
@@ -20,6 +21,7 @@ import {
   userHasAdministratorRole,
 } from "../actions.helpers"
 import { grantCeilingFor } from "@/lib/auth/grant-ceiling"
+import { accountEmailBlock, canLinkWorkerAccount, WORKER_LINK_BLOCK } from "@/lib/auth/worker-account-link"
 import { requireAdminPermission } from "./helpers"
 import { REVALIDATE } from "./revalidate"
 import { validateWorkerAssociation } from "./worker-association"
@@ -88,6 +90,15 @@ export async function updateUser(
   if (worksiteScopeError) return worksiteScopeError
   const permissionError = await validatePermissionRules(permissionIds, ceiling, currentGrants.permissionIds)
   if (permissionError) return permissionError
+  if ((d.workerId || null) !== (current.workerId ?? null) && !canLinkWorkerAccount(session)) {
+    return { ok: false, fieldErrors: { workerId: [WORKER_LINK_BLOCK] } }
+  }
+  if (d.email !== current.email.toLowerCase()) {
+    const emailBlock = accountEmailBlock(session, {
+      workerId: current.workerId, permissionNames: await accountPermissionNames(d.id),
+    })
+    if (emailBlock) return { ok: false, fieldErrors: { email: [emailBlock] } }
+  }
   const workerAssociation = await validateWorkerAssociation(session, d.workerId || undefined, d.worksiteAssignments, d.id)
   if (workerAssociation.error) return workerAssociation.error
   if (d.workerId && d.workerId !== current.workerId) {

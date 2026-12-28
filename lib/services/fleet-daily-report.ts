@@ -20,6 +20,7 @@ import {
   workers,
   worksites,
 } from "@/db/schema"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { countableLoadSql } from "@/lib/combustibles/control/filters"
 import { getAppBaseUrl, sendEmail } from "@/lib/email/smtp"
 import { notPersonalUseOnDaySql } from "@/lib/fleet/personal-use-sql"
@@ -1033,7 +1034,7 @@ export interface FleetReportCandidate {
   isActive: boolean
 }
 
-/** Usuarios activos con correo: los que se pueden elegir como destinatarios. */
+/** Usuarios activos con correo que trabajan en la plataforma: los que se pueden elegir como destinatarios. */
 export async function listFleetReportCandidates(): Promise<FleetReportCandidate[]> {
   const rows = await db
     .select({
@@ -1044,7 +1045,7 @@ export async function listFleetReportCandidates(): Promise<FleetReportCandidate[
       isActive: users.isActive,
     })
     .from(users)
-    .where(and(eq(users.isActive, true), isNotNull(users.email)))
+    .where(and(operatingAccount, isNotNull(users.email)))
   return rows
     .flatMap((row) => row.email ? [{ ...row, email: row.email }] : [])
     .sort((a, b) => a.name.localeCompare(b.name, "es"))

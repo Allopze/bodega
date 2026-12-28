@@ -13,6 +13,7 @@ import {
   worksiteUsers,
 } from "@/db/schema"
 import type { WorksiteScope } from "@/lib/auth/scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { nanoid } from "@/lib/id"
 import { isEffectiveSignature, type SignatureCaptureInput } from "@/lib/prevention/signatures"
 import { riohsExemptionConstancySchema } from "@/lib/prevention/riohs-filing"
@@ -655,11 +656,12 @@ export async function assessDocumentWorkforceRollout(versionId: string, worksite
   }
 }
 
+/** A quién se le puede asignar uno a uno. Quien sólo tiene cuenta para lo propio lo recibe con toda la dotación. */
 export async function listDocumentRecipientOptions(scope: WorksiteScope) {
   if (scope.mode === "none") return []
   if (scope.mode === "all") {
     return db.select({ id: users.id, name: users.name, email: users.email, workerId: users.workerId })
-      .from(users).where(eq(users.isActive, true))
+      .from(users).where(operatingAccount)
   }
 
   const [assignedRows, workerRows] = await Promise.all([
@@ -681,7 +683,7 @@ export async function listDocumentRecipientOptions(scope: WorksiteScope) {
   if (userIds.length === 0) return []
   return db.select({ id: users.id, name: users.name, email: users.email, workerId: users.workerId })
     .from(users)
-    .where(and(inArray(users.id, userIds), eq(users.isActive, true)))
+    .where(and(inArray(users.id, userIds), operatingAccount))
 }
 
 

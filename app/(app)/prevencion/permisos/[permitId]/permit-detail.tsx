@@ -552,9 +552,9 @@ export function PermitDetail({
                         ? formatDateTime(member.acknowledgedAt)
                         : member.crewUserId === currentUserId
                           ? <AckButton crewId={member.id} />
-                          /* PER-002: la persona sin cuenta acusa por enlace
-                             personal. Antes aquí sólo decía "Pendiente" y no
-                             había forma de dejar de estarlo. */
+                          /* PER-002: quien no puede abrir el permiso con su cuenta
+                             acusa por enlace personal. Antes aquí sólo decía
+                             "Pendiente" y no había forma de dejar de estarlo. */
                           : member.ackLink
                             ? (
                               <>

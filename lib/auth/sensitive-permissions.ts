@@ -28,6 +28,11 @@ export const SENSITIVE_GRANT_PERMISSIONS: ReadonlySet<string> = new Set([
   // El manifiesto de TI separa este permiso justamente para que no lo herede
   // quien registra la baja; sin esta entrada, `admin:users` podía autoconcederlo.
   "ti:reverse_retirement",
+  // Datos laborales y de salud de toda la dotación: los concede un administrador,
+  // no cualquiera que administre usuarios.
+  "rrhh:health:view",
+  "rrhh:documents:view",
+  "rrhh:transfer:manage",
 ])
 
 /**

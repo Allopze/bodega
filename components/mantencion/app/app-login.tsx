@@ -1,16 +1,15 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import Link from "next/link"
-import { signIn } from "next-auth/react"
-import { authErrorMessage, GENERIC_LOGIN_ERROR } from "@/lib/hooks/use-login"
+import { signInWithPassword } from "@/lib/hooks/use-login"
 import { normalizePassword } from "@/lib/auth/password-policy"
 import { mantAppOtHref, MANT_APP_PATH } from "@/lib/mantencion/app-links"
 import { IconAlert } from "./icons"
 
 /**
  * Login propio de la app del mecánico. Es la misma cuenta y la misma
- * autenticación de la plataforma (`signIn("credentials")`, con su límite de
+ * autenticación de la plataforma (`signInWithPassword`, con su límite de
  * intentos y sus mensajes), pero en la pantalla y el estilo de la app: quien la
  * instaló en el teléfono no pasa por el login de escritorio.
  *
@@ -22,9 +21,7 @@ export function AppLogin({ ot = null }: { /** OT (id ya validado en el servidor)
   const [pending, setPending] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
+  async function enter(form: FormData) {
     const email = String(form.get("email") ?? "").trim().toLowerCase()
     // La clave viaja tal cual; `authorize` aplica la regla de espacios del borde
     // (M23). Aquí sólo se descarta la que es puro espacio.
@@ -32,19 +29,20 @@ export function AppLogin({ ot = null }: { /** OT (id ya validado en el servidor)
     if (!email || !normalizePassword(password)) { setError("Escribe tu correo y tu contraseña."); return }
     setError(null)
     setPending(true)
-    try {
-      const result = await signIn("credentials", { email, password, redirect: false })
-      if (result?.error) { setError(authErrorMessage(result.error)); setPending(false); return }
-      // Recarga entera a propósito (ver el comentario del componente).
-      window.location.assign(mantAppOtHref(ot, MANT_APP_PATH))
-    } catch {
-      setError(navigator.onLine ? GENERIC_LOGIN_ERROR : "Necesitas señal para entrar la primera vez en este teléfono.")
-      setPending(false)
-    }
+    const result = await signInWithPassword(email, password)
+    if (!result.ok) { setError(result.error ?? null); setPending(false); return }
+    // Recarga entera a propósito (ver el comentario del componente).
+    window.location.assign(mantAppOtHref(ot, MANT_APP_PATH))
   }
 
   return (
-    <form onSubmit={(event) => { void submit(event) }} noValidate style={{ display: "flex", flexDirection: "column", gap: 18, textAlign: "left" }}>
+    <form
+      // Como en `login-form.tsx`: `action` evita que un toque antes de que cargue la página deje la clave en la dirección.
+      action={enter}
+      onSubmit={(event) => { event.preventDefault(); void enter(new FormData(event.currentTarget)) }}
+      noValidate
+      style={{ display: "flex", flexDirection: "column", gap: 18, textAlign: "left" }}
+    >
       <div>
         <label className="lbl" htmlFor="app-email">Correo</label>
         <input

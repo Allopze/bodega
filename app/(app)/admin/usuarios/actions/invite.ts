@@ -1,15 +1,10 @@
 "use server"
 
-import { safeActionMessage } from "@/lib/action-error"
-
 import { revalidatePath } from "next/cache"
 import { and, eq, isNull } from "drizzle-orm"
 import { db } from "@/db"
 import { users, userInvitations } from "@/db/schema"
-import { nanoid } from "@/lib/id"
-import { recordAudit } from "@/lib/audit"
-import { generateInvitationToken, hashInvitationToken } from "@/lib/auth/bootstrap"
-import { getAppBaseUrl, sendInvitationEmail } from "@/lib/email/smtp"
+import { createUserInvitation } from "@/lib/services/user-invitations"
 import { userInvitationSchema, type ActionState } from "@/lib/validation/masters"
 import {
   buildWorksiteAssignments,
@@ -17,6 +12,7 @@ import {
   validateRoleWorksiteRules,
 } from "../actions.helpers"
 import { grantCeilingFor } from "@/lib/auth/grant-ceiling"
+import { canLinkWorkerAccount, WORKER_LINK_BLOCK } from "@/lib/auth/worker-account-link"
 import { requireAdminPermission } from "./helpers"
 import { REVALIDATE } from "./revalidate"
 import { validateWorkerAssociation } from "./worker-association"
@@ -51,6 +47,7 @@ export async function inviteUser(
     grantCeilingFor(session),
   )
   if (roleError) return roleError
+  if (d.workerId && !canLinkWorkerAccount(session)) return { ok: false, fieldErrors: { workerId: [WORKER_LINK_BLOCK] } }
   const workerAssociation = await validateWorkerAssociation(session, d.workerId || undefined, d.worksiteAssignments)
   if (workerAssociation.error) return workerAssociation.error
   if (d.workerId) {
@@ -72,62 +69,22 @@ export async function inviteUser(
     return { ok: false, fieldErrors: { email: ["Este correo ya tiene una cuenta"] } }
   }
 
-  const token = generateInvitationToken()
-  const inviteUrl = `${getAppBaseUrl()}/registro?token=${encodeURIComponent(token)}`
-  const expiresAt = new Date(Date.now() + d.expiresInDays * 24 * 60 * 60 * 1000).toISOString()
-  const invitationId = nanoid()
-  const now = new Date().toISOString()
-
-  await db.transaction(async (tx) => {
-    await tx.update(userInvitations)
-      .set({ replacedAt: now, replacedByInvitationId: invitationId })
-      .where(and(
-        eq(userInvitations.email, d.email),
-        isNull(userInvitations.acceptedAt),
-        isNull(userInvitations.cancelledAt),
-        isNull(userInvitations.replacedAt),
-      ))
-
-    await tx.insert(userInvitations).values({
-      id: invitationId,
-      email: d.email,
-      name: workerAssociation.worker ? `${workerAssociation.worker.firstName} ${workerAssociation.worker.lastName}` : d.name || null,
-      workerId: d.workerId || null,
-      tokenHash: hashInvitationToken(token),
-      roleIdsJson: JSON.stringify(d.roleIds),
-      worksiteAssignmentsJson: JSON.stringify(d.worksiteAssignments),
-      invitedByUserId: session.user.id,
-      expiresAt,
-      lastSentAt: now,
-      sendCount: 1,
-    })
+  const invitation = await createUserInvitation({
+    email: d.email,
+    name: workerAssociation.worker ? `${workerAssociation.worker.firstName} ${workerAssociation.worker.lastName}` : d.name || null,
+    workerId: d.workerId || null,
+    roleIds: d.roleIds,
+    worksiteAssignments: d.worksiteAssignments,
+    expiresInDays: d.expiresInDays,
+    invitedBy: { id: session.user.id, email: session.user.email, name: session.user.name },
   })
 
-  let deliveryMessage = "Invitación creada"
-  let pendingInviteUrl: string | undefined
-  try {
-    const delivery = await sendInvitationEmail({
-      to: d.email,
-      inviteUrl,
-      invitedByName: session.user.name,
-    })
-    if (delivery.sent) {
-      deliveryMessage = `Invitación enviada a ${d.email}`
-    } else {
-      deliveryMessage = `Invitación creada. SMTP no está configurado; revisa la invitación pendiente.`
-      pendingInviteUrl = inviteUrl
-    }
-  } catch (error) {
-    const reason = safeActionMessage(error, "error desconocido")
-    deliveryMessage = `Invitación creada, pero no se pudo enviar el correo (${reason}).`
-    pendingInviteUrl = inviteUrl
-  }
-
-  await recordAudit({
-    userId: session.user.id, userEmail: session.user.email ?? undefined,
-    action: "create", entityType: "user_invitation", entityId: invitationId,
-    newState: { email: d.email, workerId: d.workerId || null, roles: d.roleIds, expiresAt, smtpSent: !pendingInviteUrl },
-  })
+  const deliveryMessage = invitation.sent
+    ? `Invitación enviada a ${d.email}`
+    : invitation.failure
+      ? `Invitación creada, pero no se pudo enviar el correo (${invitation.failure}).`
+      : "Invitación creada. SMTP no está configurado; revisa la invitación pendiente."
+  const pendingInviteUrl = invitation.sent ? undefined : invitation.inviteUrl
 
   revalidatePath(REVALIDATE)
   return {

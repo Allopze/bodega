@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { can, requirePermission } from "@/lib/auth/can"
 import { worksiteScopeSql } from "@/lib/auth/scope"
+import { operatingAccount } from "@/lib/auth/self-service-accounts"
 import { db } from "@/db"
 import { itAssets, users, workers, worksites } from "@/db/schema"
 import { eq, asc, and, inArray, sql } from "drizzle-orm"
@@ -41,7 +42,7 @@ export default async function BajasPage({
     listRetirements({ scope, reason: motivo || undefined }),
     listAssetOptions(optionScope),
     db.select({ id: users.id, name: users.name })
-      .from(users).where(eq(users.isActive, true)).orderBy(asc(users.name)),
+      .from(users).where(operatingAccount).orderBy(asc(users.name)),
     db.select({ id: worksites.id, name: worksites.name })
       .from(worksites).where(and(eq(worksites.isActive, true), worksiteScope)).orderBy(asc(worksites.name)),
   ])
