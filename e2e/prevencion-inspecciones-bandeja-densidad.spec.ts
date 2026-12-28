@@ -224,9 +224,15 @@ test.describe("Inspecciones — la bandeja a 1024, 1280 y en el teléfono", () =
       nodos.map((nodo) => Math.round((nodo.children[1] as HTMLElement).getBoundingClientRect().top)))
     expect(new Set(cifras).size, `cifras a alturas distintas: ${cifras.join(", ")}`).toBe(1)
 
-    const descripcion = textoVisible(page, "Inspecciones, observaciones y auditorías por faena.").first()
+    // La de la barra superior, que es la que se ve. La página trae otra copia para lectores de pantalla, de 1 px de
+    // ancho, y es la única hasta que la barra se llena: medir ésa daba «se corta» sin que nada se cortara.
+    const descripcion = page.getByRole("banner").getByTitle("Inspecciones, observaciones y auditorías por faena.", { exact: true })
     await expect(descripcion).toBeVisible()
-    expect(await descripcion.evaluate((el) => el.scrollWidth <= el.clientWidth), "la descripción se corta con «…»").toBe(true)
+    // Se recorta por líneas (`line-clamp-2`), así que un recorte se nota en el alto y no en el ancho.
+    await expect.poll(
+      () => descripcion.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight)),
+      "la descripción se corta con «…»",
+    ).toBeLessThanOrEqual(1)
   })
 
   test("«Más filtros» queda en la misma fila que los selects y la búsqueda en la suya", async ({ page }) => {
