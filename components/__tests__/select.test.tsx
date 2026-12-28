@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import * as React from "react"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   Select,
@@ -263,5 +264,52 @@ describe("Select dentro de Field (TIUX-25)", () => {
     const trigger = screen.getByRole("combobox", { name: "Seleccionar objetivo" })
     expect(trigger).not.toHaveAttribute("aria-labelledby")
     expect(trigger.getAttribute("aria-describedby")).toBeTruthy()
+  })
+})
+
+// Radix escribe el texto elegido recién cuando la opción está montada, y en el servidor no lo está: el trigger llegaba vacío, con
+// 52 px, y al crecer empujaba lo que tenía al lado (2026-12-28: «Más filtros» se corría 328 px justo cuando lo pulsaban).
+describe("Select: el texto elegido viene en el HTML del servidor", () => {
+  afterEach(cleanup)
+
+  function Faena(props: { value?: string; defaultValue?: string; searchable?: boolean }) {
+    return (
+      <Select {...props}>
+        <SelectTrigger aria-label="Faena"><SelectValue placeholder="Elige una faena" /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="_all">Todas las faenas</SelectItem>
+          {[["ws-1", "Biodiversa"], ["ws-2", "Cholguán"]].map(([value, label]) => (
+            <SelectItem key={value} value={value!}>{label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    )
+  }
+  const trigger = (html: string) => new DOMParser().parseFromString(html, "text/html").querySelector('[role="combobox"]')!.textContent
+
+  it("con valor controlado, con valor inicial y con buscador", () => {
+    expect(trigger(renderToString(<Faena value="_all" />))).toBe("Todas las faenas")
+    expect(trigger(renderToString(<Faena defaultValue="ws-2" />))).toBe("Cholguán")
+    expect(trigger(renderToString(<Faena value="ws-1" searchable />))).toBe("Biodiversa")
+  })
+
+  it("sin valor sigue mostrando la pista", () => {
+    expect(trigger(renderToString(<Faena />))).toBe("Elige una faena")
+  })
+
+  it("al tomar React la página el texto no se repite, y después sigue lo que la persona elige", () => {
+    const errores = vi.spyOn(console, "error").mockImplementation(() => {})
+    const container = document.body.appendChild(document.createElement("div"))
+    container.innerHTML = renderToString(<Faena defaultValue="ws-1" />)
+    render(<Faena defaultValue="ws-1" />, { container, hydrate: true })
+
+    const combo = screen.getByRole("combobox", { name: "Faena" })
+    expect(combo).toHaveTextContent(/^Biodiversa$/)
+    fireEvent.click(combo)
+    fireEvent.click(screen.getByRole("option", { name: "Cholguán" }))
+    expect(combo).toHaveTextContent(/^Cholguán$/)
+    expect(errores).not.toHaveBeenCalled()
+    errores.mockRestore()
+    container.remove()
   })
 })

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { FileDropzone } from "@/components/ui/file-dropzone"
+import { useHydrated } from "@/lib/hooks/use-hydrated"
 import { useOperation } from "@/lib/hooks/use-operation"
 import type { HistoricalPreview, HistoricalSummary } from "@/lib/services/mantencion/historical-import"
 import { commitHistoricalAction, previewHistoricalAction } from "@/app/(app)/mantencion/registros/historicos/actions"
@@ -13,13 +14,9 @@ import { HistoricalOutcomeTable, doneOutcomeRows, previewOutcomeRows } from "./h
 
 type Stage = { name: "choose" } | { name: "preview"; file: File; preview: HistoricalPreview } | { name: "done"; summary: HistoricalSummary }
 
-const subscribeHydration = () => () => {}
-const clientHydrated = () => true
-const serverNotHydrated = () => false
-
 export function HistoricalImportPanel() {
   const [stage, setStage] = React.useState<Stage>({ name: "choose" })
-  const hydrated = React.useSyncExternalStore(subscribeHydration, clientHydrated, serverNotHydrated)
+  const hydrated = useHydrated()
   const read = useOperation()
   // Modo mensaje: un fallo se queda bajo el botón para que la persona lo lea antes de reintentar (UI-HIS-5).
   const commit = useOperation()

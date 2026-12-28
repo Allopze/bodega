@@ -28,6 +28,22 @@ export const SelectA11yContext = React.createContext<SelectA11y | null>(null)
 // the Trigger's input; otherwise from the Content's own search bar.
 export const SelectFilterContext = React.createContext("")
 
+// SelectInitialLabelContext: el texto de la opción elegida mientras React no toma la página. Radix lo copia desde la opción ya
+// montada, así que en el HTML del servidor el trigger venía vacío: medía 52 px y, al completarse, empujaba lo que tenía al lado
+// (2026-12-28: 175 selectores en 85 pantallas; en Equipos de Mantención «Más filtros» se corría 619 px).
+export const SelectInitialLabelContext = React.createContext<React.ReactNode>(undefined)
+
+/** El contenido de la opción con ese valor. Las opciones envueltas en un componente propio (`<Opciones />`) no se ven desde aquí. */
+export function findOptionContent(node: React.ReactNode, value: string): React.ReactNode {
+  let found: React.ReactNode
+  React.Children.forEach(node, (child) => {
+    if (found !== undefined || !React.isValidElement(child)) return
+    const props = child.props as { value?: unknown; children?: React.ReactNode }
+    found = props.value === value ? props.children : findOptionContent(props.children, value)
+  })
+  return found
+}
+
 export function getNodeText(node: React.ReactNode): string {
   if (node == null || typeof node === "boolean") return ""
   if (typeof node === "string" || typeof node === "number") return String(node)
