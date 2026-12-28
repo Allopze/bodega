@@ -27,6 +27,7 @@ export default defineConfig({
     env: {
       DATABASE_URL: "postgres:///bodega_test",
       PGHOST:       "/var/run/postgresql",
+      PGBACKOFF:    "0", // sin espera entre conexiones fallidas; el porqué, en vitest.config.ts
     },
     server: { deps: { inline: ["next-auth"] } },
     // Paralelizado, pero acotado: el default de Vitest 4 sería CPU-1 workers

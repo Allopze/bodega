@@ -28,6 +28,10 @@ export default defineConfig({
     setupFiles:  ["./components/__tests__/setup.ts"],
     env: {
       DATABASE_URL: "postgres:///bodega_test",
+      // Aquí no hay base. Tras cada conexión fallida postgres.js espera más antes de la siguiente (hasta 20 s): una prueba
+      // que llegaba a consultarla agotaba su límite sin que fallara ninguna comprobación (CI del 2026-12-28). Con 0 el
+      // error llega al instante. No está en su README; `db-safety.test.ts` avisa si una versión deja de leerla.
+      PGBACKOFF: "0",
       // Los lectores de peajes hacen pausas entre consultas al portal; en pruebas no hay portal que cuidar.
       PEAJES_RITMO: "0",
     },

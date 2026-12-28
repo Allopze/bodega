@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { RE04_METHODOLOGY } from "@/lib/prevention/miper/methodology"
 import { analyzeRe04Measures, suggestedMappings } from "@/lib/prevention/miper/re04-measures"
 import type { MiperSnapshot } from "@/lib/prevention/miper/snapshot"
 import type { ProgramWorkspace } from "@/lib/services/miper/program-queries"
 import { buildMiperWorkbook, miperFilenameBase, type MiperVersionDetail } from "./miper-workbook"
+
+// El libro lee el representante legal del perfil de la empresa. Sin este reemplazo cada prueba iba a la base, que en CI
+// no existe, y el resultado dependía de lo que hubiera en la de quien las corriera.
+const companyProfile = vi.hoisted(() => vi.fn(async () => ({ legalRepresentativeName: "", legalRepresentativeRut: "" })))
+vi.mock("@/lib/services/system-settings", () => ({ getPreventionCompanyProfile: companyProfile }))
 
 /**
  * Foto sellada de la v2 de la faena BIO. Reproduce lo que `getMiperVersion`
@@ -114,6 +119,14 @@ describe("libro RE-04 de una versión sellada de la MIPER", () => {
     expect(sheet.getCell("A11").value).toBe("REPRESENTANTE LEGAL DE LA EMPRESA")
     expect(sheet.getCell("D11").value).toBe("Rosa Legal · 11.111.111-1")
     expect(sheet.getCell("D8").value).toBe("Ana Representante")
+  })
+
+  it("RIE-25: si no se lo pasan lo toma del perfil, y si el perfil no se puede leer el libro sale sin esa línea", async () => {
+    companyProfile.mockResolvedValueOnce({ legalRepresentativeName: "Rosa Legal", legalRepresentativeRut: "11.111.111-1" })
+    expect((await buildMiperWorkbook(detail, null)).getWorksheet("RE-04 IPER")!.getCell("D11").value).toBe("Rosa Legal · 11.111.111-1")
+
+    companyProfile.mockRejectedValueOnce(new Error("sin base"))
+    expect(sheetText(await buildMiperWorkbook(detail, null), "RE-04 IPER")).not.toContain("REPRESENTANTE LEGAL")
   })
 
   it("RIE-05: el libro trae el código ISP y el tipo de riesgo en las columnas 22 y 23", async () => {
