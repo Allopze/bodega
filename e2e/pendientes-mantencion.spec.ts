@@ -324,6 +324,8 @@ test.describe("Mantención en «Mis pendientes»", () => {
     const desborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(desborde, "la cola no debe desbordar en 390 px").toBeLessThanOrEqual(0)
 
+    // axe mide el color pintado, y el contador de avisos llega después y entra con un fundido: a medio fundido, no contrasta.
+    await page.emulateMedia({ reducedMotion: "reduce" })
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(COLA)
     await expect(page.getByRole("heading", { level: 2, name: "Lista de pendientes" })).toBeVisible()

@@ -219,7 +219,8 @@ test("pedir desde la OT con el catálogo, catalogar al armar la OC, precio al em
   const enviar = page.getByRole("button", { name: /Enviar a aprobación/ })
   await expect(enviar).toBeVisible({ timeout: 30_000 })
   await enviar.click()
-  await expect(enviar).toHaveCount(0, { timeout: 30_000 })
+  // El botón pasa a «Enviando…» y sólo esto lo confirma: salir de la página antes corta el envío y queda en borrador.
+  await expect(page.getByText(/^Esta solicitud está en estado/)).toBeVisible({ timeout: 30_000 })
   await expectOtEsperando(page, folio, true)
 
   // ── Paso 3: aprobación sin cotización; Compras arma la OC y cataloga la línea libre creando un repuesto ──

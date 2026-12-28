@@ -129,9 +129,8 @@ test.describe("OT · repuestos pedidos", () => {
     const enviar = page.getByRole("button", { name: /Enviar a aprobación/ })
     await expect(enviar).toBeVisible()
     await enviar.click()
-    await expect(enviar).toHaveCount(0, { timeout: 30_000 })
-    // El botón desaparece al empezar el envío, no al confirmarlo: la lista se
-    // reintenta hasta que el servidor haya guardado la solicitud enviada.
+    // El botón pasa a «Enviando…» y sólo esto lo confirma: salir de la página antes corta el envío y queda en borrador.
+    await expect(textoVisible(page, /^Esta solicitud está en estado/)).toBeVisible({ timeout: 30_000 })
     const fila = page.getByRole("row").filter({ hasText: folio })
     await expect(async () => {
       await page.goto("/mantencion/ot?repuestos=pendientes")
