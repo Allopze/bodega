@@ -49,6 +49,67 @@ describe.skipIf(!conNavegador)("ingreso que el portal no deja completar", () => 
     await expect(adapter.login(contexto().ctx, "11111111-1", "x")).rejects.toBeInstanceOf(IngresoPendienteError)
   }, 60_000)
 
+  /**
+   * La página de error del portal, con lo que confunde a la consulta: su «Inicio» apunta a `logout`, como en una sesión
+   * abierta, y su «Volver» se llama igual que el botón de ingresar.
+   */
+  const rechazo = (motivo: string) => `<header><a href="javascript:IrAPOST('logout');">Inicio</a></header><h1>Hay un error</h1>
+    <form name="form1" action="" method="post"><p id="error_msg" align="center">${motivo}</p>
+    <a id="send" href="javascript:history.back()">Volver</a></form>`
+  const ingreso = (alPulsar: string) => `<form id="form1" action="/convenios.dll/dologin" method="post">
+    <input id="RUT"><input id="RUTDV"><input id="PASSWORD" type="password"><div class="turnstile-container"></div>
+    <a id="send" href="javascript:enviar()">Ingresar</a></form>
+    <script>let token = ""; window.turnstile = { getResponse: () => token }
+    function enviar() { ${alPulsar} }</script>`
+  const SESION_ABIERTA = "Ya existe una sesión abierta para su usuario y clave. Reintente de nuevo en unos minutos."
+
+  it.each([
+    ["enseguida", `document.querySelector("#form1").submit()`],
+    ["después de entregar el token", `document.querySelector("#send").style.display = "none"
+      setTimeout(() => { token = "1".repeat(40); setTimeout(() => document.querySelector("#form1").submit(), 1500) }, 100)`],
+  ])("Costanera Norte y Vespucio Sur dicen el motivo del portal cuando los rechaza %s", async (_, alPulsar) => {
+    await servir((ruta) => (ruta.endsWith("dologin") ? rechazo(SESION_ABIERTA) : ingreso(alPulsar)))
+    const adapter = new AdapterGrupoCostanera({ clave: "costanera_norte", nombre: "Costanera", urlLogin: `${RAIZ}/sucursal_virtual/login.html` })
+    await expect(adapter.login(contexto().ctx, "11111111-1", "x")).rejects.toThrow(`Costanera: el portal no dejó ingresar y respondió «${SESION_ABIERTA}»`)
+  }, 90_000)
+
+  it("Costanera Norte y Vespucio Sur entran cuando el portal abre el panel", async () => {
+    await servir((ruta) => ruta.endsWith("dologin")
+      ? `<script>setTimeout(() => { location.href = "/convenios.dll/paneldecontrol" }, 300)</script>`
+      : ruta.endsWith("paneldecontrol") ? `<a href="javascript:IrAPOST('logout');">Salir</a>` : ingreso(`document.querySelector("#form1").submit()`))
+    const adapter = new AdapterGrupoCostanera({ clave: "costanera_norte", nombre: "Costanera", urlLogin: `${RAIZ}/sucursal_virtual/login.html` })
+    const c = contexto()
+    await adapter.login(c.ctx, "11111111-1", "x")
+    expect(new URL(page.url()).pathname).toBe("/convenios.dll/paneldecontrol")
+    expect(c.avisos).toEqual([])
+  }, 60_000)
+
+  // Con la clave aceptada, `dologin` manda el código de sesión al panel desde `window.onload`, que no llega mientras quede algo por bajar.
+  it.each([
+    ["la página intermedia no termine de cargar", "medicion.js", null],
+    ["el panel tarde en responder", "convenios.dll/paneldecontrol", 10_000],
+  ])("Costanera Norte y Vespucio Sur abren el panel aunque %s", async (_, lento, demora) => {
+    await servir((ruta) => ruta.endsWith("dologin")
+      ? `<base href="${RAIZ}/"><script async src="medicion.js"></script>
+         <form method="POST" action="./convenios.dll/paneldecontrol" name="form1"><input id="CodigoSesion" type="hidden" value="abc" name="CodigoSesion"></form>
+         <script>window.onload = function () { document.forms[0].submit() }</script>`
+      : ruta.endsWith("paneldecontrol") ? `<a href="javascript:IrAPOST('logout');">Salir</a>` : ingreso(`document.querySelector("#form1").submit()`))
+    await page.route(`${RAIZ}/${lento}`, async (r) => {
+      if (demora === null) return
+      await new Promise((listo) => setTimeout(listo, demora))
+      await r.fallback()
+    })
+    const codigos: (string | null)[] = []
+    page.on("request", (r) => { if (r.url().endsWith("paneldecontrol")) codigos.push(r.postData()) })
+    const adapter = new AdapterGrupoCostanera({ clave: "costanera_norte", nombre: "Costanera", urlLogin: `${RAIZ}/sucursal_virtual/login.html` })
+    const c = contexto()
+    await adapter.login(c.ctx, "11111111-1", "x")
+    expect(new URL(page.url()).pathname).toBe("/convenios.dll/paneldecontrol")
+    expect(codigos).toEqual(["CodigoSesion=abc"])
+    // Un aviso dejaría incompleta la consulta del mes.
+    expect(c.avisos).toEqual([])
+  }, 60_000)
+
   it("Vespucio Norte también", async () => {
     await servir(() => `<form action="/"><input id="login-rut"><input id="login-pass" type="password"><button id="login-submit">Ingresar</button></form>`)
     await page.goto(`${RAIZ}/`)

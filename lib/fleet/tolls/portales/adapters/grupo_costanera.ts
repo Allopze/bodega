@@ -21,6 +21,12 @@ interface ConvenioPortal {
   etiqueta: string
 }
 
+/** Sólo se llega aquí con la sesión iniciada: sin ella el portal responde 401 o 403. */
+const PANEL = /\/convenios\.dll\/paneldecontrol/i
+
+/** Con la clave aceptada, `dologin` devuelve este formulario con el código de sesión y lo envía al panel. */
+const PASO_AL_PANEL = 'form[action*="paneldecontrol" i]:has(input[name="CodigoSesion"])'
+
 /** El filtro de fechas del portal: dos inputs (visibles u ocultos) o un par de `type=date`. */
 const SELECTOR_FILTRO_FECHAS = 'input[name*="fechadesde" i], input[name*="fechahasta" i], input[type="date"]'
 
@@ -110,7 +116,7 @@ export class AdapterGrupoCostanera implements AdapterConcesionaria {
       await intentarReutilizarSesion(ctx, {
         url: this.urlLogin,
         urlSesion: this.urlSesion,
-        patronSesion: /\/convenios\.dll\/paneldecontrol/i,
+        patronSesion: PANEL,
         selectorFormulario: "#PASSWORD",
         nombre: this.nombre,
       })
@@ -131,22 +137,46 @@ export class AdapterGrupoCostanera implements AdapterConcesionaria {
       .catch(() => false)
     if (!turnstileListo) ctx.log("Turnstile aún no expuso el objeto global; se envía igual…")
 
+    let panelPedido = false
+    page.on("request", (pedido) => {
+      panelPedido ||= PANEL.test(pedido.url())
+    })
+
     ctx.log(`Credenciales prellenadas (${rut.conPuntosYGuion}); enviando login…`)
     await enviarLogin(ctx, {
       nombre: this.nombre,
       selectorFormulario: "#PASSWORD",
-      enviar: () => page.click("#send"),
-      urlExito: /\/convenios\.dll\/paneldecontrol/i,
+      // Dentro del formulario: el «Volver» de la página de error también se llama `#send`.
+      enviar: () => page.click("form:has(#PASSWORD) #send", { timeout: 10_000 }),
+      // `dologin` todavía no es el panel: se comprueba más abajo, y un aviso aquí dejaría incompleta la consulta.
+      urlExito: /\/convenios\.dll\/(paneldecontrol|dologin)/i,
       // Cloudflare deja el widget para después del primer envío: hay que esperar el token y reenviar.
       turnstileDiferido: true,
     })
 
-    // El POST de login puede quedar en /convenios.dll/dologin mientras redirige:
-    // se espera el panel antes de dar la sesión por buena.
-    await page
-      .waitForURL(/\/convenios\.dll\/paneldecontrol/i, { timeout: 20_000 })
-      .catch(() => {})
-    if (!/\/convenios\.dll\/paneldecontrol/i.test(page.url())) {
+    // Si el portal rechaza el ingreso, `dologin` muestra su página de error, que tiene un enlace a `logout` y por eso
+    // `enviarLogin` la toma por una sesión abierta. Aquí se espera lo que llegue primero: el panel o ese error.
+    const rechazo = page.locator("#error_msg").first()
+    const esperarRespuesta = (timeout: number) =>
+      Promise.race([
+        page.waitForURL(PANEL, { timeout }).catch(() => {}),
+        rechazo.waitFor({ timeout }).catch(() => {}),
+      ])
+    await esperarRespuesta(8_000)
+    if (!PANEL.test(page.url())) {
+      // La página intermedia pasa al panel en `window.onload`, que no llega si algo no termina de bajar. La clave ya fue
+      // aceptada: basta con enviar su formulario. Si el panel ya se pidió, el portal está lento y sólo queda esperar.
+      const paso = page.locator(PASO_AL_PANEL).first()
+      if (!panelPedido && (await paso.count().catch(() => 0)) > 0) {
+        ctx.log(`${this.nombre} aceptó la clave, pero su página no pasó al panel; se abre desde aquí…`)
+        await paso.evaluate((form) => (form as HTMLFormElement).submit(), undefined, { timeout: 5_000 }).catch(() => {})
+      }
+      await esperarRespuesta(20_000)
+    }
+    if (!PANEL.test(page.url())) {
+      const motivo = (await rechazo.innerText({ timeout: 1_000 }).catch(() => "")).replace(/\s+/g, " ").trim()
+      if (motivo) throw new Error(`${this.nombre}: el portal no dejó ingresar y respondió «${motivo.slice(0, 300)}»`)
+      if (panelPedido) throw new Error(`${this.nombre}: el portal aceptó la clave, pero su panel no respondió. Reintenta más tarde.`)
       throw new Error(`${this.nombre}: el login no llegó al panel (quedó en ${page.url()}).`)
     }
 
