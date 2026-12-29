@@ -1,11 +1,11 @@
 /**
  * GET /api/prevencion/sustancias/evidence/[name]
  *
- * Sirve la HDS de una sustancia o la autorización sanitaria de un generador de
- * lodos (dominio `substances`, `storage/substances-evidence/`). El nombre se
- * valida contra traversal y el archivo debe estar referenciado por una
- * sustancia o un generador: no se descarga adivinando el nombre. Igualdad
- * exacta con la ruta, nunca `LIKE`.
+ * Sirve la HDS de una sustancia, la autorización sanitaria de un generador de
+ * lodos o el comprobante de un retiro de residuos (dominio `substances`,
+ * `storage/substances-evidence/`). El nombre se valida contra traversal y el
+ * archivo debe estar referenciado por uno de esos registros: no se descarga
+ * adivinando el nombre. Igualdad exacta con la ruta, nunca `LIKE`.
  */
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -17,7 +17,7 @@ import { auth } from "@/lib/auth/auth"
 import { can, canAccessWorksite } from "@/lib/auth/can"
 import { resolveSubstancesEvidenceFile } from "@/lib/storage/config"
 import { db } from "@/db"
-import { preventionHazardousSubstances, preventionSludgeGenerators } from "@/db/schema"
+import { preventionHazardousSubstances, preventionSludgeGenerators, preventionWasteRecords } from "@/db/schema"
 import { logger } from "@/lib/logger"
 import { UNTRUSTED_FILE_HEADERS } from "@/lib/security/file-response"
 import { inferEvidenceContentType } from "@/lib/services/prevention-evidence-upload"
@@ -41,10 +41,15 @@ export async function GET(
     const [substance] = await db.select({ id: preventionHazardousSubstances.id }).from(preventionHazardousSubstances)
       .where(eq(preventionHazardousSubstances.sdsPath, storedPath)).limit(1)
     if (!substance) {
-      const [generator] = await db.select({ id: preventionSludgeGenerators.id, worksiteId: preventionSludgeGenerators.worksiteId }).from(preventionSludgeGenerators)
-        .where(eq(preventionSludgeGenerators.authorizationPath, storedPath)).limit(1)
-      // Como la lista: un generador de una faena fuera del alcance no se descarga (404, no revela que existe).
-      if (!generator || (generator.worksiteId && !canAccessWorksite(session, generator.worksiteId))) {
+      const [[generator], [waste]] = await Promise.all([
+        db.select({ worksiteId: preventionSludgeGenerators.worksiteId }).from(preventionSludgeGenerators)
+          .where(eq(preventionSludgeGenerators.authorizationPath, storedPath)).limit(1),
+        db.select({ worksiteId: preventionWasteRecords.worksiteId }).from(preventionWasteRecords)
+          .where(eq(preventionWasteRecords.evidencePath, storedPath)).limit(1),
+      ])
+      const owner = generator ?? waste
+      // Como la lista: lo de una faena fuera del alcance no se descarga (404, no revela que existe).
+      if (!owner || (owner.worksiteId && !canAccessWorksite(session, owner.worksiteId))) {
         return NextResponse.json({ error: "Evidencia no encontrada" }, { status: 404 })
       }
     }

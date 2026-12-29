@@ -1472,6 +1472,10 @@ services:
       - DATABASE_URL=${DATABASE_URL:-postgres://${POSTGRES_USER:-bodega}:${POSTGRES_PASSWORD:?err}@db:5432/${POSTGRES_DB:-bodega}}
       - DEPLOY_LABEL=${DEPLOY_LABEL:-producción}
       - SEED_DEV_ALLOW_DEPLOYED=true
+      - STORAGE_PATH=${STORAGE_PATH:-/data/storage}
+    # Los documentos y fotos de demostración necesitan su archivo de muestra.
+    volumes:
+      - bodega-storage:/data/storage
     command: ["npx", "tsx", "scripts/dev-seed/index.ts", "--apply", "--write-report"]
 
   # One-shot MANUAL: descarga el clasificador local de captchas de OnWay

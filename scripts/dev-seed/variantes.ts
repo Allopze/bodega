@@ -41,119 +41,11 @@ async function pickIds(context: SeedContext, table: string, prefix: string, limi
   return (rows as unknown as Array<{ id: string }>).map((row) => row.id)
 }
 
-export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
-  const { db, sql, apply, today, log, actor } = context
-  const notes: string[] = []
+/** Reparte estados entre las primeras filas de cada tabla. No vuelve sobre ellas: la marca es la primera anulación. */
+async function diversifyStates(context: SeedContext): Promise<number> {
+  const { sql, actor } = context
   let inserted = 0
-  let skipped = 0
 
-  if (!apply) return { domain: "variantes", inserted: 0, skipped: 0, notes: ["Planificado."] }
-
-  /* ── Mantención preventiva ─────────────────────────────────────────────── */
-  const preventiveCount = await sql<{ c: number }[]>`
-    select count(*)::int c from mant_records where kind = 'P'
-  `
-  if (preventiveCount[0]!.c < 10) {
-    const profiles = await sql<
-      { vehicle_id: string; code: string | null; plate: string; schedule_id: string; unit: string; worksite_id: string; name: string }[]
-    >`
-      select p.vehicle_id, v.code, v.plate, p.schedule_id, coalesce(p.unit, 'km') unit, v.worksite_id, s.name
-      from mant_equipment_profiles p
-      join fuel_vehicles v on v.id = p.vehicle_id
-      join mant_schedules s on s.id = p.schedule_id
-      where p.schedule_id is not null and v.is_active and v.worksite_id is not null
-      order by p.vehicle_id
-      limit 12
-    `
-    const versions = new Map<string, number>(
-      (await sql<{ schedule_id: string; v: number }[]>`
-        select schedule_id, max(version)::int v from mant_schedule_versions group by 1
-      `).map((row) => [row.schedule_id, row.v]),
-    )
-    const itemsBySchedule = new Map<string, Array<{ item_key: string; name: string }>>()
-    for (const row of await sql<{ schedule_id: string; item_key: string; name: string }[]>`
-      select schedule_id, item_key, name from mant_schedule_items order by sort_order limit 40
-    `) {
-      itemsBySchedule.set(row.schedule_id, [...(itemsBySchedule.get(row.schedule_id) ?? []), row])
-    }
-    const oils = await sql<{ id: string; name: string }[]>`select id, name from mant_oils order by name limit 2`
-
-    const records = profiles.map((profile, index) => ({
-      id: `dev-mant-preventiva-${String(index + 1).padStart(2, "0")}`,
-      kind: "P" as const,
-      vehicleId: profile.vehicle_id,
-      worksiteId: profile.worksite_id,
-      equipmentSnapshot: {
-        // El código y la patente del equipo, no su id: «Mis últimos registros» de la app del mecánico los lee de aquí.
-        code: profile.code ?? profile.plate,
-        plate: profile.plate,
-        noPlate: false,
-        type: "Equipo demo",
-        brand: "Demo",
-        model: null,
-        year: null,
-        worksite: "Faena demo",
-        unit: profile.unit === "h" ? ("h" as const) : ("km" as const),
-      },
-      reading: 10_000 + index * 500,
-      unit: profile.unit === "h" ? ("h" as const) : ("km" as const),
-      workDate: iso(daysAgo(today, 10 + index * 4)).slice(0, 10),
-      registeredBy: actor("dev-mecanico"),
-      executorKind: "otro_mecanico" as const,
-      executorUserId: actor("dev-mecanico"),
-      executorName: "Mecánico (dev)",
-      signedAt: iso(daysAgo(today, 10 + index * 4)),
-      scheduleId: profile.schedule_id,
-      scheduleVersion: versions.get(profile.schedule_id) ?? 1,
-      scheduleNameSnapshot: profile.name,
-      intervalValue: profile.unit === "h" ? 500 : 10_000,
-      suggestedIntervalValue: profile.unit === "h" ? 500 : 10_000,
-      notes: "Preventiva de demostración ejecutada según la pauta del equipo.",
-      createdAt: iso(daysAgo(today, 9 + index * 4)),
-      updatedAt: iso(daysAgo(today, 9 + index * 4)),
-    }))
-
-    const created = await db.insert(schema.mantRecords).values(records).onConflictDoNothing().returning({ id: schema.mantRecords.id })
-    inserted += created.length
-
-    const recordItems = records.flatMap((record, index) => {
-      const scheduleId = profiles[index]!.schedule_id
-      const items = (itemsBySchedule.get(scheduleId) ?? []).slice(0, 3)
-      return items.map((item, position) => ({
-        id: `dev-mant-preventiva-item-${String(index + 1).padStart(2, "0")}-${position + 1}`,
-        recordId: record.id,
-        itemKey: item.item_key,
-        groupName: "Pauta demo",
-        itemName: item.name,
-        sortOrder: position + 1,
-        value: "R",
-      }))
-    })
-    if (recordItems.length > 0) {
-      inserted += (await db.insert(schema.mantRecordItems).values(recordItems).onConflictDoNothing().returning({ id: schema.mantRecordItems.id })).length
-    }
-
-    const oilChanges = oils.length === 0
-      ? []
-      : records.slice(0, 4).map((record, index) => ({
-          id: `dev-mant-preventiva-aceite-${index + 1}`,
-          recordId: record.id,
-          vehicleId: record.vehicleId,
-          workDate: record.workDate,
-          oilId: oils[index % oils.length]!.id,
-          component: index % 2 === 0 ? "Motor" : "Transmisión",
-          liters: 12 + index * 4,
-          createdAt: iso(daysAgo(today, 9 + index * 4)),
-        }))
-    if (oilChanges.length > 0) {
-      inserted += (await db.insert(schema.mantRecordOilChanges).values(oilChanges).onConflictDoNothing().returning({ id: schema.mantRecordOilChanges.id })).length
-    }
-    notes.push(`preventivas: ${created.length} registros con ${recordItems.length} ítems y ${oilChanges.length} cambios de aceite`)
-  } else {
-    skipped += 1
-  }
-
-  /* ── Variantes por UPDATE ──────────────────────────────────────────────── */
   const workOrders = await pickIds(context, "mant_work_orders", "dev-mant-wo-", 8)
   inserted += await updateIds(context, "mant_work_orders", "action_type = 'correctiva'", workOrders.slice(0, 6))
   inserted += await updateIds(context, "mant_work_orders", "action_type = 'predictiva'", workOrders.slice(6, 8))
@@ -279,7 +171,6 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   inserted += await updateIds(context, "fuel_anomaly_executions", "status = 'running'", executionsFuel.slice(0, 5))
   inserted += await updateIds(context, "fuel_anomaly_executions", "status = 'failed'", executionsFuel.slice(5, 8))
 
-
   const loads = await pickIds(context, "fuel_loads", "%", 20)
   inserted += await updateIds(context, "fuel_loads", "status = 'reconciled'", loads.slice(0, 10))
   inserted += await updateIds(context, "fuel_loads", "status = 'cancelled'", loads.slice(10, 15))
@@ -321,11 +212,6 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   inserted += await updateIds(context, "prevention_grd_members", "status = 'replaced'", grdMembers.slice(0, 2))
   inserted += await updateIds(context, "prevention_grd_members", "status = 'resigned'", grdMembers.slice(2, 4))
 
-  const versions = await pickIds(context, "sst_document_versions", "%", 12)
-  inserted += await updateIds(context, "sst_document_versions", "status = 'archivado'", versions.slice(0, 3))
-  inserted += await updateIds(context, "sst_document_versions", "status = 'reemplazado'", versions.slice(3, 5))
-  inserted += await updateIds(context, "sst_document_versions", "status = 'en_revision'", versions.slice(5, 7))
-
   const catalog = await pickIds(context, "pdtp_catalog_activities", "%", 15)
   inserted += await updateIds(context, "pdtp_catalog_activities", "status = 'active'", catalog.slice(0, 10))
   inserted += await updateIds(
@@ -355,7 +241,6 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   const acks = await pickIds(context, "sst_document_acks", "%", 5)
   inserted += await updateIds(context, "sst_document_acks", "method = 'fisico'", acks)
 
-
   const voidable = (await sql<{ id: string }[]>`
     select id from mant_records where id like 'dev-mant-record-%' and status = 'vigente' order by id limit 3
   `).map((row) => row.id)
@@ -367,6 +252,126 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
   }
   inserted += await updateIds(context, "mant_records", "status = 'anulado'", voidable)
 
+  return inserted
+}
+
+export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
+  const { db, sql, apply, today, log, actor } = context
+  const notes: string[] = []
+  let inserted = 0
+  let skipped = 0
+
+  if (!apply) return { domain: "variantes", inserted: 0, skipped: 0, notes: ["Planificado."] }
+
+  /* ── Mantención preventiva ─────────────────────────────────────────────── */
+  const preventiveCount = await sql<{ c: number }[]>`
+    select count(*)::int c from mant_records where kind = 'P'
+  `
+  if (preventiveCount[0]!.c < 10) {
+    const profiles = await sql<
+      { vehicle_id: string; code: string | null; plate: string; schedule_id: string; unit: string; worksite_id: string; name: string }[]
+    >`
+      select p.vehicle_id, v.code, v.plate, p.schedule_id, coalesce(p.unit, 'km') unit, v.worksite_id, s.name
+      from mant_equipment_profiles p
+      join fuel_vehicles v on v.id = p.vehicle_id
+      join mant_schedules s on s.id = p.schedule_id
+      where p.schedule_id is not null and v.is_active and v.worksite_id is not null
+      order by p.vehicle_id
+      limit 12
+    `
+    const versions = new Map<string, number>(
+      (await sql<{ schedule_id: string; v: number }[]>`
+        select schedule_id, max(version)::int v from mant_schedule_versions group by 1
+      `).map((row) => [row.schedule_id, row.v]),
+    )
+    const itemsBySchedule = new Map<string, Array<{ item_key: string; name: string }>>()
+    for (const row of await sql<{ schedule_id: string; item_key: string; name: string }[]>`
+      select schedule_id, item_key, name from mant_schedule_items order by sort_order limit 40
+    `) {
+      itemsBySchedule.set(row.schedule_id, [...(itemsBySchedule.get(row.schedule_id) ?? []), row])
+    }
+    const oils = await sql<{ id: string; name: string }[]>`select id, name from mant_oils order by name limit 2`
+
+    const records = profiles.map((profile, index) => ({
+      id: `dev-mant-preventiva-${String(index + 1).padStart(2, "0")}`,
+      kind: "P" as const,
+      vehicleId: profile.vehicle_id,
+      worksiteId: profile.worksite_id,
+      equipmentSnapshot: {
+        // El código y la patente del equipo, no su id: «Mis últimos registros» de la app del mecánico los lee de aquí.
+        code: profile.code ?? profile.plate,
+        plate: profile.plate,
+        noPlate: false,
+        type: "Equipo demo",
+        brand: "Demo",
+        model: null,
+        year: null,
+        worksite: "Faena demo",
+        unit: profile.unit === "h" ? ("h" as const) : ("km" as const),
+      },
+      reading: 10_000 + index * 500,
+      unit: profile.unit === "h" ? ("h" as const) : ("km" as const),
+      workDate: iso(daysAgo(today, 10 + index * 4)).slice(0, 10),
+      registeredBy: actor("dev-mecanico"),
+      executorKind: "otro_mecanico" as const,
+      executorUserId: actor("dev-mecanico"),
+      executorName: "Mecánico (dev)",
+      signedAt: iso(daysAgo(today, 10 + index * 4)),
+      scheduleId: profile.schedule_id,
+      scheduleVersion: versions.get(profile.schedule_id) ?? 1,
+      scheduleNameSnapshot: profile.name,
+      intervalValue: profile.unit === "h" ? 500 : 10_000,
+      suggestedIntervalValue: profile.unit === "h" ? 500 : 10_000,
+      notes: "Preventiva de demostración ejecutada según la pauta del equipo.",
+      createdAt: iso(daysAgo(today, 9 + index * 4)),
+      updatedAt: iso(daysAgo(today, 9 + index * 4)),
+    }))
+
+    const created = await db.insert(schema.mantRecords).values(records).onConflictDoNothing().returning({ id: schema.mantRecords.id })
+    inserted += created.length
+
+    const recordItems = records.flatMap((record, index) => {
+      const scheduleId = profiles[index]!.schedule_id
+      const items = (itemsBySchedule.get(scheduleId) ?? []).slice(0, 3)
+      return items.map((item, position) => ({
+        id: `dev-mant-preventiva-item-${String(index + 1).padStart(2, "0")}-${position + 1}`,
+        recordId: record.id,
+        itemKey: item.item_key,
+        groupName: "Pauta demo",
+        itemName: item.name,
+        sortOrder: position + 1,
+        value: "R",
+      }))
+    })
+    if (recordItems.length > 0) {
+      inserted += (await db.insert(schema.mantRecordItems).values(recordItems).onConflictDoNothing().returning({ id: schema.mantRecordItems.id })).length
+    }
+
+    const oilChanges = oils.length === 0
+      ? []
+      : records.slice(0, 4).map((record, index) => ({
+          id: `dev-mant-preventiva-aceite-${index + 1}`,
+          recordId: record.id,
+          vehicleId: record.vehicleId,
+          workDate: record.workDate,
+          oilId: oils[index % oils.length]!.id,
+          component: index % 2 === 0 ? "Motor" : "Transmisión",
+          liters: 12 + index * 4,
+          createdAt: iso(daysAgo(today, 9 + index * 4)),
+        }))
+    if (oilChanges.length > 0) {
+      inserted += (await db.insert(schema.mantRecordOilChanges).values(oilChanges).onConflictDoNothing().returning({ id: schema.mantRecordOilChanges.id })).length
+    }
+    notes.push(`preventivas: ${created.length} registros con ${recordItems.length} ítems y ${oilChanges.length} cambios de aceite`)
+  } else {
+    skipped += 1
+  }
+
+  /* ── Variantes por UPDATE ──────────────────────────────────────────────── */
+  // Una sola vez por base: repetirlas en cada deploy pisaba lo cambiado en la app y anulaba otros tres registros.
+  const [varied] = await sql`select 1 from mant_record_voids where id = 'dev-mant-void-1'`
+  if (varied) skipped += 1
+  else inserted += await diversifyStates(context)
 
   /* ── Reparaciones de entorno ───────────────────────────────────────────── */
   const rutTables = ["workers", "suppliers", "fuel_suppliers", "clients", "prevention_experts"]
@@ -396,10 +401,11 @@ export async function seedVariantes(context: SeedContext): Promise<SeedResult> {
      where jsonb_typeof(triggered_reasons) <> 'array'
   `).count ?? 0
 
+  // Encendidos de partida; si alguien los apagó en la app, siguen apagados.
   inserted += (await sql`
     insert into system_settings (key, value, updated_at)
     values ('emails_enabled', 'true', now())
-    on conflict (key) do update set value = 'true', updated_at = now()
+    on conflict (key) do update set value = 'true', updated_at = now() where system_settings.value not in ('true', 'false')
   `).count ?? 0
 
   inserted += (await sql`delete from email_templates where key like '/%'`).count ?? 0

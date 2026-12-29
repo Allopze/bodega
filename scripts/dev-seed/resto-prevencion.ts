@@ -23,7 +23,7 @@
  */
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { eq } from "drizzle-orm"
+import { and, eq, sql as dsql } from "drizzle-orm"
 import * as schema from "../../db/schema"
 import {
   closeSeedContext,
@@ -61,6 +61,26 @@ const hex64 = shortHash
 
 /** Blob cifrado de mentira: el seed no cifra nada, sólo respeta el formato. */
 const fakeCipher = (seed: string, length = 44): string => hex64(`cipher-${seed}`).slice(0, length)
+
+/**
+ * Lectura sin tabla reconocida. Encabezado y detalle van «leídos» y el registro automático decidido: así el
+ * lector en segundo plano no toma estas páginas (no hay archivo que leer ni proveedor al que llamar).
+ */
+function intakeRead(day: Date) {
+  const read = { status: "done", attempts: 1, updatedAt: iso(day), readerVersion: "reporte-equipos/grilla-2026-12-09", raw: null, ink: null }
+  return {
+    readerVersion: "reporte-equipos/grilla-2026-12-09",
+    tableFound: false,
+    rows: [],
+    ink: null,
+    folio: null,
+    regions: null,
+    warning: "No se reconoció la tabla del reporte: marca cada fila mirando la foto.",
+    header: read,
+    detail: read,
+    autoRegister: { version: "limpia/2026-12-16-personas", status: "skipped", reasons: ["No se reconoció la tabla del reporte."], at: iso(day) },
+  }
+}
 
 export async function seedPrevencionOperativa(context: SeedContext): Promise<SeedResult> {
   const { db, sql, apply, today, base, actors, log } = context
@@ -401,16 +421,7 @@ export async function seedPrevencionOperativa(context: SeedContext): Promise<See
       mimeType: "application/pdf",
       fileSize: 248_500,
       checksumSha256: hex64("dev-inspection-page-00001"),
-      extraction: {
-        template: "reporte_equipos",
-        pageNumber: 1,
-        date: dateOnly(daysAgo(today, 6)),
-        equipment: [
-          { code: "EQ-001", checked: 12, failed: 1 },
-          { code: "EQ-003", checked: 10, failed: 0 },
-        ],
-        confidence: 0.82,
-      },
+      extraction: intakeRead(daysAgo(today, 6)),
       suggestedDate: dateOnly(daysAgo(today, 6)),
       status: "pending",
       runId: null,
@@ -431,13 +442,7 @@ export async function seedPrevencionOperativa(context: SeedContext): Promise<See
       mimeType: "application/pdf",
       fileSize: 261_900,
       checksumSha256: hex64("dev-inspection-page-00002"),
-      extraction: {
-        template: "reporte_equipos",
-        pageNumber: 2,
-        date: dateOnly(daysAgo(today, 4)),
-        equipment: [{ code: "EQ-002", checked: 8, failed: 2 }],
-        confidence: 0.74,
-      },
+      extraction: intakeRead(daysAgo(today, 4)),
       suggestedDate: dateOnly(daysAgo(today, 4)),
       status: runForSecondSite ? "registered" : "pending",
       runId: runForSecondSite?.id ?? null,
@@ -450,6 +455,13 @@ export async function seedPrevencionOperativa(context: SeedContext): Promise<See
   ]
   await fillTable("prevention_inspection_intake_pages", intakePages, async (rows) =>
     (await db.insert(schema.preventionInspectionIntakePages).values(rows).onConflictDoNothing().returning({ id: schema.preventionInspectionIntakePages.id })).length)
+  // Las filas sembradas antes traían una lectura con otra forma y tumbaban la revisión.
+  if (context.apply) {
+    for (const page of intakePages) {
+      await db.update(schema.preventionInspectionIntakePages).set({ extraction: page.extraction })
+        .where(and(eq(schema.preventionInspectionIntakePages.id, page.id!), dsql`${schema.preventionInspectionIntakePages.extraction}->'rows' is null`))
+    }
+  }
 
   /* ── RE-20: declaraciones, adjuntos cifrados y archivos sensibles ───────── */
   const incidents = await db
