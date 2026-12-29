@@ -567,7 +567,7 @@ async function seedIncidentTimeline(run: Run, id: string, plan: IncidentPlan, da
       ["immediate_measures", null, null, plan.measures, 0, "11:30"],
       ["triage", "reported", "triage", "Clasificación de severidad real y potencial", 0, "12:00"],
       ["person", null, null, "Se registró la persona afectada", 0, "12:10"],
-      ["investigation", "triage", "under_investigation", "Se abrió la investigación con árbol de causas", 0, "14:00"],
+      ["investigation", "triage", "under_investigation", "Se abrió la investigación con árbol de causas", 0, "13:00"],
       ["evidence", null, null, "Fotografías y declaración del testigo adjuntas", 0, "15:30"],
     )
   }
@@ -627,10 +627,15 @@ async function seedInvestigation(run: Run, id: string, plan: IncidentPlan, worke
     failedControls: ["Charla previa sin revisar el método de trabajo"],
     conclusions: done ? "La tarea se hizo sin un método definido. Se define y se incorpora al chequeo previo." : null,
     miperUpdateRequired: true, trainingRequired: true,
-    startedByUserId: prev, startedAt: at(date, "14:00"),
+    preliminaryReportText: `${plan.narrative} ${plan.measures}`, preliminaryReportAt: at(date, "13:30"),
+    definitiveReportSentAt: done ? at(plusDays(date, 6), "11:00") : null,
+    startedByUserId: prev, startedAt: at(date, "13:00"),
     completedByUserId: done ? prev : null, completedAt: done ? at(plusDays(date, 6), "10:00") : null,
     updatedAt: at(date, "15:30"),
   }])
+  // Las corridas anteriores no traían el informe preliminar, que vence a las tres horas del evento.
+  if (run.ctx.apply) await run.ctx.sql`update prevention_incident_investigations set preliminary_report_at = ${at(date, "13:30")}, preliminary_report_text = ${`${plan.narrative} ${plan.measures}`}
+    where id = ${investigationId} and preliminary_report_at is null`
   const evidence = [
     ["photo", "Vista general del lugar del evento", "jpg"],
     ["interview", "Declaración del testigo directo", "pdf"],

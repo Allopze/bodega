@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray, like, notLike, sql as dsql } from "drizzle-orm"
+import { and, asc, eq, inArray, like, notInArray, notLike, sql as dsql } from "drizzle-orm"
 import * as schema from "../../../db/schema"
 import { generateCode } from "../../../lib/id"
+import { RIOHS_OBSERVATION_RESOLUTIONS } from "../../../lib/prevention/riohs-filing"
 import { dateOnly, daysAgo, iso, shortHash, type SeedContext, type SeedResult } from "../shared"
 
 /**
@@ -24,6 +25,7 @@ export async function seedPrevencionDocumentos(context: SeedContext): Promise<Se
   await seedDocumentAccess(seed)
   await seedDocumentLinks(seed)
   await seedRiohsFiling(seed)
+  await seedRiohsDelivery(seed)
   await seedLegalRequirements(seed)
   await seedEngagements(seed)
   await seedSubstances(seed)
@@ -229,15 +231,67 @@ async function seedDocumentLinks(seed: Seed) {
   if (riskLinks.length > 0) seed.count(await seed.db.insert(schema.sstDocumentRiskLinks).values(riskLinks).onConflictDoNothing().returning({ id: schema.sstDocumentRiskLinks.id }))
 }
 
+const RIOHS_CONSULTATION = {
+  consultationRecipients: ["cphs_delegado", "personas_trabajadoras"], consultationMedium: "correo_electronico", observationsResolution: "incorporadas",
+  observationsSummary: "Se pidió precisar el uso de teléfono en equipos en movimiento. Quedó en el capítulo de prohibiciones.",
+}
+
 async function seedRiohsFiling(seed: Seed) {
   seed.count(await seed.db.insert(schema.preventionRiohsFilings).values({
     id: "dev-riohs-filing-1", documentId: "dev-doc-riohs", versionId: "dev-doc-riohs-v1",
-    consultationSentOn: day(seed, 250), consultationRecipients: ["Comité Paritario", "Delegados de faena"], consultationMedium: "Correo y entrega en mano",
-    observationsDueOn: day(seed, 235), observationsSummary: "Se pidió precisar el uso de teléfono en equipos en movimiento.",
-    observationsResolution: "Se incorporó al capítulo de prohibiciones.", effectiveFrom: day(seed, 210),
+    consultationSentOn: day(seed, 250), ...RIOHS_CONSULTATION,
+    observationsDueOn: day(seed, 240), effectiveFrom: day(seed, 210),
     dtFiledOn: day(seed, 205), dtFilingReference: "DT-RIOHS-48213", nextReviewDueOn: day(seed, -155),
     createdByUserId: seed.actor("dev-prev"), createdAt: at(seed, 250), updatedAt: at(seed, 205),
   }).onConflictDoNothing().returning({ id: schema.preventionRiohsFilings.id }))
+  // Una corrida anterior guardó textos donde la pantalla espera una opción de la lista, y los campos salían en blanco.
+  await seed.db.update(schema.preventionRiohsFilings).set({ ...RIOHS_CONSULTATION, observationsDueOn: day(seed, 240) })
+    .where(and(eq(schema.preventionRiohsFilings.id, "dev-riohs-filing-1"), notInArray(schema.preventionRiohsFilings.observationsResolution, [...RIOHS_OBSERVATION_RESOLUTIONS])))
+}
+
+/**
+ * El Reglamento ya entregado a toda la dotación. Sin esto, la tarea diaria del programa anual lo reparte con el plazo
+ * vencido y cada mañana avisa (y manda correos) por cada persona.
+ */
+async function seedRiohsDelivery(seed: Seed) {
+  const versionId = "dev-doc-riohs-v1"
+  const targets = schema.sstDocumentDistributionTargets
+  const [version] = await seed.db.select({ id: schema.sstDocumentVersions.id }).from(schema.sstDocumentVersions)
+    .where(eq(schema.sstDocumentVersions.id, versionId))
+  if (!version) return
+  const staff = await seed.db.select({ id: schema.workers.id, worksiteId: schema.workers.worksiteId, position: schema.workers.position })
+    .from(schema.workers).where(eq(schema.workers.isActive, true)).orderBy(asc(schema.workers.id))
+  const accounts = new Map((await seed.db.select({ id: schema.users.id, workerId: schema.users.workerId }).from(schema.users)
+    .where(eq(schema.users.isActive, true))).flatMap((user) => user.workerId ? [[user.workerId, user.id] as const] : []))
+  const owner = seed.actor("dev-prev")
+  const rows = staff.map((worker, index) => {
+    const received = at(seed, 206 - (index % 24))
+    // Sin teléfono ni correo: firmó la lista en papel de su faena.
+    const onPaper = !accounts.has(worker.id) && index % 9 === 4
+    return {
+      id: `dev-sdd-riohs-${worker.id}`, versionId, workerId: worker.id, userId: accounts.get(worker.id) ?? null,
+      assignmentReason: "Entrega del Reglamento Interno 2026 a toda la dotación.", worksiteId: worker.worksiteId,
+      positionSnapshot: worker.position, companySnapshot: "Chome", assignedByUserId: owner,
+      assignedAt: at(seed, 209), dueAt: at(seed, 180), createdAt: at(seed, 209), updatedAt: received,
+      ...(onPaper ? {
+        status: "exento", exemptedByUserId: owner, exemptedAt: received, exemptionReason: "Recibió el ejemplar impreso y firmó la lista de su faena.",
+        exemptionMedium: "entrega_personal", exemptionEvidencePath: `dev/prevencion-documentos/entrega-riohs-${worker.worksiteId ?? "general"}.pdf`,
+      } : { status: "acusado" }),
+    }
+  })
+  if (rows.length === 0) return
+  seed.count(await seed.db.insert(targets).values(rows).onConflictDoNothing().returning({ id: targets.id }))
+  // Las que repartió la tarea diaria antes de esta siembra se dan por recibidas.
+  await seed.db.update(targets).set({ status: "acusado", updatedAt: iso(seed.today) })
+    .where(and(eq(targets.versionId, versionId), eq(targets.status, "pendiente")))
+  const receipts = staff.flatMap((worker, index) => {
+    const userId = accounts.get(worker.id)
+    return userId ? [{
+      id: `dev-ack-riohs-${worker.id}`, versionId, userId, method: "digital", signature: "Recibí y leí el documento.",
+      acknowledgedAt: at(seed, 206 - (index % 24)),
+    }] : []
+  })
+  if (receipts.length > 0) seed.count(await seed.db.insert(schema.sstDocumentAcknowledgments).values(receipts).onConflictDoNothing().returning({ id: schema.sstDocumentAcknowledgments.id }))
 }
 
 /* ── Acciones correctivas propias ──────────────────────────────────────── */

@@ -317,7 +317,7 @@ export async function seedPrevencion(context: SeedContext): Promise<SeedResult> 
             companySnapshot: "Chome",
             assignedByUserId: actors.adminUserId,
             assignedAt: iso(daysAgo(today, 20)),
-            dueAt: iso(daysAgo(today, -10)),
+            dueAt: null,
             status: "pendiente",
             exemptedByUserId: null,
             exemptedAt: null,
@@ -373,4 +373,6 @@ async function renameSstFiller({ sql }: SeedContext) {
   await sql`update sst_document_versions set changelog = 'Versión inicial.' where id like 'dev-sst-version-%' and changelog = 'Versión inicial de demostración.'`
   await sql`update sst_document_acks set signature = 'Recibí y leí el documento.' where id like 'dev-sst-ack-%' and signature like 'Acuse de demostración%'`
   await sql`update sst_document_distribution_targets set assignment_reason = 'Entrega a la dotación de la faena.' where id like 'dev-sst-distribution-%' and assignment_reason = 'Distribución de demostración.'`
+  // Sin plazo: uno fijo queda vencido a los pocos días y desde ahí avisa todas las mañanas a cada responsable.
+  await sql`update sst_document_distribution_targets set due_at = null where id like 'dev-sst-distribution-%' and status = 'pendiente' and due_at is not null`
 }
