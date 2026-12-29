@@ -1,9 +1,13 @@
 /**
  * Sustancias peligrosas y lodos (RIE-17) contra la migración real: catálogo con
  * puestos, constancia de entrega de la HDS (art. 31 DS 298), generadores de
- * lodos con autorización vencida o por vencer (DS 4/2009) y permisos.
+ * lodos con autorización vencida o por vencer (DS 4/2009), descarga de sus
+ * archivos y permisos.
  */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
+import { NextRequest } from "next/server"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { eq } from "drizzle-orm"
@@ -23,6 +27,8 @@ vi.mock("@/db", () => ({
   },
 }))
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+const { mockAuth } = vi.hoisted(() => ({ mockAuth: vi.fn() }))
+vi.mock("@/lib/auth/auth", () => ({ auth: mockAuth }))
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
@@ -185,5 +191,36 @@ describe("generadores de lodos (DS 4/2009)", () => {
     // Dentro de su alcance sí puede.
     const { id: idA } = await service.saveSludgeGenerator({ name: "Planta A", sludgeClass: "A", worksiteId: "ws-1" }, SCOPED)
     await service.retireSludgeGenerator(idA, "Motivo válido", SCOPED)
+  })
+})
+
+describe("descarga de archivos", () => {
+  const storage = mkdtempSync(path.join(tmpdir(), "sustancias-"))
+  const download = async (name: string, worksiteIds: string[]) => {
+    mockAuth.mockResolvedValue({ user: { id: "u-prev", roles: ["prevencionista"], permissions: ["prevention:substances:view"], worksiteIds, isGlobal: false } })
+    const { GET } = await import("@/app/api/prevencion/sustancias/evidence/[name]/route")
+    return GET(new NextRequest(`http://app/api/prevencion/sustancias/evidence/${name}`), { params: Promise.resolve({ name }) })
+  }
+
+  beforeAll(() => {
+    vi.stubEnv("STORAGE_PATH", storage)
+    mkdirSync(path.join(storage, "substances-evidence"))
+    for (const name of ["retiro.pdf", "suelto.pdf"]) writeFileSync(path.join(storage, "substances-evidence", name), "%PDF-1.4")
+  })
+  afterAll(() => {
+    vi.unstubAllEnvs()
+    rmSync(storage, { recursive: true })
+  })
+
+  it("abre el comprobante de un retiro de residuos sólo a quien ve esa faena", async () => {
+    await inMemoryDb.insert(schema.preventionWasteRecords).values({
+      id: "waste-1", worksiteId: "ws-1", wasteName: "Aceite usado", hazardClass: "inflamabilidad", quantity: "200", unit: "l",
+      evidencePath: "storage/substances-evidence/retiro.pdf", createdByUserId: "u-prev",
+    })
+    const own = await download("retiro.pdf", ["ws-1"])
+    expect(own.status).toBe(200)
+    expect(own.headers.get("Content-Type")).toBe("application/pdf")
+    expect((await download("retiro.pdf", ["ws-2"])).status).toBe(404)
+    expect((await download("suelto.pdf", ["ws-1"])).status).toBe(404)
   })
 })
