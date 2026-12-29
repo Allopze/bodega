@@ -43,6 +43,8 @@ import { seedPrevencionDocumentos } from "./pantallas/prevencion-documentos"
 import { seedPrevencionRiesgos } from "./pantallas/prevencion-riesgos"
 import { seedPrevencionGestion } from "./pantallas/prevencion-gestion"
 import { seedPrevencionPdtp } from "./pantallas/prevencion-pdtp"
+import { seedRelatos } from "./pantallas/relatos"
+import { seedExpedientes } from "./pantallas/expedientes"
 
 type SeedModule = {
   key: string
@@ -82,6 +84,8 @@ const MODULES: readonly SeedModule[] = [
   // Las recargas de extintores usan los recursos de emergencia del módulo anterior.
   { key: "pantallas-compras", label: "Compras, bodega y facturación", run: seedPantallasCompras },
   { key: "pantallas-prevencion-pdtp", label: "Prevención: programa anual e inspecciones", run: seedPrevencionPdtp },
+  { key: "pantallas-relatos", label: "Textos de relleno e investigación de incidentes", run: seedRelatos },
+  { key: "pantallas-expedientes", label: "Expedientes RE-20 de los incidentes", run: seedExpedientes },
   { key: "casillas", label: "Casillas del programa preventivo", run: seedCasillas },
   { key: "fuentes", label: "Fuentes de las actividades del programa", run: seedFuentes },
   { key: "archivos", label: "Archivos de muestra", run: seedArchivos },
