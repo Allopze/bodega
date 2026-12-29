@@ -5,7 +5,7 @@ import postgres, { type Sql } from "postgres"
 import * as schema from "../../db/schema"
 import { assertDevSeedTarget, formatDevSeedTarget, type DevSeedTarget } from "./guard"
 
-export type Db = PostgresJsDatabase<typeof schema>
+export type Db = PostgresJsDatabase<typeof schema> & { $client: Sql }
 
 export type SeedContext = {
   apply: boolean
@@ -137,6 +137,21 @@ export async function insertInBatches<T>(
   return inserted
 }
 
+export async function loadSeedBase(db: Db): Promise<SeedContext["base"]> {
+  const [worksites, workers, products, suppliers, fuelVehicles, fuelSuppliers, fuelProducts, costCenters] =
+    await Promise.all([
+      db.select().from(schema.worksites).where(eq(schema.worksites.isActive, true)),
+      db.select().from(schema.workers).where(eq(schema.workers.isActive, true)).limit(400),
+      db.select().from(schema.products).where(eq(schema.products.isActive, true)).limit(250),
+      db.select().from(schema.suppliers).where(eq(schema.suppliers.isActive, true)).limit(100),
+      db.select().from(schema.fuelVehicles).limit(300),
+      db.select().from(schema.fuelSuppliers).limit(50),
+      db.select().from(schema.fuelProducts).limit(50),
+      db.select().from(schema.costCenters).limit(100),
+    ])
+  return { worksites, workers, products, suppliers, fuelVehicles, fuelSuppliers, fuelProducts, costCenters }
+}
+
 export async function loadSeedContext(options: {
   apply: boolean
   log?: (message: string) => void
@@ -169,17 +184,7 @@ export async function loadSeedContext(options: {
     throw new Error("No hay ningún usuario activo para actuar como autor de los datos de desarrollo.")
   }
 
-  const [worksites, workers, products, suppliers, fuelVehicles, fuelSuppliers, fuelProducts, costCenters] =
-    await Promise.all([
-      db.select().from(schema.worksites).where(eq(schema.worksites.isActive, true)),
-      db.select().from(schema.workers).where(eq(schema.workers.isActive, true)).limit(400),
-      db.select().from(schema.products).where(eq(schema.products.isActive, true)).limit(250),
-      db.select().from(schema.suppliers).where(eq(schema.suppliers.isActive, true)).limit(100),
-      db.select().from(schema.fuelVehicles).limit(300),
-      db.select().from(schema.fuelSuppliers).limit(50),
-      db.select().from(schema.fuelProducts).limit(50),
-      db.select().from(schema.costCenters).limit(100),
-    ])
+  const base = await loadSeedBase(db)
 
   const knownUsers = new Set((await db.select({ id: schema.users.id }).from(schema.users)).map((row) => row.id))
   const actor = (devUserId: string) => {
@@ -200,7 +205,7 @@ export async function loadSeedContext(options: {
     log,
     actors: { adminUserId: admin.id, adminName: admin.name },
     actor,
-    base: { worksites, workers, products, suppliers, fuelVehicles, fuelSuppliers, fuelProducts, costCenters },
+    base,
   }
 }
 

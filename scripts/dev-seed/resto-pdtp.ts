@@ -10,7 +10,6 @@
  *   - `pdtp_evidence_uploads`             registro de archivos subidos a evidencia
  *   - `pdtp_execution_deviations`         "no se hizo" / "no aplica" / "reprogramada"
  *   - `pdtp_fulfillment_event_targets`    objetivos normalizados de un evento acreditado
- *   - `pdtp_period_closures`              cierre mensual firmado por faena
  *   - `pdtp_review_requests`              cancelaciones, anulaciones y override en revisión
  *   - `pdtp_scheduled_instance_outcome_requests`  N/A o cancelación de una ocurrencia
  *   - `purchase_order_invoice_reconciliation_reviews`  excepción aceptada de conciliación
@@ -436,48 +435,8 @@ export async function seedPdtpResto(context: SeedContext): Promise<SeedResult> {
     (await db.insert(schema.pdtpFulfillmentEventTargets).values(rows).onConflictDoNothing().returning({ id: schema.pdtpFulfillmentEventTargets.id })).length)
 
   /* ── 6. Cierres mensuales firmados ──────────────────────────────────────── */
-  const closureRows: (typeof schema.pdtpPeriodClosures.$inferInsert)[] = [0, 1].map((index) => {
-    const worksite = worksites[index % worksites.length]!
-    const id = `dev-pdtp-period-closure-0000${index + 1}`
-    const month = 8 + index
-    return {
-      id,
-      programId: program.id,
-      worksiteId: worksite.id,
-      year,
-      month,
-      status: "closed",
-      version: 1,
-      snapshotJson: {
-        origen: "dev-seed",
-        faena: worksite.name,
-        periodo: { year, month },
-        cumplimiento: 0.91 + index * 0.03,
-        ejecuciones: 12 + index,
-        desvios: index,
-        actividades: activities.slice(0, 5).map((activity) => ({ n: activity.n, activity: activity.activity })),
-      },
-      digest: digestOf(`pdtp-period-closure-0000${index + 1}`),
-      closedByUserId: reviewerOrSelf,
-      closedAt: iso(daysAgo(today, 25 - index * 10)),
-      closeReason: "Cierre mensual con la evidencia del período completa y revisada por prevención.",
-      reopenedByUserId: null,
-      reopenedAt: null,
-      reopenReason: null,
-      distributedAt: iso(daysAgo(today, 24 - index * 10)),
-      distributionJson: [
-        { channel: "email", recipient: "jefatura@demo.cl", sentAt: iso(daysAgo(today, 24 - index * 10)) },
-        { channel: "email", recipient: "cphs@demo.cl", sentAt: iso(daysAgo(today, 24 - index * 10)) },
-      ],
-      expertId,
-      expertSignedAt: expertId ? iso(daysAgo(today, 26 - index * 10)) : null,
-      deliveredToCphsAt: iso(daysAgo(today, 23 - index * 10)),
-      createdAt: iso(daysAgo(today, 27 - index * 10)),
-      updatedAt: iso(daysAgo(today, 23 - index * 10)),
-    }
-  })
-  await insertRows("pdtp_period_closures", 2, closureRows, async (rows) =>
-    (await db.insert(schema.pdtpPeriodClosures).values(rows).onConflictDoNothing().returning({ id: schema.pdtpPeriodClosures.id })).length)
+  // Los siembra `pantallas/prevencion-pdtp.ts`: la copia del mes la arma el código y
+  // necesita el calendario y las ejecuciones. Una copia escrita a mano daba 500.
 
   /* ── 7. Solicitudes de revisión (PRV-05 / PRV-12) ───────────────────────── */
   const pendingObligation = obligations.find((row) => row.status === "pending") ?? obligations[0] ?? null

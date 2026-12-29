@@ -11,6 +11,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { collectCounts, evaluateCoverage, printCoverage, renderCoverage } from "./coverage"
 import { closeSeedContext, loadSeedContext, type SeedContext, type SeedResult } from "./shared"
+import { seedArchivos } from "./archivos"
 import { seedCombustibles } from "./combustibles"
 import { seedFacturacion } from "./facturacion"
 import { seedFlota } from "./flota"
@@ -21,13 +22,27 @@ import { seedPdtp } from "./pdtp"
 import { seedPrevencion } from "./prevencion"
 import { seedTi } from "./ti"
 import { seedGaps } from "./gaps"
-import { seedResto } from "./resto"
+import { seedLimpieza } from "./limpieza"
+import { seedMantencionSintetica } from "./resto"
 import { seedComites } from "./resto-comites"
 import { seedPrevencionOperativa } from "./resto-prevencion"
 import { seedFlotaResto } from "./resto-flota"
 import { seedPdtpResto } from "./resto-pdtp"
 import { seedVariantes } from "./variantes"
 import { seedVerificacion } from "./verificacion"
+import { seedCargos } from "./pantallas/cargos"
+import { seedCasillas } from "./pantallas/casillas"
+import { seedFuentes } from "./pantallas/fuentes"
+import { seedRrhh } from "./pantallas/rrhh"
+import { seedPantallasFlota } from "./pantallas/flota"
+import { seedPantallasCombustibles } from "./pantallas/combustibles"
+import { seedPantallasCompras } from "./pantallas/compras"
+import { seedMantencionHistoria } from "./pantallas/mantencion-historia"
+import { seedPantallasTiMantencion } from "./pantallas/ti-mantencion"
+import { seedPrevencionDocumentos } from "./pantallas/prevencion-documentos"
+import { seedPrevencionRiesgos } from "./pantallas/prevencion-riesgos"
+import { seedPrevencionGestion } from "./pantallas/prevencion-gestion"
+import { seedPrevencionPdtp } from "./pantallas/prevencion-pdtp"
 
 type SeedModule = {
   key: string
@@ -36,6 +51,7 @@ type SeedModule = {
 }
 
 const MODULES: readonly SeedModule[] = [
+  { key: "limpieza", label: "Limpieza del relleno genérico", run: seedLimpieza },
   { key: "combustibles", label: "Combustibles", run: seedCombustibles },
   { key: "facturacion", label: "Facturación", run: seedFacturacion },
   { key: "operaciones", label: "Operaciones", run: seedOperaciones },
@@ -46,13 +62,29 @@ const MODULES: readonly SeedModule[] = [
   { key: "pdtp", label: "PDTP", run: seedPdtp },
   { key: "prevencion", label: "Prevención", run: seedPrevencion },
   { key: "completar", label: "Completar módulos", run: seedGaps },
-  { key: "resto", label: "Resto de la plataforma", run: seedResto },
+  { key: "fichas-mantencion", label: "Catálogo y fichas de mantención", run: seedMantencionSintetica },
   { key: "comites", label: "Comités y GRD", run: seedComites },
   { key: "prevencion-operativa", label: "Prevención operativa", run: seedPrevencionOperativa },
   { key: "flota-resto", label: "Flota y otros", run: seedFlotaResto },
   { key: "pdtp-resto", label: "PDTP y compras", run: seedPdtpResto },
   { key: "variantes", label: "Variantes de negocio", run: seedVariantes },
   { key: "verificacion", label: "Estados para verificación", run: seedVerificacion },
+  { key: "cargos", label: "Cargos y licencias de conducir", run: seedCargos },
+  { key: "rrhh", label: "Recursos Humanos y Talana", run: seedRrhh },
+  { key: "pantallas-flota", label: "Flota, GPS y peajes", run: seedPantallasFlota },
+  { key: "pantallas-combustibles", label: "Pantallas de Combustibles", run: seedPantallasCombustibles },
+  // Las lecturas de cada trabajo salen de la línea del medidor que deja «pantallas-flota».
+  { key: "mantencion-historia", label: "Historia de Mantención", run: seedMantencionHistoria },
+  { key: "pantallas-ti-mantencion", label: "TI, administración y Mantención", run: seedPantallasTiMantencion },
+  { key: "pantallas-prevencion-documentos", label: "Prevención: documentos y sustancias", run: seedPrevencionDocumentos },
+  { key: "pantallas-prevencion-riesgos", label: "Prevención: riesgos y salud", run: seedPrevencionRiesgos },
+  { key: "pantallas-prevencion-gestion", label: "Prevención: incidentes, permisos y comités", run: seedPrevencionGestion },
+  // Las recargas de extintores usan los recursos de emergencia del módulo anterior.
+  { key: "pantallas-compras", label: "Compras, bodega y facturación", run: seedPantallasCompras },
+  { key: "pantallas-prevencion-pdtp", label: "Prevención: programa anual e inspecciones", run: seedPrevencionPdtp },
+  { key: "casillas", label: "Casillas del programa preventivo", run: seedCasillas },
+  { key: "fuentes", label: "Fuentes de las actividades del programa", run: seedFuentes },
+  { key: "archivos", label: "Archivos de muestra", run: seedArchivos },
 ]
 
 function parseList(value: string | undefined): Set<string> | null {

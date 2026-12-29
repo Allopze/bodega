@@ -189,6 +189,7 @@ export async function seedPrevencion(context: SeedContext): Promise<SeedResult> 
   }
 
   // ── Documentos SST: versiones y acuses ────────────────────────────────────
+  if (apply) await renameSstFiller(context)
   const categories = await db.select().from(schema.sstDocumentCategories).limit(5)
   const versions = await db.select().from(schema.sstDocumentVersions).limit(20)
   const users = await db.select({ id: schema.users.id }).from(schema.users).limit(10)
@@ -207,8 +208,8 @@ export async function seedPrevencion(context: SeedContext): Promise<SeedResult> 
           typeId: null,
           folderId: null,
           internalCode: `SST-DEV-${String(index + 1).padStart(3, "0")}`,
-          title: `Documento SST de demostración ${index + 1}`,
-          description: "Documento generado para el entorno de desarrollo.",
+          title: sstDocumentTitle(category.slug, index),
+          description: null,
           worksiteId: base.worksites[index % base.worksites.length]?.id ?? null,
           status: "vigente",
           confidentiality: "publico_interno",
@@ -241,7 +242,7 @@ export async function seedPrevencion(context: SeedContext): Promise<SeedResult> 
           checksum: shortHash(`dev-sst-version-${index + 1}`),
           effectiveFrom: dateOnly(daysAgo(today, 60)),
           effectiveTo: dateOnly(daysAgo(today, -180)),
-          changelog: "Versión inicial de demostración.",
+          changelog: "Versión inicial.",
           uploadedBy: actors.adminUserId,
           reviewedBy: actors.adminUserId,
           approvedBy: actors.adminUserId,
@@ -280,7 +281,7 @@ export async function seedPrevencion(context: SeedContext): Promise<SeedResult> 
             versionId: version.id,
             userId: user.id,
             method: "digital",
-            signature: "Acuse de demostración del entorno de desarrollo.",
+            signature: "Recibí y leí el documento.",
             ip: null,
             userAgent: null,
             acknowledgedAt: iso(daysAgo(today, int(rng, 1, 30))),
@@ -310,7 +311,7 @@ export async function seedPrevencion(context: SeedContext): Promise<SeedResult> 
             versionId: version.id,
             userId: user.id,
             workerId: null,
-            assignmentReason: "Distribución de demostración.",
+            assignmentReason: "Entrega a la dotación de la faena.",
             worksiteId: base.worksites[targets.length % base.worksites.length]?.id ?? null,
             positionSnapshot: null,
             companySnapshot: "Chome",
@@ -346,4 +347,30 @@ export async function seedPrevencion(context: SeedContext): Promise<SeedResult> 
 
   log(`  prevención: ${inserted} filas insertadas, ${skipped} omitidas o planificadas`)
   return { domain: "prevencion", inserted, skipped, notes }
+}
+
+const SST_DOCUMENT_TITLES: Record<string, readonly string[]> = {
+  epp: ["Ficha técnica de casco y barbiquejo", "Certificado de calzado de seguridad", "Instructivo de reposición de EPP"],
+  legal_normativa: ["Carta de ingreso del RIOHS a la SEREMI", "Resumen de obligaciones del DS 44", "Aviso de cambio de organismo administrador"],
+  incidentes: ["Flujograma de actuación ante accidente", "Formulario de aviso de incidente de faena"],
+}
+
+/** Título creíble según la categoría; cada faena tiene su copia, así que pueden repetirse. */
+function sstDocumentTitle(categorySlug: string, index: number): string {
+  const titles = SST_DOCUMENT_TITLES[categorySlug] ?? ["Instructivo de trabajo en faena"]
+  return titles[index % titles.length]!
+}
+
+/** Repara los documentos, acuses y entregas que corridas anteriores dejaron rotulados «de demostración». */
+async function renameSstFiller({ sql }: SeedContext) {
+  const documents = await sql<{ id: string; slug: string }[]>`
+    select id, category_slug as slug from sst_documents
+    where id like 'dev-sst-doc-%' and (title like 'Documento SST de demostración%' or title like '% (anexo %)') order by id`
+  for (const row of documents) {
+    const index = Number(row.id.slice("dev-sst-doc-".length)) - 1
+    await sql`update sst_documents set title = ${sstDocumentTitle(row.slug, index)}, description = null where id = ${row.id}`
+  }
+  await sql`update sst_document_versions set changelog = 'Versión inicial.' where id like 'dev-sst-version-%' and changelog = 'Versión inicial de demostración.'`
+  await sql`update sst_document_acks set signature = 'Recibí y leí el documento.' where id like 'dev-sst-ack-%' and signature like 'Acuse de demostración%'`
+  await sql`update sst_document_distribution_targets set assignment_reason = 'Entrega a la dotación de la faena.' where id like 'dev-sst-distribution-%' and assignment_reason = 'Distribución de demostración.'`
 }
