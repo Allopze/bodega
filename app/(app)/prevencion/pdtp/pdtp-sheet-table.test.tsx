@@ -535,7 +535,7 @@ describe("PdtpSheetTable — filtro 'En cero'", () => {
     // El label y el conteo son nodos de texto separados dentro del mismo
     // <span> (`{item.label} {item.count}`); el texto normalizado del chip
     // es "En cero 2".
-    const zeroChip = screen.getByText("En cero 2").closest("button")!
+    const zeroChip = screen.getByRole("button", { name: /^En cero\s*2$/ })
 
     fireEvent.click(zeroChip)
     expect(screen.getByText("Pendiente en cero 2")).toBeInTheDocument()
@@ -573,7 +573,7 @@ describe("PdtpSheetTable — filtro 'En cero'", () => {
     expect(within(row).getByText("Ejecutada")).toBeInTheDocument()
 
     // Pero el chip "En cero" (y el filtro que lo respalda) la cuenta.
-    expect(screen.getByText("En cero 1")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^En cero\s*1$/ })).toBeInTheDocument()
   })
 })
 

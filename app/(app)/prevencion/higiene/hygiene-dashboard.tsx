@@ -6,7 +6,7 @@ import type { PdtpPeriod } from "@/lib/services/pdtp/period"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { EmptyState } from "@/components/ui/empty-state"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { PreventionTerm } from "@/components/prevention/prevention-term"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -136,7 +136,7 @@ export function HygieneDashboard({
         ))}
       </div>
 
-      <FilterToolbar
+      <ListingToolbar
         activeChips={activeChips}
         onRemoveChip={() => setFilters({ vista: null })}
         onClearAll={() => clearUrlFilters(["tab"])}
@@ -152,7 +152,7 @@ export function HygieneDashboard({
             </button>
           ))}
         </div>
-      </FilterToolbar>
+      </ListingToolbar>
 
       {/* La evaluación cuantitativa N°45 de cada faena: hecha o pendiente (era un calendario con una celda exigible de doce). */}
       {tab === "protocols" && <N45StatusList model={shapeN45Status(protocolWorksites, measurementSlots)} year={slotYear} />}

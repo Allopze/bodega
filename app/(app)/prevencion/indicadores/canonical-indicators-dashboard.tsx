@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { CanonicalIndicatorResult } from "@/lib/prevention/safety-indicators-calc"
 import type { CanonicalIndicatorYearView } from "@/lib/services/prevention-indicadores"
@@ -93,10 +94,10 @@ export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, can
         <p className="mt-1 text-[var(--color-text-subtle)]" title={`Versión de la fórmula: ${group.annual.formulaVersion}`}>Tasas de accidentabilidad, frecuencia y gravedad. Los accidentes sin clasificar se muestran como provisionales y no permiten cerrar el período.</p>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <ListingToolbar>
         <Select value={selectedWorksiteId} onValueChange={setSelectedWorksiteId}><SelectTrigger aria-label="Faena" className="w-64"><SelectValue /></SelectTrigger><SelectContent>{view.groups.map((item) => <SelectItem key={item.worksiteId} value={item.worksiteId}>{item.worksiteName}</SelectItem>)}</SelectContent></Select>
         <Select value={String(view.year)} onValueChange={(value) => router.replace(`/prevencion/indicadores?year=${value}`, { scroll: false })}><SelectTrigger aria-label="Año" className="w-32"><SelectValue /></SelectTrigger><SelectContent>{yearOptions.sort((a, b) => b - a).map((year) => <SelectItem key={year} value={String(year)}>{year}</SelectItem>)}</SelectContent></Select>
-      </div>
+      </ListingToolbar>
 
       <div className="grid grid-cols-2 overflow-hidden border-y border-[var(--color-border)] lg:grid-cols-4">
         <Link href={incidentHref(group.annual, "accidentability")} className="border-r border-[var(--color-border)] px-4 py-3 hover:bg-[var(--color-surface-2)]"><span className="text-eyebrow">Accidentabilidad anual</span><span className="mt-1 block font-mono text-xl font-semibold">{rate(metricValue(group.annual, "accidentabilityRate"))}</span><span className="text-xs text-[var(--color-text-subtle)]">Accidentes × 100 / dotación promedio</span></Link>

@@ -145,7 +145,7 @@ describe("PlanificacionTab: atajos, totales y validación", () => {
     })) as unknown as Array<typeof pdtpActivitySchedule.$inferSelect>
     rerender(<PlanificacionTab programId="program-1" year={2027} activities={updatedActivities} schedule={weeklyCells} />)
 
-    expect(screen.queryByText("Manual")).not.toBeInTheDocument()
+    expect(screen.queryByText("Manual", { ignore: "script, style, [data-listing-views] *" })).not.toBeInTheDocument()
   })
 
   it("'Limpiar fila' cancela un preset recién aplicado y sin guardar: el autoguardado no manda su regla", async () => {

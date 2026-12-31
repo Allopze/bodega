@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Callout } from "@/components/ui/callout"
 import { EmptyState } from "@/components/ui/empty-state"
 import { FilterSelect } from "@/components/ui/filter-select"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
@@ -266,14 +267,17 @@ export default async function SustanciasPage({ searchParams }: { searchParams: P
       {view === "entregas" && (
         <div className="space-y-4">
           <p className="text-sm text-[var(--color-text-muted)]">{SDS_DELIVERY_BASIS}</p>
-          <form method="get" className="flex flex-wrap items-end gap-2">
-            <input type="hidden" name="vista" value="entregas" />
-            <div className="w-full max-w-xs">
-              <FilterSelect name="sustancia" defaultValue={query.sustancia ?? ""} options={substanceOptions} placeholder="Todas las sustancias" ariaLabel="Filtrar por sustancia" />
-            </div>
-            <Button type="submit" variant="secondary" className="min-h-11 sm:min-h-0">Filtrar</Button>
-            {query.sustancia && <Link href="/prevencion/sustancias?vista=entregas" className="text-sm underline">Quitar filtro</Link>}
-          </form>
+          {/* Sigue siendo un formulario GET (se aplica con «Filtrar»), ahora dentro de la barra común. */}
+          <ListingToolbar>
+            <form method="get" className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <input type="hidden" name="vista" value="entregas" />
+              <div className="w-full sm:w-72">
+                <FilterSelect name="sustancia" defaultValue={query.sustancia ?? ""} options={substanceOptions} placeholder="Todas las sustancias" ariaLabel="Filtrar por sustancia" />
+              </div>
+              <Button type="submit" variant="secondary" className="min-h-11 sm:min-h-0">Filtrar</Button>
+              {query.sustancia && <Link href="/prevencion/sustancias?vista=entregas" className="text-sm underline">Quitar filtro</Link>}
+            </form>
+          </ListingToolbar>
           {deliveries.length === 0 ? (
             <EmptyState
               title={query.sustancia ? "Sin entregas de esa sustancia" : "Aún no hay entregas registradas"}

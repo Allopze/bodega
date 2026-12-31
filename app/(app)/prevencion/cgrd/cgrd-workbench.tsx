@@ -12,7 +12,7 @@ import { ProgramSlotList, type ProgramSlotRow } from "@/components/prevention/pr
 import type { PdtpPeriod } from "@/lib/services/pdtp/period"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
-import { FilterToolbar } from "@/components/ui/filter-toolbar"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { EvidenceField } from "@/components/prevention/evidence-field"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -164,10 +164,12 @@ export function CgrdWorkbench({
       />
 
       <div className="mt-4">
-        <Select value={selectedWorksiteId ?? ""} onValueChange={(value) => filterSlots({ faena: value })}>
-          <SelectTrigger className="w-64" aria-label="Faena"><SelectValue /></SelectTrigger>
-          <SelectContent>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
-        </Select>
+        <ListingToolbar className="mb-0">
+          <Select value={selectedWorksiteId ?? ""} onValueChange={(value) => filterSlots({ faena: value })}>
+            <SelectTrigger className="w-64" aria-label="Faena"><SelectValue /></SelectTrigger>
+            <SelectContent>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+          </Select>
+        </ListingToolbar>
       </div>
 
       {error && <p role="alert" className="mt-3 text-sm text-[var(--color-danger)]">{error}</p>}
@@ -196,7 +198,7 @@ export function CgrdWorkbench({
         <Card className="mt-4 p-4">
           <h2 className="mb-2 text-sm font-semibold text-[var(--color-text)]">Sesiones que el programa espera</h2>
           {selectedMonth !== null && (
-            <FilterToolbar
+            <ListingToolbar
               className="mb-2"
               activeChips={[{
                 key: "mes",

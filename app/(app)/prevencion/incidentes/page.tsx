@@ -134,7 +134,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
             : <>{openWithoutSex} {openWithoutSex === 1 ? "incidente abierto tiene" : "incidentes abiertos tienen"} personas sin sexo registrado: los registros y las estadísticas de accidentes se llevan por sexo (arts. 73 y 74 del DS 44). <Link className="underline" href="/prevencion/incidentes?sinSexo=1">Ver cuáles</Link></>}
         </Callout>
       )}
-      <IncidentList incidents={rows} worksites={worksites} counts={counts} statusCounts={statusCounts} canReport={canReport} indicatorContext={indicatorLabel ? `Fuente del indicador de ${indicatorLabel} · ${effectiveMonthFrom ?? "—"}-${effectiveMonthTo ?? "—"}/${query.year ?? ""}` : undefined} />
+      <IncidentList incidents={rows} worksites={worksites} counts={counts} statusCounts={statusCounts} canReport={canReport} period={{ year: shared.year, monthFrom: shared.monthFrom, monthTo: shared.monthTo }} indicatorContext={indicatorLabel ? `Fuente del indicador de ${indicatorLabel} · ${effectiveMonthFrom ?? "—"}-${effectiveMonthTo ?? "—"}/${query.year ?? ""}` : undefined} />
       <PdtpScheduledActivityPanelServer connectorKey="incidents" />
     </PageContainer>
   )

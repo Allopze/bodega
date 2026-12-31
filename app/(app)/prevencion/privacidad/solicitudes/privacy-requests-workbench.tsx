@@ -8,7 +8,8 @@ import { useSafeShellHeader } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Pagination } from "@/components/ui/pagination"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import type { PaginationState } from "@/lib/pagination"
 import {
   Dialog,
@@ -220,14 +221,17 @@ export function PrivacyRequestsWorkbench({ rows, canExport, canExportClinical, p
 
   return (
     <>
-      <SegmentedControl
-        ariaLabel="Vista de las solicitudes"
-        variant="segmented"
-        className="mb-3 w-fit"
-        items={[
-          { key: "todos", label: "Todos", active: !onlyAttention, onClick: () => setAttention(false) },
-          { key: "atencion", label: `Requiere tu atención (${attentionCount})`, active: onlyAttention, onClick: () => setAttention(true) },
-        ]}
+      <ListingToolbar
+        views={
+          <ListingViews
+            ariaLabel="Vista de las solicitudes"
+            views={[
+              { key: "todos", label: "Todos", active: !onlyAttention },
+              { key: "atencion", label: "Requiere tu atención", count: attentionCount, active: onlyAttention },
+            ]}
+            onSelect={(key) => setAttention(key === "atencion")}
+          />
+        }
       />
       {rows.length === 0 ? (
         <EmptyState

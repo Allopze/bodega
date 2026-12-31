@@ -66,7 +66,7 @@ describe("PdtpStatusBadge", () => {
 describe("PdtpActivitySummary", () => {
   it("ofrece 'No realizadas' como filtro propio con su conteo", () => {
     render(<PdtpActivitySummary counts={COUNTS} activeFilter="all" onFilter={vi.fn()} />)
-    expect(screen.getByRole("button", { name: /No realizadas 2/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /No realizadas\s*2/ })).toBeInTheDocument()
   })
 
   it("las suma en 'Todas': son actividades del período, no una categoría aparte del total", () => {
@@ -74,13 +74,13 @@ describe("PdtpActivitySummary", () => {
     // 3 ejecutadas + 1 pendiente + 1 atrasada + 4 sin programar + 2 no
     // realizadas = 11. "En cero" (2) no se suma: se superpone a
     // pendientes/atrasadas y contarlo duplicaría esas filas.
-    expect(screen.getByRole("button", { name: /Todas 11/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Todas\s*11/ })).toBeInTheDocument()
   })
 
   it("selecciona el filtro al hacer clic en el chip", () => {
     const onFilter = vi.fn()
     render(<PdtpActivitySummary counts={COUNTS} activeFilter="all" onFilter={onFilter} />)
-    screen.getByRole("button", { name: /No realizadas 2/ }).click()
+    screen.getByRole("button", { name: /No realizadas\s*2/ }).click()
     expect(onFilter).toHaveBeenCalledWith("not_performed")
   })
 })

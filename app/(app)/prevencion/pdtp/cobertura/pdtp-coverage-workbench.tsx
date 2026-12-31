@@ -5,7 +5,8 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { Pagination } from "@/components/ui/pagination"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -103,7 +104,6 @@ function ActivitySources({ coverage, sourceOptions, worksites, canManage }: {
   worksites: Array<{ id: string; name: string }>
   canManage: boolean
 }) {
-  const pathname = usePathname()
   const { searchParams, updateParams } = useUrlFilters()
   const { searchQuery } = useSafeShellHeader()
   const onlyUnsourced = searchParams.get("fuente") === "sin"
@@ -140,16 +140,19 @@ function ActivitySources({ coverage, sourceOptions, worksites, canManage }: {
 
   return (
     <section id="actividades" className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-semibold">Actividades y fuentes</h2>
-        <SegmentedControl
-          ariaLabel="Mostrar actividades"
-          items={[
-            { key: "todas", label: `Todas (${coverage.activities.length})`, href: pathname, active: !onlyUnsourced },
-            { key: "sin", label: `Sin fuente (${unsourced})`, href: `${pathname}?fuente=sin`, active: onlyUnsourced },
-          ]}
-        />
-      </div>
+      <h2 className="font-semibold">Actividades y fuentes</h2>
+      <ListingToolbar
+        views={
+          <ListingViews
+            ariaLabel="Mostrar actividades"
+            historyMode="replace"
+            views={[
+              { key: "todas", label: "Todas", count: coverage.activities.length, active: !onlyUnsourced, params: { fuente: null } },
+              { key: "sin", label: "Sin fuente", count: unsourced, active: onlyUnsourced, params: { fuente: "sin" } },
+            ]}
+          />
+        }
+      />
       {coverage.activities.length === 0 ? (
         <EmptyState title="Programa sin actividades" description="Agrega actividades antes de evaluar su cobertura." />
       ) : matching.length === 0 ? (

@@ -6,7 +6,7 @@ import { MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Progress } from "@/components/ui/progress"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
@@ -152,21 +152,23 @@ function FollowupFilters({ worksites, filter, setFilter, clearFilters }: {
   }
 
   return (
-    <FilterToolbar
+    <ListingToolbar
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => clearFilters()}
       hasActiveFilters={chips.length > 0}
+      // Esta ruta no tiene el buscador de la shell (`/prevencion/inspecciones` está en
+      // `ROUTES_WITH_OWN_SEARCH`), y el filtrado es del servidor: la tabla no filtra en memoria.
+      search={
+        <FilterSearchInput
+          param="q"
+          pageKeys={[]}
+          placeholder="Hallazgo, acción, código o sujeto"
+          ariaLabel="Buscar en el seguimiento"
+          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-56"
+        />
+      }
     >
-      {/* Esta ruta no tiene el buscador de la shell (`/prevencion/inspecciones` está en
-          `ROUTES_WITH_OWN_SEARCH`), y el filtrado es del servidor: la tabla no filtra en memoria. */}
-      <FilterSearchInput
-        param="q"
-        pageKeys={[]}
-        placeholder="Hallazgo, acción, código o sujeto"
-        ariaLabel="Buscar en el seguimiento"
-        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-56"
-      />
       <OptionSelect
         aria-label="Faena"
         className="h-11 min-w-36 text-xs sm:h-8"
@@ -191,7 +193,7 @@ function FollowupFilters({ worksites, filter, setFilter, clearFilters }: {
         value={filter.kind ?? ""}
         onValueChange={(value) => setFilter("tipo", value || null)}
       />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }
 
@@ -211,11 +213,12 @@ export function FollowupTable({ rows, worksites, filter, today, canViewCapa }: {
 
   return (
     <>
-      <FollowupFilters worksites={worksites} filter={filter} setFilter={setFilter} clearFilters={clearFilters} />
       {/* `aria-busy` mientras la URL nueva se resuelve en el servidor: la tabla vieja sigue en
-          pantalla y, sin esto, nada dice que ya se pidió otra (R-07). */}
+          pantalla y, sin esto, nada dice que ya se pidió otra (R-07). La barra va dentro porque la
+          pinta la tabla. */}
       <div aria-busy={isPending || undefined} className={cn(isPending && "opacity-60")}>
       <DataTable
+        toolbar={<FollowupFilters worksites={worksites} filter={filter} setFilter={setFilter} clearFilters={clearFilters} />}
         caption={`Hallazgos de las inspecciones con su acción correctiva, primero los que piden acción. Plazo: ${DUE_DATE_HINT}.`}
         columns={COLUMNS}
         rows={tableRows}

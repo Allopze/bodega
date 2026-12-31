@@ -31,6 +31,8 @@ import { Callout } from "@/components/ui/callout"
 import { listCatalogActivities } from "@/lib/services/pdtp/catalog-activities"
 import { countPdtpChangeLog, getPendingPdtpApprovalsForView, getPdtpChangeLog, getPdtpProgramCounters, listAccessiblePdtpProgramWorksites, listPdtpProgramWorksites } from "@/lib/services/pdtp"
 import { ServerPagination } from "@/components/ui/server-pagination"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
@@ -596,7 +598,7 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
         {/* Compliance indicators */}
         {indicators && <PdtpIndicatorsPanel data={indicators} integral={integral} asOf={renderedAt} worksiteId={selectedWorksiteId} declaredNotApplicable={declaredNotApplicable} />}
 
-        <div className="flex flex-wrap items-center gap-3 border-y border-[var(--color-border)] py-3">
+        <ListingToolbar>
           {sheetOptions.length > 0 ? (
             <PdtpSheetPicker current={sheetCode} options={sheetOptions} programId={programId} worksiteId={selectedWorksiteId} viewMode={viewMode} />
           ) : (
@@ -605,10 +607,8 @@ export default async function PdtpDetailPage({ params, searchParams }: PdtpPageP
           {worksites.length > 1 && (
             <PdtpWorksitePicker current={selectedWorksiteId} sheetCode={sheetCode} worksites={worksites} programId={programId} viewMode={viewMode} allHref={`/prevencion/pdtp/actividades?programa=${programId}&anio=${program.year}&hoja=${sheetCode}&vista=${viewMode}`} />
           )}
-          <div className="ml-auto">
-            <PdtpViewToggle current={viewMode} sheetCode={sheetCode} worksiteId={selectedWorksiteId} programId={programId} />
-          </div>
-        </div>
+          <PdtpViewToggle current={viewMode} sheetCode={sheetCode} worksiteId={selectedWorksiteId} programId={programId} />
+        </ListingToolbar>
 
         {overrideError && (
           <p className="rounded-[var(--radius)] border border-[var(--color-danger-line)] bg-[var(--color-danger-tint)] px-3 py-2 text-sm text-[var(--color-danger)]">
@@ -756,7 +756,7 @@ const CHANGE_LOG_READ_LIMIT = 2000
 /**
  * PRG-26: por defecto sólo los cambios del programa (versiones, aprobaciones,
  * actividades, objetivos, cierres). Los eventos operativos repetidos —trabajo
- * reportado, obligaciones generadas— quedan detrás de «Ver también eventos
+ * reportado, obligaciones generadas— quedan detrás de la vista «Con eventos
  * operativos», y los consecutivos iguales se agrupan en una sola línea.
  */
 async function PdtpChangeLogSection({ programId, query }: { programId: string; query: Record<string, string | string[] | undefined> }) {
@@ -767,21 +767,27 @@ async function PdtpChangeLogSection({ programId, query }: { programId: string; q
   const { groups, hiddenOperational } = buildPdtpChangeLogView(rawEntries, { includeOperational })
   const pagination = resolvePagination({ pageParam: query.cambios, totalItems: groups.length, pageSize: CHANGE_LOG_PAGE_SIZE })
   const pageGroups = groups.slice(pagination.offset, pagination.offset + pagination.limit)
-  const toggleHref = buildPaginationHref(
-    `/prevencion/pdtp/${programId}`,
-    { ...query, overrideError: undefined, overrideNotice: undefined, cambios: undefined, eventos: includeOperational ? undefined : "todos" },
-    1,
-    "cambios",
-  )
+  // Cambiar de vista tampoco repite los avisos de un envío anterior.
+  const viewParams = (eventos: string | null) => ({ eventos, overrideError: null, overrideNotice: null })
 
   return (
     <div id="control-de-cambios" className="scroll-mt-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3">
         <h3 className="text-sm font-semibold text-[var(--color-text)]">Control de cambios</h3>
-        <Link href={`${toggleHref}#control-de-cambios`} className="inline-flex min-h-6 items-center text-xs font-medium text-[var(--color-primary-ink)] underline pointer-coarse:min-h-11">
-          {includeOperational ? "Ver sólo cambios del programa" : "Ver también eventos operativos"}
-        </Link>
       </div>
+      <ListingToolbar
+        className="mb-0 px-4 pt-1"
+        views={(
+          <ListingViews
+            ariaLabel="Eventos del control de cambios"
+            pageKeys={["cambios"]}
+            views={[
+              { key: "programa", label: "Cambios del programa", active: !includeOperational, params: viewParams(null) },
+              { key: "todos", label: "Con eventos operativos", active: includeOperational, params: viewParams("todos") },
+            ]}
+          />
+        )}
+      />
       {!includeOperational && hiddenOperational > 0 && (
         <p className="border-b border-[var(--color-border)] px-4 py-2 text-xs text-[var(--color-text-muted)]">
           Se muestran los cambios del programa. {countOf(hiddenOperational, "evento operativo oculto", "eventos operativos ocultos")}.

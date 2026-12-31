@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { CaretDown, CaretRight, ClipboardText } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -198,28 +199,28 @@ export function ProgramPanel({
       )}
 
       {actions.length > 0 && (
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-end gap-2">
-            <Field label="Buscar actividad del programa" htmlFor="miper-program-search" className="w-full sm:w-72">
-              <Input
-                id="miper-program-search"
-                type="search"
-                {...search}
-                placeholder="Actividad, proceso o responsable…"
-              />
-            </Field>
-            <Select value={estado} onValueChange={(value) => setFilter("estado", value === "todas" ? null : value)}>
-              <SelectTrigger aria-label="Filtrar por estado de la actividad" className="w-56"><SelectValue /></SelectTrigger>
-              <SelectContent>{ESTADO_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-            </Select>
-            <Select value={frecuencia} onValueChange={(value) => setFilter("frecuencia", value === "todas" ? null : value)}>
-              <SelectTrigger aria-label="Filtrar por frecuencia de la actividad" className="w-52"><SelectValue /></SelectTrigger>
-              <SelectContent>{FRECUENCIA_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-            </Select>
-            {anyFilter && <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>Limpiar filtros</Button>}
-          </div>
-
-        </div>
+        <ListingToolbar
+          hasActiveFilters={anyFilter}
+          onClearAll={clearFilters}
+          search={
+            <Input
+              type="search"
+              aria-label="Buscar actividad del programa"
+              className="w-full sm:w-72"
+              {...search}
+              placeholder="Actividad, proceso o responsable…"
+            />
+          }
+        >
+          <Select value={estado} onValueChange={(value) => setFilter("estado", value === "todas" ? null : value)}>
+            <SelectTrigger aria-label="Filtrar por estado de la actividad" className="w-56"><SelectValue /></SelectTrigger>
+            <SelectContent>{ESTADO_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={frecuencia} onValueChange={(value) => setFilter("frecuencia", value === "todas" ? null : value)}>
+            <SelectTrigger aria-label="Filtrar por frecuencia de la actividad" className="w-52"><SelectValue /></SelectTrigger>
+            <SelectContent>{FRECUENCIA_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+          </Select>
+        </ListingToolbar>
       )}
 
       {actions.length === 0 ? (

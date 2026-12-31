@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -117,14 +118,16 @@ export function RiskMapPanel({ worksites, layouts, entriesByWorksite, miperByWor
   }
   return (
     <div className="space-y-4">
-      <OptionSelect
-        id="riskmap-worksite"
-        aria-label="Faena"
-        value={worksiteId}
-        onValueChange={navigateWorksite}
-        options={worksites.map((item) => ({ value: item.id, label: item.name }))}
-        className="w-64"
-      />
+      <ListingToolbar>
+        <OptionSelect
+          id="riskmap-worksite"
+          aria-label="Faena"
+          value={worksiteId}
+          onValueChange={navigateWorksite}
+          options={worksites.map((item) => ({ value: item.id, label: item.name }))}
+          className="w-64"
+        />
+      </ListingToolbar>
 
       {!miper.hasPublished && (
         <Callout tone="warning" role="alert" title="No hay MIPER vigente: no se pueden ubicar riesgos">

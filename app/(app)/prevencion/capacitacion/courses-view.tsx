@@ -8,6 +8,7 @@ import { Callout } from "@/components/ui/callout"
 import { Card } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { RowActions } from "@/components/ui/row-actions"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
@@ -114,18 +115,21 @@ export function CoursesView({ courses, hasMore, page, year, search, years, canRe
         </Callout>
       )}
 
-      <Card variant="floating" className="flex flex-wrap items-center gap-3 px-4 py-3">
-        {/* La ruta tiene buscador propio (`ROUTES_WITH_OWN_SEARCH`): el de la cabecera no aparece. */}
-        <React.Suspense fallback={null}>
-          <FilterSearchInput
-            param="q"
-            placeholder="Buscar curso por código o nombre"
-            ariaLabel="Buscar curso por código o nombre"
-            className="h-11 w-full pl-8 text-sm sm:h-9 sm:w-80"
-          />
-        </React.Suspense>
-        <p className="ml-auto text-xs text-[var(--color-text-subtle)]">Cursos del programa {year}</p>
-      </Card>
+      {/* La ruta tiene buscador propio (`ROUTES_WITH_OWN_SEARCH`): el de la cabecera no aparece. */}
+      <ListingToolbar
+        className="mb-0"
+        search={
+          <React.Suspense fallback={null}>
+            <FilterSearchInput
+              param="q"
+              placeholder="Buscar curso por código o nombre"
+              ariaLabel="Buscar curso por código o nombre"
+              className="h-11 w-full pl-8 text-sm sm:h-9 sm:w-80"
+            />
+          </React.Suspense>
+        }
+        actions={<p className="text-xs text-[var(--color-text-subtle)]">Cursos del programa {year}</p>}
+      />
 
       {loadError ? (
         <EmptyState tone="danger" title="No se pudo cargar la lista de cursos" description={loadError} />

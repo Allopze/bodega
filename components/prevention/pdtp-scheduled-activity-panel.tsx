@@ -10,6 +10,7 @@ import { Callout } from "@/components/ui/callout"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { formatDate, todayInChile } from "@/lib/utils"
@@ -190,7 +191,7 @@ export function PdtpScheduledActivityPanel({
           <MetaBadge meta={{ label: `${visibleRows.length} pendiente${visibleRows.length === 1 ? "" : "s"}`, variant: visibleRows.length > 0 ? "warning" : "default" }} />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2" aria-label="Filtros de actividades programadas">
+        <ListingToolbar>
           {!worksiteId && (
             <Select value={worksite} onValueChange={setWorksite}>
               <SelectTrigger aria-label="Faena"><SelectValue /></SelectTrigger>
@@ -221,7 +222,7 @@ export function PdtpScheduledActivityPanel({
             onChange={(event) => setAssignedToMe(event.target.checked)}
             className="ml-1"
           />
-        </div>
+        </ListingToolbar>
 
         {visibleRows.length === 0 ? (
           searchMatchCount === 0 ? (

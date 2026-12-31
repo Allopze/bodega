@@ -121,7 +121,10 @@ describe("ActivityReadinessWorkbench", () => {
     render(<ActivityReadinessWorkbench rows={[row({ n: 2 })]} total={81} ready={80} />)
     const frenan = screen.getByRole("button", { name: /Frenan la firma/ })
     expect(frenan.hasAttribute("disabled")).toBe(false)
-    expect(frenan.getAttribute("title")).toMatch(/Sin actividades en esta vista/)
+    expect(within(frenan).getByTitle(/Sin actividades en esta vista/)).toBeDefined()
+    expect(within(frenan).getByText("0")).toBeDefined()
+    fireEvent.click(frenan)
+    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining("vista=blocking"), expect.anything())
   })
 
   it("nombre largo se recorta a dos líneas pero conserva el texto completo", () => {

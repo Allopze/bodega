@@ -17,7 +17,7 @@ import { useOperation } from "@/lib/hooks/use-operation"
 import { OperationMessage } from "@/components/prevention/operation-message"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import {
@@ -155,7 +155,7 @@ export function EppGapList({ gaps, canEscalate }: Props) {
         </Callout>
       )}
 
-      <FilterToolbar
+      <ListingToolbar
         activeChips={activeChips}
         onRemoveChip={handleRemoveChip}
         onClearAll={clearUrlFilters}
@@ -186,7 +186,7 @@ export function EppGapList({ gaps, canEscalate }: Props) {
             onClick: () => setFilters({ agrupar: key === "worksite" ? null : key }),
           }))}
         />
-      </FilterToolbar>
+      </ListingToolbar>
 
       {view.total === 0 ? (
         <EmptyState

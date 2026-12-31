@@ -8,12 +8,12 @@ import { MetaBadge, metaFor, type StateMetaInput } from "@/components/states/sta
 import { Button } from "@/components/ui/button"
 import { CreateChoiceButton } from "@/components/ui/create-choice-button"
 import { DataTable } from "@/components/ui/data-table"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { OptionSelect } from "@/components/ui/option-select"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Progress } from "@/components/ui/progress"
-import { SegmentedControl } from "@/components/ui/segmented-control"
 import { SummaryBar, type SummaryLinkProps } from "@/components/ui/summary-bar"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
@@ -263,6 +263,38 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
         ? { title: "Ninguna faena coincide con los filtros", description: "Quita algún filtro para ver las demás faenas.", action: "filters" as const }
         : { title: "No hay faenas a tu alcance", description: "Pide a Administración que te asigne una faena para ver o crear su MIPER.", action: null }
 
+  // La cifra «Requieren mi acción» vive sólo en la franja (A5): la vista no la repite.
+  const toolbar = (
+    <>
+      <ListingToolbar
+        views={
+          <ListingViews
+            ariaLabel="Qué faenas ver"
+            onSelect={(key) => update({ vista: key === "mias" ? "mias" : null })}
+            views={[
+              { key: "todas", label: "Todas las faenas", active: params.vista === "todas" },
+              { key: "mias", label: "Requieren mi acción", active: params.vista === "mias" },
+            ]}
+          />
+        }
+        activeChips={chips}
+        onRemoveChip={(key) => update({ [key]: null })}
+        onClearAll={clearAll}
+        hasActiveFilters={filtered}
+      >
+        <OptionSelect aria-label="Estado" emptyLabel="Todos los estados" className="w-56" value={params.estado ?? ""}
+          options={PORTFOLIO_STATUS_FILTER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+          onValueChange={(value) => update({ estado: value || null })} />
+      </ListingToolbar>
+      {hasRiskBars(visible) && (
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <p className="text-xs font-medium text-[var(--color-text)]">Clasificación de los riesgos</p>
+          <RiskShareLegend />
+        </div>
+      )}
+    </>
+  )
+
   return (
     <PageContainer width="wide">
       <PageHeader
@@ -303,23 +335,8 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
             secondary: "Importantes e Intolerables vigentes sin control verificado o sin PDTP",
           },
         ]} />
-        <FilterToolbar className="mb-0" activeChips={chips} onRemoveChip={(key) => update({ [key]: null })} onClearAll={clearAll} hasActiveFilters={filtered}>
-          {/* A5: la cifra «Requieren mi acción» vive sólo en la franja; el segmento cambia la vista sin repetirla. */}
-          <SegmentedControl ariaLabel="Qué faenas ver" variant="segmented" items={[
-            { key: "todas", label: "Todas las faenas", active: params.vista === "todas", onClick: () => update({ vista: null }) },
-            { key: "mias", label: "Requieren mi acción", active: params.vista === "mias", onClick: () => update({ vista: "mias" }) },
-          ]} />
-          <OptionSelect aria-label="Estado" emptyLabel="Todos los estados" className="w-56" value={params.estado ?? ""}
-            options={PORTFOLIO_STATUS_FILTER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
-            onValueChange={(value) => update({ estado: value || null })} />
-        </FilterToolbar>
-        {hasRiskBars(visible) && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <p className="text-xs font-medium text-[var(--color-text)]">Clasificación de los riesgos</p>
-            <RiskShareLegend />
-          </div>
-        )}
         <DataTable
+          toolbar={toolbar}
           caption="MIPER por faena"
           columns={COLUMNS}
           rows={visible}

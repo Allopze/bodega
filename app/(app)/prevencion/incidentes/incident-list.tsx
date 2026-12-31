@@ -5,7 +5,7 @@ import { navTransition } from "@/lib/navigation/transition-types"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { StageTabs } from "@/components/ui/stage-tabs"
@@ -66,6 +66,8 @@ interface Props {
   statusCounts: IncidentStatusCounts
   canReport: boolean
   indicatorContext?: string
+  /** El período que el servidor aplicó de verdad: uno fuera de rango en la dirección se ignora y no lleva chip. */
+  period: { year?: number; monthFrom?: number; monthTo?: number }
 }
 
 const COLUMNS = [
@@ -90,7 +92,7 @@ function NextActionCell({ incident }: { incident: Pick<IncidentListItem, "nextAc
   )
 }
 
-export function IncidentList({ incidents, worksites, counts, statusCounts, canReport, indicatorContext }: Props) {
+export function IncidentList({ incidents, worksites, counts, statusCounts, canReport, indicatorContext, period }: Props) {
   const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
   // Regla A5: el estado son las pestañas (`?status=`) y las tarjetas son condiciones que
   // cruzan los estados (`?quick=overdue|fatal`, que sigue en la URL para que el tablero
@@ -123,8 +125,15 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
     const ws = worksites.find((w) => w.id === worksiteId)
     if (ws) activeChips.push({ key: "worksiteId", label: "Faena", value: worksiteId, displayValue: ws.name, inBar: true })
   }
+  // El período que llega por URL sin indicador no tiene banner ni control: su chip es la única forma de quitarlo.
+  const { year, monthFrom, monthTo } = period
+  if (!indicatorContext && (year || monthFrom || monthTo)) {
+    const months = monthFrom || monthTo ? `meses ${monthFrom ?? 1}-${monthTo ?? 12}` : ""
+    activeChips.push({ key: "periodo", label: "Período", value: `${year ?? ""}|${monthFrom ?? ""}|${monthTo ?? ""}`, displayValue: [year, months].filter(Boolean).join(" · ") })
+  }
   function handleRemoveChip(key: string) {
-    setFilters({ [key]: null })
+    if (key === "periodo") setFilters({ year: null, monthFrom: null, monthTo: null })
+    else setFilters({ [key]: null })
   }
 
   return (
@@ -140,26 +149,26 @@ export function IncidentList({ incidents, worksites, counts, statusCounts, canRe
         ))}
       </div>
 
-      <StageTabs tabs={buildIncidentStatusTabs(statusCounts)} ariaLabel="Estado de los incidentes" param="status" />
-
-      <FilterToolbar
-        activeChips={activeChips}
-        onRemoveChip={handleRemoveChip}
-        // El estado no es un filtro (son las pestañas): limpiar no cambia de pestaña.
-        onClearAll={() => clearUrlFilters(["status"])}
-        hasActiveFilters={eventType !== "all" || worksiteId !== "all" || Boolean(condition)}
-      >
-        <Select value={eventType} onValueChange={(value) => setFilters({ eventType: value === "all" ? null : value })}>
-          <SelectTrigger className="w-64" aria-label="Tipo de evento"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todos los eventos</SelectItem>{Object.entries(INCIDENT_EVENT_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={worksiteId} onValueChange={(value) => setFilters({ worksiteId: value === "all" ? null : value })}>
-          <SelectTrigger className="w-52" aria-label="Faena"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todas las faenas</SelectItem>{worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}</SelectContent>
-        </Select>
-      </FilterToolbar>
-
       <DataTable
+        toolbar={
+          <ListingToolbar
+            views={<StageTabs tabs={buildIncidentStatusTabs(statusCounts)} ariaLabel="Estado de los incidentes" param="status" />}
+            activeChips={activeChips}
+            onRemoveChip={handleRemoveChip}
+            // El estado no es un filtro (son las vistas): limpiar no cambia de vista.
+            onClearAll={() => clearUrlFilters(["status"])}
+            hasActiveFilters={eventType !== "all" || worksiteId !== "all" || Boolean(condition)}
+          >
+            <Select value={eventType} onValueChange={(value) => setFilters({ eventType: value === "all" ? null : value })}>
+              <SelectTrigger className="w-64" aria-label="Tipo de evento"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos los eventos</SelectItem>{Object.entries(INCIDENT_EVENT_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={worksiteId} onValueChange={(value) => setFilters({ worksiteId: value === "all" ? null : value })}>
+              <SelectTrigger className="w-52" aria-label="Faena"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todas las faenas</SelectItem>{worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}</SelectContent>
+            </Select>
+          </ListingToolbar>
+        }
         caption="Incidentes y denuncias"
         columns={COLUMNS}
         rows={rows}

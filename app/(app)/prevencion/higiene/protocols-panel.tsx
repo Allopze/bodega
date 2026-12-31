@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRo
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import {
   MINSAL_PROTOCOLS,
   PROTOCOL_APPLICABILITY_LABELS,
@@ -100,14 +101,19 @@ export function ProtocolsPanel({
   }
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <ListingToolbar
+        actions={pending > 0 || overdue > 0 ? (
+          <>
+            {pending > 0 && <MetaBadge meta={{ label: `${pending} sin pronunciamiento`, variant: "warning" }} />}
+            {overdue > 0 && <MetaBadge meta={{ label: `${overdue} con reevaluación vencida`, variant: "danger" }} />}
+          </>
+        ) : undefined}
+      >
         <Select value={worksiteId} onValueChange={(value) => setFilter("faena", value)}>
           <SelectTrigger className="w-64" aria-label="Faena"><SelectValue /></SelectTrigger>
           <SelectContent>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
         </Select>
-        {pending > 0 && <MetaBadge meta={{ label: `${pending} sin pronunciamiento`, variant: "warning" }} />}
-        {overdue > 0 && <MetaBadge meta={{ label: `${overdue} con reevaluación vencida`, variant: "danger" }} />}
-      </div>
+      </ListingToolbar>
 
       <section aria-labelledby="hygiene-n45-heading" className="space-y-2">
         <div>

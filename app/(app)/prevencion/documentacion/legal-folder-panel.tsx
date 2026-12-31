@@ -13,7 +13,7 @@ import { usePathname } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field } from "@/components/ui/field"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
 import {
   legalFolderItemStateLabel,
@@ -104,29 +104,31 @@ export function LegalFolderPanel({
             El programa preventivo acredita el mes cuando la faena tiene vigentes todos estos documentos.
           </p>
         </div>
-        <div className="flex shrink-0 items-end gap-2">
+        <ListingToolbar
+          className="mb-0 shrink-0"
+          actions={
+            <Button asChild variant="ghost" size="sm">
+              <Link href={closeHref} scroll={false}>Cerrar</Link>
+            </Button>
+          }
+        >
           {/* Quien opera una sola faena ve su carpeta: no hay nada que elegir. */}
           {worksites.length === 1 ? (
             <p className="text-sm text-[var(--color-text-muted)]">
               Faena: <span className="font-medium text-[var(--color-text)]">{worksites[0]!.name}</span>
             </p>
           ) : (
-            <Field label="Faena" htmlFor="legal-folder-worksite" className="min-w-52">
-              <WorksiteSelect
-                id="legal-folder-worksite"
-                aria-label="Faena de la carpeta"
-                worksites={worksites}
-                value={data?.worksiteId ?? ""}
-                onChange={selectWorksite}
-                includeAll={false}
-                placeholder="Selecciona la faena"
-              />
-            </Field>
+            <WorksiteSelect
+              id="legal-folder-worksite"
+              aria-label="Faena de la carpeta"
+              worksites={worksites}
+              value={data?.worksiteId ?? ""}
+              onChange={selectWorksite}
+              includeAll={false}
+              placeholder="Selecciona la faena"
+            />
           )}
-          <Button asChild variant="ghost" size="sm">
-            <Link href={closeHref} scroll={false}>Cerrar</Link>
-          </Button>
-        </div>
+        </ListingToolbar>
       </div>
 
       {!data ? (

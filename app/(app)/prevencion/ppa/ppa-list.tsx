@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation"
 import { MagnifyingGlass } from "@phosphor-icons/react"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { Input } from "@/components/ui/input"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import {
   TableRoot, Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
 } from "@/components/ui/table"
@@ -21,7 +23,7 @@ import { tipoTrabajoLabel } from "@/lib/ppa/types"
 import { listPpaAction, type PpaListClientFilters } from "./actions"
 import { buildPpaDetailHref, buildPpaListFilters, buildPpaListHref, PPA_RESULTADO_DETENIDO, type PpaListFilterState } from "./list-filters"
 import { ppaOccurredAt } from "@/lib/ppa/utils"
-import { PPA_FLOW_STATE_PARAM, PPA_FLOW_TABS, ppaFlowCounts, ppaFlowState } from "./ppa-flow"
+import { PPA_FLOW_STATE_PARAM, PPA_FLOW_TABS, ppaFlowCounts, ppaFlowState, type PpaFlowTab } from "./ppa-flow"
 
 interface Props {
   initialRows: PpaRow[]
@@ -135,61 +137,48 @@ export function PpaList({
   function clearFilters() {
     dispatch({ type: "clearFilters" })
   }
+  // Todos los criterios se leen en su control: los chips sólo habilitan «Limpiar filtros».
+  const activeChips: ActiveFilterChip[] = ([
+    ["estado", "Estado", estado],
+    ["resultado", "Resultado", resultado],
+    ["worksiteId", "Faena", worksiteId],
+    ["search", "Búsqueda", search.trim()],
+    ["dateFrom", "Desde", dateFrom],
+    ["dateTo", "Hasta", dateTo],
+  ] as const).flatMap(([key, label, value]) => (value ? [{ key, label, value, displayValue: value, inBar: true }] : []))
   return (
     <div className="flex flex-col gap-3">
-      {/* Tira de estados del flujo. `overflow-x-auto` como `TabsList`: a 320 px
-          cinco pestañas con contador se salían del pozo del shell. */}
-      <div className="flex max-w-full items-end gap-0 overflow-x-auto border-b border-[var(--color-border)]">
-        {PPA_FLOW_TABS.map((tab) => {
-          const active = flow === tab.value
-          const count = counts[tab.value]
-          return (
-            <button
-              key={tab.value}
-              type="button"
-              title={tab.title}
-              onClick={() => onFilterChange({ estado: PPA_FLOW_STATE_PARAM[tab.value] ?? "" })}
-              className={cn(
-                "-mb-px shrink-0 whitespace-nowrap px-3.5 pb-2.5 pt-1 text-sm font-medium",
-                "border-b-2 transition-[color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
-                active
-                  ? "border-[var(--color-text)] text-[var(--color-text)]"
-                  : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-[var(--color-border-strong)]",
-              )}
-              aria-pressed={active}
-            >
-              {tab.label}
-              {count !== null && (
-                <span className={cn(
-                  "ml-1.5 font-mono text-xs tabular-nums",
-                  active ? "opacity-80" : "text-[var(--color-text-faint)]",
-                )}>
-                  {count}
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
-
-      {/* Filtros detallados. «Sólo trabajos detenidos» es un resultado, no un
-          estado del flujo: vive acá para no mezclar las dos dimensiones. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex items-center">
-          <MagnifyingGlass
-            size={14}
-            className="pointer-events-none absolute left-2.5 shrink-0 text-[var(--color-text-subtle)]"
+      {/* «Sólo trabajos detenidos» es un resultado, no un estado del flujo: vive entre los criterios
+          para no mezclar las dos dimensiones. */}
+      <ListingToolbar
+        className="mb-0"
+        views={
+          <ListingViews
+            ariaLabel="Estado del flujo del PPA"
+            onSelect={(value) => onFilterChange({ estado: PPA_FLOW_STATE_PARAM[value as PpaFlowTab] ?? "" })}
+            views={PPA_FLOW_TABS.map((tab) => ({ key: tab.value, label: tab.label, title: tab.title, count: counts[tab.value] ?? undefined, active: flow === tab.value }))}
           />
-          <Input
-            type="search"
-            value={search}
-            onChange={(e) => onFilterChange({ search: e.target.value })}
-            placeholder="Buscar por trabajador o tarea..."
-            aria-label="Buscar"
-            className="h-8 w-48 pl-8 text-xs sm:w-64"
-          />
-        </div>
-
+        }
+        search={
+          <div className="relative flex w-full items-center sm:w-auto">
+            <MagnifyingGlass
+              size={14}
+              className="pointer-events-none absolute left-2.5 shrink-0 text-[var(--color-text-subtle)]"
+            />
+            <Input
+              type="search"
+              value={search}
+              onChange={(e) => onFilterChange({ search: e.target.value })}
+              placeholder="Buscar por trabajador o tarea..."
+              aria-label="Buscar"
+              className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-64"
+            />
+          </div>
+        }
+        activeChips={activeChips}
+        onClearAll={clearFilters}
+        hasActiveFilters={filtersActive}
+      >
         {worksiteOptions.length > 1 && (
           <WorksiteSelect
             worksites={worksiteOptions}
@@ -228,17 +217,7 @@ export function PpaList({
           className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
           pickerClassName="w-full sm:w-[9.5rem] sm:h-8 text-xs"
         />
-
-        {filtersActive && (
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="text-xs font-medium text-[var(--color-primary)] underline-offset-2 hover:underline"
-          >
-            Limpiar filtros
-          </button>
-        )}
-      </div>
+      </ListingToolbar>
 
       {pending && <p role="status" aria-live="polite" className="text-xs text-[var(--color-text-subtle)]">Actualizando resultados…</p>}
       {loadError && <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{loadError}</p>}

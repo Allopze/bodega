@@ -128,7 +128,7 @@ describe("PrivacyRequestsWorkbench — «Requiere tu atención» (TB5)", () => {
       row({ id: "r-4", status: "rechazada" }),
     ], { attentionCount: 73 })
 
-    expect(screen.getByRole("button", { name: "Requiere tu atención (73)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención\s*73$/ })).toBeInTheDocument()
   })
 
   it("al activarlo pide la consulta filtrada al servidor y vuelve a la primera página", () => {
@@ -138,7 +138,7 @@ describe("PrivacyRequestsWorkbench — «Requiere tu atención» (TB5)", () => {
       row({ id: "r-3", subjectName: "Beto Ruiz", status: "completada" }),
     ])
 
-    fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (1)" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Requiere tu atención\s*1$/ }))
 
     expect(nav.replace).toHaveBeenCalledWith("/prevencion/privacidad/solicitudes?atencion=1", { scroll: false })
   })
@@ -155,7 +155,7 @@ describe("PrivacyRequestsWorkbench — «Requiere tu atención» (TB5)", () => {
   it("con el filtro activo y nada abierto conserva el control y lo dice, en vez de «no hay solicitudes»", () => {
     renderWorkbench([], { attentionCount: 0, onlyAttention: true })
 
-    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención\s*0$/ })).toBeInTheDocument()
     expect(screen.getByText("Nada requiere tu atención")).toBeInTheDocument()
     expect(screen.queryByText("No hay solicitudes registradas")).toBeNull()
   })

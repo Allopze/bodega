@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { ListDashes, Rows } from "@phosphor-icons/react"
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
+import { ListingViews } from "@/components/ui/listing-views"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tooltip } from "@/components/ui/tooltip"
@@ -166,83 +167,38 @@ export function PdtpActivitySummary({
   activeFilter: PdtpActivityStatusFilter | "all"
   onFilter: (s: PdtpActivityStatusFilter | "all") => void
 }) {
-  // Misma dimensión (estado de actividad) → mismo tratamiento tipográfico:
-  // antes convivían 4 estilos de chip en la misma fila de filtros
-  // (UI/UX 2026-08-05, M1). "Pendientes" usa `signal`, el tono reservado
-  // para "pendiente" en el sistema de tokens.
-  const primary: Array<{
+  // «Pendientes», «Atrasadas», «No realizadas» y «En cero» son trabajo sin hacer:
+  // su contador va en tono de señal.
+  const items: Array<{
     key: PdtpActivityStatusFilter | "all"
     label: string
     count: number
-    variant: "success" | "signal" | "danger" | "neutral"
-    title?: string
+    countTone?: "signal"
   }> = [
-    { key: "all", label: "Todas", count: counts.executed + counts.pending + counts.overdue + counts.not_scheduled + counts.not_performed, variant: "neutral" },
-    { key: "pending", label: "Pendientes", count: counts.pending, variant: "signal" },
-    { key: "overdue", label: "Atrasadas", count: counts.overdue, variant: "danger" },
-    { key: "executed", label: "Ejecutadas", count: counts.executed, variant: "success" },
+    { key: "all", label: "Todas", count: counts.executed + counts.pending + counts.overdue + counts.not_scheduled + counts.not_performed },
+    { key: "pending", label: "Pendientes", count: counts.pending, countTone: "signal" },
+    { key: "overdue", label: "Atrasadas", count: counts.overdue, countTone: "signal" },
+    { key: "executed", label: "Ejecutadas", count: counts.executed },
+    { key: "not_performed", label: "No realizadas", count: counts.not_performed, countTone: "signal" },
+    { key: "en_cero", label: "En cero", count: counts.zero, countTone: "signal" },
+    { key: "not_scheduled", label: "Sin programar", count: counts.not_scheduled },
   ]
-  const secondary: typeof primary = [
-    {
-      key: "not_performed",
-      label: "No realizadas",
-      count: counts.not_performed,
-      variant: "signal",
-      title: "Planificadas este mes, sin ejecutar y con un motivo declarado. Siguen contando en el indicador: el motivo se registra, lo planificado no cambia.",
-    },
-    {
-      key: "en_cero",
-      label: "En cero",
-      count: counts.zero,
-      variant: "danger",
-      title: "Planificadas este mes sin ninguna ejecución aprobada (pendientes + atrasadas). Es lo mismo que cuenta el indicador de cumplimiento mensual; no se suma a «Todas» porque son las mismas filas.",
-    },
-    { key: "not_scheduled", label: "Sin programar", count: counts.not_scheduled, variant: "neutral" },
-  ]
-  const renderChip = (item: (typeof primary)[number]) => {
-    const isActive = activeFilter === item.key
-    if (item.count === 0 && !isActive && item.key !== "all") return null
-    return (
-      <button
-        key={item.key}
-        type="button"
-        onClick={() => onFilter(item.key)}
-        title={item.title}
-        className={[
-          "inline-flex items-center gap-1.5 rounded-[var(--radius-full)] px-2.5 py-1 text-2xs font-medium transition-colors",
-          // Sin `opacity-70` en los inactivos: la opacidad se aplica al
-          // MetaBadge entero y hunde `signal-ink` sobre `signal-tint` de
-          // 4.5:1 a 3.0:1 (axe `color-contrast`, `serious`). El anillo del
-          // activo ya los distingue, y `aria-pressed` lo dice sin color.
-          isActive
-            ? "ring-2 ring-[var(--color-primary)] ring-offset-1"
-            : "hover:ring-1 hover:ring-[var(--color-border-strong)]",
-        ].join(" ")}
-        aria-pressed={isActive}
-      >
-        <MetaBadge meta={item} size="sm">
-          {item.label} {item.count}
-        </MetaBadge>
-      </button>
-    )
-  }
-  const secondaryVisible = secondary.filter((item) => item.count > 0 || activeFilter === item.key)
 
   return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por estado">
-      {primary.map(renderChip)}
-      {secondaryVisible.length > 0 && (
-        <details className="relative">
-          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-[var(--radius-full)] px-2.5 py-1 text-2xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] sm:min-h-0">
-            Más estados ({secondaryVisible.length})
-          </summary>
-          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2">
-            {secondaryVisible.map(renderChip)}
-          </div>
-        </details>
-      )}
-    </div>
+    <ListingViews
+      ariaLabel="Filtrar por estado"
+      onSelect={(key) => onFilter(key as PdtpActivityStatusFilter | "all")}
+      views={items
+        .filter((item) => item.count > 0 || item.key === "all" || activeFilter === item.key)
+        .map((item) => ({ ...item, active: activeFilter === item.key, title: item.key === "all" ? undefined : PDTP_STATUS_FILTER_HINTS[item.key as PdtpActivityStatusFilter] }))}
+    />
   )
+}
+
+/** Lo que cuenta cada estado cuyo nombre no lo dice solo; se muestra bajo la barra al elegirlo. */
+export const PDTP_STATUS_FILTER_HINTS: Partial<Record<PdtpActivityStatusFilter, string>> = {
+  not_performed: "Planificadas este mes, sin ejecutar y con un motivo declarado. Siguen contando en el indicador: el motivo se registra, lo planificado no cambia.",
+  en_cero: "Planificadas este mes sin ninguna ejecución aprobada (pendientes + atrasadas). Es lo mismo que cuenta el indicador de cumplimiento mensual; no se suma a «Todas» porque son las mismas filas.",
 }
 
 // ---------------------------------------------------------------------------

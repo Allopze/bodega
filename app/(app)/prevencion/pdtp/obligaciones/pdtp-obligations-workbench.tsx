@@ -13,6 +13,7 @@ import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { FileInput } from "@/components/ui/file-input"
 import { Input } from "@/components/ui/input"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -141,14 +142,16 @@ export function PdtpObligationsWorkbench({
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        {/* PREV-M09: la búsqueda es en la base (la ruta está en ROUTES_WITH_OWN_SEARCH). */}
-        <FilterSearchInput param="q" placeholder="Buscar por actividad, faena o fuente..." ariaLabel="Buscar casos" />
+      {/* PREV-M09: la búsqueda es en la base (la ruta está en ROUTES_WITH_OWN_SEARCH). */}
+      <ListingToolbar
+        className="mt-4 mb-0"
+        search={<FilterSearchInput param="q" placeholder="Buscar por actividad, faena o fuente..." ariaLabel="Buscar casos" />}
+      >
         <Select value={filters.worksiteId} onValueChange={(value) => setFilter("faena", value === "all" ? null : value)}>
           <SelectTrigger className="w-56" aria-label="Faena"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">Todas las faenas visibles</SelectItem>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
         </Select>
-      </div>
+      </ListingToolbar>
 
       {activities.length === 0 ? (
         <EmptyState

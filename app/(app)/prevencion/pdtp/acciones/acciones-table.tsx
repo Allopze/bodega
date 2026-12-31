@@ -4,6 +4,7 @@ import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { DataTable } from "@/components/ui/data-table"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { PriorityBadge } from "@/components/ui/priority-badge"
@@ -45,7 +46,16 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
   programId: string
 }) {
   useWorksiteFilterPresence()
-  const { setFilter } = useUrlFilters()
+  const { setFilter, setFilters } = useUrlFilters()
+
+  // Los cuatro criterios se leen en su select: los chips sólo habilitan «Limpiar filtros», que no toca
+  // `programa`, `anio` ni la vista guardada de la tabla (`pdtp_*`).
+  const activeChips: ActiveFilterChip[] = [
+    ["estado", "Estado", filters.estado],
+    ["prioridad", "Prioridad", filters.prioridad],
+    ["faena", "Faena", filters.worksiteId],
+    ["vencidas", "Vencimiento", filters.soloVencidas ? "1" : undefined],
+  ].flatMap(([key, label, value]) => (value ? [{ key: key!, label: label!, value, displayValue: value, inBar: true }] : []))
 
   const rows = items.map((item) => ({
     ...item,
@@ -53,9 +63,11 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
     worksite: worksiteNameById[item.worksiteId] ?? item.worksiteId,
   }))
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+  const toolbar = (
+    <ListingToolbar
+      activeChips={activeChips}
+      onClearAll={() => setFilters({ estado: null, prioridad: null, faena: null, vencidas: null })}
+    >
         <Select value={filters.estado ?? "__all"} onValueChange={(v) => setFilter("estado", v === "__all" ? null : v)}>
           <SelectTrigger aria-label="Filtrar por estado" className="w-44"><SelectValue placeholder="Estado" /></SelectTrigger>
           <SelectContent>
@@ -94,9 +106,12 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
             <SelectItem value="1">Solo vencidas</SelectItem>
           </SelectContent>
         </Select>
-      </div>
+    </ListingToolbar>
+  )
 
+  return (
       <DataTable
+        toolbar={toolbar}
         caption="Acciones correctivas PDTP"
         enableColumnToggle
         viewKey="pdtp"
@@ -166,6 +181,5 @@ export function AccionesTable({ items, activityLabelById, worksiteNameById, work
           )
         }}
       />
-    </div>
   )
 }

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { DocumentGrid, type GridDocument, type GridFolder } from "@/components/prevention/document-grid"
 import { ViewModeToggle } from "@/components/prevention/view-mode-toggle"
@@ -102,18 +103,6 @@ export function DocumentacionView(props: Props) {
         </div>
       )}
 
-      {activeExpiry && (
-        // Filtro activo, removible y explicado: sin esto la lista aparece
-        // recortada sin decir por qué ni cómo volver.
-        <div className="flex flex-wrap items-center gap-2 text-xs" role="status">
-          <span className="inline-flex h-8 items-center gap-1 rounded-full bg-signal-tint px-2.5 font-medium text-signal-ink">
-            {EXPIRY_FILTER_LABELS[activeExpiry]}
-          </span>
-          <Link href="/prevencion/documentacion" className="text-(--color-text-muted) underline underline-offset-2 hover:text-(--color-text)">
-            Quitar filtro de vencimiento
-          </Link>
-        </div>
-      )}
       {(unclassifiedCount > 0 || onlyUnclassified) && (
         // GOB-12: un documento sin tipo no acredita nada. La alerta lo dice y ofrece el filtro.
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--color-text-muted)" role="status">
@@ -128,9 +117,20 @@ export function DocumentacionView(props: Props) {
           </Link>
         </div>
       )}
-      <div className="flex justify-end">
-        <ViewModeToggle userId={userId} value={f.viewMode} onChange={f.setViewMode} />
-      </div>
+      <ListingToolbar actions={<ViewModeToggle userId={userId} value={f.viewMode} onChange={f.setViewMode} />}>
+        {activeExpiry && (
+          // Filtro activo, removible y explicado: sin esto la lista aparece
+          // recortada sin decir por qué ni cómo volver. No es un chip de la barra: la salida es un enlace.
+          <div className="flex flex-wrap items-center gap-2 text-xs" role="status">
+            <span className="inline-flex h-8 items-center gap-1 rounded-full bg-signal-tint px-2.5 font-medium text-signal-ink">
+              {EXPIRY_FILTER_LABELS[activeExpiry]}
+            </span>
+            <Link href="/prevencion/documentacion" className="text-(--color-text-muted) underline underline-offset-2 hover:text-(--color-text)">
+              Quitar filtro de vencimiento
+            </Link>
+          </div>
+        )}
+      </ListingToolbar>
 
       {!f.hasContent ? (
         <EmptyState
