@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { normalizePassword } from "@/lib/auth/password-policy"
 import { submitWithoutReset, useFormAction, type FormActionState } from "@/lib/hooks/use-form-action"
 import { GENERIC_LOGIN_ERROR, loginErrorKind, signInWithPassword } from "@/lib/hooks/use-login"
+import { releasePlatformPush } from "@/lib/push/platform-release"
 import { registerUser } from "./actions"
 
 interface RegisterFormProps {
@@ -31,6 +32,8 @@ async function createAccount(prev: RegisterState, formData: FormData): Promise<R
   const result = await registerUser(prev, formData)
   // Una invitación ya usada puede ser este mismo envío, que llegó y perdió la respuesta: la cuenta existe con esta clave.
   if (!result.ok && !result.fieldErrors?.token) return result
+  // Si en este teléfono estaba abierta otra cuenta, sus avisos no pueden seguir sonando aquí.
+  await releasePlatformPush()
   const entered = await signInWithPassword(
     String(formData.get("email") ?? "").trim().toLowerCase(),
     normalizePassword(String(formData.get("password") ?? "")),

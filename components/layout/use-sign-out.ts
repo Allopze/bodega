@@ -87,10 +87,10 @@ function clearLocalNewNoteDrafts() {
  *    de modo que el usuario ve su cuenta abierta tras haber cerrado sesión. Se
  *    confirma contra el servidor y se reintenta una vez antes de salir.
  *
- * Salir siempre hacia `/login` es lo seguro: si pese a todo la cookie sobrevive,
- * la pantalla de acceso lo resolverá; nunca se deja al usuario dentro.
+ * Salir siempre hacia la pantalla de acceso es lo seguro: si pese a todo la cookie sobrevive, ella lo resolverá; nunca
+ * se deja al usuario dentro. `exitTo` es la de `/login`, o la propia de una app instalable (`/mi/entrar`).
  */
-export function useSignOut() {
+export function useSignOut(exitTo: "/login" | "/mi/entrar" = "/login") {
   const [isSigningOut, setIsSigningOut] = React.useState(false)
 
   const handleSignOut = React.useCallback(async () => {
@@ -120,10 +120,10 @@ export function useSignOut() {
         await signOut({ redirect: false })
       }
     } finally {
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- al cerrar sesión se recarga entero para no dejar estado del cliente de la sesión anterior
-      window.location.href = "/login"
+      // Se recarga entero para no dejar estado del cliente de la sesión anterior.
+      window.location.href = exitTo
     }
-  }, [])
+  }, [exitTo])
 
   return { isSigningOut, handleSignOut }
 }

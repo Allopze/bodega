@@ -26,6 +26,9 @@ vi.mock("@/lib/email/smtp", () => ({
 const outbox = vi.hoisted(() => vi.fn(async (_tx: unknown, _input: { absenceId: string; operation: string }) => undefined))
 vi.mock("./talana-outbox", () => ({ enqueueTalanaOutbox: outbox }))
 
+const push = vi.hoisted(() => vi.fn(async (_userIds: readonly string[], _notice: { kind: string; entityHref?: string | null }) => undefined))
+vi.mock("@/lib/push/dispatch", () => ({ pushNotice: push }))
+
 const service = await import("./absences")
 const { absenceRights, hidesKind, selectAbsences } = await import("./absence-view")
 
@@ -40,6 +43,7 @@ beforeEach(async () => {
   await pg.exec("DELETE FROM hr_vacation_entries WHERE kind <> 'apertura'")
   await pg.exec("UPDATE hr_absences SET replaces_absence_id = NULL; DELETE FROM hr_absences; UPDATE workers SET is_active = true")
   outbox.mockClear()
+  push.mockClear()
 })
 afterAll(async () => {
   delete testGlobal.__db
@@ -670,6 +674,26 @@ describe("resolver, anular y cambiar fechas", () => {
     expect(await service.getMyHrHome(gone)).toMatchObject({ state: "ya_no_trabaja", balance: null, next: null, pendingMine: 0 })
     // Vinculada a un trabajador al que Recursos Humanos todavía no le tiene ficha.
     expect(await service.getMyHrState({ ...hrActor("ana"), workerId: "w-sin-ficha" })).toBe("sin_ficha")
+  })
+})
+
+describe("lo que suena en el teléfono", () => {
+  const rung = () => push.mock.calls.map(([userIds, { kind, entityHref }]) => [userIds, kind, entityHref])
+
+  it("a la jefatura lo que le toca resolver y a la persona la respuesta; a quien sólo se informa, no", async () => {
+    const asked = await service.requestAbsence(hrActor("ana"), vacation("2027-01-04", "2027-01-08"))
+    expect(rung()).toEqual([[[hrUserId("luis")], "hr_pending", `/mi/equipo/${asked.id}`]])
+
+    push.mockClear()
+    const approved = await approve(hrActor("paula"), asked)
+    expect(await titlesFor("luis")).toContain(`${approved.workerName} estará ausente`)
+    expect(rung()).toEqual([[[hrUserId("ana")], "hr_absence", `/mi/solicitudes/${asked.id}`]])
+  })
+
+  it("lo que resuelve Recursos Humanos no suena: trabaja en el escritorio", async () => {
+    await service.requestAbsence(hrActor("ana"), { type: "permiso_con_goce", legalKind: "matrimonio", startsOn: "2027-01-04", endsOn: "2027-01-04" })
+    expect((await testDb.select().from(schema.notifications)).length).toBeGreaterThan(0)
+    expect(rung()).toEqual([])
   })
 })
 

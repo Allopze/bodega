@@ -125,6 +125,24 @@ test("le baja el saldo, y Recursos Humanos la ve en el calendario", async ({ bro
   })
 })
 
+test("la app instalada no se sale de su alcance: sigue el aviso que tocó, entra y sale por su propio ingreso", async ({ browser }) => {
+  await onPhone(browser, async (page) => {
+    await page.goto(`/mi/solicitudes/${requested.id}`)
+    await expect(page).toHaveURL(/\/mi\/entrar\?/)
+    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/mi-manifest.json")
+    await expect(page.getByRole("heading", { name: "Instala la app en tu teléfono" })).toBeVisible()
+    expect(await horizontalOverflow(page)).toBe(0)
+    await page.getByLabel("Correo electrónico", { exact: true }).fill(RRHH.rosa.email)
+    await page.getByLabel("Contraseña", { exact: true }).fill(RRHH.password)
+    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/mi/solicitudes/${requested.id}$`), { timeout: 30_000 })
+
+    await page.goto("/mi")
+    await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click()
+    await expect(page).toHaveURL(/\/mi\/entrar$/, { timeout: 30_000 })
+  })
+})
+
 test("nadie abre lo que no es suyo", async ({ browser }) => {
   await onPhone(browser, async (page) => {
     await login(page, RRHH.rosa.email, RRHH.password)
@@ -156,7 +174,7 @@ test("si Recursos Humanos le corrige el correo, se cierra lo que tenía abierto 
     })
 
     await mine.goto("/mi")
-    await expect(mine).toHaveURL(/\/login/)
+    await expect(mine).toHaveURL(/\/mi\/entrar/)
     await mine.getByLabel("Correo electrónico", { exact: true }).fill(RRHH.rosa.email)
     await mine.getByLabel("Contraseña", { exact: true }).fill(RRHH.password)
     await mine.getByRole("button", { name: "Ingresar", exact: true }).click()

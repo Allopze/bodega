@@ -291,6 +291,8 @@ describe("el correo con que entra", () => {
       { id: "reset-ana", userId: hrUserId("ana"), tokenHash: "hash-ana", expiresAt: "2099-01-01T00:00:00Z" },
       { id: "reset-luis", userId: hrUserId("luis"), tokenHash: "hash-luis", expiresAt: "2099-01-01T00:00:00Z" },
     ])
+    const phone = (key: Key) => ({ id: `push-${key}`, userId: hrUserId(key), endpoint: `https://push.test/${key}`, p256dh: "p", auth: "a", channel: "platform" })
+    await testDb.insert(schema.pushSubscriptions).values([phone("ana"), phone("luis")])
     expect(await follows("ana")).toBe(true)
     const sent = { ...await form("ana"), personalEmail: " Ana.Nueva@Correo.test" }
     const openSession = Date.now() - 1000
@@ -304,6 +306,8 @@ describe("el correo con que entra", () => {
     expect(isSessionRevokedByCredentialChange(Date.now(), after.sessionsValidFrom)).toBe(false)
     const links = await testDb.select().from(schema.passwordResetTokens)
     expect(Object.fromEntries(links.map((link) => [link.id, !!link.usedAt]))).toEqual({ "reset-ana": true, "reset-luis": false })
+    // El teléfono con la sesión cerrada tampoco sigue recibiendo sus avisos.
+    expect((await testDb.select().from(schema.pushSubscriptions)).map((row) => row.id)).toEqual(["push-luis"])
     const [entry, ...more] = await accountAudits("ana")
     expect(more).toEqual([])
     expect([entry!.userId, entry!.action, JSON.parse(entry!.oldState!), JSON.parse(entry!.newState!)])

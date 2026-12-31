@@ -120,6 +120,8 @@ const notifyRequest = (userIds: string[], absenceId: string, byManager: boolean,
   notifyManyUser(userIds, {
     type: "hr_absence_requested", title, body, dedupeKey, entityType: "hr_absence", entityId: absenceId,
     entityHref: byManager ? `/mi/equipo/${absenceId}` : `/rrhh/ausencias/${absenceId}`,
+    // Suena sólo a la jefatura directa, que resuelve desde `/mi`. Quien administra la faena y RR. HH. trabajan en el escritorio.
+    ...(byManager ? { push: "hr_pending" as const } : {}),
   })
 
 /** Aviso a quien le toca resolver. Va después de confirmar la transacción; quien ya lo recibió no lo recibe otra vez. */

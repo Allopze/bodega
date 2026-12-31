@@ -5,8 +5,10 @@ import { isSelfServiceOnly } from "@/lib/auth/field-landing"
 import { absencePeriod, daysText, formatDays } from "@/lib/hr/format"
 import { getMyHrHome, type MyHrHome } from "@/lib/services/hr/absences"
 import { cn, pluralize, todayInChile } from "@/lib/utils"
+import { InstallCard } from "./_components/install-card"
 import { MI_BUTTON, MiCard, MiLink, MiScreen } from "./_components/mi-screen"
 import { requireMi } from "./_components/mi-session"
+import { PushCard } from "./_components/push-card"
 import { SignOutButton } from "./_components/sign-out-button"
 
 export default async function MiPage() {
@@ -31,6 +33,9 @@ export default async function MiPage() {
           Tus vacaciones y permisos se siguen pidiendo como siempre. Pregunta a tu jefatura o a Recursos Humanos.
         </Callout>
       )}
+
+      {open && <InstallCard />}
+      {open && <PushCard prompt />}
 
       {open && <Balance home={home} />}
 

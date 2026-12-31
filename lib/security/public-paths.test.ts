@@ -24,6 +24,11 @@ describe("rutas públicas del proxy", () => {
     expect(isPublicPath("/mantencion/registros")).toBe(false)
   })
 
+  it("abre sólo el ingreso de «Mi Chome», no lo de cada persona", () => {
+    expect(isPublicPath("/mi/entrar")).toBe(true)
+    for (const path of ["/mi", "/mi/entrar-x", "/mi/datos", "/mi/solicitudes/a-1"]) expect(isPublicPath(path), path).toBe(false)
+  })
+
   // La consulta de versión de la app del mecánico se autentica con Bearer dentro del handler, como el resto de /sync.
   it("abre la consulta de versión de la app del mecánico y nada más de /api/mantencion", () => {
     expect(isPublicPath("/api/mantencion/sync/version")).toBe(true)

@@ -2,7 +2,7 @@ import { sendNotification, setVapidDetails, WebPushError } from "web-push"
 import { logger } from "@/lib/logger"
 import { deletePushSubscriptionById, type PushTarget } from "@/lib/services/push-subscriptions"
 import { isAllowedPushEndpoint, pushEndpointHost } from "@/lib/push/endpoint"
-import { PUSH_TTL_SECONDS, type PushMessage } from "@/lib/push/urgent"
+import { pushDelivery, type PushMessage } from "@/lib/push/urgent"
 
 /**
  * Envoltorio del paquete `web-push` (4.x, ESM). Todo lo que la plataforma sabe del protocolo (VAPID, cifrado del
@@ -97,7 +97,7 @@ export async function sendPush(target: PushTarget, message: PushMessage): Promis
       sendNotification(
         { endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } },
         JSON.stringify({ v: 1, ...message }),
-        { TTL: PUSH_TTL_SECONDS, urgency: "high", timeout: PUSH_SOCKET_TIMEOUT_MS },
+        { ...pushDelivery(message.kind), timeout: PUSH_SOCKET_TIMEOUT_MS },
       ),
       PUSH_SEND_TIMEOUT_MS,
     )

@@ -12,15 +12,23 @@ import { useLogin, loginErrorKind, GENERIC_LOGIN_ERROR } from "@/lib/hooks/use-l
 
 const CONTROL_CLASS = "h-12 sm:h-12 px-3.5 text-base sm:text-base"
 
-export function LoginForm() {
+interface LoginFormProps {
+  /** A dónde entra quien no venía siguiendo un enlace. */
+  home?: string
+  recoverHref?: string
+  emailPlaceholder?: string
+}
+
+/** El formulario de ingreso. Lo usan `/login` y el ingreso propio de `/mi`. */
+export function LoginForm({ home = "/", recoverHref = "/recuperar", emailPlaceholder = "nombre@chome.cl" }: LoginFormProps) {
   const searchParams = useSearchParams()
   const callbackUrl = searchParams.get("callbackUrl")
-  const login = useLogin()
+  const login = useLogin(home)
   const [error, setError] = React.useState<string | null>(null)
   const [showPassword, setShowPassword] = React.useState(false)
   const [capsLock, setCapsLock] = React.useState(false)
 
-  const showCallbackInfo = callbackUrl && callbackUrl !== "/" && callbackUrl !== "/dashboard"
+  const showCallbackInfo = callbackUrl && callbackUrl !== home && callbackUrl !== "/" && callbackUrl !== "/dashboard"
 
   // El estado vive aquí (cliente); el <aside> del hero es hermano servidor.
   // En vez de un Context o de mutar `document.documentElement`, se publica en
@@ -95,7 +103,7 @@ export function LoginForm() {
             autoComplete="email"
             autoFocus
             required
-            placeholder="nombre@chome.cl"
+            placeholder={emailPlaceholder}
             className={CONTROL_CLASS}
             error={fieldInvalid}
             onChange={clearError}
@@ -111,7 +119,7 @@ export function LoginForm() {
             <Label htmlFor="password" className="mb-0">Contraseña</Label>
             {/* Con el dedo, el área crece hacia afuera sin correr el resto. */}
             <Link
-              href="/recuperar"
+              href={recoverHref}
               className="inline-flex items-center text-xs font-medium text-[var(--color-primary)] hover:underline pointer-coarse:-my-3.5 pointer-coarse:min-h-11"
             >
               ¿La olvidaste?

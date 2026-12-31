@@ -44,6 +44,8 @@ export const PUBLIC_PATHS = [
   // Login propio de la app del mecánico: la app instalada en el teléfono entra
   // por aquí y no por el login de escritorio. Sólo el formulario, sin datos.
   "/m/mantencion/entrar",
+  // Lo mismo para `/mi`, la app de vacaciones y permisos: sólo el formulario.
+  "/mi/entrar",
   // Aviso de estado de las apps del teléfono (PPA, Mantención, TAE): PPA y TAE
   // no tienen sesión. El cotejo es por prefijo (cubre también `/api/pwa/aviso/…`,
   // que no existe). La ruta lleva cuota por IP y por teléfono, rechazo de

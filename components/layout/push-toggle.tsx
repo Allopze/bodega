@@ -1,22 +1,8 @@
 "use client"
 
-import * as React from "react"
 import { BellRinging } from "@phosphor-icons/react"
-import { useOperation } from "@/lib/hooks/use-operation"
-import {
-  browserSupportsPush, currentPermission, currentSubscription, derivePushUiState, PLATFORM_PUSH_SW_SCOPE, PLATFORM_PUSH_SW_URL,
-  subscribeBrowser, subscribeFailureMessage, unsubscribeBrowser, waitForActiveWorker, type PushUiState,
-} from "@/lib/push/client"
-
-const loadActions = () => import("@/app/(app)/notificaciones/actions")
-
-/** El worker de avisos, exactamente el de alcance «/» (no el que controle la página abierta). */
-const existingRegistration = () => navigator.serviceWorker.getRegistration(PLATFORM_PUSH_SW_SCOPE)
-
-async function registerWorker(): Promise<ServiceWorkerRegistration | null> {
-  const registration = await navigator.serviceWorker.register(PLATFORM_PUSH_SW_URL, { scope: PLATFORM_PUSH_SW_SCOPE })
-  return (await waitForActiveWorker(registration)) ? registration : null
-}
+import { usePlatformPush } from "@/lib/hooks/use-platform-push"
+import type { PushUiState } from "@/lib/push/client"
 
 const NOTES: Partial<Record<PushUiState, string>> = {
   blocked: "Bloqueaste los avisos en este navegador. Para recibirlos, permítelos en los ajustes del sitio (el candado junto a la dirección).",
@@ -29,63 +15,8 @@ const NOTES: Partial<Record<PushUiState, string>> = {
  * que la persona lo pide. Un equipo compartido queda con quien los activó último.
  */
 export function PushToggle() {
-  const [ui, setUi] = React.useState<PushUiState | null>(null)
-  const [publicKey, setPublicKey] = React.useState<string | null>(null)
-  const { pending, message, run } = useOperation()
-
-  /** Lee el navegador y pregunta al servidor si ese equipo ya es de esta persona. `null`: no hay nada que ofrecer. */
-  const refresh = React.useCallback(async () => {
-    if (!browserSupportsPush()) { setUi(null); return }
-    const subscription = await currentSubscription(await existingRegistration())
-    const { getPushStatusAction } = await loadActions()
-    const status = await getPushStatusAction(subscription?.endpoint ?? null)
-    if (!status.ok || !status.data?.enabled || !status.data.publicKey) { setUi(null); return }
-    setPublicKey(status.data.publicKey)
-    const next = derivePushUiState({
-      browserSupport: true,
-      platform: "other",
-      standalone: false,
-      permission: currentPermission(),
-      subscribed: Boolean(subscription) && status.data.registered,
-      online: navigator.onLine,
-    })
-    setUi(next)
-  }, [])
-
-  React.useEffect(() => {
-    let cancelled = false
-    void refresh().catch(() => { if (!cancelled) setUi(null) })
-    return () => { cancelled = true }
-  }, [refresh])
-
-  if (ui === null) return null
-
-  const activate = () => {
-    if (!publicKey) return
-    run(async () => {
-      const result = await subscribeBrowser(async () => registerWorker(), publicKey)
-      if (!result.ok) return { ok: false, message: subscribeFailureMessage(result.reason) }
-      const { subscribePushAction } = await loadActions()
-      const saved = await subscribePushAction(result.subscription)
-      if (!saved.ok) {
-        // Sin alta en el servidor la suscripción no sirve: se deshace para no dejarla huérfana en el navegador.
-        await unsubscribeBrowser(await existingRegistration())
-        return { ok: false, message: saved.message }
-      }
-      return { ok: true }
-    }, () => { void refresh() }, () => { void refresh() })
-  }
-
-  const deactivate = () => {
-    run(async () => {
-      const endpoint = await unsubscribeBrowser(await existingRegistration())
-      if (endpoint) {
-        const { unsubscribePushAction } = await loadActions()
-        await unsubscribePushAction(endpoint)
-      }
-      return { ok: true }
-    }, () => { void refresh() })
-  }
+  const { ui, pending, message, activate, deactivate } = usePlatformPush()
+  if (ui === null || ui === "unsupported" || ui === "ios-install") return null
 
   const note = NOTES[ui]
   return (
