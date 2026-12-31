@@ -543,6 +543,7 @@ export default async function BodegaPage({
           desde: filters.desde,
           hasta: filters.hasta,
           demanda: onlyDemand,
+          cobertura: coverageFilter,
         }}
       />
 

@@ -7,16 +7,16 @@
  * lista sin rótulo ni forma de quitarlo; y las filas «Sin vínculo» y con
  * «Discrepancia» eran pastillas sin salida.
  */
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const mocks = vi.hoisted(() => ({ documents: [] as Record<string, unknown>[], invoices: [] as Record<string, unknown>[] }))
+const mocks = vi.hoisted(() => ({ documents: [] as Record<string, unknown>[], invoices: [] as Record<string, unknown>[], replace: vi.fn() }))
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
   usePathname: () => "/compras/dte",
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ replace: mocks.replace, push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams("periodo=2026-11&tipo=61"),
 }))
 vi.mock("@/lib/auth/can", () => ({ can: () => true, requirePermission: vi.fn() }))
 vi.mock("@/lib/services/dte-portal/require-cod-emp", () => ({
@@ -82,8 +82,8 @@ describe("UIUX-78 — /compras/dte", () => {
     await renderPage({ tipo: "61" })
 
     expect(screen.getByText("Nota de crédito")).toBeTruthy()
-    const quitar = screen.getByRole("link", { name: /Quitar filtro de tipo: Nota de crédito/i })
-    expect(quitar.getAttribute("href")).toBe("/compras/dte?periodo=2026-11")
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar filtro Tipo" }))
+    expect(mocks.replace).toHaveBeenCalledWith("/compras/dte?periodo=2026-11", { scroll: false })
   })
 
   it("una fila «Sin vínculo» ofrece el camino a la OC donde se vincula", async () => {

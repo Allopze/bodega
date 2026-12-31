@@ -1,7 +1,7 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -54,19 +54,21 @@ export function DocumentsFilters({
   if (current.hasta) chips.push({ key: "hasta", label: "Hasta", value: current.hasta, displayValue: formatDate(current.hasta), inBar: true })
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      search={
+        <FilterSearchInput
+          param="q"
+          placeholder="Buscar folio, producto o motivo..."
+          ariaLabel="Buscar documento de bodega"
+          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-64"
+        />
+      }
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, "")}
       // Limpiar vuelve al alcance por defecto, no a "todas".
       onClearAll={() => clearFilters()}
       hasActiveFilters={chips.length > 0}
     >
-      <FilterSearchInput
-        param="q"
-        placeholder="Buscar folio, producto o motivo..."
-        ariaLabel="Buscar documento de bodega"
-        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-64"
-      />
       <OptionSelect
         aria-label="Filtrar por tipo de documento"
         className="h-11 w-full text-xs sm:h-8 sm:w-48"
@@ -97,6 +99,6 @@ export function DocumentsFilters({
         value={current.hasta ?? ""}
         onChange={(iso) => setFilter("hasta", iso)}
       />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

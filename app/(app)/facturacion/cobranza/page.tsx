@@ -21,7 +21,8 @@ import {
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { MetaBadge } from "@/components/states/state-badge"
 import { CollectionActionDialog } from "./collection-action-dialog"
 import { SuggestionsPanel } from "./suggestions-panel"
@@ -88,19 +89,26 @@ export default async function CollectionsPage({
         <>
           {/* ── Grupos ────────────────────────────────────────────────────── */}
           <div>
-            <SegmentedControl
-              ariaLabel="Situaciones de cobranza"
-              items={[
-                { key: "todas", label: `Todas ${view.rows.length}`, active: !activeBucket, href: "/facturacion/cobranza" },
-                ...view.buckets
-                  .filter((bucket) => bucket.count > 0)
-                  .map((bucket) => ({
-                    key: bucket.id,
-                    label: `${bucket.label} ${bucket.count}`,
-                    active: activeBucket?.id === bucket.id,
-                    href: `/facturacion/cobranza?grupo=${bucket.id}`,
-                  })),
-              ]}
+            <ListingToolbar
+              className="mb-0"
+              views={
+                <ListingViews
+                  ariaLabel="Situaciones de cobranza"
+                  historyMode="replace"
+                  views={[
+                    { key: "todas", label: "Todas", count: view.rows.length, active: !activeBucket, params: { grupo: null } },
+                    ...view.buckets
+                      .filter((bucket) => bucket.count > 0)
+                      .map((bucket) => ({
+                        key: bucket.id,
+                        label: bucket.label,
+                        count: bucket.count,
+                        active: activeBucket?.id === bucket.id,
+                        params: { grupo: bucket.id },
+                      })),
+                  ]}
+                />
+              }
             />
             <p className="mt-2 text-sm text-[var(--color-text-muted)]">
               {activeBucket

@@ -22,6 +22,7 @@ import {
 } from "@/lib/purchasing/reconciliation-charts"
 import { getDteCoverageByPeriod, getOrderReconciliationByMonth } from "@/lib/services/purchasing-module/reconciliation-overview"
 import { DteCharts } from "./dte-charts"
+import { UrlFilterChips } from "@/components/ui/url-filter-chips"
 import { PeriodPicker } from "@/components/ui/period-picker"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import Link from "next/link"
@@ -44,7 +45,7 @@ async function attempt<T>(promise: Promise<T>, label: string): Promise<{ value: 
   }
 }
 
-/** Rótulo del filtro `?vinculo=` que la lista deja a la vista (no hay otro control para quitarlo). */
+/** Rótulo del filtro `?vinculo=` en su chip (no hay otro control para verlo ni quitarlo). */
 const VINCULO_LABELS: Record<string, string> = {
   sin_oc: "los DTE sin vincular",
   oc: "los DTE vinculados a una OC",
@@ -199,12 +200,7 @@ export default async function DteListPage({
     : rows
 
   const vinculoLabel = vinculo ? VINCULO_LABELS[vinculo] : undefined
-  // UIUX-78: con `?tipo=61` la lista llegaba filtrada y sin ningún rótulo —el
-  // aviso existía sólo para `vinculo`—, así que el contador del tablero («3 sin
-  // aplicar») y la lista abierta («17 notas de crédito») no cuadraban y no había
-  // control para salir del filtro.
   const tipoLabel = tipo ? dteTipoLabel(tipo) : undefined
-  const vinculoFilterHref = `/compras/dte?periodo=${periodo}${tipo ? `&tipo=${encodeURIComponent(tipo)}` : ""}`
 
   return (
     <PageContainer>
@@ -236,41 +232,13 @@ export default async function DteListPage({
         </p>
       )}
 
-      {(vinculoLabel || tipoLabel) && (
-        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-text-muted)]">
-          <span>Mostrando sólo </span>
-          {vinculoLabel && (
-            <span className="inline-flex items-center gap-1.5">
-              <strong className="font-semibold text-[var(--color-text)]">{vinculoLabel}</strong>
-              <Link
-                href={vinculoFilterHref}
-                replace
-                scroll={false}
-                aria-label={`Quitar filtro de vínculo: ${vinculoLabel}`}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] sm:min-h-8 sm:min-w-8"
-              >
-                ✕
-              </Link>
-            </span>
-          )}
-          {vinculoLabel && tipoLabel && <span aria-hidden>·</span>}
-          {tipoLabel && (
-            <span className="inline-flex items-center gap-1.5">
-              <strong className="font-semibold text-[var(--color-text)]">{tipoLabel}</strong>
-              <Link
-                href={`/compras/dte?periodo=${periodo}${vinculo ? `&vinculo=${encodeURIComponent(vinculo)}` : ""}`}
-                replace
-                scroll={false}
-                aria-label={`Quitar filtro de tipo: ${tipoLabel}`}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] sm:min-h-8 sm:min-w-8"
-              >
-                ✕
-              </Link>
-            </span>
-          )}
-          <span>de {periodo}.</span>
-        </div>
-      )}
+      {/* UIUX-78: `vinculo` y `tipo` sólo llegan por la dirección (gráfico, tablero); el chip es su único control. */}
+      <UrlFilterChips
+        chips={[
+          ...(vinculo && vinculoLabel ? [{ key: "vinculo", label: "Vínculo", value: vinculo, displayValue: vinculoLabel }] : []),
+          ...(tipo && tipoLabel ? [{ key: "tipo", label: "Tipo", value: tipo, displayValue: tipoLabel }] : []),
+        ]}
+      />
 
       {truncated && (
         <p className="text-sm text-[var(--color-text-muted)]">

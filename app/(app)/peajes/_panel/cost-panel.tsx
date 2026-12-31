@@ -5,6 +5,8 @@ import Link from "next/link"
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import { DataTable } from "@/components/ui/data-table"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { RankedList } from "@/components/ui/ranked-list"
 import { Table, TableBody, TableCaption, TableCell, TableCellNum, TableFooter, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import type { CostNote } from "@/lib/fleet/tolls/costs"
@@ -19,13 +21,13 @@ import {
   vehiclesFinding,
   type CostData,
 } from "@/lib/fleet/tolls/cost-view"
-import { useScrollEdges } from "@/lib/hooks/use-scroll-edges"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { cn, formatCLP, formatQty, MONTH_NAMES } from "@/lib/utils"
 import { DayColumns } from "./day-columns"
 import { RoadMap } from "./road-map"
 
 const TOP_PLAZAS = 9
+const ALL_SITES = "todas"
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** La placa del vehículo, como se la ve en la calle: es lo que trae cada cobro. */
@@ -72,7 +74,6 @@ export function CostPanel({
 }) {
   useWorksiteFilterPresence()
   const { setFilter } = useUrlFilters()
-  const { attach, style: scrollStyle } = useScrollEdges<HTMLDivElement>()
   const found = data.sites.findIndex((s) => s.id === initialSite)
   const [site, setSite] = React.useState<number | null>(found < 0 ? null : found)
   // Al cambiar de mes la misma faena puede quedar en otra posición, o no tener cobros.
@@ -138,24 +139,20 @@ export function CostPanel({
 
       <div className="space-y-10 md:space-y-14">
         {/* Pegado arriba mientras se baja: todo lo que sigue responde a la faena elegida aquí. */}
-        <div className="sticky top-0 z-20 -mx-4 !mb-0 border-b border-[var(--color-border)] bg-[var(--color-bg)] px-4 py-2 md:mx-0 md:px-0">
-          <div ref={attach} style={scrollStyle} role="group" aria-label="Faena" className="flex gap-1 overflow-x-auto p-0.5">
-            {[null, ...data.sites.keys()].map((key) => (
-              <button
-                key={key ?? "todas"}
-                type="button"
-                aria-pressed={site === key}
-                onClick={() => select(key)}
-                className={cn(
-                  "min-h-11 shrink-0 cursor-pointer rounded-[var(--radius)] px-3 text-sm font-medium whitespace-nowrap text-[var(--color-text)] transition-colors sm:min-h-9",
-                  "hover:bg-[var(--color-primary-tint)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]",
-                  "aria-pressed:bg-[var(--color-primary)] aria-pressed:text-white",
-                )}
-              >
-                {key === null ? "Todas las faenas" : data.sites[key]!.name}
-              </button>
-            ))}
-          </div>
+        <div className="sticky top-0 z-20 -mx-4 !mb-0 bg-[var(--color-bg)] px-4 pt-2 md:mx-0 md:px-0">
+          <ListingToolbar
+            className="mb-0"
+            views={
+              <ListingViews
+                ariaLabel="Faena"
+                onSelect={(key) => select(key === ALL_SITES ? null : Number(key))}
+                views={[
+                  { key: ALL_SITES, label: "Todas las faenas", active: site === null },
+                  ...data.sites.map((item, index) => ({ key: String(index), label: item.name, active: site === index })),
+                ]}
+              />
+            }
+          />
         </div>
 
         <section aria-labelledby="peajes-cifra" className="grid gap-8 pt-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] lg:gap-14">

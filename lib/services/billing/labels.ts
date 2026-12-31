@@ -112,6 +112,8 @@ const PROPOSAL_STATUS: Record<string, StatusLabel> = {
   cancelled: { label: "Anulada",              variant: "neutral" },
 }
 
+export const isProposalStatus = (status: string) => Object.hasOwn(PROPOSAL_STATUS, status)
+
 export function proposalStatusLabel(status: string): StatusLabel {
   return PROPOSAL_STATUS[status] ?? PROPOSAL_STATUS.draft!
 }

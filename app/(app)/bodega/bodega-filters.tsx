@@ -1,11 +1,12 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { DatePicker } from "@/components/ui/date-picker"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
+import { COVERAGE_BANDS, type CoverageBand } from "@/lib/bodega/stock-coverage"
 import { formatDate } from "@/lib/utils"
 import { MOVEMENT_TYPE_LABELS } from "./movement-labels"
 import { ALL_WORKSITES } from "./faena-scope"
@@ -27,6 +28,8 @@ export interface BodegaFiltersProps {
     hasta?: string
     /** Stock: sólo lo agotado con pedidos por llegar (aviso "Sin stock con demanda"). */
     demanda?: boolean
+    /** Stock: banda de cobertura elegida en el gráfico; no tiene control en la barra. */
+    cobertura?: CoverageBand | ""
   }
 }
 
@@ -46,7 +49,7 @@ export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = 
   const { setFilter, clearFilters } = useUrlFilters({ resetPageKeys: PAGE_KEYS })
 
   // `inBar`: búsqueda, faena, tipo y producto se leen en su control de la barra. «Mostrar: Sin stock con demanda» llega
-  // por el aviso de Stock y el período vive en «Más filtros»: esos chips se quedan.
+  // por el aviso de Stock, la cobertura por su gráfico y el período vive en «Más filtros»: esos chips se quedan.
   const chips: ActiveFilterChip[] = []
   if (current.q) {
     chips.push({ key: "q", label: "Búsqueda", value: current.q, displayValue: current.q, inBar: true })
@@ -63,6 +66,9 @@ export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = 
   }
   if (view === "stock" && current.demanda) {
     chips.push({ key: "demanda", label: "Mostrar", value: "1", displayValue: "Sin stock con demanda" })
+  }
+  if (view === "stock" && current.cobertura) {
+    chips.push({ key: "cobertura", label: "Cobertura", value: current.cobertura, displayValue: COVERAGE_BANDS[current.cobertura].label })
   }
   if (view === "kardex") {
     if (current.tipo) {
@@ -98,7 +104,15 @@ export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = 
   const periodActive = view === "kardex" ? Number(Boolean(current.desde)) + Number(Boolean(current.hasta)) : 0
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      search={
+        <FilterSearchInput
+          param="q"
+          pageKeys={PAGE_KEYS}
+          placeholder={view === "kardex" ? "Buscar movimiento..." : "Buscar producto o SKU..."}
+          ariaLabel="Buscar en bodega"
+        />
+      }
       activeChips={chips}
       activeCount={periodActive}
       overflowFilters={view === "kardex" ? (
@@ -129,12 +143,6 @@ export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = 
       onClearAll={() => clearFilters(["vista"])}
       hasActiveFilters={chips.length > 0}
     >
-      <FilterSearchInput
-        param="q"
-        pageKeys={PAGE_KEYS}
-        placeholder={view === "kardex" ? "Buscar movimiento..." : "Buscar producto o SKU..."}
-        ariaLabel="Buscar en bodega"
-      />
 
       <OptionSelect
         aria-label="Filtrar por faena"
@@ -169,6 +177,6 @@ export function BodegaFilters({ view, worksites, products = [], ownWorksiteId = 
           )}
         </>
       )}
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

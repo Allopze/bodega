@@ -1,7 +1,7 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -91,18 +91,20 @@ export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFi
   }
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      search={
+        <FilterSearchInput
+          param="q"
+          placeholder="Buscar por folio..."
+          ariaLabel="Buscar guía por folio"
+          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-56"
+        />
+      }
       activeChips={activeChips}
       onRemoveChip={(key) => setFilter(key, key === "estado" ? ALL_STATUSES : "")}
       onClearAll={() => clearFilters()}
       hasActiveFilters={activeChips.length > 0}
     >
-      <FilterSearchInput
-        param="q"
-        placeholder="Buscar por folio..."
-        ariaLabel="Buscar guía por folio"
-        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-56"
-      />
       <OptionSelect
         aria-label="Filtrar por estado"
         className="h-11 w-full text-xs sm:h-8 sm:w-52"
@@ -135,6 +137,6 @@ export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFi
         value={current.hasta ?? ""}
         onChange={(iso) => setFilter("hasta", iso)}
       />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }
