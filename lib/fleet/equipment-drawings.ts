@@ -1,0 +1,77 @@
+import type { EquipmentDrawing } from "./equipment-drawing"
+
+/**
+ * Qué dibujo le toca a cada equipo (ficha con el camión, 2026-12-31). El dibujo es del modelo real: cabina, ejes y carrocería. Si no hay
+ * uno de ese modelo no se muestra otro parecido: la ficha se queda con los botones de las partes.
+ *
+ * Agregar un modelo: sus imágenes en `public/equipos/<clave>/`, sus medidas en `drawings/<clave>.json`, su línea en `LOADERS` y, si la
+ * cabina es nueva, su regla en `CABS`.
+ */
+
+/** Las medidas de cada dibujo. Van en un archivo aparte para que el navegador baje sólo las del equipo que se mira. */
+const LOADERS = {
+  "scania-p-ampliroll": () => import("./drawings/scania-p-ampliroll.json"),
+  "man-tgs-ampliroll": () => import("./drawings/man-tgs-ampliroll.json"),
+} satisfies Record<string, () => Promise<{ default: unknown }>>
+
+export type EquipmentDrawingKey = keyof typeof LOADERS
+export const EQUIPMENT_DRAWING_KEYS = Object.keys(LOADERS) as EquipmentDrawingKey[]
+
+export async function loadEquipmentDrawing(key: EquipmentDrawingKey): Promise<EquipmentDrawing> {
+  return (await LOADERS[key]()).default as unknown as EquipmentDrawing
+}
+
+export interface DrawingSubject {
+  brand: string | null
+  model: string | null
+  year: number | null
+  /** Slug del tipo de equipo (`fuel_equipment_types.slug`). */
+  typeSlug: string
+  /** `mant_equipment_profiles.features`; vacío si el equipo no está en Mantención. */
+  features: readonly string[]
+}
+
+/** Cabinas, por marca y modelo como están escritos en la flota. Los años separan dos generaciones con el mismo nombre. */
+const CABS: ReadonlyArray<{ cab: string; match: RegExp; from?: number; until?: number }> = [
+  { cab: "scania-p", match: /\bscania\b.*\bp ?\d{3}\b/ },
+  { cab: "man-tgs", match: /\bman\b.*\btgs\b/, from: 2020 },
+  { cab: "man-tgs-2018", match: /\bman\b.*\btgs\b/, until: 2019 },
+  { cab: "howo-tx", match: /\bhowo\b/ },
+  { cab: "sinotruk-t5g", match: /\bt5g\b/ },
+  { cab: "freightliner-m2", match: /\bfreightliner\b.*\bm2\b/ },
+  { cab: "mercedes-k", match: /\bmercedes\b.*\b(17(14|20)|24(23|28)|27(26|29))k?\b/ },
+  { cab: "mercedes-actros", match: /\bmercedes\b.*\bactros\b/ },
+  { cab: "mercedes-atego", match: /\bmercedes\b.*\batego\b/ },
+  { cab: "ford-cargo", match: /\bford\b.*\b\d{4}e?\b/, until: 2011 },
+  { cab: "ford-cargo-2012", match: /\bford\b.*\b\d{4}e?\b/, from: 2012 },
+  { cab: "vw-constellation", match: /\bconstellation\b/ },
+  { cab: "volvo-vm", match: /\bvolvo\b.*\bvm\b/ },
+  { cab: "chevrolet-npr", match: /\bnpr\b/ },
+]
+/** De éstas hay con un eje motriz y con dos. */
+const SINGLE_AXLE = /\b(17(14|20)k?|5032)\b/
+/** Lo que va sobre el chasis, en el orden en que se busca. */
+const BODIES = ["ampliroll", "pluma", "aljibe", "recolector", "tracto"] as const
+
+const plain = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
+
+/** La clave del dibujo de este equipo, o `null` si no hay uno de su modelo. `available` sólo cambia en las pruebas. */
+export function equipmentDrawingKey(subject: DrawingSubject, available: readonly string[] = EQUIPMENT_DRAWING_KEYS): EquipmentDrawingKey | null {
+  const name = plain(`${subject.brand ?? ""} ${subject.model ?? ""}`)
+  const { year } = subject
+  const found = CABS.find((rule) => rule.match.test(name)
+    && (rule.from === undefined || (year !== null && year >= rule.from))
+    && (rule.until === undefined || (year !== null && year <= rule.until)))
+  if (!found) return null
+  const cab = SINGLE_AXLE.test(name) ? `${found.cab}-4x2` : found.cab
+  const body = BODIES.find((feature) => subject.features.includes(feature)) ?? (subject.typeSlug === "tracto" ? "tracto" : null)
+  // Sin carrocería informada (o sin dibujo de la suya) se muestra el camión sin ella: lo que se ve sigue siendo cierto.
+  const key = [`${cab}-${body}`, `${cab}-chasis`].find((candidate) => available.includes(candidate))
+  return (key as EquipmentDrawingKey | undefined) ?? null
+}
+
+/** Usa orugas y no neumáticos. Lo dice su ficha de Mantención; sin ese dato, lo usual de su tipo. */
+export function isTrackedEquipment({ typeSlug, features }: Pick<DrawingSubject, "typeSlug" | "features">): boolean {
+  if (features.includes("orugas")) return true
+  return !features.includes("ruedas") && (typeSlug === "excavadora" || typeSlug === "bulldozer")
+}

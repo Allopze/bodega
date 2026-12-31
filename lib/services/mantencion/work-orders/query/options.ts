@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, worksites } from "@/db/schema"
+import { equipmentDrawingKey, isTrackedEquipment, type EquipmentDrawingKey } from "@/lib/fleet/equipment-drawings"
 import { type MantViewer } from "../../access"
 import { isOwnWorkshopOffered, listMantCatalogs, listOwnWorkshops } from "../../catalogs"
 import { unitFromMeter } from "../../fleet"
@@ -49,6 +50,10 @@ export interface WorkOrderEquipmentOption {
   worksiteId: string
   worksiteName: string
   unit: "km" | "h"
+  /** El dibujo de este modelo, para señalar en él la parte que falla; `null` si no hay. */
+  drawingKey: EquipmentDrawingKey | null
+  /** Tiene orugas: la parte se llama «Orugas» y no «Neumáticos». */
+  tracked: boolean
 }
 
 /**
@@ -65,6 +70,11 @@ export async function listWorkOrderEquipmentOptions(viewer: MantViewer, options?
       code: fuelVehicles.code,
       plate: fuelVehicles.plate,
       typeName: fuelEquipmentTypes.name,
+      typeSlug: fuelEquipmentTypes.slug,
+      brand: fuelVehicles.brand,
+      model: fuelVehicles.model,
+      year: fuelVehicles.year,
+      features: mantEquipmentProfiles.features,
       // Unidad efectiva (perfil o tipo): la OT pide la lectura en la unidad del equipo.
       meterType: effectiveMeterSql,
       worksiteId: fuelVehicles.worksiteId,
@@ -82,7 +92,10 @@ export async function listWorkOrderEquipmentOptions(viewer: MantViewer, options?
     .orderBy(asc(worksites.name), asc(fuelVehicles.code))
   return rows.flatMap((row) => {
     const unit = unitFromMeter(row.meterType)
-    return unit ? [{ id: row.id, code: row.code ?? row.plate, plate: row.plate, typeName: row.typeName, worksiteId: row.worksiteId, worksiteName: row.worksiteName, unit }] : []
+    return unit ? [{
+      id: row.id, code: row.code ?? row.plate, plate: row.plate, typeName: row.typeName, worksiteId: row.worksiteId, worksiteName: row.worksiteName, unit,
+      drawingKey: equipmentDrawingKey(row), tracked: isTrackedEquipment(row),
+    }] : []
   })
 }
 

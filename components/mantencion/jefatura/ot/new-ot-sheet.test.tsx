@@ -17,8 +17,8 @@ const { NewWorkOrderCta, buildCreatePayload } = await import("./new-ot-sheet")
 const { discardNotices, requestKindOf, withRequestKind } = await import("./ot-request-fields")
 
 const EQUIPMENT = [
-  { id: "veh-1", code: "KA-135", plate: "RBYD-98", typeName: "Camión", worksiteId: "ws-1", worksiteName: "Biodiversa", unit: "km" as const },
-  { id: "veh-2", code: "EX-04", plate: "EX-04", typeName: "Excavadora", worksiteId: "ws-2", worksiteName: "Santa Fe", unit: "h" as const },
+  { id: "veh-1", code: "KA-135", plate: "RBYD-98", typeName: "Camión", worksiteId: "ws-1", worksiteName: "Biodiversa", unit: "km" as const, drawingKey: null, tracked: false },
+  { id: "veh-2", code: "EX-04", plate: "EX-04", typeName: "Excavadora", worksiteId: "ws-2", worksiteName: "Santa Fe", unit: "h" as const, drawingKey: null, tracked: true },
 ]
 
 const BASE = { equipment: EQUIPMENT, mechanics: null, today: "2026-11-02", defaultRequesterName: "Ana Pérez" }
