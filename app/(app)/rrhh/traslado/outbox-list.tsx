@@ -4,14 +4,15 @@
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { rutSearchText } from "@/lib/rut"
 import type { OutboxItemView } from "@/lib/services/hr/talana-outbox"
 import { markOutboxHandledAction } from "./actions"
-import { isToNote, viewHref } from "./labels"
+import { isToNote } from "./labels"
 import { LINE_LINK, PersonCell } from "./person-cell"
 
 type Row = OutboxItemView & { rutSearch: string }
@@ -33,17 +34,21 @@ export function OutboxList({ items }: { items: OutboxItemView[] }) {
 
   return (
     <>
-      {noted.length > 0 && (
-        <SegmentedControl
-          ariaLabel="Ver ausencias"
-          className="mb-3"
-          items={[
-            { key: "por-anotar", label: `Por anotar (${toNote.length})`, active: !showNoted, href: viewHref("anotar") },
-            { key: "anotadas", label: `Ya anotadas, sin confirmar (${noted.length})`, active: showNoted, href: `${viewHref("anotar")}&ver=anotadas` },
-          ]}
-        />
-      )}
       <DataTable
+        toolbar={
+          <ListingToolbar
+            views={noted.length > 0 && (
+              <ListingViews
+                ariaLabel="Ver ausencias"
+                historyMode="replace"
+                views={[
+                  { key: "por-anotar", label: "Por anotar", count: toNote.length, active: !showNoted, params: { ver: null } },
+                  { key: "anotadas", label: "Ya anotadas, sin confirmar", count: noted.length, active: showNoted, params: { ver: "anotadas" } },
+                ]}
+              />
+            )}
+          />
+        }
         caption="Falta anotar en Talana"
         columns={COLUMNS}
         rows={rows}

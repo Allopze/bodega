@@ -12,7 +12,8 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { RowActions, type RowAction } from "@/components/ui/row-actions"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
@@ -162,43 +163,42 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
     : u.portalClientId ? <PortalAccountLink clientId={u.portalClientId} />
     : <RowActions label={`usuario ${u.name}`} actions={rowActions(u)} />
 
-  return (
-    <>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <SegmentedControl
+  const toolbar = (
+    <ListingToolbar
+      views={
+        <ListingViews
           ariaLabel="Filtrar usuarios por estado"
-          variant="segmented"
-          items={[
-            { key: "all", label: `Todos ${users.length}`, active: statusFilter === "all", onClick: () => setStatusFilter("all") },
+          onSelect={(key) => setStatusFilter(key as UserStatus | "all")}
+          views={[
+            { key: "all", label: "Todos", count: users.length, active: statusFilter === "all" },
             ...(["active", "pending", "inactive"] as const)
               // Un estado sin usuarios no ofrece un filtro vacío, salvo que ya esté elegido.
               .filter((status) => statusCounts[status] > 0 || statusFilter === status)
-              .map((status) => ({
-                key: status,
-                label: `${STATUS_LABELS[status]} ${statusCounts[status]}`,
-                active: statusFilter === status,
-                onClick: () => setStatusFilter(status),
-              })),
+              .map((status) => ({ key: status, label: STATUS_LABELS[status], count: statusCounts[status], active: statusFilter === status })),
           ]}
         />
-        <Select value={roleFilter} onValueChange={setRoleFilter}>
-          <SelectTrigger aria-label="Filtrar usuarios por rol" className="w-full sm:w-56">
-            <SelectValue placeholder="Todos los roles" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_ROLES}>Todos los roles</SelectItem>
-            {allRoles.map((role) => (
-              <SelectItem key={role.id} value={role.id}>{role.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {hasFilters && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => { setStatusFilter("all"); setRoleFilter(ALL_ROLES) }}>
-            Limpiar filtros
-          </Button>
-        )}
-      </div>
+      }
+      hasActiveFilters={hasFilters}
+      onClearAll={() => { setStatusFilter("all"); setRoleFilter(ALL_ROLES) }}
+    >
+      <Select value={roleFilter} onValueChange={setRoleFilter}>
+        <SelectTrigger aria-label="Filtrar usuarios por rol" className="w-full sm:w-56">
+          <SelectValue placeholder="Todos los roles" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL_ROLES}>Todos los roles</SelectItem>
+          {allRoles.map((role) => (
+            <SelectItem key={role.id} value={role.id}>{role.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </ListingToolbar>
+  )
+
+  return (
+    <>
       <DataTable
+        toolbar={toolbar}
         caption="Usuarios de la plataforma"
         columns={COLUMNS}
         rows={filteredUsers}

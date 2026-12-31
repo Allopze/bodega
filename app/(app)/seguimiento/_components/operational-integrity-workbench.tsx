@@ -7,6 +7,7 @@ import { ArrowSquareOut, CheckCircle, Scan, ShieldCheck } from "@phosphor-icons/
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -139,9 +140,10 @@ export function OperationalIntegrityWorkbench({ cases, canReconcile, filters, wo
       <div
         role="group"
         aria-label="Filtros de integridad"
-        className="mt-3 grid gap-2 border-t border-(--color-border) pt-3 sm:grid-cols-2 lg:grid-cols-4"
+        className="mt-3 border-t border-(--color-border) pt-3"
       >
-        <Field label="Dominio" htmlFor="integridad-dominio">
+        <ListingToolbar className="mb-0">
+        <Field label="Dominio" className="w-full sm:w-52" htmlFor="integridad-dominio">
           <OptionSelect
             id="integridad-dominio"
             value={filters.dominio}
@@ -150,7 +152,7 @@ export function OperationalIntegrityWorkbench({ cases, canReconcile, filters, wo
             options={Object.entries(DOMAIN_LABELS).map(([value, label]) => ({ value, label }))}
           />
         </Field>
-        <Field label="Severidad" htmlFor="integridad-severidad">
+        <Field label="Severidad" className="w-full sm:w-52" htmlFor="integridad-severidad">
           <OptionSelect
             id="integridad-severidad"
             value={filters.severidad}
@@ -159,7 +161,7 @@ export function OperationalIntegrityWorkbench({ cases, canReconcile, filters, wo
             options={Object.entries(SEVERITY_LABELS).map(([value, label]) => ({ value, label }))}
           />
         </Field>
-        <Field label="Estado" htmlFor="integridad-estado">
+        <Field label="Estado" className="w-full sm:w-52" htmlFor="integridad-estado">
           <OptionSelect
             id="integridad-estado"
             value={filters.estado}
@@ -171,7 +173,7 @@ export function OperationalIntegrityWorkbench({ cases, canReconcile, filters, wo
             ]}
           />
         </Field>
-        <Field label="Faena" htmlFor="integridad-faena">
+        <Field label="Faena" className="w-full sm:w-52" htmlFor="integridad-faena">
           <OptionSelect
             id="integridad-faena"
             value={filters.faena}
@@ -180,6 +182,7 @@ export function OperationalIntegrityWorkbench({ cases, canReconcile, filters, wo
             options={worksites.map((worksite) => ({ value: worksite.id, label: worksite.name }))}
           />
         </Field>
+        </ListingToolbar>
       </div>
 
       {cases.length === 0 ? (

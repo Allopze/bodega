@@ -10,6 +10,7 @@ import { BulkAssignBar } from "./bulk-assign-bar"
 import { BulkAssignDialog, type AssignablePosition } from "./bulk-assign-dialog"
 import { MetaBadge } from "@/components/states/state-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -393,6 +394,7 @@ export function WorkerList({
 
         <TabsContent value="activos">
           <DataTable
+            toolbar={<ListingToolbar />}
             caption="Trabajadores activos"
             columns={COLUMNS}
             rows={activeWorkers}
@@ -407,6 +409,7 @@ export function WorkerList({
 
         <TabsContent value="inactivos">
           <DataTable
+            toolbar={<ListingToolbar />}
             caption="Trabajadores inactivos"
             columns={COLUMNS}
             rows={inactiveWorkers}
@@ -440,6 +443,7 @@ export function WorkerList({
                 />
               </div>
               <DataTable
+                toolbar={<ListingToolbar />}
                 caption="Trabajadores sin cargo"
                 columns={SELECTABLE_COLUMNS}
                 rows={unclassifiedRows}

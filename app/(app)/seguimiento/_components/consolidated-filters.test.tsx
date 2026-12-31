@@ -4,7 +4,7 @@
  *
  * El botón «Más filtros» no decía cuántos filtros vivían dentro (con categoría,
  * solicitante y fechas puestos seguía llamándose igual), los controles de la
- * barra medían 36 px y la hoja era una copia del patrón de `FilterToolbar` en
+ * barra medían 36 px y la hoja era una copia del patrón de `ListingToolbar` en
  * vez de usarlo. Aquí se comprueba el contador y que loscontroles tomen el
  * tamaño táctil del primitivo.
  */
@@ -90,7 +90,7 @@ describe("UIUX-82 — «Más filtros» y tamaños táctiles en Seguimiento", () 
 
 /*
  * El panel arma un borrador y lo aplica con «Ver resultados». Dentro de la hoja
- * de `FilterToolbar` convivía con su «Listo», que cerraba descartando lo elegido.
+ * de `ListingToolbar` convivía con su «Listo», que cerraba descartando lo elegido.
  */
 describe("«Más filtros» aplica lo elegido", () => {
   it("«Ver resultados» aplica el borrador y cierra la hoja; no hay un «Listo» que lo descarte", async () => {

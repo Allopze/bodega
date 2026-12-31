@@ -9,6 +9,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { ClearableDatePicker } from "@/components/ui/clearable-date-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TableRow, TableCell } from "@/components/ui/table"
@@ -83,49 +84,63 @@ function FilterBar({
     const query = params.toString()
     router.replace(query ? `/admin/auditoria?${query}` : "/admin/auditoria", { scroll: false })
   }
+  // `?entidad=` llega por enlace y no tiene campo a la vista: su chip es lo que dice que la lista está acotada.
+  function removeEntity() {
+    const params = new URLSearchParams()
+    for (const key of ["tipo", "usuario", "desde", "hasta"] as const) {
+      if (filters[key]) params.set(key, filters[key])
+    }
+    const query = params.toString()
+    router.replace(query ? `/admin/auditoria?${query}` : "/admin/auditoria", { scroll: false })
+  }
   return (
-    <form
-      noValidate
-      className="mb-4 grid grid-cols-1 gap-3 rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:grid-cols-2 lg:grid-cols-5"
-      onSubmit={(event) => { event.preventDefault(); apply(new FormData(event.currentTarget)) }}
+    <ListingToolbar
+      activeChips={filters.entidad ? [{ key: "entidad", label: "Registro", value: filters.entidad, displayValue: filters.entidad }] : []}
+      onRemoveChip={removeEntity}
     >
-      <Field label="Usuario o correo" htmlFor="audit-usuario">
-        <Input id="audit-usuario" name="usuario" defaultValue={filters.usuario} placeholder="Ej: jefa.bodega" />
-      </Field>
-      <Field label="Tipo de entidad" htmlFor="audit-tipo">
-        <Select name="tipo" defaultValue={filters.tipo || ALL_TYPES} searchable>
-          <SelectTrigger id="audit-tipo">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_TYPES}>Todos los tipos</SelectItem>
-            {typeOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      <Field label="Desde" htmlFor="audit-desde">
-        <ClearableDatePicker id="audit-desde" name="desde" value={desde} onChange={setDesde} max={hasta || undefined} placeholder="Elige una fecha" ariaLabel="Desde" />
-      </Field>
-      <Field label="Hasta" htmlFor="audit-hasta">
-        <ClearableDatePicker id="audit-hasta" name="hasta" value={hasta} onChange={setHasta} min={desde || undefined} placeholder="Elige una fecha" ariaLabel="Hasta" />
-      </Field>
-      <div className="flex items-start gap-2 sm:items-end">
-        <Button type="submit" variant="primary">Filtrar</Button>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            onClear()
-            router.replace("/admin/auditoria", { scroll: false })
-          }}
-        >
-          Limpiar
-        </Button>
-      </div>
-      {filters.entidad && <input type="hidden" name="entidad" value={filters.entidad} />}
-    </form>
+      <form
+        noValidate
+        className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-end"
+        onSubmit={(event) => { event.preventDefault(); apply(new FormData(event.currentTarget)) }}
+      >
+        <Field label="Usuario o correo" htmlFor="audit-usuario" className="sm:w-44">
+          <Input id="audit-usuario" name="usuario" defaultValue={filters.usuario} placeholder="Ej: jefa.bodega" />
+        </Field>
+        <Field label="Tipo de entidad" htmlFor="audit-tipo" className="sm:w-48">
+          <Select name="tipo" defaultValue={filters.tipo || ALL_TYPES} searchable>
+            <SelectTrigger id="audit-tipo">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_TYPES}>Todos los tipos</SelectItem>
+              {typeOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field label="Desde" htmlFor="audit-desde" className="sm:w-40">
+          <ClearableDatePicker id="audit-desde" name="desde" value={desde} onChange={setDesde} max={hasta || undefined} placeholder="Elige una fecha" ariaLabel="Desde" />
+        </Field>
+        <Field label="Hasta" htmlFor="audit-hasta" className="sm:w-40">
+          <ClearableDatePicker id="audit-hasta" name="hasta" value={hasta} onChange={setHasta} min={desde || undefined} placeholder="Elige una fecha" ariaLabel="Hasta" />
+        </Field>
+        <div className="flex items-center gap-2">
+          <Button type="submit" variant="primary">Filtrar</Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              onClear()
+              router.replace("/admin/auditoria", { scroll: false })
+            }}
+          >
+            Limpiar
+          </Button>
+        </div>
+        {filters.entidad && <input type="hidden" name="entidad" value={filters.entidad} />}
+      </form>
+    </ListingToolbar>
   )
 }
 
@@ -149,16 +164,17 @@ export function AuditLog({
           {`Se ignoró ${invalidDates.map((field) => `«${DATE_FIELD_LABEL[field]}»`).join(" y ")}: no es una fecha válida.`}
         </Callout>
       )}
-      {/* Los campos no son controlados: sin remontar con los filtros nuevos,
-          «Limpiar» cambiaba la URL y dejaba lo escrito en los campos. El
-          contador cubre lo escrito sin aplicar, cuando la URL ya está limpia. */}
-      <FilterBar
-        key={`${JSON.stringify(filters)}:${clears}`}
-        filters={filters}
-        entityTypes={entityTypes}
-        onClear={() => setClears((count) => count + 1)}
-      />
       <DataTable
+        // Los campos no son controlados: sin remontar con los filtros nuevos, «Limpiar» cambiaba la URL y dejaba lo
+        // escrito en los campos. El contador cubre lo escrito sin aplicar, cuando la URL ya está limpia.
+        toolbar={
+          <FilterBar
+            key={`${JSON.stringify(filters)}:${clears}`}
+            filters={filters}
+            entityTypes={entityTypes}
+            onClear={() => setClears((count) => count + 1)}
+          />
+        }
         caption="Log de auditoría"
         columns={COLUMNS}
         rows={entries}

@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation"
 import { CheckCircle, WarningCircle, XCircle, CaretDown, CaretUp, Info } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -298,15 +300,20 @@ export function EppImportReview({ batch }: { batch: { id: string; status: string
         </div>
       </div>
 
-      <div role="group" className="flex flex-wrap gap-2" aria-label="Filtrar filas de la importación">
-        {([["all", "Todas"], ["blocking", "Bloqueantes"], ["review", "Por revisar"], ["ready", "Listas"]] as const).map(([value, label]) => (
-          <Button key={value} type="button" size="sm" variant={filter === value ? "primary" : "secondary"} aria-pressed={filter === value} onClick={() => setFilter(value)}>
-            {label}{" "}<span className="tabular-nums opacity-80">{filterCounts[value]}</span>
-          </Button>
-        ))}
-      </div>
-
       <DataTable
+        toolbar={
+          <ListingToolbar
+            views={
+              <ListingViews
+                ariaLabel="Filtrar filas de la importación"
+                onSelect={(key) => setFilter(key as ReviewFilter)}
+                views={([["all", "Todas"], ["blocking", "Bloqueantes"], ["review", "Por revisar"], ["ready", "Listas"]] as const).map(([value, label]) => ({
+                  key: value, label, count: filterCounts[value], active: filter === value,
+                }))}
+              />
+            }
+          />
+        }
         caption="Revisión de filas de importación de productos EPP"
         columns={REVIEW_COLUMNS}
         rows={visibleRows}

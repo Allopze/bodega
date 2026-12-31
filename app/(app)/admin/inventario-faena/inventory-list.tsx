@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EXPORT_ICON, useXlsxExport } from "@/components/ui/export-button"
 import { Field } from "@/components/ui/field"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Input } from "@/components/ui/input"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { RowActions } from "@/components/ui/row-actions"
@@ -217,6 +217,22 @@ export function InventoryList({ rows, points, worksites, canManage, canService, 
   const gaps = points.filter((point) => point.state === "uncovered" || point.state === "incomplete").length
   const maintenance = rows.filter((row) => row.status === "needs_maintenance").length
   const expiring = rows.filter(isExpiringSoon).length
+  // Una sola barra para las dos pestañas; cada una la pinta sobre su tabla, que es la que le da densidad.
+  const toolbar = (
+    <ListingToolbar activeChips={chips} onRemoveChip={(key) => setFilters({ [key]: null })} onClearAll={() => clearFilters()} hasActiveFilters={chips.length > 0}>
+      <Select value={worksite} onValueChange={(value) => setFilters({ faena: value === "all" ? null : value })}>
+        <SelectTrigger className="w-56" aria-label="Faena"><SelectValue placeholder="Faena" /></SelectTrigger>
+        <SelectContent><SelectItem value="all">Todas las faenas</SelectItem>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+      </Select>
+      {view === "activos" ? <Select value={kind} onValueChange={(value) => setFilters({ tipo: value === "all" ? null : value })}>
+        <SelectTrigger className="w-52" aria-label="Tipo de recurso"><SelectValue placeholder="Tipo" /></SelectTrigger>
+        <SelectContent><SelectItem value="all">Todos los tipos</SelectItem>{kinds.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
+      </Select> : <Select value={coverageFilter} onValueChange={(value) => setFilters({ cobertura: value === "all" ? null : value })}>
+        <SelectTrigger className="w-52" aria-label="Estado de cobertura"><SelectValue placeholder="Cobertura" /></SelectTrigger>
+        <SelectContent><SelectItem value="all">Toda la cobertura</SelectItem><SelectItem value="gap">Brechas críticas</SelectItem><SelectItem value="attention">Atención</SelectItem><SelectItem value="covered">Cubiertos</SelectItem></SelectContent>
+      </Select>}
+    </ListingToolbar>
+  )
   return <div className="space-y-4">
     {/* Dos columnas también en el teléfono: apilados a 390 px los cuatro indicadores ocupaban media pantalla. */}
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -230,26 +246,13 @@ export function InventoryList({ rows, points, worksites, canManage, canService, 
         <TabsTrigger value="activos">Activos{" "}<span className="text-xs text-(--color-text-subtle)">{rows.length}</span></TabsTrigger>
         <TabsTrigger value="puntos">Puntos de cobertura{" "}<span className="text-xs text-(--color-text-subtle)">{points.length}</span></TabsTrigger>
       </TabsList>
-      <FilterToolbar activeChips={chips} onRemoveChip={(key) => setFilters({ [key]: null })} onClearAll={() => clearFilters()} hasActiveFilters={chips.length > 0}>
-        <Select value={worksite} onValueChange={(value) => setFilters({ faena: value === "all" ? null : value })}>
-          <SelectTrigger className="w-56" aria-label="Faena"><SelectValue placeholder="Faena" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todas las faenas</SelectItem>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
-        </Select>
-        {view === "activos" ? <Select value={kind} onValueChange={(value) => setFilters({ tipo: value === "all" ? null : value })}>
-          <SelectTrigger className="w-52" aria-label="Tipo de recurso"><SelectValue placeholder="Tipo" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todos los tipos</SelectItem>{kinds.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
-        </Select> : <Select value={coverageFilter} onValueChange={(value) => setFilters({ cobertura: value === "all" ? null : value })}>
-          <SelectTrigger className="w-52" aria-label="Estado de cobertura"><SelectValue placeholder="Cobertura" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Toda la cobertura</SelectItem><SelectItem value="gap">Brechas críticas</SelectItem><SelectItem value="attention">Atención</SelectItem><SelectItem value="covered">Cubiertos</SelectItem></SelectContent>
-        </Select>}
-      </FilterToolbar>
       {/* Antes este contenido vivía fuera de `<Tabs>`, condicionado a mano por
           `view === "..."`. El trigger activo ya emitía `aria-controls` hacia un
           panel que nunca existió (axe `aria-valid-attr-value`); envolverlo en
           `TabsContent` real hace exactamente la misma poda —Radix desmonta el
           panel inactivo— pero con el id que el trigger sí referencia. */}
-      <TabsContent value="activos"><AssetsTable rows={visibleAssets} canManage={canManage} canService={canService} /></TabsContent>
-      <TabsContent value="puntos"><CoverageTable points={visiblePoints} resources={rows} canService={canService} today={today} /></TabsContent>
+      <TabsContent value="activos"><AssetsTable rows={visibleAssets} canManage={canManage} canService={canService} toolbar={toolbar} /></TabsContent>
+      <TabsContent value="puntos"><CoverageTable points={visiblePoints} resources={rows} canService={canService} today={today} toolbar={toolbar} /></TabsContent>
     </Tabs>
   </div>
 }
@@ -262,7 +265,7 @@ function specificationOf(row: InventoryRow) {
   return row.agent && row.capacity ? `${row.agent} · ${row.capacity} ${row.capacityUnit ?? ""}`.trim() : "Especificación pendiente"
 }
 
-function AssetsTable({ rows, canManage, canService }: { rows: InventoryRow[]; canManage: boolean; canService: boolean }) {
+function AssetsTable({ rows, canManage, canService, toolbar }: { rows: InventoryRow[]; canManage: boolean; canService: boolean; toolbar: React.ReactNode }) {
   const router = useRouter()
   const [deleteRow, setDeleteRow] = React.useState<InventoryRow | null>(null)
   const canRecharge = (row: InventoryRow) => canService && row.status !== "out_of_service" && Boolean(row.typeId)
@@ -284,6 +287,7 @@ function AssetsTable({ rows, canManage, canService }: { rows: InventoryRow[]; ca
   )
   return <>
     <DataTable
+      toolbar={toolbar}
       caption="Activos de emergencia"
       columns={ASSET_COLUMNS}
       rows={rows}
@@ -331,7 +335,7 @@ function pointDestination(point: CoveragePointRow) {
   return point.pointKind === "vehicle" ? [point.vehiclePlate, point.vehicleBrand, point.vehicleCategory].filter(Boolean).join(" · ") : ""
 }
 
-function CoverageTable({ points, resources, canService, today }: { points: CoveragePointRow[]; resources: InventoryRow[]; canService: boolean; today: string }) {
+function CoverageTable({ points, resources, canService, today, toolbar }: { points: CoveragePointRow[]; resources: InventoryRow[]; canService: boolean; today: string; toolbar: React.ReactNode }) {
   const [assignPoint, setAssignPoint] = React.useState<CoveragePointRow | null>(null)
   // Una brecha se dice una vez: el estado y, sólo cuando hay un activo asignado, por qué no cubre. Sin activo, la
   // columna «Activo asignado» ya dice «Sin activo» y repetirlo en la razón era la tercera vez.
@@ -344,6 +348,7 @@ function CoverageTable({ points, resources, canService, today }: { points: Cover
     : <span className="text-(--color-danger-ink)">Sin activo</span>
   return <>
     <DataTable
+      toolbar={toolbar}
       caption="Puntos de cobertura"
       columns={POINT_COLUMNS}
       rows={points}

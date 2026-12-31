@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import {
   COMPUTED_STATUS_METAS,
@@ -151,8 +151,7 @@ export function ConsolidatedFilters({
   const overflowCount = chips.filter((chip) => !chip.inBar).length
 
   return (
-    <div className="mb-4">
-      <FilterToolbar
+      <ListingToolbar
         activeChips={chips}
         onRemoveChip={(key) => {
           if (key === "q") setSearchValue("")
@@ -186,6 +185,29 @@ export function ConsolidatedFilters({
             className="shrink-0"
           />
         }
+        search={
+          <form onSubmit={handleSearchSubmit} className="flex w-full items-center gap-1.5 sm:w-auto">
+            <div className="relative w-full sm:w-64">
+              <MagnifyingGlass
+                size={14}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-subtle)] pointer-events-none"
+              />
+              <Input
+                type="search"
+                placeholder="Buscar por código, ítem, OC..."
+                value={searchValue}
+                onChange={(e) => setSearchValue(e.target.value)}
+                className="pl-8 text-xs"
+                aria-label="Buscar en el seguimiento de solicitudes"
+              />
+            </div>
+            {searchValue !== current.q && (
+              <Button type="submit" variant="secondary" className="shrink-0 text-xs">
+                Buscar
+              </Button>
+            )}
+          </form>
+        }
       >
         {/* Selector de faena. Con más de una faena visible la primera opción
             es "Todas las faenas", que es también el valor por defecto. */}
@@ -213,29 +235,6 @@ export function ConsolidatedFilters({
           </Select>
         </div>
 
-        {/* Búsqueda textual */}
-        <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5">
-          <div className="relative w-full sm:w-72">
-            <MagnifyingGlass
-              size={14}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-subtle)] pointer-events-none"
-            />
-            <Input
-              type="search"
-              placeholder="Buscar por código, ítem, OC..."
-              value={searchValue}
-              onChange={(e) => setSearchValue(e.target.value)}
-              className="pl-8 text-xs"
-              aria-label="Buscar en el seguimiento de solicitudes"
-            />
-          </div>
-          {searchValue !== current.q && (
-            <Button type="submit" variant="secondary" className="shrink-0 text-xs">
-              Buscar
-            </Button>
-          )}
-        </form>
-
         {/* Selector de Estado */}
         <Select
           value={current.estado || "en_curso"}
@@ -255,7 +254,6 @@ export function ConsolidatedFilters({
             ))}
           </SelectContent>
         </Select>
-      </FilterToolbar>
-    </div>
+      </ListingToolbar>
   )
 }

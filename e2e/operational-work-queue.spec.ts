@@ -15,11 +15,12 @@ test.describe("Centro de control operacional", () => {
     // strict mode. Mismo patrón que ya usan las líneas de abajo con `tr`.
     await expect(page.getByText("SOL-BULK-E2E-001").first()).toBeVisible()
 
-    await page.getByRole("button", { name: "Críticas" }).click()
+    const vistas = page.getByRole("navigation", { name: "Vistas rápidas de pendientes" })
+    await vistas.getByRole("link", { name: /^Críticas/ }).click()
     await expect(page).toHaveURL(/quick=critical/)
-    await expect(page.getByRole("button", { name: "Críticas" })).toHaveAttribute("aria-pressed", "true")
+    await expect(vistas.getByRole("link", { name: /^Críticas/ })).toHaveAttribute("aria-current", "page")
 
-    await page.getByRole("button", { name: "Todas" }).click()
+    await vistas.getByRole("link", { name: /^Todas/ }).click()
     await expect(page).not.toHaveURL(/quick=critical/)
   })
 

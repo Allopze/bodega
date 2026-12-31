@@ -6,7 +6,8 @@ import { cardSurface } from "@/components/ui/card"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { TableCell, TableRow } from "@/components/ui/table"
 import {
   countEquipment, EQUIPMENT_FILTER_LABEL, EQUIPMENT_FILTERS, matchesEquipmentFilter, PORTAL_DOCUMENTS, type EquipmentFilter, type PortalEquipment,
@@ -62,29 +63,36 @@ export function EquipmentTable({ items, warningDays, hrefBase, ownSearch = false
     )
   }
 
-  return (
-    <>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <SegmentedControl
+  const toolbar = (
+    <ListingToolbar
+      views={
+        <ListingViews
           ariaLabel="Ver equipos"
-          variant="pills"
-          items={EQUIPMENT_FILTERS.map((key) => ({
-            key, label: `${EQUIPMENT_FILTER_LABEL[key]} (${counts[key]})`, active: key === filter, onClick: () => setFilter("ver", key === "todos" ? null : key),
+          historyMode="replace"
+          views={EQUIPMENT_FILTERS.map((key) => ({
+            key, label: EQUIPMENT_FILTER_LABEL[key], count: counts[key], active: key === filter, params: { ver: key === "todos" ? null : key },
           }))}
         />
-        {contracts.length > 1 && (
-          <OptionSelect
-            aria-label="Filtrar por contrato"
-            className="w-full sm:w-64"
-            value={contract}
-            onValueChange={(value) => setFilter("contrato", value)}
-            emptyLabel="Todos los contratos"
-            options={contracts}
-          />
-        )}
-        {ownSearch && <FilterSearchInput placeholder="Código, patente o tipo" ariaLabel="Buscar equipo" />}
-      </div>
+      }
+      search={ownSearch && <FilterSearchInput placeholder="Código, patente o tipo" ariaLabel="Buscar equipo" />}
+    >
+      {contracts.length > 1 && (
+        <OptionSelect
+          aria-label="Filtrar por contrato"
+          className="w-full sm:w-64"
+          value={contract}
+          onValueChange={(value) => setFilter("contrato", value)}
+          emptyLabel="Todos los contratos"
+          options={contracts}
+        />
+      )}
+    </ListingToolbar>
+  )
+
+  return (
+    <>
       <DataTable
+        toolbar={toolbar}
         caption="Equipos"
         columns={columns}
         rows={rows}

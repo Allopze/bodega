@@ -1,6 +1,7 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
 import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
@@ -36,7 +37,7 @@ export function ReportsScopeControls({
   const shown = { periodo: period !== DEFAULT_REPORT_PERIOD ? period : null, faena: worksiteId }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <ListingToolbar className="mb-0">
       {worksites.length > 1 && (
         <WorksiteSelect
           worksites={worksites as Array<{ id: string; name: string }>}
@@ -61,6 +62,6 @@ export function ReportsScopeControls({
           active: period === entry.value,
         }))}
       />
-    </div>
+    </ListingToolbar>
   )
 }

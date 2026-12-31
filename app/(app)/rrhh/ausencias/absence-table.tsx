@@ -45,8 +45,10 @@ function Certificate({ row, canManage }: { row: AbsenceView; canManage: boolean 
   )
 }
 
-export function AbsenceTable({ rows, pending, canManage, pageSize, emptyTitle, emptyDescription }: {
+export function AbsenceTable({ rows, pending, canManage, pageSize, emptyTitle, emptyDescription, toolbar }: {
   rows: AbsenceView[]
+  /** La barra de filtros de la página, para que comparta fila con los controles de la tabla. */
+  toolbar?: React.ReactNode
   /** La bandeja «Por resolver»: con desde cuándo esperan y las acciones. */
   pending: boolean
   canManage: boolean
@@ -63,6 +65,7 @@ export function AbsenceTable({ rows, pending, canManage, pageSize, emptyTitle, e
 
   return (
     <DataTable<AbsenceView>
+      toolbar={toolbar}
       caption={pending ? "Ausencias por resolver" : "Ausencias"}
       columns={columns}
       rows={rows}

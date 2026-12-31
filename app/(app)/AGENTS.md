@@ -87,6 +87,10 @@ cierra en ese orden y partir la tira en dos rompía la lectura de la secuencia.
 
 ## A2 — Muro de filtros: 4–6 primarios + "Más filtros (N)"
 
+- **Todo listado usa `ListingToolbar`** (`components/ui/listing-toolbar.tsx`): vistas, búsqueda propia, filtros,
+  acciones de la lista y controles de la tabla en una fila. No se arma una barra a mano ni se pone la densidad en una
+  franja propia. Contrato y ejemplos: `docs/ui/listing-toolbar.md`.
+
 - Máximo 4–6 filtros primarios visibles (los de uso diario: período, faena,
   estado/fuente, búsqueda). El resto va en un `<details>`/Collapsible o
   `Sheet` rotulado "Más filtros" **con contador de activos**.
@@ -201,8 +205,8 @@ confirmación (`ConfirmDialog`). Nunca tres botones iguales repetidos en cada fi
 
 ## TB5 — Filtro «Requiere tu atención»
 
-Toda lista con filas accionables ofrece un `SegmentedControl` `Todos · Requiere tu atención (N)`
-como primer filtro (cuenta dentro de los 4–6 de A2). Es un filtro estructurado de la página, no búsqueda de texto: la búsqueda sigue en el TopBar (`app/AGENTS.md`). La condición se calcula en el servidor con
+Toda lista con filas accionables ofrece `Todos · Requiere tu atención N` como vistas de su barra (`ListingViews`), o
+como `SegmentedControl` entre los filtros si las vistas ya son otra dimensión (el estado). Es un filtro estructurado de la página, no búsqueda de texto: la búsqueda sigue en el TopBar (`app/AGENTS.md`). La condición se calcula en el servidor con
 el alcance del usuario, y es la misma que dispara TB3, así que el contador y las acciones visibles
 cuadran.
 

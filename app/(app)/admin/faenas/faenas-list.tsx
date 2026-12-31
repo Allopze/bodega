@@ -18,7 +18,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { TableRow, TableCell } from "@/components/ui/table"
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { toggleWorksiteActive } from "./actions"
 import { COLUMNS as WS_COLUMNS, CONTRACT } from "./catalog-contract"
 
@@ -165,46 +166,34 @@ export function FaenasList({
 
   return (
     <>
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "active" | "inactive")}>
-        <TabsList className="mb-3">
-          <TabsTrigger value="active">
-            Activas
-            <span className="ml-1.5 text-xs text-text-subtle">{activeRows.length}</span>
-          </TabsTrigger>
-          <TabsTrigger value="inactive">
-            Cerradas
-            <span className="ml-1.5 text-xs text-text-subtle">{inactiveRows.length}</span>
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="active">
-          <DataTable
-            caption="Faenas activas"
-            columns={WS_COLUMNS}
-            rows={activeRows}
-            searchKeys={CONTRACT.searchKeys}
-            pageSize={20}
-            emptyTitle="Sin faenas activas"
-            emptyDescription={canCreateWorksites ? "Crea la primera faena para comenzar." : "No hay faenas dentro de tu alcance."}
-            renderMobileCard={renderMobileCard}
-            renderRow={renderRow}
+      <DataTable
+        caption={tab === "active" ? "Faenas activas" : "Faenas cerradas"}
+        columns={WS_COLUMNS}
+        rows={tab === "active" ? activeRows : inactiveRows}
+        searchKeys={CONTRACT.searchKeys}
+        pageSize={20}
+        pageResetKey={tab}
+        toolbar={(
+          <ListingToolbar
+            views={(
+              <ListingViews
+                ariaLabel="Estado de las faenas"
+                onSelect={(key) => setTab(key as "active" | "inactive")}
+                views={[
+                  { key: "active", label: "Activas", count: activeRows.length, active: tab === "active" },
+                  { key: "inactive", label: "Cerradas", count: inactiveRows.length, active: tab === "inactive" },
+                ]}
+              />
+            )}
           />
-        </TabsContent>
-
-        <TabsContent value="inactive">
-          <DataTable
-            caption="Faenas cerradas"
-            columns={WS_COLUMNS}
-            rows={inactiveRows}
-            searchKeys={CONTRACT.searchKeys}
-            pageSize={20}
-            emptyTitle="Sin faenas cerradas"
-            emptyDescription="Ninguna faena cerrada. Al cerrar una, su historial de bodega, prevención y programa se conserva aquí."
-            renderMobileCard={renderMobileCard}
-            renderRow={renderRow}
-          />
-        </TabsContent>
-      </Tabs>
+        )}
+        emptyTitle={tab === "active" ? "Sin faenas activas" : "Sin faenas cerradas"}
+        emptyDescription={tab === "inactive"
+          ? "Ninguna faena cerrada. Al cerrar una, su historial de bodega, prevención y programa se conserva aquí."
+          : canCreateWorksites ? "Crea la primera faena para comenzar." : "No hay faenas dentro de tu alcance."}
+        renderMobileCard={renderMobileCard}
+        renderRow={renderRow}
+      />
 
       <WorksiteForm
         key={editWs?.id ?? "nuevo"}
