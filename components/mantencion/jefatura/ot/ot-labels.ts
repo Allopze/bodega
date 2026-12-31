@@ -119,6 +119,12 @@ export function specialtiesText(specialties: readonly Specialty[]): string {
   return specialties.length ? specialties.map((specialty) => SPECIALTY_LABELS[specialty]).join(", ") : "—"
 }
 
+/** Respuesta a «¿Puede seguir trabajando?»; vacío si no se preguntó (así el dato no se dibuja). */
+export function canKeepWorkingText(value: boolean | null): string {
+  if (value === null) return ""
+  return value ? "Sí, sigue trabajando" : "No, queda detenido"
+}
+
 /** Horas hombre con coma decimal y hasta dos decimales (UI-TRV-1); «—» si no se informaron. */
 export function laborHoursText(hours: number | null): string {
   return hours == null ? "—" : formatHours(hours)

@@ -12,6 +12,7 @@ import { UNASSIGNED_OWN_WORKSHOP_LABEL, WORKSHOP_KIND_LABELS, workshopDisplayNam
 import { EXCEL_DATE_FORMAT, EXCEL_DATETIME_FORMAT, excelDateTime, excelPlainDate } from "@/lib/reports/excel-dates"
 import { buildXlsxBuffer } from "@/lib/reports/export-module/excel-builder"
 import type { ReportCell, ReportData, ReportSheet } from "@/lib/reports/export-module/types"
+import { equipmentSystemsOf, equipmentSystemsText } from "@/lib/mantencion/equipment-systems"
 import { todayInChile } from "@/lib/utils"
 import { viewerFromSession } from "../access"
 import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, workOrderActionType } from "@/lib/mantencion/action-type"
@@ -138,6 +139,8 @@ export async function exportWorkOrders(input: {
     ot.diagnosis ?? "",
     ot.scheduleInterval ?? "",
     ot.deviationReason ?? "",
+    equipmentSystemsText(equipmentSystemsOf(ot.affectedSystems)),
+    ot.canKeepWorking === null ? "" : yesNo(ot.canKeepWorking),
   ])
   const otHeaders = [
     "Folio", "Estado", "Faena", "Equipo", "Patente", "Tipo de equipo", "Reparación", "Mantención", "Fecha de la orden", "Solicitante", "Creada por",
@@ -145,7 +148,7 @@ export async function exportWorkOrders(input: {
     "Ingreso a taller", "Lectura de ingreso", "Unidad", "Entrega estimada", "Salida de taller", "Recepción del equipo", "Recibió", "Conformidad en faena",
     "Recibió en faena", "Cerrada", "Veces devuelta", "Motivo de anulación", "Creada",
     "Tipo de acción", "Especialidades", "Horas hombre", "Días en taller", "Faena de ejecución", "Trabajo realizado",
-    "Diagnóstico", "Servicio de la pauta", "Motivo de la desviación de la pauta",
+    "Diagnóstico", "Servicio de la pauta", "Motivo de la desviación de la pauta", "Parte del equipo", "¿Puede seguir trabajando?",
   ]
 
   const sheets: ReportSheet[] = [

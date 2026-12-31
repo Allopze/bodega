@@ -34,6 +34,8 @@ export function otDetail(overrides: Partial<WorkOrderDetail> = {}): WorkOrderDet
     actionType: null,
     effectiveActionType: "sin_clasificar",
     specialties: [],
+    affectedSystems: [],
+    canKeepWorking: null,
     laborHours: null,
     executionWorksiteId: null,
     executionWorksiteName: null,

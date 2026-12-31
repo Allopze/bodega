@@ -25,6 +25,20 @@ describe("talonario de la OT para imprimir", () => {
     expect(screen.getByText("KA-135 · RBYD-98")).toBeTruthy()
   })
 
+  it("lleva la parte que falla y si el equipo puede seguir trabajando; sin datos no los imprime", () => {
+    const { rerender } = render(<OtDocument detail={otDetail()} linkedWork={[]} logoSrc="/x.svg" />)
+    expect(screen.queryByText("Parte que falla")).toBeNull()
+    expect(screen.queryByText("¿Puede seguir trabajando?")).toBeNull()
+    rerender(<OtDocument detail={otDetail({ affectedSystems: ["motor", "frenos"], canKeepWorking: false })} linkedWork={[]} logoSrc="/x.svg" />)
+    expect(screen.getByText("Parte que falla").closest("div")!.textContent).toContain("Motor y Frenos")
+    expect(screen.getByText("¿Puede seguir trabajando?").closest("div")!.textContent).toContain("No, queda detenido")
+    rerender(<OtDocument detail={otDetail({ canKeepWorking: true })} linkedWork={[]} logoSrc="/x.svg" />)
+    expect(screen.getByText("¿Puede seguir trabajando?").closest("div")!.textContent).toContain("Sí, sigue trabajando")
+    rerender(<OtDocument detail={otDetail({ repair: false, maintenance: true, affectedSystems: ["electrico"], canKeepWorking: null })} linkedWork={[]} logoSrc="/x.svg" />)
+    expect(screen.getByText("Parte del equipo").closest("div")!.textContent).toContain("Eléctrico")
+    expect(screen.queryByText("¿Puede seguir trabajando?")).toBeNull()
+  })
+
   it("lleva tipo, especialidades, horas, faena de ejecución, días detenido y trabajo realizado", () => {
     render(<OtDocument detail={otDetail({
       status: "cerrada", actionType: "correctiva", effectiveActionType: "correctiva", specialties: ["electrica"], laborHours: 4, executionWorksiteId: "ws-2",
