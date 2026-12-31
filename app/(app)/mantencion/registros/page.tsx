@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { Suspense } from "react"
 import { redirect } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -210,13 +209,11 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
         </section>
       )}
 
-      <div className="mb-3">
-        <Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
-          <StageTabs tabs={reviewTabs} ariaLabel="Revisión de los registros" param="revision" historyMode="replace" />
-        </Suspense>
-      </div>
-
-      <RecordsFilters options={options} allWorksitesLabel={worksitesLabel} />
+      <RecordsFilters
+        options={options}
+        allWorksitesLabel={worksitesLabel}
+        views={<StageTabs tabs={reviewTabs} ariaLabel="Revisión de los registros" param="revision" historyMode="replace" />}
+      />
 
       {list.rows.length === 0 ? (
         <EmptyState

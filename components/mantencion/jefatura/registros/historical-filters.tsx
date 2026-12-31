@@ -2,7 +2,7 @@
 
 import { DatePicker } from "@/components/ui/date-picker"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatDate } from "@/lib/utils"
@@ -40,16 +40,18 @@ export function HistoricalFilters({ worksiteName }: { worksiteName?: string }) {
   if (vehicleId) chips.push({ key: "equipo", label: "Equipo", value: vehicleId, displayValue: "El de la ficha" })
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      search={(
+        <FilterSearchInput
+          placeholder="Equipo, orden, faena o trabajo"
+          ariaLabel="Buscar en el historial"
+          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
+        />
+      )}
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => setFilters({ q: null, vinculo: null, equipo: null, desde: null, hasta: null, faena: null })}
     >
-      <FilterSearchInput
-        placeholder="Equipo, orden, faena o trabajo"
-        ariaLabel="Buscar en el historial"
-        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
-      />
       <OptionSelect
         aria-label="Filtrar por lo que falta completar"
         className="h-11 text-xs sm:h-8"
@@ -60,6 +62,6 @@ export function HistoricalFilters({ worksiteName }: { worksiteName?: string }) {
       />
       <DatePicker ariaLabel="Mantenciones desde" placeholder="Desde" value={from} max={to || undefined} onChange={(value) => setFilter("desde", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
       <DatePicker ariaLabel="Mantenciones hasta" placeholder="Hasta" value={to} min={from || undefined} onChange={(value) => setFilter("hasta", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

@@ -1,7 +1,8 @@
 "use client"
 
+import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { PeriodControl } from "@/components/ui/period-control"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -13,6 +14,7 @@ import {
 } from "./parts-notes-format"
 
 const BAR_SELECT_CLASS = "h-11 text-xs sm:h-8"
+const PANEL_SELECT_CLASS = "h-11 w-full text-xs sm:h-8"
 
 /**
  * Filtros de la bandeja (A2): cuatro primarios —búsqueda, faena, urgencia y el período de creación (un `PeriodControl` de rango,
@@ -28,10 +30,14 @@ const BAR_SELECT_CLASS = "h-11 text-xs sm:h-8"
  * pestaña sigue siendo la representación principal del estado). En «Por conciliar» no hay notas que filtrar: sólo la faena.
  * Con una sola faena en el alcance no hay nada que elegir y el selector no se dibuja.
  */
-export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_revisar" }: {
+export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_revisar", views, resultFilter }: {
   worksites: Array<{ id: string; name: string }>
   allWorksitesLabel: string
   tab?: InboxTab
+  /** Las pestañas de la bandeja (`StageTabs`), armadas por la página con sus contadores. */
+  views?: React.ReactNode
+  /** En «Cerradas», el resultado (cerrada, rechazada o anulada): un segundo eje, que sigue siendo de enlaces. */
+  resultFilter?: React.ReactNode
 }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters({ pageKey: "pagina" })
   // Sólo lo que la pestaña puede usar: el estado de otra pestaña y la antigüedad fuera de las abiertas no se ofrecen (UI-NP-3).
@@ -44,7 +50,7 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
   const urgency = URGENCY_OPTIONS.find((option) => option.value === (filters.urgent === undefined ? undefined : filters.urgent ? "urgente" : "normal"))
   const from = filters.from ?? ""
   const to = filters.to ?? ""
-  // En «Cerradas» el estado exacto lo elige el filtro por resultado de arriba (`PartsNotesClosedFilter`): no se repite aquí.
+  // En «Cerradas» el estado exacto lo elige el filtro por resultado de la barra (`PartsNotesClosedFilter`): no se repite aquí.
   const statusInChips = tab === "cerradas"
   const statusOptions = onConciliation || statusInChips ? [] : STATUSES_BY_TAB[tab].map((status) => ({ value: status, label: NOTE_STATUS_TEXT[status] }))
 
@@ -73,7 +79,19 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
   }
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      views={views}
+      search={(
+        <FilterSearchInput
+          param="q"
+          pageKeys={["pagina"]}
+          placeholder={onConciliation ? "Registro, OT o repuesto" : "Nota, OT, equipo, solicitante, repuesto o N° de parte"}
+          ariaLabel={onConciliation
+            ? "Buscar repuestos por conciliar por registro, orden de trabajo o repuesto"
+            : "Buscar notas de pedido por código, orden de trabajo, equipo, solicitante, repuesto o número de parte"}
+          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
+        />
+      )}
       activeChips={chips}
       activeCount={onConciliation ? 0 : advancedFilterCount(filters) - (statusInChips && filters.status ? 1 : 0)}
       onRemoveChip={(key) => {
@@ -87,35 +105,31 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
       overflowFilters={onConciliation ? undefined : (
         <>
           {statusOptions.length > 0 && (
-            <OptionSelect
-              aria-label="Filtrar por estado"
-              className={BAR_SELECT_CLASS}
-              emptyLabel="Todos los estados de la pestaña"
-              options={statusOptions}
-              value={filters.status ?? ""}
-              onValueChange={(value) => setFilter("situacion", value)}
-            />
+            <Field label="Estado" htmlFor="np-f-estado">
+              <OptionSelect
+                id="np-f-estado"
+                className={PANEL_SELECT_CLASS}
+                emptyLabel="Todos los estados de la pestaña"
+                options={statusOptions}
+                value={filters.status ?? ""}
+                onValueChange={(value) => setFilter("situacion", value)}
+              />
+            </Field>
           )}
-          <OptionSelect
-            aria-label="Filtrar por destino"
-            className={BAR_SELECT_CLASS}
-            emptyLabel="Faena y taller"
-            options={PARTS_NOTE_DESTINATIONS.map((value) => ({ value, label: PARTS_NOTE_DESTINATION_LABELS[value] }))}
-            value={filters.destination ?? ""}
-            onValueChange={(value) => setFilter("destino", value)}
-          />
+          <Field label="Destino" htmlFor="np-f-destino">
+            <OptionSelect
+              id="np-f-destino"
+              className={PANEL_SELECT_CLASS}
+              emptyLabel="Faena y taller"
+              options={PARTS_NOTE_DESTINATIONS.map((value) => ({ value, label: PARTS_NOTE_DESTINATION_LABELS[value] }))}
+              value={filters.destination ?? ""}
+              onValueChange={(value) => setFilter("destino", value)}
+            />
+          </Field>
         </>
       )}
     >
-      <FilterSearchInput
-        param="q"
-        pageKeys={["pagina"]}
-        placeholder={onConciliation ? "Registro, OT o repuesto" : "Nota, OT, equipo, solicitante, repuesto o N° de parte"}
-        ariaLabel={onConciliation
-          ? "Buscar repuestos por conciliar por registro, orden de trabajo o repuesto"
-          : "Buscar notas de pedido por código, orden de trabajo, equipo, solicitante, repuesto o número de parte"}
-        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
-      />
+      {resultFilter}
       {showWorksite && (
         <OptionSelect
           aria-label="Filtrar por faena"
@@ -139,6 +153,6 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
           <PeriodControl mode="range" from={from} to={to} groupLabel="Fecha de creación" />
         </>
       )}
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

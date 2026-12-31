@@ -197,7 +197,7 @@ describe("pestañas y filtros de la bandeja", () => {
     expect(screen.queryByRole("button", { name: /Creada hasta/ })).toBeNull()
     expect(screen.getByRole("button", { name: "Más filtros" })).toBeTruthy()
     // Los de «Más filtros» no están a la vista hasta abrir la hoja.
-    expect(screen.queryByRole("combobox", { name: "Filtrar por estado" })).toBeNull()
+    expect(screen.queryByRole("combobox", { name: "Estado" })).toBeNull()
   })
 
   it("«Más filtros» cuenta los activos, ofrece sólo los estados de la pestaña y escribe el estado exacto en la URL", () => {
@@ -205,7 +205,7 @@ describe("pestañas y filtros de la bandeja", () => {
     render(<PartsNotesFilters worksites={[]} allWorksitesLabel="Todas las faenas" tab="por_revisar" />)
     expect(screen.getByRole("button", { name: "Más filtros (2 activos)" })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
-    fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por estado" }))
+    fireEvent.click(screen.getByRole("combobox", { name: "Estado" }))
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Enviada", "Aceptada", "En espera", "En gestión"])
     fireEvent.click(screen.getByRole("option", { name: "En espera" }))
     const [url] = navigation.replace.mock.calls.at(-1)! as [string]
@@ -216,16 +216,16 @@ describe("pestañas y filtros de la bandeja", () => {
     navigation.search = "estado=en_compra"
     const { unmount } = render(<PartsNotesFilters worksites={[]} allWorksitesLabel="Todas las faenas" tab="en_compra" />)
     fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
-    expect(screen.queryByRole("combobox", { name: "Filtrar por estado" })).toBeNull()
+    expect(screen.queryByRole("combobox", { name: "Estado" })).toBeNull()
     // Solicitante, equipo y repuesto ya no tienen cuadro: los cubre la búsqueda (SIM-NP-1).
     for (const name of ["Filtrar por solicitante", "Filtrar por equipo", "Filtrar por repuesto"]) expect(screen.queryByRole("searchbox", { name })).toBeNull()
-    expect(screen.getByRole("combobox", { name: "Filtrar por destino" })).toBeTruthy()
+    expect(screen.getByRole("combobox", { name: "Destino" })).toBeTruthy()
     unmount()
     cleanup()
     navigation.search = "estado=en_recepcion"
     render(<PartsNotesFilters worksites={[]} allWorksitesLabel="Todas las faenas" tab="en_recepcion" />)
     fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
-    fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por estado" }))
+    fireEvent.click(screen.getByRole("combobox", { name: "Estado" }))
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos los estados de la pestaña", "Llegó una parte"])
   })
 

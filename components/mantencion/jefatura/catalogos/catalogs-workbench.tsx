@@ -10,6 +10,7 @@ import type { ColumnDef } from "@/components/ui/data-table.types"
 import { Callout } from "@/components/ui/callout"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageHeader } from "@/components/ui/page-header"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { StageTabs } from "@/components/ui/stage-tabs"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useOperation } from "@/lib/hooks/use-operation"
@@ -139,17 +140,21 @@ export function CatalogsWorkbench({ catalog, rows, counts, canEdit = true, locke
       />
       <div className="flex flex-col gap-4">
         {/* Mismas pestañas subrayadas con contador que OT y Registros (`StageTabs`). Cada una conserva su URL: `?catalogo=<slug>`, y Marcas no lleva parámetro. */}
-        <React.Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
-          <StageTabs
-            ariaLabel="Catálogo"
-            param="catalogo"
-            tabs={CATALOG_ORDER.map((key) => ({
-              value: CATALOG_SLUGS[key],
-              label: CATALOG_LABELS[key].tab,
-              count: counts[key],
-            }))}
-          />
-        </React.Suspense>
+        {/* Sólo vistas: la búsqueda es la del TopBar. Va fuera de la tabla porque un catálogo vacío no la monta. */}
+        <ListingToolbar
+          className="mb-0"
+          views={(
+            <StageTabs
+              ariaLabel="Catálogo"
+              param="catalogo"
+              tabs={CATALOG_ORDER.map((key) => ({
+                value: CATALOG_SLUGS[key],
+                label: CATALOG_LABELS[key].tab,
+                count: counts[key],
+              }))}
+            />
+          )}
+        />
         {!canEdit && (
           <Callout tone="info" title="Sólo lectura">
             Son comunes a todas las faenas y los cambia el administrador de contrato. Si falta una entrada, pídesela.

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { StageTabs, type StageTab } from "@/components/ui/stage-tabs"
@@ -102,7 +103,7 @@ export function QueueScreen({ pages, status, counts, worksites }: {
         actions={<Button type="button" variant="primary" onClick={() => setUploadOpen(true)}>Subir reportes</Button>}
       />
       <div className="space-y-3">
-        <StageTabs tabs={tabs} ariaLabel="Estado de las páginas" param="estado" historyMode="replace" />
+        <ListingToolbar views={<StageTabs tabs={tabs} ariaLabel="Estado de las páginas" param="estado" historyMode="replace" />} />
         {shown.length === 0 ? (
           <EmptyState
             title={empty.title}

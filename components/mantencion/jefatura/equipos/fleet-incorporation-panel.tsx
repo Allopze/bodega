@@ -12,6 +12,7 @@ import { Combobox } from "@/components/ui/combobox"
 import { DatePicker } from "@/components/ui/date-picker"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { PageHeader } from "@/components/ui/page-header"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
@@ -345,31 +346,32 @@ export function FleetIncorporationPanel({ candidates, brands, schedules, today, 
             Les falta el código interno o su patente no es válida.
           </Callout>
         )}
-        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-          {worksites.length > 1 && (
-            <OptionSelect aria-label="Filtrar por faena" className="h-11 w-full sm:h-9 sm:w-52" emptyLabel={allWorksitesLabel} options={worksites} value={worksiteId} onValueChange={setWorksiteId} />
-          )}
-          {selected.size > 0 && (
-            <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Aplicar a los marcados">
-              <span className="font-medium text-[var(--color-text)]">{plural(selected.size, "marcado", "marcados")}:</span>
-              <Combobox
-                aria-label="Marca para todos los marcados" className="w-full sm:w-48" placeholder={canCreateBrands ? "Marca para todos (o escribe una nueva)" : "Marca para todos"}
-                options={brandOptions} value="" allowCustomValue={canCreateBrands} onChange={(value) => { if (value.trim()) applyToSelected({ brand: value }) }}
-              />
+        {/* La búsqueda es la del TopBar; la faena es estado local para no perder los borradores de las filas. */}
+        {worksites.length > 1 && (
+          <ListingToolbar className="mb-0">
+            <OptionSelect aria-label="Filtrar por faena" className="h-11 w-full text-xs sm:h-8 sm:w-52" emptyLabel={allWorksitesLabel} options={worksites} value={worksiteId} onValueChange={setWorksiteId} />
+          </ListingToolbar>
+        )}
+        {selected.size > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Aplicar a los marcados">
+            <span className="font-medium text-[var(--color-text)]">{plural(selected.size, "marcado", "marcados")}:</span>
+            <Combobox
+              aria-label="Marca para todos los marcados" className="w-full sm:w-48" placeholder={canCreateBrands ? "Marca para todos (o escribe una nueva)" : "Marca para todos"}
+              options={brandOptions} value="" allowCustomValue={canCreateBrands} onChange={(value) => { if (value.trim()) applyToSelected({ brand: value }) }}
+            />
+            <OptionSelect
+              aria-label="Se mide en para todos los marcados" className="h-11 w-full sm:h-9 sm:w-44" placeholder="Se mide en (todos)"
+              options={UNIT_OPTIONS} value="" onValueChange={applyUnitToSelected}
+            />
+            {[...selectedUnits].map((unit) => (
               <OptionSelect
-                aria-label="Se mide en para todos los marcados" className="h-11 w-full sm:h-9 sm:w-44" placeholder="Se mide en (todos)"
-                options={UNIT_OPTIONS} value="" onValueChange={applyUnitToSelected}
+                key={unit} aria-label={`Pauta para los marcados que se miden en ${unitName(unit)}`} className="h-11 w-full sm:h-9 sm:w-52"
+                placeholder={selectedUnits.size > 1 ? `Pauta (${unitName(unit)})` : "Pauta para todos"}
+                options={scheduleOptions(unit)} value="" onValueChange={(value) => applyToSelected({ scheduleId: value, unit })}
               />
-              {[...selectedUnits].map((unit) => (
-                <OptionSelect
-                  key={unit} aria-label={`Pauta para los marcados que se miden en ${unitName(unit)}`} className="h-11 w-full sm:h-9 sm:w-52"
-                  placeholder={selectedUnits.size > 1 ? `Pauta (${unitName(unit)})` : "Pauta para todos"}
-                  options={scheduleOptions(unit)} value="" onValueChange={(value) => applyToSelected({ scheduleId: value, unit })}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
         {op.message && op.messageTone === "error" && <Callout tone="danger" role="alert">{op.message}</Callout>}
         {/* Bajo md, una tarjeta por vehículo con los mismos campos: siete columnas con campos no caben en 390 px (auditoría 2026-11-13, M13).
             Los ids llevan «-m»: las dos vistas viven en el DOM y un id repetido no es válido. */}

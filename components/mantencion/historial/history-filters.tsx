@@ -1,8 +1,9 @@
 "use client"
 
 import { DatePicker } from "@/components/ui/date-picker"
+import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { ACTION_TYPE_LABELS, SPECIALTIES, SPECIALTY_LABELS, type ActionTypeOrUnknown } from "@/lib/mantencion/action-type"
@@ -12,6 +13,7 @@ import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatDate } from "@/lib/utils"
 
 const SELECT_CLASS = "h-11 text-xs sm:h-8"
+const PANEL_SELECT_CLASS = "h-11 w-full text-xs sm:h-8"
 
 const SOURCE_OPTIONS: OptionSelectOption[] = HISTORY_SOURCES.map((value) => ({ value, label: HISTORY_SOURCE_LABELS[value] }))
 /** «Propio · Taller Cholguán»: el taller propio como lo dicen la opción, el chip y el Excel. */
@@ -131,7 +133,14 @@ export function HistoryFilters({ worksites, ownWorkshops = [], state, typeCounts
   ]
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      search={(
+        <FilterSearchInput
+          placeholder="Folio, equipo, trabajo o taller"
+          ariaLabel="Buscar en el historial de mantenciones"
+          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
+        />
+      )}
       activeChips={chips}
       onRemoveChip={(key) => {
         // Quitar una fecha vuelve al período por defecto: un rango a medias no es un período.
@@ -144,17 +153,16 @@ export function HistoryFilters({ worksites, ownWorkshops = [], state, typeCounts
       overflowDescription="Acota por tipo de trabajo, quién lo hizo o la especialidad."
       overflowFilters={(
         <>
-          <SegmentedControl ariaLabel="Filtrar por tipo de trabajo" variant="pills" items={typeItems} />
-          <OptionSelect aria-label="Filtrar por taller propio o externo (hecho por)" className={SELECT_CLASS} emptyLabel="Propio y externo" options={workshopChoices} value={workshop} onValueChange={(value) => setFilter("taller", value)} />
-          <OptionSelect aria-label="Filtrar por especialidad" className={SELECT_CLASS} emptyLabel="Todas las especialidades" options={SPECIALTY_OPTIONS} value={specialty} onValueChange={(value) => setFilter("especialidad", value)} />
+          <SegmentedControl ariaLabel="Filtrar por tipo de trabajo" eyebrow="Tipo de trabajo" variant="pills" items={typeItems} />
+          <Field label="Hecho por" htmlFor="hist-f-taller">
+            <OptionSelect id="hist-f-taller" className={PANEL_SELECT_CLASS} emptyLabel="Propio y externo" options={workshopChoices} value={workshop} onValueChange={(value) => setFilter("taller", value)} />
+          </Field>
+          <Field label="Especialidad" htmlFor="hist-f-especialidad">
+            <OptionSelect id="hist-f-especialidad" className={PANEL_SELECT_CLASS} emptyLabel="Todas las especialidades" options={SPECIALTY_OPTIONS} value={specialty} onValueChange={(value) => setFilter("especialidad", value)} />
+          </Field>
         </>
       )}
     >
-      <FilterSearchInput
-        placeholder="Folio, equipo, trabajo o taller"
-        ariaLabel="Buscar en el historial de mantenciones"
-        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
-      />
       <OptionSelect aria-label="Filtrar por faena" className={SELECT_CLASS} emptyLabel={allWorksitesLabel} options={worksiteOptions} value={worksiteId} onValueChange={(value) => setFilter("faena", value)} />
       <OptionSelect aria-label="Filtrar por origen del trabajo" className={SELECT_CLASS} emptyLabel="Todos los orígenes" options={SOURCE_OPTIONS} value={source} onValueChange={(value) => setFilter("origen", value)} />
       <SegmentedControl ariaLabel="Período del historial" variant="segmented" items={periodItems} className="max-w-full" />
@@ -164,6 +172,6 @@ export function HistoryFilters({ worksites, ownWorkshops = [], state, typeCounts
           <DatePicker ariaLabel="Mantenciones hasta" placeholder="Hasta" value={state.to} min={state.from} max={state.today} onChange={(value) => setFilter("hasta", value)} className="h-11 w-full text-xs sm:h-8 sm:w-36" />
         </>
       )}
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

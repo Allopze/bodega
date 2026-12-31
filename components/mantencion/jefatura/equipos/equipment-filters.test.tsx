@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // La URL que lee el componente y el `router.replace` que la cambia: se mira qué navegación se pidió, con qué opciones.
@@ -112,22 +112,25 @@ describe("«Vence en N días» como filtro de Equipos", () => {
 })
 
 describe("«Requiere tu atención» como primer filtro de Equipos (UIUX-229)", () => {
-  it("es el primer control de la barra, con el contador en formato es-CL y la cifra cruda en el nombre accesible", () => {
+  it("son las vistas de la barra, van primero y llevan su contador en el nombre accesible", () => {
     const view = render(<EquipmentFilters options={OPTIONS} canViewGps attentionCount={1234} />)
-    expect(view.container.querySelector("button[aria-pressed]")?.textContent).toBe("Todos")
-    const attention = screen.getByRole("button", { name: "Requiere tu atención (1.234)" })
-    expect(attention.getAttribute("aria-pressed")).toBe("false")
+    const views = screen.getByRole("navigation", { name: "Filtrar por atención requerida" })
+    expect(view.container.querySelector("a, button")?.textContent).toBe("Todos")
+    const attention = within(views).getByRole("link", { name: /^Requiere tu atención ?1\.234$/ })
+    expect(attention.getAttribute("aria-current")).toBeNull()
   })
 
   it("pulsarlo escribe `atencion=1` y «Todos» lo quita", () => {
     renderFilters()
-    fireEvent.click(screen.getByRole("button", { name: /Requiere tu atención/ }))
-    expect(nav.replace).toHaveBeenCalledWith("/mantencion/equipos?atencion=1", { scroll: false })
+    expect(screen.getByRole("link", { name: /Requiere tu atención/ }).getAttribute("href")).toBe("/mantencion/equipos?atencion=1")
+    cleanup()
+    renderFilters("atencion=1")
+    expect(screen.getByRole("link", { name: "Todos" }).getAttribute("href")).toBe("/mantencion/equipos")
   })
 
   it("con `?atencion=1` queda activo y «Limpiar filtros» lo quita", () => {
     renderFilters("atencion=1&faena=ws-1")
-    expect(screen.getByRole("button", { name: /Requiere tu atención/ }).getAttribute("aria-pressed")).toBe("true")
+    expect(screen.getByRole("link", { name: /Requiere tu atención/ }).getAttribute("aria-current")).toBe("page")
     fireEvent.click(screen.getByRole("button", { name: /Limpiar filtros/ }))
     expect(new URLSearchParams(String(nav.replace.mock.calls.at(-1)?.[0]).split("?")[1] ?? "").has("atencion")).toBe(false)
   })

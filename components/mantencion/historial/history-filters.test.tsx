@@ -215,7 +215,7 @@ describe("«Más filtros»", () => {
   it("«Hecho por» ofrece exactamente «Propio», «Externo» y «Propio · <taller>» por cada taller propio, con «(inactivo)» en los desactivados", () => {
     renderFilters("")
     openMoreFilters()
-    expect(optionsOf("Filtrar por taller propio o externo (hecho por)")).toEqual([
+    expect(optionsOf("Hecho por")).toEqual([
       "Propio y externo", "Propio", "Externo", "Propio · Taller de prueba", "Propio · Taller cerrado de prueba (inactivo)",
     ])
   })
@@ -223,19 +223,19 @@ describe("«Más filtros»", () => {
   it("sin talleres propios en el catálogo, «Hecho por» ofrece sólo «Propio» y «Externo»", () => {
     renderFilters("", {}, WORKSITES, "Todas las faenas", [])
     openMoreFilters()
-    expect(optionsOf("Filtrar por taller propio o externo (hecho por)")).toEqual(["Propio y externo", "Propio", "Externo"])
+    expect(optionsOf("Hecho por")).toEqual(["Propio y externo", "Propio", "Externo"])
   })
 
   it("elegir «Propio», «Externo» o un taller propio escribe `taller` con interno, externo o el id del taller", () => {
     renderFilters("")
     openMoreFilters()
-    optionsOf("Filtrar por taller propio o externo (hecho por)")
+    optionsOf("Hecho por")
     fireEvent.click(screen.getByRole("option", { name: "Propio · Taller de prueba" }))
     expect(nav.setFilter).toHaveBeenLastCalledWith("taller", "wk-1")
-    optionsOf("Filtrar por taller propio o externo (hecho por)")
+    optionsOf("Hecho por")
     fireEvent.click(screen.getByRole("option", { name: "Propio" }))
     expect(nav.setFilter).toHaveBeenLastCalledWith("taller", "interno")
-    optionsOf("Filtrar por taller propio o externo (hecho por)")
+    optionsOf("Hecho por")
     fireEvent.click(screen.getByRole("option", { name: "Externo" }))
     expect(nav.setFilter).toHaveBeenLastCalledWith("taller", "externo")
     expect(nav.setFilters).not.toHaveBeenCalled()
@@ -244,7 +244,7 @@ describe("«Más filtros»", () => {
   it("el select muestra el taller que trae la URL", () => {
     renderFilters("taller=wk-1")
     openMoreFilters()
-    expect(screen.getByRole("combobox", { name: "Filtrar por taller propio o externo (hecho por)" })).toHaveTextContent("Propio · Taller de prueba")
+    expect(screen.getByRole("combobox", { name: "Hecho por" })).toHaveTextContent("Propio · Taller de prueba")
   })
 
   it("«Todos» quita el tipo de la URL", () => {

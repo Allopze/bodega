@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { plural, unitName } from "@/lib/mantencion/format"
 import { nameKey } from "@/lib/mantencion/normalize"
@@ -101,14 +102,18 @@ export function AssignEquipmentDialog({ open, onOpenChange, scheduleId, schedule
             Sólo equipos activos que se miden en {unitName(unit)}. Los marcados quedan con esta pauta; si desmarcas uno que la tenía, queda sin pauta.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-wrap items-end gap-2 px-6 pt-3">
-          <Input
-            type="search" aria-label="Buscar por código, patente o marca" placeholder="Código, patente o marca" value={query}
-            className="h-11 w-full text-xs sm:h-8 sm:w-52" onChange={(event) => setQuery(event.target.value)}
-          />
+        <ListingToolbar
+          className="mb-0 px-6 pt-3"
+          search={(
+            <Input
+              type="search" aria-label="Buscar por código, patente o marca" placeholder="Código, patente o marca" value={query}
+              className="h-11 w-full text-xs sm:h-8 sm:w-52" onChange={(event) => setQuery(event.target.value)}
+            />
+          )}
+        >
           <OptionSelect aria-label="Filtrar por faena" className="h-11 w-full text-xs sm:h-8 sm:w-44" emptyLabel="Todas las faenas" options={worksites} value={worksiteId} onValueChange={setWorksiteId} />
           <OptionSelect aria-label="Filtrar por tipo de equipo" className="h-11 w-full text-xs sm:h-8 sm:w-44" emptyLabel="Todos los tipos" options={types} value={typeName} onValueChange={setTypeName} />
-        </div>
+        </ListingToolbar>
         <div className="flex gap-4 px-6 pt-2 text-sm">
           <button type="button" className="font-medium text-[var(--color-primary-ink)] hover:underline" onClick={() => setMany(visible.map((item) => item.vehicleId), true)}>Marcar los filtrados</button>
           <button type="button" className="font-medium text-[var(--color-primary-ink)] hover:underline" onClick={() => setMany(visible.map((item) => item.vehicleId), false)}>Desmarcar los filtrados</button>

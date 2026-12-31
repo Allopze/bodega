@@ -1,7 +1,7 @@
 "use client"
 
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
 import { PeriodControl } from "@/components/ui/period-control"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
@@ -21,7 +21,7 @@ export interface OtFilterEquipment {
  * Filtros de la lista de OT (A2): cinco primarios —búsqueda, faena, mecánico,
  * pedida (el período de la fecha de la orden, UI-OT-33)— con una pastilla removible por cada filtro activo (también
  * «Equipo» y «Repuestos: pendientes», que no tienen control propio). El estado NO
- * está aquí: son las pestañas sobre la tabla (A5). Todo vive en la URL
+ * es un filtro: son las vistas de la barra (`views`, A5). Todo vive en la URL
  * (`router.replace`, sin mover el scroll) y la búsqueda es del servidor, por eso
  * la ruta está en `ROUTES_WITH_OWN_SEARCH` y este input va rotulado.
  *
@@ -30,7 +30,7 @@ export interface OtFilterEquipment {
  * campos con lupa no dejaban claro cuál usar. `?equipo=<id>` sigue siendo válido
  * (la ficha del equipo enlaza así a sus órdenes) y se ve como pastilla removible.
  */
-export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORKSITES_LABEL, openTab = false, showMechanic = true }: {
+export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORKSITES_LABEL, openTab = false, showMechanic = true, views }: {
   options: WorkOrderFilterOptions
   equipment: OtFilterEquipment[]
   /** Rótulo de «todas» del selector de faena según el alcance (`allWorksitesLabel`); sin él, el global. */
@@ -42,6 +42,8 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
   openTab?: boolean
   /** Quien sólo ejecuta ve únicamente sus OT: «Todos los mecánicos» no puede mostrarle a nadie más (A5, UIUX-234). */
   showMechanic?: boolean
+  /** Las pestañas por estado (`StageTabs`): las arma la página con sus contadores y van en la misma fila. */
+  views?: React.ReactNode
 }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters({ pageKey: "pagina" })
   const showWorksite = options.worksites.length > 1
@@ -87,7 +89,18 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
   add("repuestos", "Repuestos", partsPending ? "pendientes" : "", "pendientes")
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      views={views}
+      search={(
+        <FilterSearchInput
+          param="q"
+          // Buscar quita la pestaña elegida: la búsqueda recorre todos los estados (SIM-OT-10).
+          pageKeys={["pagina", "estado"]}
+          placeholder="Folio, equipo (código o patente) o solicitante"
+          ariaLabel="Buscar órdenes de trabajo por folio, equipo o solicitante"
+          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
+        />
+      )}
       activeChips={chips}
       onRemoveChip={(key) => {
         if (key === "cerrada") return setFilters({ cerradaDesde: null, cerradaHasta: null })
@@ -100,14 +113,6 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
       // no cambia de pestaña (regla A5).
       onClearAll={() => setFilters({ ...Object.fromEntries(OT_FILTER_PARAMS.map((key) => [key, null])), ...(openTab ? { estado: null } : {}) })}
     >
-      <FilterSearchInput
-        param="q"
-        // Buscar quita la pestaña elegida: la búsqueda recorre todos los estados (SIM-OT-10).
-        pageKeys={["pagina", "estado"]}
-        placeholder="Folio, equipo (código o patente) o solicitante"
-        ariaLabel="Buscar órdenes de trabajo por folio, equipo o solicitante"
-        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
-      />
       {showWorksite && (
         <OptionSelect aria-label="Filtrar por faena" className={BAR_SELECT_CLASS} emptyLabel={allWorksitesLabel} options={worksiteOptions} value={worksiteId} onValueChange={(v) => setFilter("faena", v)} />
       )}
@@ -116,6 +121,6 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
       )}
       {/* UI-OT-33: la fecha de la orden se elige con el control de período (regla A6), no con dos calendarios sueltos. */}
       <PeriodControl mode="range" from={from} to={to} groupLabel="Fecha de pedido" />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }
