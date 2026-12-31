@@ -81,10 +81,10 @@ async function route(req: NextAuthRequest) {
 
   // All other paths require authentication
   if (!isLoggedIn) {
-    // La app del mecánico tiene su propio login: quien la abre instalada en el
-    // teléfono no debe caer en el login de escritorio de la plataforma.
+    // Las apps instalables tienen su propio login, dentro de su alcance: quien
+    // las abre desde el teléfono no debe caer en el de la plataforma.
     const isMechanicApp = matchesRoutePrefix(pathname, "/m/mantencion")
-    const loginUrl = new URL(isMechanicApp ? "/m/mantencion/entrar" : "/login", req.url)
+    const loginUrl = new URL(isMechanicApp ? "/m/mantencion/entrar" : matchesRoutePrefix(pathname, "/mi") ? "/mi/entrar" : "/login", req.url)
     loginUrl.searchParams.set("callbackUrl", pathname)
     // El enlace profundo a una OT (`?ot=<id>`) sobrevive al login de la app del mecánico.
     const ot = isMechanicApp ? validOtParam(req.nextUrl.searchParams.get("ot")) : null

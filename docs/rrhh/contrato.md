@@ -232,6 +232,7 @@ Cada paso de `rrhh-diario` corre aunque el anterior falle: que Talana no respond
 | Ruta | Quién | Qué |
 | --- | --- | --- |
 | `/mi` | `rrhh:self:use` | Saldo, próxima ausencia y accesos |
+| `/mi/entrar` | Sin sesión | El ingreso de la app |
 | `/mi/pedir`, `/mi/solicitudes`, `/mi/solicitudes/[id]` | Con su faena abierta | Pedir y seguir lo propio |
 | `/mi/documentos`, `/mi/datos` | Con ficha | Lo propio |
 | `/mi/equipo`, `/mi/equipo/[id]` | Jefatura directa de alguien | Quién está, y resolver |
@@ -245,6 +246,8 @@ Cada paso de `rrhh-diario` corre aunque el anterior falle: que Talana no respond
 
 `/mi` no lleva barra lateral, como la app del mecánico. Quien sólo tiene el rol `trabajador` entra directo ahí. Al resto se le muestra el enlace en el menú de su cuenta si `hasMyHr` dice que tiene algo que ver. En la app del mecánico sale sólo para la cuenta de la sesión: en un teléfono compartido, quien entra con su PIN vería lo de otra persona.
 
+**Se instala como «Mi Chome»** (`public/mi-manifest.json`, `app/(trabajador)/mi/app-metadata.ts`). Abre en `/mi` y entra por `/mi/entrar`: con el ingreso de la plataforma, que queda fuera de su alcance, el teléfono mostraría la barra del navegador. La invitación sale en el ingreso y en el inicio, sólo en un teléfono, y calla tres días con «Ahora no». Sin señal no abre: todo lo que muestra viene del servidor.
+
 **Quien ya no trabaja** conserva en `/mi` sus documentos; no ve saldo, ni pide, ni cambia sus datos. Su ficha en `/rrhh/personas/[id]` se consulta, sin saldo; editarla o ajustarle el saldo lo rechaza también el servidor. No sale en la lista de personas: se llega desde sus ausencias.
 
 **La ficha y «Mis datos»** se guardan con la versión con que se abrieron. Volver a enviar lo que ya quedó guardado (se perdió la respuesta) no choca ni escribe.
@@ -255,7 +258,11 @@ Cada paso de `rrhh-diario` corre aunque el anterior falle: que Talana no respond
 
 ## 10. Avisos
 
-Campana y correo, sin aviso al teléfono. Todos con `dedupeKey`.
+Campana y correo. Todos con `dedupeKey`.
+
+**Al teléfono**, sólo a quien lo activó: a la jefatura directa, lo que le toca resolver (`hr_pending`); a la persona, la respuesta o el cambio de una ausencia suya (`hr_absence`) y el certificado que falta (`hr_certificate`). Quien administra la faena y RR. HH. no lo reciben, ni la jefatura cuando sólo se le informa. En la pantalla bloqueada no se dice quién pide, el motivo ni las fechas (`lib/push/urgent.ts`).
+
+Es la misma suscripción de la campana (`usePlatformPush`): se ofrece en el inicio a quien ya instaló la app y queda en «Mis datos». Se quita al cerrar sesión, al crear una cuenta en un teléfono con otra abierta y cuando RR. HH. corrige el correo con que entra.
 
 | Tipo | A quién | Lleva a |
 | --- | --- | --- |

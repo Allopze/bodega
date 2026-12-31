@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildPushMessage, isPushUrgentKind, PUSH_TTL_SECONDS, PUSH_URGENT_KINDS, safePushUrl } from "@/lib/push/urgent"
+import { buildPushMessage, isPushUrgentKind, pushDelivery, PUSH_TTL_SECONDS, PUSH_URGENT_KINDS, safePushUrl } from "@/lib/push/urgent"
 
 describe("lista de avisos urgentes al teléfono", () => {
   it("es una lista corta y cerrada: agregar una clase obliga a tocar este test", () => {
@@ -10,6 +10,9 @@ describe("lista de avisos urgentes al teléfono", () => {
       "incident_serious",
       "ppa_stopped",
       "permit_stopped",
+      "hr_pending",
+      "hr_absence",
+      "hr_certificate",
     ])
   })
 
@@ -22,6 +25,13 @@ describe("lista de avisos urgentes al teléfono", () => {
 
   it("no retiene el mensaje más de 12 horas: un aviso urgente que llega mañana ya no lo es", () => {
     expect(PUSH_TTL_SECONDS).toBe(12 * 60 * 60)
+    expect(pushDelivery("ppa_stopped")).toEqual({ TTL: 12 * 60 * 60, urgency: "high" })
+  })
+
+  it("lo de Recursos Humanos espera el fin de semana y no despierta el teléfono", () => {
+    for (const kind of ["hr_pending", "hr_absence", "hr_certificate"] as const) {
+      expect(pushDelivery(kind)).toEqual({ TTL: 3 * 24 * 60 * 60, urgency: "normal" })
+    }
   })
 })
 
@@ -41,6 +51,16 @@ describe("armado del mensaje", () => {
       url: "/m/mantencion?ot=abc123",
       tag: "mant-ot:abc123:assigned:2",
     })
+  })
+
+  it("de Recursos Humanos no viaja quién pide, el motivo ni las fechas", () => {
+    const input = { title: "Rosa Soto pide vacaciones", body: "04-01-2027 al 08-01-2027, 5 días hábiles. Motivo reservado", entityHref: "/mi/equipo/a-1" }
+    expect(buildPushMessage({ ...input, kind: "hr_pending" })).toMatchObject({
+      title: "Tienes una solicitud por resolver", body: "Abre el aviso para ver de quién es y las fechas.", url: "/mi/equipo/a-1",
+    })
+    for (const kind of ["hr_absence", "hr_certificate"] as const) {
+      expect(buildPushMessage({ ...input, kind, title: "Rechazaron tu solicitud" }).body).not.toMatch(/2027|reservado/)
+    }
   })
 
   it("el PPA detenido no lleva el nombre del trabajador a la pantalla bloqueada", () => {

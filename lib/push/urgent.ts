@@ -22,6 +22,12 @@ export const PUSH_URGENT_KINDS = [
   "ppa_stopped",
   /** Permiso de trabajo suspendido o detenido: el trabajo debe parar. */
   "permit_stopped",
+  /** Alguien pidió vacaciones o un permiso y le toca resolver a su jefatura directa (pedido 2026-12-31, app `/mi`). */
+  "hr_pending",
+  /** A la persona: le aprobaron, rechazaron, anularon, registraron o cambiaron una ausencia. */
+  "hr_absence",
+  /** A la persona: RR. HH. le pide el certificado que falta. */
+  "hr_certificate",
 ] as const
 
 export type PushUrgentKind = (typeof PUSH_URGENT_KINDS)[number]
@@ -37,6 +43,14 @@ export function isPushUrgentKind(value: unknown): value is PushUrgentKind {
  */
 export const PUSH_TTL_SECONDS = 12 * 60 * 60
 
+/** Lo de RR. HH. sigue sirviendo al otro día: a quien tuvo el teléfono apagado el fin de semana igual le llega. */
+const HR_TTL_SECONDS = 3 * 24 * 60 * 60
+
+/** Cuánto se retiene y con qué prisa. Lo de RR. HH. puede esperar a que el teléfono despierte solo. */
+export function pushDelivery(kind: PushUrgentKind): { TTL: number; urgency: "high" | "normal" } {
+  return kind.startsWith("hr_") ? { TTL: HR_TTL_SECONDS, urgency: "normal" } : { TTL: PUSH_TTL_SECONDS, urgency: "high" }
+}
+
 /**
  * Clases cuyo texto NO viaja al teléfono: lo que dice el aviso de la campana y del correo puede traer texto libre de una
  * persona (el nombre del trabajador en un PPA, el motivo de una suspensión o de la devolución de una OT) y una
@@ -47,6 +61,14 @@ const FIXED_BODY: Partial<Record<PushUrgentKind, string>> = {
   ppa_stopped: "Un trabajador detuvo la tarea. Abre el aviso para revisarla y registrar la acción correctiva.",
   permit_stopped: "El trabajo debe detenerse. Abre el aviso.",
   ot_returned: "La OT volvió a «En taller». Abre el aviso para ver el motivo y qué registrar.",
+  hr_pending: "Abre el aviso para ver de quién es y las fechas.",
+  hr_absence: "Abre el aviso para ver las fechas.",
+  hr_certificate: "Abre el aviso para adjuntarlo.",
+}
+
+/** Clases cuyo título tampoco viaja: el de una solicitud dice quién pide y qué. */
+const FIXED_TITLE: Partial<Record<PushUrgentKind, string>> = {
+  hr_pending: "Tienes una solicitud por resolver",
 }
 
 /** Lo que se le manda al teléfono. Corto a propósito: sin cuerpos largos ni datos que no hagan falta. */
@@ -95,7 +117,7 @@ export function buildPushMessage(input: {
 }): PushMessage {
   return {
     kind: input.kind,
-    title: clip(input.title, TITLE_MAX),
+    title: clip(FIXED_TITLE[input.kind] ?? input.title, TITLE_MAX),
     body: clip(FIXED_BODY[input.kind] ?? input.body ?? "", BODY_MAX),
     url: safePushUrl(input.entityHref),
     tag: clip(input.dedupeKey ?? input.kind, 64),

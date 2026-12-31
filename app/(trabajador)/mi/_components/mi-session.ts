@@ -10,7 +10,7 @@ import { loadHrActor } from "@/lib/services/hr/actor"
  */
 export async function requireMi(states?: readonly MyHrState[]) {
   const session = await auth()
-  if (!session) redirect("/login")
+  if (!session) redirect("/mi/entrar")
   if (!can(session, "rrhh:self:use")) redirect("/forbidden")
   const actor = await loadHrActor(session)
   if (states && !states.includes(await getMyHrState(actor))) redirect("/mi")

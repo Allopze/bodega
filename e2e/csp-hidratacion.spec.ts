@@ -54,7 +54,7 @@ test.describe("CSP con nonce — hidratación del HTML servido", () => {
     }
   })
 
-  for (const ruta of ["/login", "/m/mantencion/entrar"]) {
+  for (const ruta of ["/login", "/m/mantencion/entrar", "/mi/entrar"]) {
     test(`${ruta}: entrar antes de que cargue la página no deja la clave en la dirección`, async ({ page }) => {
       let cargar = () => {}
       const retenido = new Promise<void>((resolve) => { cargar = resolve })

@@ -77,13 +77,14 @@ export function loginErrorKind(message: string): LoginErrorKind {
 /**
  * Handles credentials login with React Query.
  * Returns `{ ok, error }` — callers show the error message directly.
+ * `home`: a dónde entra quien no venía siguiendo un enlace.
  */
-export function useLogin() {
+export function useLogin(home = "/") {
   const router       = useRouter()
   const searchParams = useSearchParams()
   // Sin `callbackUrl` entra por `/`, que decide el aterrizaje por permisos: el mecánico de campo va a su app y el resto
   // al tablero (M10, `lib/auth/field-landing.ts`). Con un destino explícito, ese destino manda.
-  const callbackUrl  = safeInternalPath(searchParams.get("callbackUrl"), "/")
+  const callbackUrl  = safeInternalPath(searchParams.get("callbackUrl"), home)
 
   return useMutation({
     // Sin señal tiene que decirlo: por defecto el envío queda en pausa y el botón dice «Ingresando...» sin fin.

@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm"
 import { z } from "zod"
 import { db, type DB, type Tx } from "@/db"
 import {
-  hrPeople, passwordResetTokens, userInvitations, users, workerPositions, workers, worksites, type HrPersonRow,
+  hrPeople, passwordResetTokens, pushSubscriptions, userInvitations, users, workerPositions, workers, worksites, type HrPersonRow,
 } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
 import { isInvitationUsable } from "@/lib/auth/invitations"
@@ -340,6 +340,8 @@ async function moveLogin(tx: Tx, { workerId, email, actorUserId }: { workerId: s
   await tx.update(users).set({ email, sessionsValidFrom: now, updatedAt: now }).where(eq(users.id, account.id))
   await tx.update(passwordResetTokens).set({ usedAt: now })
     .where(and(eq(passwordResetTokens.userId, account.id), isNull(passwordResetTokens.usedAt)))
+  // El teléfono donde estaba abierta pudo ser de otra persona: tampoco le siguen llegando los avisos.
+  await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, account.id))
   await recordAudit({
     userId: actorUserId, action: "update", entityType: "user", entityId: account.id,
     oldState: { email: account.email }, newState: { email }, reason: "Cambió su correo personal en la ficha",

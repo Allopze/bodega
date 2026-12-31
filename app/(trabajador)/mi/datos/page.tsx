@@ -2,6 +2,7 @@ import { getMyProfile } from "@/lib/services/hr/people"
 import { formatDate } from "@/lib/utils"
 import { ContactForm } from "../_components/contact-form"
 import { MiCard, MiScreen } from "../_components/mi-screen"
+import { PushCard } from "../_components/push-card"
 import { requireMi } from "../_components/mi-session"
 
 export default async function DatosPage() {
@@ -43,6 +44,8 @@ export default async function DatosPage() {
           contact={{ mobile: profile.mobile, phone: profile.phone, address: profile.address, commune: profile.commune }}
         />
       </MiCard>
+
+      <PushCard />
     </MiScreen>
   )
 }

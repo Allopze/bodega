@@ -102,6 +102,13 @@ describe("useSignOut", () => {
     sessionStorage.clear()
   })
 
+  it("desde una app instalable sale a su propio ingreso", async () => {
+    const { result } = renderHook(() => useSignOut("/mi/entrar"))
+    await act(async () => { await result.current.handleSignOut() })
+    expect(mocks.releasePlatformPush).toHaveBeenCalled()
+    expect(window.location.href).toBe("/mi/entrar")
+  })
+
   it("purga los borradores de incidentes y RE-20 antes de cerrar la sesión", async () => {
     const order: string[] = []
     mocks.purgeIncidentOfflineData.mockImplementation(async () => { order.push("incidentes") })

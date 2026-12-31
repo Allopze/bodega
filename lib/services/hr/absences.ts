@@ -418,9 +418,10 @@ async function notifyPerson(
   const recipients = (await activeAccountIds(record.absence.workerId)).filter((id) => id !== exceptUserId)
   // El motivo de una ausencia de salud no sale en ningún aviso.
   const reason = input.reason && !isHealthRecord(record) ? `. ${input.reason}` : ""
-  await notifyManyUser(recipients, notice(
-    record, input.type, input.title, `${absenceWhen(record.absence)}${reason}`, `/mi/solicitudes/${record.absence.id}`,
-  ))
+  await notifyManyUser(recipients, {
+    ...notice(record, input.type, input.title, `${absenceWhen(record.absence)}${reason}`, `/mi/solicitudes/${record.absence.id}`),
+    push: "hr_absence",
+  })
 }
 
 /**
@@ -628,5 +629,6 @@ export async function askForCertificate(actor: HrActor, absenceId: string): Prom
       `Adjúntalo en tu solicitud del ${absencePeriod(view!)}.`, `/mi/solicitudes/${absenceId}`),
     // A lo más un aviso al día.
     dedupeKey: `hr_certificate_missing:${absenceId}:${todayInChile()}`,
+    push: "hr_certificate",
   })
 }

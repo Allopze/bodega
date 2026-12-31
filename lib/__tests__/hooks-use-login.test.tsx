@@ -74,6 +74,14 @@ describe("useLogin hook", () => {
     expect(mockPush).not.toHaveBeenCalled()
   })
 
+  it.each([[null, "/mi"], ["/mi/solicitudes/a-1", "/mi/solicitudes/a-1"]])("en una app con ingreso propio, con destino %s entra a %s", async (callbackUrl, target) => {
+    signInMock.mockResolvedValue({ ok: true, error: null } as never)
+    mockGet.mockReturnValue(callbackUrl)
+    const { result } = renderHook(() => useLogin("/mi"), { wrapper: createWrapper() })
+    await act(async () => { await result.current.mutateAsync({ email: "a@example.com", password: "password123" }) })
+    expect(mockPush).toHaveBeenCalledWith(target)
+  })
+
   it("sin datos ni siquiera llama a signIn", async () => {
     getProvidersMock.mockResolvedValue(null)
     const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() })
