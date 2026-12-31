@@ -148,6 +148,8 @@ SheetHeader.displayName = "SheetHeader"
  * formulario y los últimos campos quedaban sin ver). La sombra es un hermano de alto cero, fuera
  * del scroll, y existe sólo mientras hace falta: un cuerpo que cabe entero no cambia su DOM, y el
  * `className` del llamador (`space-y-*`, `flex gap-*`) sigue aplicándose a sus hijos de siempre.
+ * `relative`: el `<select>` oculto de Radix es `absolute`; sin un ancestro posicionado dentro del
+ * cuerpo se ancla en el diálogo, lo agranda y en el teléfono el diálogo entero se desplaza.
  */
 const SheetBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => {
   const { attach, moreBelow } = useMoreBelow<HTMLDivElement>()
@@ -156,7 +158,7 @@ const SheetBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>
       <div
         ref={attach}
         data-more-below={moreBelow || undefined}
-        className={cn("flex-1 overflow-y-auto px-6 py-5", className)}
+        className={cn("relative flex-1 overflow-y-auto px-6 py-5", className)}
         {...props}
       />
       {moreBelow && (

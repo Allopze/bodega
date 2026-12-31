@@ -82,6 +82,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
       workOrderId: "ot-1", expectedVersion: 4, repair: true, maintenance: false, requestDate: "2026-10-30", requesterName: "Ana Pérez",
       repairDescription: "Pierde aceite por el cárter", observations: "Urgente", annexItems: ["Cambiar pastillas de freno"], maintenanceItems: [],
       actionType: "correctiva", specialties: ["mecanica"], executionWorksiteId: null,
+      affectedSystems: [], canKeepWorking: null,
     })
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(toastSuccess).toHaveBeenCalledWith("Orden actualizada")

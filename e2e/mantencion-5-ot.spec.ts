@@ -197,6 +197,7 @@ test.describe("Orden de trabajo (OT)", () => {
     await hoja.getByRole("textbox", { name: /Trabajos anexos \(reparación\), línea 1/ }).fill(ITEM_ANEXO)
     await hoja.getByRole("button", { name: "Agregar línea" }).last().click()
     await hoja.getByRole("textbox", { name: /Mantenciones solicitadas o asignadas en taller, línea 1/ }).fill(ITEM_MANTENCION)
+    await hoja.getByRole("radio", { name: "Sí, sigue trabajando" }).click()
     await hoja.getByRole("button", { name: "Crear orden", exact: true }).click()
 
     await expect(page).toHaveURL(/\/mantencion\/ot\/[^/]+$/, { timeout: 30_000 })

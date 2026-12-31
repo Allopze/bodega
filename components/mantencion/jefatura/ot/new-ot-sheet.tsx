@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { Plus } from "@phosphor-icons/react"
 import { createWorkOrderAction } from "@/app/(app)/mantencion/ot/actions"
 import {
-  Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger,
+  Sheet, SheetBody, SheetCloseButton, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle,
 } from "@/components/admin/sheet"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
@@ -20,6 +20,7 @@ import { toast } from "@/lib/toast"
 import type { WorkOrderEquipmentOption } from "@/lib/services/mantencion/work-orders/query"
 import { actionTypeForChecks } from "@/lib/mantencion/action-type"
 import { mechanicAppStateText, type MechanicAppState } from "@/lib/mantencion/app-connection"
+import { equipmentSystemsOf, type EquipmentSystem } from "@/lib/mantencion/equipment-systems"
 import {
   buildCreatePayload, hiddenFieldMessage, OtRequestFields, visibleFieldKeys, type FormValues,
 } from "./ot-request-fields"
@@ -58,6 +59,10 @@ export interface NewOtSheetProps {
   worksites?: Array<{ id: string; name: string }>
   /** Equipo que viene elegido al abrir (la ficha del equipo lo precarga); sin él, se busca uno. */
   defaultVehicleId?: string
+  /** Con qué parte el formulario (lo usa la ficha del equipo): lo que se pide, las partes y las mantenciones. */
+  preset?: { repair: boolean; maintenance: boolean; affectedSystems?: EquipmentSystem[]; maintenanceItems?: string[] }
+  /** Tras crear la orden: si viene, la hoja se cierra y avisa sin navegar; quien lo pasa decide qué hacer con ella. */
+  onCreated?: (order: { id: string; folio: string }) => void
 }
 
 /** El mecánico con que parte el selector de quien gestiona sus faenas: el de la faena del equipo, si es el único. */
@@ -68,48 +73,61 @@ function suggestedMechanic(props: Pick<NewOtSheetProps, "equipment" | "mechanics
   return own.length === 1 ? own[0]!.id : ""
 }
 
-/** Parte pidiendo una reparación (lo más común) y con el tipo de acción que eso deduce: correctiva. */
+/** Parte pidiendo una reparación (lo más común) y con el tipo de acción que eso deduce: correctiva; el `preset` manda si viene. */
 function initialValues(props: NewOtSheetProps): FormValues {
-  const checks = { repair: true, maintenance: false }
+  const checks = props.preset
+    ? { repair: props.preset.repair, maintenance: props.preset.maintenance }
+    : { repair: true, maintenance: false }
   return {
     vehicleId: props.defaultVehicleId ?? "", ...checks, requestDate: props.today, requesterName: props.defaultRequesterName,
-    repairDescription: "", observations: "", annexItems: [], maintenanceItems: [], assignedToUserId: suggestedMechanic(props, props.defaultVehicleId ?? ""),
+    repairDescription: "", observations: "", annexItems: [], maintenanceItems: [...(props.preset?.maintenanceItems ?? [])],
+    assignedToUserId: suggestedMechanic(props, props.defaultVehicleId ?? ""),
     actionType: actionTypeForChecks(checks) ?? "", specialties: [], executionWorksiteId: "",
+    affectedSystems: equipmentSystemsOf(props.preset?.affectedSystems), canKeepWorking: null,
   }
 }
 
 /**
- * CTA del encabezado. El botón se construye aquí, en el cliente, y no lo recibe
- * la página: ver la nota de `SheetTrigger` en `@/components/ui/sheet`.
- *
- * Con cambios escritos, cerrar (Esc, clic fuera o «Cancelar») pregunta antes de descartarlos (UI-OT-6).
+ * Hoja de «Nueva orden» controlada desde fuera. Al abrir (de cerrada a abierta) el formulario parte limpio y con el
+ * `preset` de ese momento; la clave de idempotencia nace ahí. Con cambios escritos, cerrar (Esc, clic fuera o
+ * «Cancelar») pregunta antes de descartarlos (UI-OT-6).
  */
-export function NewWorkOrderCta(props: NewOtSheetProps) {
-  const [open, setOpen] = React.useState(false)
+export function NewWorkOrderSheet({ open, onOpenChange, ...props }: NewOtSheetProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [values, setValues] = React.useState<FormValues>(() => initialValues(props))
   // La clave de idempotencia nace al abrir: un reintento tras un fallo de red no duplica la OT.
   const [clientRequestId, setClientRequestId] = React.useState("")
-  const dirty = JSON.stringify(values) !== JSON.stringify(initialValues(props))
-  const guard = useDiscardGuard(dirty, () => setOpen(false), false)
-
-  function onOpenChange(next: boolean) {
-    if (next) {
-      setValues(initialValues(props))
-      setClientRequestId(crypto.randomUUID())
-      setOpen(true)
-      return
-    }
-    guard.requestClose()
+  const [wasOpen, setWasOpen] = React.useState(false)
+  // A quién devolver el foco al cerrar: ya no hay `SheetTrigger` que lo recuerde.
+  const opener = React.useRef<HTMLElement | null>(null)
+  // Al abrir (de cerrada a abierta) los valores parten limpios y con el `preset` de ese momento.
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setValues(initialValues(props))
   }
+  React.useEffect(() => {
+    if (open) setClientRequestId(crypto.randomUUID())
+  }, [open])
+  const dirty = JSON.stringify(values) !== JSON.stringify(initialValues(props))
+  const guard = useDiscardGuard(dirty, () => onOpenChange(false), false)
 
   return (
     <>
-      <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetTrigger asChild>
-          {/* UI-FIC-10: la misma altura que los botones vecinos de la cabecera (`sm`). */}
-          <Button variant={props.triggerVariant ?? "primary"} size="sm"><Plus size={14} className="mr-1.5" aria-hidden /> {props.triggerLabel ?? "Nueva orden"}</Button>
-        </SheetTrigger>
-        <SheetContent className="sm:max-w-xl">
+      <Sheet open={open} onOpenChange={(next) => { if (next) onOpenChange(true); else guard.requestClose() }}>
+        <SheetContent
+          className="sm:max-w-xl"
+          onOpenAutoFocus={() => {
+            // Radix llama aquí antes de mover el foco: se guarda quién lo tenía para devolvérselo al cerrar.
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+          }}
+          onCloseAutoFocus={(event) => {
+            const target = opener.current
+            opener.current = null
+            // Sólo si sigue en el documento: el botón pudo desaparecer mientras la hoja estaba abierta.
+            if (!target || !target.isConnected) return
+            event.preventDefault()
+            target.focus()
+          }}
+        >
           {/* El formulario se monta al abrir: sus errores y su estado empiezan limpios en cada apertura (UI-OT-15). */}
           {open && (
             <NewOtForm
@@ -118,12 +136,39 @@ export function NewWorkOrderCta(props: NewOtSheetProps) {
               setValues={setValues}
               clientRequestId={clientRequestId}
               onCancel={() => guard.requestClose()}
-              onDone={() => setOpen(false)}
+              onDone={() => onOpenChange(false)}
             />
           )}
         </SheetContent>
       </Sheet>
-      <DiscardConfirm open={guard.asking} onCancel={() => guard.setAsking(false)} onDiscard={() => { guard.setAsking(false); setOpen(false) }} />
+      <DiscardConfirm open={guard.asking} onCancel={() => guard.setAsking(false)} onDiscard={() => { guard.setAsking(false); onOpenChange(false) }} />
+    </>
+  )
+}
+
+/**
+ * CTA del encabezado. El botón se construye aquí, en el cliente, y no lo recibe
+ * la página: ver la nota de `SheetTrigger` en `@/components/ui/sheet`.
+ */
+export function NewWorkOrderCta(props: NewOtSheetProps) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <>
+      {/* UI-FIC-10: la misma altura que los botones vecinos de la cabecera (`sm`). */}
+      <Button
+        variant={props.triggerVariant ?? "primary"}
+        size="sm"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={(event) => {
+          // En Safari el clic no enfoca el botón: se enfoca aquí para que al cerrar la hoja el foco vuelva a él.
+          event.currentTarget.focus()
+          setOpen(true)
+        }}
+      >
+        <Plus size={14} className="mr-1.5" aria-hidden /> {props.triggerLabel ?? "Nueva orden"}
+      </Button>
+      <NewWorkOrderSheet {...props} open={open} onOpenChange={setOpen} />
     </>
   )
 }
@@ -147,9 +192,11 @@ function NewOtForm({
     if (result.ok) {
       const id = String(result.data?.id ?? "")
       const folio = String(result.data?.folio ?? "")
-      toast.success(folio ? `Orden ${folio} creada` : "Orden creada")
       onDone()
-      if (id) router.push(`/mantencion/ot/${id}`)
+      toast.success(folio ? `Orden ${folio} creada` : "Orden creada")
+      // Con `onCreated`, quien abrió la hoja decide qué hacer: no se navega a la ficha nueva.
+      if (props.onCreated) props.onCreated({ id, folio })
+      else if (id) router.push(`/mantencion/ot/${id}`)
     }
     // Los errores se muestran en el formulario, no además en un toast.
     return result
@@ -241,6 +288,7 @@ function NewOtForm({
             actionTypeRequired={props.actionTypeRequired}
             executionOptions={executionOptions}
             imputationWorksite={chosen?.worksiteName ?? null}
+            equipment={chosen ? { code: chosen.code, drawingKey: chosen.drawingKey, tracked: chosen.tracked } : null}
           />
 
           {props.mechanics && (
