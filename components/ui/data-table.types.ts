@@ -83,6 +83,11 @@ export interface DataTableProps<T> {
    * constante de `@/lib/constants` que usa el `page.tsx`.
    */
   pageSize?: number
+  /**
+   * Los criterios que decidieron `rows`, en una cadena. Cuando cambia, el paginador interno vuelve a la primera página. Es
+   * para filtros que se aplican fuera de la tabla: remontarla con `key` también desmontaba su `toolbar` y soltaba el foco.
+   */
+  pageResetKey?: string
   searchPlaceholder?: string
   className?:   string
   /** Optional table-layout override for dense, responsive catalog views. */
@@ -90,6 +95,12 @@ export interface DataTableProps<T> {
   /** Content rendered in the header toolbar (right side) */
   actions?:
   React.ReactNode
+  /**
+   * La barra del listado (`ListingToolbar`, o el componente de filtros que la renderiza). La tabla la pinta encima y le
+   * pasa su densidad y su menú «Columnas», en vez de abrir una franja propia para ellos. Úsala cuando la barra gobierna
+   * sólo esta tabla; si alimenta varias, va fuera y cada tabla conserva sus controles.
+   */
+  toolbar?: React.ReactNode
   /** When true renders skeleton rows instead of EmptyState — prevents "no results" flash during load */
   loading?: boolean
   /** When true, disables the in-memory text filter and its toolbar input. */
