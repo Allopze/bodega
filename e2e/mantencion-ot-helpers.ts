@@ -44,6 +44,8 @@ export async function crearOtComoJefatura(
     await hoja.getByRole("button", { name: "Agregar línea" }).last().click()
     await hoja.getByRole("textbox", { name: /Mantenciones solicitadas o asignadas en taller, línea 1/ }).fill(opciones.mantencion ?? "QA_ Mantención programada")
   }
+  // Con reparación (sola o con mantención) se pregunta si el equipo puede seguir trabajando.
+  if (pide !== "Mantención") await hoja.getByRole("radio", { name: "Sí, sigue trabajando" }).click()
   await hoja.getByRole("button", { name: "Crear orden", exact: true }).click()
   await expect(page).toHaveURL(/\/mantencion\/ot\/[^/]+$/, { timeout: 30_000 })
   const otId = new URL(page.url()).pathname.split("/").pop() ?? ""

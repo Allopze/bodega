@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SubmitButton } from "@/components/ui/submit-button"
+import type { EquipmentDrawingKey } from "@/lib/fleet/equipment-drawings"
 import type { ActionType, Specialty } from "@/lib/mantencion/action-type"
+import type { EquipmentSystem } from "@/lib/mantencion/equipment-systems"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { useEnterAdvancesFields } from "@/lib/hooks/use-enter-advances-fields"
 import { toast } from "@/lib/toast"
@@ -34,6 +36,10 @@ export interface OtRequestSnapshot {
   actionType: ActionType | null
   specialties: Specialty[]
   executionWorksiteId: string | null
+  affectedSystems: EquipmentSystem[]
+  canKeepWorking: boolean | null
+  /** Sólo el código: en «Editar orden» no se muestra el dibujo del equipo, sólo los botones de las partes. */
+  equipment: { code: string; drawingKey: EquipmentDrawingKey | null; tracked: boolean }
   /** Ítems de la solicitud (no los que se agregaron en taller), en su orden. */
   annexItems: string[]
   maintenanceItems: string[]
@@ -60,6 +66,8 @@ function toFormValues(request: OtRequestSnapshot): FormValues {
     actionType: request.actionType ?? "",
     specialties: request.specialties,
     executionWorksiteId: request.executionWorksiteId ?? "",
+    affectedSystems: request.affectedSystems,
+    canKeepWorking: request.canKeepWorking,
   }
 }
 
@@ -185,6 +193,7 @@ function EditOtForm({
             actionTypeRequired={actionTypeRequired}
             executionOptions={executionOptions}
             imputationWorksite={request.worksiteName}
+            equipment={request.equipment}
             editing
           />
         </FieldGroup>

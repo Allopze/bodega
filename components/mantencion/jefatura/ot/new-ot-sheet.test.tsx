@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 Element.prototype.scrollIntoView = function scrollIntoView() {}
@@ -239,17 +239,139 @@ describe("«Nueva orden»", () => {
   })
 })
 
+describe("«Nueva orden»: parte del equipo y si puede seguir trabajando (2026-12-31)", () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(cleanup)
+
+  const payloadOfCall = () => JSON.parse(String((createWorkOrderAction.mock.calls[0]![1] as FormData).get("payload")))
+
+  it("las partes viajan en el orden del catálogo y la respuesta de «¿Puede seguir trabajando?» en su campo", async () => {
+    createWorkOrderAction.mockResolvedValue({ ok: false, message: "x" })
+    render(<NewWorkOrderCta {...BASE} defaultVehicleId="veh-1" />)
+    const sheet = await openSheet()
+    fireEvent.click(sheet.getByRole("button", { name: "Frenos" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Motor" }))
+    fireEvent.click(sheet.getByRole("radio", { name: "No, queda detenido" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    await waitFor(() => expect(createWorkOrderAction).toHaveBeenCalled())
+    expect(payloadOfCall()).toMatchObject({ affectedSystems: ["motor", "frenos"], canKeepWorking: false })
+  })
+
+  it("«¿Puede seguir trabajando?» se pregunta con Reparación y con Las dos, no con Mantención (y entonces viaja null)", async () => {
+    createWorkOrderAction.mockResolvedValue({ ok: false, message: "x" })
+    render(<NewWorkOrderCta {...BASE} defaultVehicleId="veh-1" />)
+    const sheet = await openSheet()
+    expect(sheet.getByText("¿Puede seguir trabajando?")).toBeTruthy()
+    fireEvent.click(sheet.getByRole("radio", { name: "Sí, sigue trabajando" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Frenos" }))
+    fireEvent.click(sheet.getByRole("button", { name: "Las dos" }))
+    expect(sheet.getByText("¿Puede seguir trabajando?")).toBeTruthy()
+    fireEvent.click(sheet.getByRole("button", { name: "Mantención" }))
+    expect(sheet.queryByText("¿Puede seguir trabajando?")).toBeNull()
+    // Cambiar de ida y vuelta no borra lo marcado; sólo deja de viajar la respuesta mientras no hay reparación.
+    expect(sheet.getByRole("button", { name: "Frenos" }).getAttribute("aria-pressed")).toBe("true")
+    fireEvent.click(sheet.getAllByRole("button", { name: "Agregar línea" })[0]!)
+    fireEvent.change(sheet.getByRole("textbox", { name: "Mantenciones solicitadas o asignadas en taller, línea 1" }), { target: { value: "Cambio de aceite" } })
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    await waitFor(() => expect(createWorkOrderAction).toHaveBeenCalled())
+    expect(payloadOfCall()).toMatchObject({ repair: false, maintenance: true, canKeepWorking: null, affectedSystems: ["frenos"] })
+    fireEvent.click(sheet.getByRole("button", { name: "Reparación" }))
+    expect(sheet.getByRole("radio", { name: "Sí, sigue trabajando" }).getAttribute("aria-checked")).toBe("true")
+    expect(sheet.getByRole("button", { name: "Frenos" }).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("un error del servidor de «¿Puede seguir trabajando?» se ve junto a la pregunta", async () => {
+    createWorkOrderAction.mockResolvedValue({
+      ok: false, message: "Revisa los campos marcados.",
+      fieldErrors: { canKeepWorking: ["Indica si el equipo puede seguir trabajando."] },
+    })
+    render(<NewWorkOrderCta {...BASE} defaultVehicleId="veh-1" />)
+    const sheet = await openSheet()
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    const alert = await sheet.findByText("Indica si el equipo puede seguir trabajando.")
+    expect(alert.getAttribute("role")).toBe("alert")
+    expect(sheet.getByRole("radiogroup", { name: "¿Puede seguir trabajando?" }).getAttribute("aria-describedby")).toBe(alert.id)
+  })
+
+  it("el preset de mantención precarga el ítem y las partes elegidas", async () => {
+    render(
+      <NewWorkOrderCta
+        {...BASE}
+        defaultVehicleId="veh-1"
+        preset={{ repair: false, maintenance: true, affectedSystems: ["frenos", "motor"], maintenanceItems: ["Cambio de aceite"] }}
+      />,
+    )
+    const sheet = await openSheet()
+    expect(sheet.getByRole("button", { name: "Mantención" }).getAttribute("aria-pressed")).toBe("true")
+    expect(sheet.getByText("¿En qué parte se trabaja?")).toBeTruthy()
+    expect(sheet.queryByText("¿Puede seguir trabajando?")).toBeNull()
+    expect((sheet.getByRole("textbox", { name: "Mantenciones solicitadas o asignadas en taller, línea 1" }) as HTMLInputElement).value).toBe("Cambio de aceite")
+    expect(sheet.getByRole("button", { name: "Motor" }).getAttribute("aria-pressed")).toBe("true")
+    expect(sheet.getByRole("button", { name: "Frenos" }).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("con onCreated no navega y recibe id y folio; sin ella navega al detalle como antes", async () => {
+    createWorkOrderAction.mockResolvedValue({ ok: true, message: "OT OT-BIO-0003 creada", data: { id: "ot-3", folio: "OT-BIO-0003" } })
+    const onCreated = vi.fn()
+    const { unmount } = render(<NewWorkOrderCta {...BASE} defaultVehicleId="veh-1" onCreated={onCreated} />)
+    let sheet = await openSheet()
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "ot-3", folio: "OT-BIO-0003" }))
+    expect(push).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    unmount()
+
+    render(<NewWorkOrderCta {...BASE} defaultVehicleId="veh-1" />)
+    sheet = await openSheet()
+    fireEvent.click(sheet.getByRole("button", { name: "Crear orden" }))
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/mantencion/ot/ot-3"))
+  })
+
+  it("un equipo con orugas dice «Orugas» en lugar de «Neumáticos»", async () => {
+    render(<NewWorkOrderCta {...BASE} defaultVehicleId="veh-2" />)
+    const sheet = await openSheet()
+    expect(sheet.getByRole("button", { name: "Orugas" })).toBeTruthy()
+    expect(sheet.queryByRole("button", { name: "Neumáticos" })).toBeNull()
+  })
+
+  it("al cerrar, el foco vuelve al botón que abrió la hoja", async () => {
+    render(<NewWorkOrderCta {...BASE} />)
+    const trigger = screen.getByRole("button", { name: /Nueva orden/ })
+    expect(trigger.getAttribute("aria-haspopup")).toBe("dialog")
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    trigger.focus()
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute("aria-expanded")).toBe("true")
+    await screen.findByRole("dialog")
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+})
+
 describe("buildCreatePayload", () => {
   const values = {
     vehicleId: "veh-1", repair: false, maintenance: true, requestDate: "2026-11-02", requesterName: "  Ana  ", repairDescription: "ignorada", observations: "  ",
     annexItems: ["x"], maintenanceItems: [" Cambio de aceite ", "", "  "], assignedToUserId: "",
     actionType: "" as const, specialties: [] as never[], executionWorksiteId: "",
+    affectedSystems: [] as never[], canKeepWorking: null,
   }
   it("descarta la reparación y sus ítems si no se marcó (OT-5), recorta textos y quita líneas vacías", () => {
     expect(buildCreatePayload(values, "cid")).toEqual({
       clientRequestId: "cid", vehicleId: "veh-1", repair: false, maintenance: true, requestDate: "2026-11-02", requesterName: "Ana", repairDescription: null,
       observations: null, annexItems: [], maintenanceItems: ["Cambio de aceite"], assignedToUserId: null,
       actionType: null, specialties: [], executionWorksiteId: null,
+      affectedSystems: [], canKeepWorking: null,
+    })
+  })
+
+  it("manda las partes y, sin reparación, la respuesta viaja como null", () => {
+    expect(buildCreatePayload({ ...values, repair: true, maintenance: false, affectedSystems: ["motor", "frenos"], canKeepWorking: false }, "cid")).toMatchObject({
+      affectedSystems: ["motor", "frenos"], canKeepWorking: false,
+    })
+    expect(buildCreatePayload({ ...values, repair: false, maintenance: true, affectedSystems: ["motor"], canKeepWorking: false }, "cid")).toMatchObject({
+      affectedSystems: ["motor"], canKeepWorking: null,
     })
   })
 

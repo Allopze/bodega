@@ -2,16 +2,22 @@
 
 import * as React from "react"
 import { CaretRight } from "@phosphor-icons/react"
+import { EquipmentStage, SystemToggles, type SystemMark, type SystemMarks } from "@/components/fleet/equipment-stage"
 import { Checkbox } from "@/components/ui/checkbox"
+import { ChoiceCardGroup } from "@/components/ui/choice-card-group"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Textarea } from "@/components/ui/textarea"
+import { DRAWING_ASPECT } from "@/lib/fleet/equipment-drawing"
+import type { EquipmentDrawingKey } from "@/lib/fleet/equipment-drawings"
+import { useEquipmentDrawing } from "@/lib/hooks/use-equipment-drawing"
 import {
   ACTION_TYPES, ACTION_TYPE_LABELS, SPECIALTIES, SPECIALTY_LABELS, actionTypeForChecks, type ActionType, type Specialty,
 } from "@/lib/mantencion/action-type"
+import { EQUIPMENT_SYSTEMS, equipmentSystemsText, type EquipmentSystem } from "@/lib/mantencion/equipment-systems"
 import { formatDate } from "@/lib/utils"
 import { OtItemListEditor } from "./ot-item-list-editor"
 
@@ -35,6 +41,8 @@ export interface FormValues {
   actionType: ActionType | ""
   specialties: Specialty[]
   executionWorksiteId: string
+  affectedSystems: EquipmentSystem[]
+  canKeepWorking: boolean | null
 }
 
 /** Lo que pide la OT, en la única pregunta de clasificación que queda a la vista (crítica 2026-12-01, P2). */
@@ -122,6 +130,9 @@ function requestPayload(values: FormValues) {
     actionType: values.actionType || null,
     specialties: values.specialties,
     executionWorksiteId: values.executionWorksiteId || null,
+    affectedSystems: values.affectedSystems,
+    // Sólo se envía con reparación: sin ella no se pregunta y la base lo rechaza.
+    canKeepWorking: values.repair ? values.canKeepWorking : null,
   }
 }
 
@@ -142,8 +153,8 @@ export function buildEditPayload(values: FormValues, base: { workOrderId: string
 
 /** Los campos que el formulario dibuja ahora: un error de otro campo no se vería (OT-5). */
 export function visibleFieldKeys(values: Pick<FormValues, "repair" | "maintenance">, options: { create: boolean; executionWorksite: boolean; mechanic: boolean }): Set<string> {
-  const keys = ["actionType", "specialties", "repair", "maintenance", "requestDate", "requesterName", "observations"]
-  if (values.repair) keys.push("repairDescription", "annexItems")
+  const keys = ["actionType", "specialties", "repair", "maintenance", "requestDate", "requesterName", "observations", "affectedSystems"]
+  if (values.repair) keys.push("repairDescription", "annexItems", "canKeepWorking")
   if (values.maintenance) keys.push("maintenanceItems")
   if (options.executionWorksite) keys.push("executionWorksiteId")
   if (options.create) keys.push("vehicleId")
@@ -183,6 +194,8 @@ export interface OtRequestFieldsProps {
    * orden». Sin ella (aún no hay equipo elegido) no se dibuja.
    */
   imputationWorksite?: string | null
+  /** El equipo elegido, para señalar en su dibujo la parte que falla; `null`/ausente = todavía no hay. */
+  equipment?: { code: string; drawingKey: EquipmentDrawingKey | null; tracked: boolean } | null
 }
 
 /**
@@ -191,7 +204,7 @@ export interface OtRequestFieldsProps {
  * especialidades y la faena de ejecución, en «Más opciones», que se abre sola si hay que elegir el tipo o si uno de sus
  * campos trae un error.
  */
-export function OtRequestFields({ values, setValues, fieldError, actionTypeRequired, executionOptions, editing = false, imputationWorksite = null }: OtRequestFieldsProps) {
+export function OtRequestFields({ values, setValues, fieldError, actionTypeRequired, executionOptions, editing = false, imputationWorksite = null, equipment = null }: OtRequestFieldsProps) {
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => setValues((current) => ({ ...current, [key]: value }))
   const toggleSpecialty = (specialty: Specialty, checked: boolean) => setValues((current) => ({
     ...current,
@@ -205,6 +218,8 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
 
   return (
     <>
+      <AffectedSystemsField values={values} setValues={setValues} fieldError={fieldError} equipment={equipment} />
+
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1.5 text-sm font-medium text-[var(--color-text)]">¿Qué se pide? <span aria-hidden className="text-[var(--color-danger)]">*</span></legend>
         <SegmentedControl
@@ -235,6 +250,10 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
             onChange={(event) => set("repairDescription", event.target.value)}
           />
         </Field>
+      )}
+
+      {values.repair && (
+        <CanKeepWorkingField values={values} setValues={setValues} fieldError={fieldError} editing={editing} />
       )}
 
       {values.repair && (
@@ -272,6 +291,104 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
 
       <MoreData values={values} set={set} fieldError={fieldError} imputationWorksite={imputationWorksite} />
     </>
+  )
+}
+
+/**
+ * Las partes del equipo elegido: el dibujo (si el modelo tiene uno) y los botones, que sirven al tacto, al teclado y al
+ * lector de pantalla. Es opcional y admite varias: quien no la sabe la deja en blanco.
+ */
+function AffectedSystemsField({
+  values, setValues, fieldError, equipment,
+}: {
+  values: FormValues
+  setValues: React.Dispatch<React.SetStateAction<FormValues>>
+  fieldError: (...keys: string[]) => string | undefined
+  equipment: { code: string; drawingKey: EquipmentDrawingKey | null; tracked: boolean } | null
+}) {
+  const labelId = React.useId()
+  const helpId = React.useId()
+  const label = values.repair ? "¿Qué parte falla?" : "¿En qué parte se trabaja?"
+  const drawingKey = equipment?.drawingKey ?? null
+  const drawing = useEquipmentDrawing(drawingKey)
+  const error = fieldError("affectedSystems")
+  // La primera frase sólo tiene sentido si hay un camión que tocar.
+  const help = [drawingKey ? "Tócala en el camión." : null, "Pueden ser varias. Si no lo sabes, déjalo en blanco."].filter(Boolean).join(" ")
+  // Si la falla detiene el equipo, las partes se pintan detenidas; el color sigue la respuesta y cambia al contestarla.
+  const mark: SystemMark = values.repair && values.canKeepWorking === false ? "stopped" : "working"
+  const marks: SystemMarks = new Map(values.affectedSystems.map((system) => [system, mark]))
+  const toggle = (system: EquipmentSystem) => setValues((current) => ({
+    ...current,
+    affectedSystems: EQUIPMENT_SYSTEMS.filter((value) => (value === system ? !current.affectedSystems.includes(value) : current.affectedSystems.includes(value))),
+  }))
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* No es `Field`: son varios controles (el dibujo y sus botones) sin un único input que rotular. */}
+      <p id={labelId} className="text-sm font-medium leading-tight text-[var(--color-text)]">{label}</p>
+      <p id={helpId} className="text-xs text-[var(--color-text-subtle)]">{help}</p>
+      {drawingKey && (
+        <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)]">
+          {drawing && equipment ? (
+            <EquipmentStage
+              drawing={drawing}
+              code={equipment.code}
+              alt={values.affectedSystems.length
+                ? `Partes elegidas: ${equipmentSystemsText(values.affectedSystems, { tracked: equipment.tracked })}.`
+                : "Ninguna parte elegida."}
+              marks={marks}
+              labels={false}
+              hint="tócala para marcarla"
+              onSelect={(system) => { if (system) toggle(system) }}
+            />
+          ) : (
+            // Mientras llega el dibujo: el recuadro guarda su proporción para que el formulario no salte.
+            <div className="bg-[var(--color-surface-2)]" style={{ aspectRatio: DRAWING_ASPECT }} />
+          )}
+        </div>
+      )}
+      <SystemToggles label={label} pressed={new Set(values.affectedSystems)} onToggle={toggle} tracked={equipment?.tracked} describedBy={helpId} />
+      {error && <p role="alert" className="text-xs text-[var(--color-danger)]">{error}</p>}
+    </div>
+  )
+}
+
+const CAN_KEEP_WORKING_OPTIONS = [
+  { value: "yes", title: "Sí, sigue trabajando", tone: "neutral" },
+  { value: "no", title: "No, queda detenido", tone: "negative" },
+] as const
+
+/** «¿Puede seguir trabajando?»: se pregunta sólo por una reparación; al editar se precarga y no se marca como obligatorio. */
+function CanKeepWorkingField({
+  values, setValues, fieldError, editing,
+}: {
+  values: FormValues
+  setValues: React.Dispatch<React.SetStateAction<FormValues>>
+  fieldError: (...keys: string[]) => string | undefined
+  editing: boolean
+}) {
+  const labelId = React.useId()
+  const errorId = React.useId()
+  const error = fieldError("canKeepWorking")
+  const answer = values.canKeepWorking === null ? null : values.canKeepWorking ? "yes" : "no"
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p id={labelId} className="text-sm font-medium leading-tight text-[var(--color-text)]">
+        ¿Puede seguir trabajando?{!editing && <span aria-hidden className="text-[var(--color-danger)]">*</span>}
+      </p>
+      <ChoiceCardGroup
+        variant="compact"
+        className="grid-cols-1 sm:grid-cols-2"
+        aria-labelledby={labelId}
+        aria-describedby={error ? errorId : undefined}
+        required={!editing}
+        options={CAN_KEEP_WORKING_OPTIONS}
+        value={answer}
+        onChange={(next) => setValues((current) => ({ ...current, canKeepWorking: next === "yes" }))}
+      />
+      {error && <p id={errorId} role="alert" className="text-xs text-[var(--color-danger)]">{error}</p>}
+    </div>
   )
 }
 

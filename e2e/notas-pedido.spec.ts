@@ -130,6 +130,7 @@ test.describe("Notas de pedido de repuestos", () => {
     await page.getByRole("option", { name: new RegExp(esc(equipo.code)) }).first().click()
     await selectRadixById(page, "ot-mecanico", NOMBRE_MECANICO)
     await hoja.locator("#ot-reparacion-desc").fill("QA_NP Fuga en el circuito hidráulico")
+    await hoja.getByRole("radio", { name: "Sí, sigue trabajando" }).click()
     await hoja.getByRole("button", { name: "Crear orden", exact: true }).click()
     await expect(page).toHaveURL(/\/mantencion\/ot\/[^/]+$/, { timeout: 30_000 })
     otId = new URL(page.url()).pathname.split("/").pop() ?? ""
