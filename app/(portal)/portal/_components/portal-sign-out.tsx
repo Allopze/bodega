@@ -1,0 +1,13 @@
+"use client"
+
+import { Button } from "@/components/ui/button"
+import { useSignOut } from "@/components/layout/use-sign-out"
+
+export function PortalSignOut() {
+  const { isSigningOut, handleSignOut } = useSignOut()
+  return (
+    <Button type="button" variant="ghost" size="sm" onClick={handleSignOut} disabled={isSigningOut}>
+      {isSigningOut ? "Cerrando..." : "Cerrar sesión"}
+    </Button>
+  )
+}

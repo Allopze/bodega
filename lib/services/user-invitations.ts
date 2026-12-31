@@ -10,9 +10,10 @@ import { hrPeople, hrWorksites, roles, userInvitations, users, workerPositions, 
 import { safeActionMessage } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { generateInvitationToken, hashInvitationToken } from "@/lib/auth/bootstrap"
+import { clientPortalAccountSql } from "@/lib/auth/client-portal"
 import { isInvitationUsable, parseInvitationJson } from "@/lib/auth/invitations"
 import { SELF_SERVICE_ROLE } from "@/lib/auth/self-service-accounts"
-import { getAppBaseUrl, sendInvitationEmail } from "@/lib/email/smtp"
+import { getAppBaseUrl, sendClientInvitationEmail, sendInvitationEmail } from "@/lib/email/smtp"
 import { mayBeSamePerson, nameTokens } from "@/lib/hr/names"
 import type { HrActor } from "@/lib/hr/types"
 import { nanoid } from "@/lib/id"
@@ -29,6 +30,8 @@ export interface CreateUserInvitationInput {
   worksiteAssignments: { worksiteId: string; isPrimary: boolean }[]
   expiresInDays: number
   invitedBy: { id: string; email?: string | null; name?: string | null }
+  /** Persona de un mandante: el correo le habla del portal y no de la plataforma. Va el nombre del mandante. */
+  portalOf?: string
 }
 
 export interface CreatedUserInvitation {
@@ -80,7 +83,8 @@ export async function createUserInvitation(input: CreateUserInvitationInput): Pr
   let sent = false
   let failure: string | null = null
   try {
-    sent = (await sendInvitationEmail({ to: input.email, inviteUrl, invitedByName: input.invitedBy.name })).sent
+    const mail = { to: input.email, inviteUrl, invitedByName: input.invitedBy.name }
+    sent = (await (input.portalOf ? sendClientInvitationEmail({ ...mail, clientName: input.portalOf }) : sendInvitationEmail(mail))).sent
   } catch (error) {
     failure = safeActionMessage(error, "error desconocido")
   }
@@ -247,7 +251,11 @@ export async function listInvitableWorkers(actor: HrActor, worksiteId: string): 
     db.select({ email: hrPeople.personalEmail }).from(hrPeople)
       .innerJoin(workers, eq(workers.id, hrPeople.workerId))
       .where(eq(workers.isActive, true)),
-    db.select({ workerId: users.workerId, email: users.email, name: users.name, isActive: users.isActive }).from(users),
+    db.select({
+      workerId: users.workerId, email: users.email, name: users.name, isActive: users.isActive,
+      // La persona de un mandante es de otra empresa: su cuenta no es la de un trabajador ni se le puede vincular.
+      external: sql<boolean>`${clientPortalAccountSql()}`,
+    }).from(users),
     db.select().from(userInvitations).where(and(
       isNull(userInvitations.acceptedAt), isNull(userInvitations.cancelledAt), isNull(userInvitations.replacedAt),
     )),
@@ -259,7 +267,7 @@ export async function listInvitableWorkers(actor: HrActor, worksiteId: string): 
   }
   const accountByWorker = new Map(accounts.map((account) => [account.workerId, account]))
   const accountByEmail = new Map(accounts.map((account) => [account.email.toLowerCase(), account]))
-  const unlinked = accounts.filter((account) => account.isActive && !account.workerId)
+  const unlinked = accounts.filter((account) => account.isActive && !account.workerId && !account.external)
     .map((account) => ({ ...account, tokens: nameTokens(account.name) }))
   const usable = pending.filter((invitation) => isInvitationUsable(invitation))
 
@@ -278,7 +286,7 @@ export async function listInvitableWorkers(actor: HrActor, worksiteId: string): 
     const tokens = nameTokens(name)
     const similar = unlinked.find((item) => mayBeSamePerson(tokens, item.tokens))
     const state: InvitableState = own ? (own.isActive ? "ya_tiene_cuenta" : "cuenta_desactivada")
-      : account ? (account.workerId ? "correo_repetido" : "cuenta_sin_vincular")
+      : account ? (account.workerId || account.external ? "correo_repetido" : "cuenta_sin_vincular")
       : invitation && !invitedHere ? "invitada_por_admin"
       : emailProblem ?? (invitation ? "ya_invitada" : similar ? "posible_cuenta" : "lista")
     return {

@@ -3,6 +3,7 @@ import type { Permission } from "@/modules/permissions"
 import { auth } from "./auth"
 import { logger } from "@/lib/logger"
 import { headers } from "next/headers"
+import { isClientPortalSession } from "./client-portal"
 import {
   assertPermissionModuleEnabled,
   assertRouteModuleEnabled,
@@ -60,6 +61,9 @@ export async function requirePermission(permission: Permission, operationPathnam
 export async function requireAuth(): Promise<Session> {
   const session = await auth()
   if (!session) throw new Error("Unauthorized: not authenticated")
+  // Una persona de un mandante también tiene sesión, pero no es de Chome: el portal usa su propia puerta
+  // (`requireClientPortal`), y lo que aquí se abre con sólo estar conectado no es para ella.
+  if (isClientPortalSession(session)) throw new Error("Forbidden: client portal account")
   // Las superficies que se autorizan con `requireAuth()` + `can()` a mano
   // (impresiones, descargas) no pasan por `requirePermission`, así que sin esto
   // eran el único camino autenticado sin control de módulo.

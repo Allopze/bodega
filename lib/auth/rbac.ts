@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
-import { users, userRoles, roles, rolePermissions, permissions, userPermissions, worksites, worksiteUsers } from "@/db/schema"
+import { clientPortalUsers, users, userRoles, roles, rolePermissions, permissions, userPermissions, worksites, worksiteUsers } from "@/db/schema"
 import { DEPOT_ACCESS_PERMISSION } from "@/lib/auth/scope"
 import { isTemporaryAccountExpired } from "@/lib/auth/temporary-account"
 
@@ -17,6 +17,11 @@ export interface UserRbacSnapshot {
   /** Depósitos activos que atiende sin tenerlos asignados (ver `withDepots` en `lib/auth/scope.ts`). */
   depotWorksiteIds: string[]
   primaryWorksiteId: string | null
+  /**
+   * Mandante al que pertenece la cuenta: es de otra empresa y sólo usa el portal (`lib/auth/client-portal.ts`).
+   * Con él, roles, permisos y faenas van siempre vacíos.
+   */
+  clientId: string | null
   /**
    * AUTH-003: instante desde el cual las sesiones de esta persona son válidas.
    * Viaja en el snapshot porque el callback JWT ya lo relee en cada request con
@@ -107,12 +112,41 @@ export async function getUserRbacById(
       .where(inArray(rolePermissions.roleId, roleIds))
   })
 
-  const [userRoleRows, rolePermissionRows, directPermissionRows, wsRows] = await Promise.all([
+  const clientLinkRowsPromise = db
+    .select({ clientId: clientPortalUsers.clientId })
+    .from(clientPortalUsers)
+    .where(eq(clientPortalUsers.userId, user.id))
+
+  const [userRoleRows, rolePermissionRows, directPermissionRows, wsRows, clientLinkRows] = await Promise.all([
     userRoleRowsPromise,
     rolePermissionRowsPromise,
     directPermissionRowsPromise,
     worksiteRowsPromise,
+    clientLinkRowsPromise,
   ])
+
+  // Una persona de un mandante nunca lleva acceso interno. Se corta aquí, donde nace la sesión, y no en la pantalla que
+  // asigna roles: un rol puesto por error, por un script o por una suplencia no alcanza a servir de nada.
+  const clientId = clientLinkRows[0]?.clientId ?? null
+  if (clientId) {
+    const external: UserRbacSnapshot = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      avatarColor: user.avatarColor,
+      isActive: user.isActive,
+      isGlobal: false,
+      roles: [],
+      permissions: [],
+      worksiteIds: [],
+      depotWorksiteIds: [],
+      primaryWorksiteId: null,
+      clientId,
+      sessionsValidFrom: user.sessionsValidFrom,
+    }
+    setRbacCache(userId, { snapshot: external, expiresAt: Date.now() + RBAC_CACHE_TTL_MS })
+    return external
+  }
 
   const permissionNames = [
     ...new Set([
@@ -139,6 +173,7 @@ export async function getUserRbacById(
     worksiteIds: wsRows.map((w) => w.worksiteId),
     depotWorksiteIds: depotRows.map((row) => row.id),
     primaryWorksiteId: wsRows.find((w) => w.isPrimary)?.worksiteId ?? wsRows[0]?.worksiteId ?? null,
+    clientId: null,
     sessionsValidFrom: user.sessionsValidFrom,
   }
 
@@ -156,6 +191,8 @@ export function applyRbacToToken(
     token.worksiteIds = []
     token.depotWorksiteIds = []
     token.primaryWorksiteId = null
+    // `clientId` se conserva: borrarlo dejaría a la persona de un mandante, ya sin acceso, como una cuenta interna sin
+    // permisos. El callback `jwt` además termina esa sesión.
     token.avatarColor = null
     token.isActive = false
     token.isGlobal = false
@@ -170,6 +207,7 @@ export function applyRbacToToken(
   token.worksiteIds = snapshot.worksiteIds
   token.depotWorksiteIds = snapshot.depotWorksiteIds
   token.primaryWorksiteId = snapshot.primaryWorksiteId
+  token.clientId = snapshot.clientId ?? null
   token.avatarColor = snapshot.avatarColor
   token.isActive = true
   token.isGlobal = snapshot.isGlobal

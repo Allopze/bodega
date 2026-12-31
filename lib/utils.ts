@@ -716,6 +716,9 @@ export function encodeContentDisposition(filename: string, disposition: "inline"
     .replace(/[\u0000-\u001F\u007F]/g, "_")
     // collapse to a safe ASCII subset
     .replace(/["\\]/g, "_")
+    // Una cabecera sólo admite hasta U+00FF: con un guion largo, comillas tipográficas o tildes sueltas (así las guarda un
+    // Mac) `new Response` lanza y la descarga da 500. El nombre exacto va en `filename*`.
+    .replace(/[^\u0000-\u00FF]/g, "_")
   const utf8 = encodeURIComponent(filename)
   return `${disposition}; filename="${ascii}"; filename*=UTF-8''${utf8}`
 }

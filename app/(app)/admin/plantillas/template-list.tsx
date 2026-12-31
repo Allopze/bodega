@@ -28,8 +28,8 @@ interface TemplateItem {
 
 interface TemplateListProps {
   templates: TemplateItem[]
-  /** Claves base que aún no existen: el alta de una plantilla las deja sin enviar. */
-  missingKeys: string[]
+  /** Plantillas base que aún no están guardadas. Su correo sale igual, con el texto original (`renderTemplate`). */
+  missingNames: string[]
 }
 
 /**
@@ -66,7 +66,7 @@ function RestoreTemplatesButton({ withTemplates }: { withTemplates: boolean }) {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="Restaurar las plantillas base"
-        description="Las plantillas que ya existen conservan su contenido personalizado; las que faltan se crean con el texto por defecto del sistema. Podrás volver a enviar invitaciones, recuperaciones y avisos operativos."
+        description="Las plantillas que ya existen conservan su contenido personalizado; las que faltan se crean con el texto por defecto del sistema."
         confirmLabel="Restaurar"
         onConfirm={restore}
         loading={operation.pending}
@@ -75,13 +75,13 @@ function RestoreTemplatesButton({ withTemplates }: { withTemplates: boolean }) {
   )
 }
 
-export function TemplateList({ templates, missingKeys }: TemplateListProps) {
+export function TemplateList({ templates, missingNames }: TemplateListProps) {
   const [editingKey, setEditingKey] = useState<string | null>(null)
   if (templates.length === 0) {
     return (
       <EmptyState
         title="No hay plantillas de correo"
-        description="Sin plantillas el sistema no envía invitaciones, recuperaciones de contraseña ni avisos operativos. Al restaurar las plantillas base se crean con el texto original del sistema."
+        description="Los correos salen con el texto original del sistema. Restaura las plantillas base para poder editarlos."
         className="rounded-[var(--radius-2xl)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface)]"
         action={<RestoreTemplatesButton withTemplates={false} />}
       />
@@ -89,11 +89,12 @@ export function TemplateList({ templates, missingKeys }: TemplateListProps) {
   }
   return (
     <div className="space-y-4">
-      {missingKeys.length > 0 && (
+      {missingNames.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-xl)] border border-[var(--color-warning)] bg-[var(--color-surface-2)] p-4 text-sm">
           <p className="text-[var(--color-text)]">
-            Faltan {missingKeys.length} {missingKeys.length === 1 ? "plantilla base" : "plantillas base"}:
-            {" "}{missingKeys.join(", ")}. Esos correos no se envían hasta crearlas.
+            {missingNames.length === 1
+              ? `Falta la plantilla «${missingNames[0]}». Ese correo sale con el texto original; restáurala para poder editarlo.`
+              : `Faltan ${missingNames.length} plantillas: ${missingNames.join(", ")}. Esos correos salen con el texto original; restáuralas para poder editarlos.`}
           </p>
           <RestoreTemplatesButton withTemplates />
         </div>
@@ -257,6 +258,7 @@ const PREVIEW_VARS: Record<string, string> = {
   app_name:
   "Plataforma Chome",
   sender_name: "Administrador",
+  client_name: "Forestal del Sur",
   user_name:   "Juan Pérez",
   title:
   "Solicitud de compra #001",

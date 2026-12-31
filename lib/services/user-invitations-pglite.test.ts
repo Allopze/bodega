@@ -250,6 +250,18 @@ describe("invitar por faena", () => {
     expect((await invite("parecida", true)).invited).toBe(1)
   })
 
+  it("la persona de un mandante no es candidata: es de otra empresa, aunque comparta nombre o correo con alguien", async () => {
+    await testDb.insert(schema.clients).values({ id: "cli-mandante", rut: "76000000-0", name: "Mandante" })
+    await testDb.insert(schema.users).values([
+      { id: "u-mandante-nombre", name: "Persona cambio", email: "persona@mandante.test", hashedPassword: "hash" },
+      { id: "u-mandante-correo", name: "Otro Nombre", email: EXTRA.sincae, hashedPassword: "hash" },
+    ])
+    await testDb.insert(schema.clientPortalUsers).values(["u-mandante-nombre", "u-mandante-correo"].map((userId) => ({ userId, clientId: "cli-mandante" })))
+    expect((await stateOf("cambio")).state).toBe("lista")
+    // «Pide a TI que la vincule» no serviría: esa cuenta no se puede vincular a una ficha.
+    expect((await stateOf("sincae")).state).toBe("correo_repetido")
+  })
+
   it("al corregir el correo en la ficha, el enlace que salió al anterior deja de servir", async () => {
     await invite("corrige")
     await correctEmail(extraId("corrige"), "corrige@correo.test")

@@ -40,6 +40,7 @@ export const MODULE_LABELS: Record<string, string> = {
   rrhh:            "Recursos Humanos",
   operations:      "Pendientes operacionales",
   billing:         "Facturación y cobranza",
+  mandantes:       "Mandantes",
   ti:              "TI",
 }
 

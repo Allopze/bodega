@@ -756,6 +756,14 @@ const routeTargets: RouteTarget[] = [
    * rutas sin sesión la alcanza antes del login, que es justo el estado que hay
    * que documentar: quien abre la app sin sesión ve este formulario. */
   { slug: "mantencion-app-entrar", path: "/m/mantencion/entrar", auth: false, notes: "Login propio de la app del mecánico (sin sesión, sin datos)." },
+  { slug: "mandantes", path: "/mandantes", auth: true },
+  { slug: "mandante-detalle", path: "/mandantes/cl-audit-1", auth: true },
+  { slug: "mandante-informes", path: "/mandantes/cl-audit-1?vista=informes", auth: true },
+  { slug: "mandante-personas", path: "/mandantes/cl-audit-1?vista=personas", auth: true },
+  // El portal sólo se abre con la cuenta de un mandante; a alguien de Chome lo lleva a la pantalla que muestra lo mismo.
+  { slug: "portal", path: "/portal", auth: true, allowedPaths: ["/mandantes"], captureView: false, notes: "Portal de mandantes: con la cuenta de la captura redirige a Mandantes." },
+  { slug: "portal-informes", path: "/portal/informes", auth: true, allowedPaths: ["/mandantes"], captureView: false, notes: "Portal de mandantes: con la cuenta de la captura redirige a Mandantes." },
+  { slug: "portal-equipo", path: "/portal/equipos/fuel-veh-audit-1", auth: true, allowedPaths: ["/mandantes"], captureView: false, notes: "Portal de mandantes: con la cuenta de la captura redirige a Mandantes." },
   { slug: "rrhh", path: "/rrhh", auth: true },
   { slug: "rrhh-persona-detalle", path: "/rrhh/personas/worker-audit-1", auth: true },
   { slug: "rrhh-ausencias", path: "/rrhh/ausencias", auth: true },

@@ -32,7 +32,7 @@ describe("Restaurar plantillas base", () => {
 
   it("sin plantillas, un clic restaura y avisa cuántas creó", async () => {
     seedTemplatesAction.mockResolvedValue({ ok: true, message: "Se crearon 2 plantillas base que faltaban." })
-    render(<TemplateList templates={[]} missingKeys={["invitation", "notification"]} />)
+    render(<TemplateList templates={[]} missingNames={["Invitación", "Notificación"]} />)
 
     fireEvent.click(screen.getByRole("button", { name: "Restaurar plantillas base" }))
 
@@ -43,7 +43,7 @@ describe("Restaurar plantillas base", () => {
 
   it("con plantillas, pide confirmación y un error se avisa una sola vez", async () => {
     seedTemplatesAction.mockResolvedValue({ ok: false, message: "No se pudieron restaurar las plantillas base" })
-    render(<TemplateList templates={[TEMPLATE]} missingKeys={["notification"]} />)
+    render(<TemplateList templates={[TEMPLATE]} missingNames={["Notificación"]} />)
 
     fireEvent.click(screen.getByRole("button", { name: "Restaurar plantillas base" }))
     fireEvent.click(await screen.findByRole("button", { name: "Restaurar" }))
@@ -54,12 +54,22 @@ describe("Restaurar plantillas base", () => {
   })
 })
 
+describe("Plantillas base que faltan", () => {
+  it("las nombra y dice que su correo sale igual: `renderTemplate` usa el texto original", () => {
+    const { rerender } = render(<TemplateList templates={[TEMPLATE]} missingNames={["Invitación a un mandante"]} />)
+    expect(screen.getByText("Falta la plantilla «Invitación a un mandante». Ese correo sale con el texto original; restáurala para poder editarlo.")).toBeInTheDocument()
+
+    rerender(<TemplateList templates={[TEMPLATE]} missingNames={["Invitación a un mandante", "Notificación"]} />)
+    expect(screen.getByText(/^Faltan 2 plantillas: Invitación a un mandante, Notificación\./)).toBeInTheDocument()
+  })
+})
+
 describe("Editar y restaurar una plantilla", () => {
   beforeEach(() => vi.clearAllMocks())
 
   it("si la red falla al guardar, el formulario sigue montado con lo escrito y avisa", async () => {
     updateTemplateAction.mockRejectedValue(new TypeError("Failed to fetch"))
-    render(<TemplateList templates={[TEMPLATE]} missingKeys={[]} />)
+    render(<TemplateList templates={[TEMPLATE]} missingNames={[]} />)
 
     fireEvent.click(screen.getByRole("button", { name: "Editar" }))
     const body = await screen.findByLabelText(/Contenido del correo/)
@@ -73,7 +83,7 @@ describe("Editar y restaurar una plantilla", () => {
 
   it("si la red falla al restaurar, avisa con un toast y la pantalla sigue en pie", async () => {
     resetTemplateAction.mockRejectedValue(new TypeError("Failed to fetch"))
-    render(<TemplateList templates={[{ ...TEMPLATE, isDefault: false }]} missingKeys={[]} />)
+    render(<TemplateList templates={[{ ...TEMPLATE, isDefault: false }]} missingNames={[]} />)
 
     fireEvent.click(screen.getByRole("button", { name: "Restaurar texto original" }))
 
@@ -82,7 +92,7 @@ describe("Editar y restaurar una plantilla", () => {
   })
 
   it("con el texto original, restaurar queda deshabilitado", () => {
-    render(<TemplateList templates={[TEMPLATE]} missingKeys={[]} />)
+    render(<TemplateList templates={[TEMPLATE]} missingNames={[]} />)
     expect(screen.getByRole("button", { name: "Restaurar texto original" })).toBeDisabled()
   })
 })

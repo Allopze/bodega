@@ -3,7 +3,7 @@ import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { requirePermission } from "@/lib/auth/can"
 import { getAllTemplates } from "@/lib/services/email-templates"
-import { TEMPLATE_KEYS } from "@/lib/services/email-template-render"
+import { DEFAULT_TEMPLATES } from "@/lib/services/email-template-render"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
 import { TemplateList } from "./template-list"
@@ -43,7 +43,7 @@ export default async function PlantillasPage() {
         isDefault: t.isDefault,
         updatedAt: t.updatedAt,
       }))}
-      missingKeys={TEMPLATE_KEYS.filter((key) => !templates.some((t) => t.key === key))}
+      missingNames={DEFAULT_TEMPLATES.filter((base) => !templates.some((t) => t.key === base.key)).map((base) => base.name)}
       />
     </PageContainer>
   )

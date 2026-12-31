@@ -53,6 +53,8 @@ type UserRow = {
   emailBlock?: string | null
   worksiteAssignments: { worksiteId: string; isPrimary: boolean }[]
   worksiteCount: number
+  /** Persona de un mandante: su acceso se administra en Mandantes, no aquí (el servidor también lo rechaza). */
+  portalClientId?: string | null
 }
 
 interface UserListProps {
@@ -76,6 +78,14 @@ function OwnAccountLink() {
   return (
     <Button asChild variant="ghost" size="sm" className="text-[var(--color-text-muted)]">
       <Link href="/perfil" title="Tu ficha la edita otro administrador">Mi perfil</Link>
+    </Button>
+  )
+}
+
+function PortalAccountLink({ clientId }: { clientId: string }) {
+  return (
+    <Button asChild variant="ghost" size="sm" className="text-[var(--color-text-muted)]">
+      <Link href={`/mandantes/${clientId}?vista=personas`}>Ver en Mandantes</Link>
     </Button>
   )
 }
@@ -147,6 +157,10 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
       { label: "Eliminar", tone: "danger", icon: <Trash size={15} />, disabled: rowOperation.pending, onSelect: () => setDeleteUserConfirm(u) },
     ]
   }
+
+  const rowControls = (u: UserRow) => u.id === currentUserId ? <OwnAccountLink />
+    : u.portalClientId ? <PortalAccountLink clientId={u.portalClientId} />
+    : <RowActions label={`usuario ${u.name}`} actions={rowActions(u)} />
 
   return (
     <>
@@ -233,11 +247,7 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
               </TableCell>
               {/* La propia fila no se edita, activa ni borra desde aquí: lleva a Mi perfil. */}
               <TableCell>
-                <div className="flex justify-end">
-                  {u.id === currentUserId
-                    ? <OwnAccountLink />
-                    : <RowActions label={`usuario ${u.name}`} actions={rowActions(u)} />}
-                </div>
+                <div className="flex justify-end">{rowControls(u)}</div>
               </TableCell>
             </TableRow>
           )
@@ -279,9 +289,7 @@ export function UserList({ users, invitations, allRoles, allPermissions, allWork
               </dl>
 
               <div className="mt-3 flex items-center justify-end gap-2 border-t border-[var(--color-border)] pt-2">
-                {u.id === currentUserId
-                  ? <OwnAccountLink />
-                  : <RowActions label={`usuario ${u.name}`} actions={rowActions(u)} />}
+                {rowControls(u)}
               </div>
             </article>
           )

@@ -17,6 +17,7 @@ async function makeDb() {
       worksite_id text NOT NULL,
       is_primary boolean NOT NULL DEFAULT false
     );
+    CREATE TABLE client_portal_users (user_id text PRIMARY KEY, client_id text NOT NULL);
   `)
   return drizzle(pg, { schema }) as unknown as DB
 }
@@ -66,6 +67,16 @@ describe("admin user worksite scope", () => {
     await expect(
       canManageUserInAdminScope(db, session(["solicitante_faena"], ["ws-visible"]), "user-other"),
     ).resolves.toBe(false)
+  })
+
+  it("no deja administrar a una persona de un mandante, ni con alcance global ni con su faena", async () => {
+    const db = await makeDb()
+    await db.insert(schema.worksiteUsers).values({ userId: "user-mandante", worksiteId: "ws-visible", isPrimary: true })
+    await pg!.exec(`INSERT INTO client_portal_users (user_id, client_id) VALUES ('user-mandante', 'cliente-1')`)
+
+    await expect(canManageUserInAdminScope(db, session(["administrador"]), "user-mandante")).resolves.toBe(false)
+    await expect(canManageUserInAdminScope(db, session(["solicitante_faena"], ["ws-visible"]), "user-mandante")).resolves.toBe(false)
+    await expect(canManageUserInAdminScope(db, session(["administrador"]), "user-de-chome")).resolves.toBe(true)
   })
 })
 

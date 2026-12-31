@@ -7,6 +7,7 @@ import {
   pdtpRoleLegendEntries,
   users,
 } from "@/db/schema"
+import { activeChomeAccount } from "@/lib/auth/self-service-accounts"
 import { addPdtpChangeLogEntry, assertPdtpProgramEditableState } from "./helpers"
 
 /** Candidatos para vincular una identidad declarada en el documento. No se
@@ -15,7 +16,7 @@ import { addPdtpChangeLogEntry, assertPdtpProgramEditableState } from "./helpers
 export async function listPdtpReconciliationCandidates() {
   return db.select({ id: users.id, name: users.name })
     .from(users)
-    .where(eq(users.isActive, true))
+    .where(activeChomeAccount)
     .orderBy(asc(users.name))
 }
 

@@ -227,6 +227,15 @@ export const DOMAIN_DEFINITIONS: readonly DomainDefinition[] = [
       talana_sync_runs: 10,
     },
   },
+  {
+    key: "mandantes",
+    label: "Mandantes y su portal",
+    tables: {
+      client_portal_users: 5,
+      client_reports: 6,
+      client_portal_visits: 8,
+    },
+  },
 ]
 
 export async function collectCounts(sql: Sql): Promise<Map<string, number>> {

@@ -213,7 +213,7 @@ describe("seedDefaultTemplates", () => {
   beforeEach(() => { vi.clearAllMocks() })
 
   it("crea sólo las que faltan, las devuelve y audita cada alta en la transacción (M25)", async () => {
-    const { tx, insertedKeys } = setupSeedTx(["invitation"])
+    const { tx, insertedKeys } = setupSeedTx(["invitation", "client_invitation"])
 
     const result = await seedDefaultTemplates(actor)
 
@@ -230,14 +230,14 @@ describe("seedDefaultTemplates", () => {
   })
 
   it("si no falta ninguna, no inserta ni audita", async () => {
-    setupSeedTx(["invitation", "notification"])
+    setupSeedTx([...TEMPLATE_KEYS])
 
     await expect(seedDefaultTemplates(actor)).resolves.toEqual({ created: [] })
     expect(mockRecordAudit).not.toHaveBeenCalled()
   })
 
   it("la que creó otra restauración simultánea no se cuenta ni se audita", async () => {
-    setupSeedTx([], ["invitation"])
+    setupSeedTx(["client_invitation"], ["invitation"])
 
     await expect(seedDefaultTemplates(actor)).resolves.toEqual({ created: ["notification"] })
     expect(mockRecordAudit).toHaveBeenCalledTimes(1)
@@ -247,6 +247,7 @@ describe("seedDefaultTemplates", () => {
 describe("TEMPLATE_KEYS", () => {
   it("exports expected keys", () => {
     expect(TEMPLATE_KEYS).toContain("invitation")
+    expect(TEMPLATE_KEYS).toContain("client_invitation")
     expect(TEMPLATE_KEYS).toContain("notification")
   })
 })
@@ -316,6 +317,39 @@ describe("default templates — invitation", () => {
     // Variable values should be escaped
     expect(result.html).toContain("&lt;User&gt;")
     expect(result.html).toContain("App &amp; Co.")
+  })
+})
+
+describe("default templates — client_invitation", () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it("dice de qué mandante es el acceso, quién lo dio y a dónde entrar", async () => {
+    mockFindFirst.mockResolvedValue(null)
+    const result = await renderTemplate("client_invitation", {
+      sender_name: "María González",
+      client_name: "Forestal del Sur",
+      app_name:    "Plataforma Chome",
+      invite_url:  "https://app.chome.cl/registro?token=abc123",
+    })
+
+    expect(result.subject).toBe("Acceso al portal de Plataforma Chome para Forestal del Sur")
+    expect(result.html).toContain("<strong>María González</strong> te dio acceso")
+    expect(result.html).toContain("https://app.chome.cl/registro?token=abc123")
+    expect(result.html).not.toContain("Tienes acceso al portal")
+    expect(result.html).not.toMatch(/\{\{/)
+  })
+
+  it("sin remitente usa el saludo genérico y escapa el nombre del mandante", async () => {
+    mockFindFirst.mockResolvedValue(null)
+    const result = await renderTemplate("client_invitation", {
+      sender_name: "",
+      client_name: "Sur & <Cía>",
+      app_name:    "Chome",
+      invite_url:  "https://app.chome.cl/r",
+    })
+
+    expect(result.html).toContain("Tienes acceso al portal")
+    expect(result.html).toContain("Sur &amp; &lt;Cía&gt;")
   })
 })
 

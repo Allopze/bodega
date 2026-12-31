@@ -39,6 +39,11 @@ describe("isSensitiveGrant", () => {
     expect(isSensitiveGrant({ name: "rrhh:self:use", module: "rrhh" })).toBe(false)
   })
 
+  it("marca abrirle la plataforma a la gente de un mandante, no el resto del módulo", () => {
+    expect(isSensitiveGrant({ name: "mandantes:manage_access", module: "mandantes" })).toBe(true)
+    expect(isSensitiveGrant({ name: "mandantes:view", module: "mandantes" })).toBe(false)
+  })
+
   it("no marca un permiso operativo corriente", () => {
     expect(isSensitiveGrant({ name: "prevention:capa:complete", module: "prevention" })).toBe(false)
     expect(isSensitiveGrant({ name: "receiving:register_faena", module: "receiving" })).toBe(false)
@@ -49,6 +54,6 @@ describe("isSensitiveGrant", () => {
     // Un permiso que "parece" de gobierno pero no está declarado NO se bloquea:
     // la lista se mantiene a mano justamente para que agregarlo sea deliberado.
     expect(isSensitiveGrant({ name: "prevention:override_algo_nuevo", module: "prevention" })).toBe(false)
-    expect(SENSITIVE_GRANT_PERMISSIONS.size).toBe(8)
+    expect(SENSITIVE_GRANT_PERMISSIONS.size).toBe(9)
   })
 })

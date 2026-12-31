@@ -175,6 +175,22 @@ export async function sendInvitationEmail(input: InvitationEmailInput): Promise<
   })
 }
 
+/** Invitación al portal: quien la recibe es de otra empresa y no conoce la plataforma. */
+export async function sendClientInvitationEmail(input: InvitationEmailInput & { clientName: string }): Promise<SendResult> {
+  const { to, inviteUrl, invitedByName, clientName } = input
+  const rendered = await renderTemplate("client_invitation", {
+    sender_name: invitedByName ?? "",
+    client_name: clientName,
+    app_name:    "Chome",
+    invite_url:  inviteUrl,
+  })
+  const text = `${invitedByName ? `${invitedByName} te dio` : "Chome te dio"} acceso al portal de Chome para ${clientName}.\n\n`
+    + `Ahí ves los equipos que trabajan en tus contratos, sus documentos y mantenciones, y los informes que Chome publique.\n\n`
+    + `Crea tu contraseña aquí: ${inviteUrl}\n\nSi no esperabas este correo, ignóralo.`
+
+  return sendEmail({ to, subject: rendered.subject, text, html: rendered.html })
+}
+
 export async function sendEmail(message: OutboundEmail): Promise<SendResult> {
   const gate = await prepare()
   if (!gate.ok) return { sent: false, reason: gate.reason }

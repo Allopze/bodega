@@ -2,7 +2,7 @@ import { AdminSectionNav } from "@/components/admin/admin-section-nav"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { db } from "@/db"
-import { permissions, rolePermissions, roles, userPermissions, userRoles, users, workers, worksites, worksiteUsers } from "@/db/schema"
+import { clientPortalUsers, clients, permissions, rolePermissions, roles, userPermissions, userRoles, users, workers, worksites, worksiteUsers } from "@/db/schema"
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
 import { requirePermission, can } from "@/lib/auth/can"
 import { canGrantPermission, canGrantRole, grantCeilingFor } from "@/lib/auth/grant-ceiling"
@@ -50,7 +50,7 @@ export default async function UsuariosPage() {
 
   // Todas estas lecturas dependen solo del alcance ya calculado; ejecutarlas
   // juntas evita sumar su latencia en cascada.
-  const [allUsers, allUserRoleRows, allUserPermissionRows, allRolePermissionRows, allWsUsers, allRolesData, allPermissionsData, allWorksitesData, allWorkersData, invitationRowsRaw] = await Promise.all([
+  const [allUsers, allUserRoleRows, allUserPermissionRows, allRolePermissionRows, allWsUsers, allRolesData, allPermissionsData, allWorksitesData, allWorkersData, invitationRowsRaw, portalAccounts] = await Promise.all([
     db.query.users.findMany({ where: userScope, orderBy: (u, { asc }) => [asc(u.name)] }),
     db.select({ userId: userRoles.userId, roleId: userRoles.roleId, roleName: roles.name, roleLabel: roles.label }).from(userRoles).innerJoin(roles, eq(userRoles.roleId, roles.id)).where(userRolesScope),
     db.select({ userId: userPermissions.userId, permissionId: userPermissions.permissionId, permissionModule: permissions.module }).from(userPermissions).innerJoin(permissions, eq(userPermissions.permissionId, permissions.id)).where(userPermissionsScope),
@@ -66,7 +66,12 @@ export default async function UsuariosPage() {
       .where(and(or(eq(workers.isActive, true), isNotNull(users.id)), worksiteScopeSql(session, workers.worksiteId)))
       .orderBy(workers.firstName, workers.lastName),
     db.query.userInvitations.findMany({ orderBy: (i, { desc }) => [desc(i.createdAt)], limit: 500 }),
+    db.select({ userId: clientPortalUsers.userId, clientId: clients.id, clientName: clients.name, email: users.email }).from(clientPortalUsers)
+      .innerJoin(clients, eq(clients.id, clientPortalUsers.clientId)).innerJoin(users, eq(users.id, clientPortalUsers.userId)),
   ])
+  // Las personas de un mandante se ven en la lista, para saber quién entra, pero se administran en Mandantes.
+  const portalByUser = new Map(portalAccounts.map((account) => [account.userId, account]))
+  const portalEmails = new Set(portalAccounts.map((account) => account.email.toLowerCase()))
 
   const roleLabelById = new Map(allRolesData.map((role) => [role.id, role.label]))
   const worksiteById = new Map(allWorksitesData.map((worksite) => [worksite.id, worksite]))
@@ -115,6 +120,7 @@ export default async function UsuariosPage() {
 
   const invitationRows = invitationRowsRaw.flatMap((invitation) => {
     const invitationEmail = invitation.email.toLowerCase()
+    if (portalEmails.has(invitationEmail)) return []
     if (existingUserEmailsForInvitations.has(invitationEmail) && !visibleUserEmails.has(invitationEmail)) return []
 
     const roleIds = parseInvitationJson<string[]>(invitation.roleIdsJson, [])
@@ -149,6 +155,7 @@ export default async function UsuariosPage() {
     if (!canManageAdmins && uRoles.some((role) => role.roleName === "administrador")) return []
     if (!canManageAdmins && uPermissions.some((permission) => permission.permissionModule === "admin")) return []
     const uWs    = allWsUsers.filter((w) => w.userId === u.id)
+    const portal = portalByUser.get(u.id)
     return [{
       id:          u.id,
       name:        u.name,
@@ -159,7 +166,8 @@ export default async function UsuariosPage() {
       createdAt:   u.createdAt,
       avatarColor: u.avatarColor,
       roleIds:     uRoles.map((r) => r.roleId),
-      roleLabels:  uRoles.map((r) => r.roleLabel),
+      roleLabels:  portal ? [`Mandante: ${portal.clientName}`] : uRoles.map((r) => r.roleLabel),
+      portalClientId: portal?.clientId ?? null,
       permissionIds: uPermissions.map((p) => p.permissionId),
       workerId: u.workerId,
       emailBlock: accountEmailBlock(session, {

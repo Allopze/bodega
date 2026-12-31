@@ -9,6 +9,8 @@
  *     del proyecto paralelo y se ejecute secuencialmente.
  */
 export const pgliteTestFiles = [
+  // Portal de mandantes: alcance de cada uno, cuentas externas sin acceso interno e informes.
+  "lib/__tests__/client-portal-pglite.test.ts",
   "db/schema-consistency.test.ts",
   // MIPER F1: columnas generadas P×C, estados y versiones inmutables.
   "db/__tests__/miper-constraints.test.ts",

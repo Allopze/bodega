@@ -45,11 +45,13 @@ describe("getUserRbacById direct permissions", () => {
     // Audit A-05: getUserRbacById now runs userRoles/direct/worksites in
     // parallel and chains rolePermissions off userRoles. The FIFO queue
     // below mirrors the actual call order: 1) userRoles, 2) direct,
-    // 3) worksites, then 4) rolePermissions once userRoles resolves.
+    // 3) worksites, 4) client portal link, then 5) rolePermissions once
+    // userRoles resolves.
     mocks.selectResults.push(
       [{ roleId: "rol-jefa", roleName: "jefa_chome" }],
       [{ permissionName: "warehouse:adjust_stock" }],
       [{ worksiteId: "ws-1", isPrimary: true }],
+      [],
       [{ permissionName: "reports:view" }],
     )
 
@@ -81,6 +83,7 @@ describe("getUserRbacById direct permissions", () => {
       [{ roleId: "rol-jefa", roleName: "jefa_chome" }],
       [{ permissionName: "warehouse:adjust_stock" }],
       [{ worksiteId: "ws-1", isPrimary: true }],
+      [],
       [{ permissionName: "reports:view" }],
     )
 
@@ -194,6 +197,23 @@ describe("getUserRbacById direct permissions", () => {
     expect(snapshot?.permissions).toEqual([])
     expect(snapshot?.worksiteIds).toEqual([])
     expect(snapshot?.primaryWorksiteId).toBeNull()
+  })
+
+  it("una persona de un mandante no carga roles, permisos ni faenas aunque los tenga asignados", async () => {
+    mocks.db.query.users.findFirst.mockResolvedValue({
+      id: "u-externa", name: "Persona Externa", email: "externa@mandante.test", avatarColor: null, isActive: true, sessionsValidFrom: null,
+    })
+    mocks.selectResults.push(
+      [{ roleId: "rol-admin", roleName: "administrador", isGlobal: true }],
+      [{ permissionName: "admin:users" }],
+      [{ worksiteId: "ws-1", isPrimary: true }],
+      [{ clientId: "cli-1" }],
+      [{ permissionName: "reports:view" }],
+    )
+
+    expect(await getUserRbacById("u-externa", true)).toMatchObject({
+      clientId: "cli-1", roles: [], permissions: [], worksiteIds: [], depotWorksiteIds: [], primaryWorksiteId: null, isGlobal: false,
+    })
   })
 
   it("handles worksite rows without a primary worksite", async () => {

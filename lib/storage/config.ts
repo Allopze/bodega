@@ -37,6 +37,7 @@ const FUEL_TAE_EVIDENCE_PREFIX = "storage/fuel-tae/"
 const PREVENTION_SENSITIVE_FILE_PREFIX = "storage/prevention-sensitive/"
 const EMERGENCY_RESOURCE_CERTIFICATE_PREFIX = "storage/emergency-resource-certificates/"
 const TI_FILE_PREFIX = "storage/ti/"
+const CLIENT_REPORT_PREFIX = "storage/client-reports/"
 
 /**
  * Resolves the base storage directory.
@@ -764,6 +765,26 @@ export function resolveTiFile(filePath: string): string | null {
   const storageName = filePath.slice(TI_FILE_PREFIX.length)
   if (!isSafeStorageName(storageName)) return null
   return path.join(/*turbopackIgnore: true*/ resolveTiDir(), storageName)
+}
+
+/* ── Informes publicados a un mandante ───────────────────────────────────────
+ * Los sirven dos rutas y sólo ellas: la de Chome (`/api/mandantes/informes`, con
+ * permiso y faena) y la del portal (`/api/portal/informes`, con el mandante de
+ * la sesión). Retirar un informe no borra su archivo. */
+export function resolveClientReportsDir(): string {
+  return path.join(/*turbopackIgnore: true*/ resolveStorageDir(), "client-reports")
+}
+
+export function createClientReportPath(storageName: string): string {
+  if (!isSafeStorageName(storageName)) throw new Error("Invalid client report storage name")
+  return `${CLIENT_REPORT_PREFIX}${storageName}`
+}
+
+export function resolveClientReportFile(filePath: string): string | null {
+  if (!filePath.startsWith(CLIENT_REPORT_PREFIX)) return null
+  const storageName = filePath.slice(CLIENT_REPORT_PREFIX.length)
+  if (!isSafeStorageName(storageName)) return null
+  return path.join(/*turbopackIgnore: true*/ resolveClientReportsDir(), storageName)
 }
 
 /* ── Mantención de equipos: fotos de respaldo y PDF archivados ───────────────

@@ -51,4 +51,11 @@ describe("RootPage · aterrizaje por permisos (M10)", () => {
     mocks.isRouteOperational.mockResolvedValue(false)
     expect(await destino()).toBe("/dashboard")
   })
+
+  it("la persona de un mandante va a su portal, también con el módulo apagado: es el portal quien se lo dice", async () => {
+    mocks.auth.mockResolvedValue({ user: { id: "u1", permissions: [], clientId: "cliente-1" } })
+    expect(await destino()).toBe("/portal")
+    mocks.isRouteOperational.mockResolvedValue(false)
+    expect(await destino()).toBe("/portal")
+  })
 })

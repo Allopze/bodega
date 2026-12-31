@@ -51,6 +51,10 @@ export interface AccessibilityTarget {
 export const EXCLUDED_ROUTES: Record<string, string> = {
   // Redirección pura hacia `/dashboard` o `/login`: no pinta interfaz propia.
   "/": "Redirección de entrada; no renderiza interfaz auditable.",
+  // El portal sólo se abre con la cuenta de un mandante. Con la de esta suite, que es de Chome, redirige: se auditaría
+  // otra pantalla y el informe diría que la cubierta es ésta.
+  "/portal": "La audita `portal-mandantes.spec.ts` con la cuenta de un mandante.",
+  "/portal/informes": "La audita `portal-mandantes.spec.ts` con la cuenta de un mandante.",
 }
 
 /**

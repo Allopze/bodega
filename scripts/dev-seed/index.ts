@@ -33,6 +33,7 @@ import { seedVerificacion } from "./verificacion"
 import { seedCargos } from "./pantallas/cargos"
 import { seedCasillas } from "./pantallas/casillas"
 import { seedFuentes } from "./pantallas/fuentes"
+import { seedMandantes } from "./pantallas/mandantes"
 import { seedRrhh } from "./pantallas/rrhh"
 import { seedPantallasFlota } from "./pantallas/flota"
 import { seedPantallasCombustibles } from "./pantallas/combustibles"
@@ -73,6 +74,8 @@ const MODULES: readonly SeedModule[] = [
   { key: "verificacion", label: "Estados para verificación", run: seedVerificacion },
   { key: "cargos", label: "Cargos y licencias de conducir", run: seedCargos },
   { key: "rrhh", label: "Recursos Humanos y Talana", run: seedRrhh },
+  // Los contratos vienen de «facturacion» y los archivos los escribe «archivos».
+  { key: "mandantes", label: "Mandantes y su portal", run: seedMandantes },
   { key: "pantallas-flota", label: "Flota, GPS y peajes", run: seedPantallasFlota },
   { key: "pantallas-combustibles", label: "Pantallas de Combustibles", run: seedPantallasCombustibles },
   // Las lecturas de cada trabajo salen de la línea del medidor que deja «pantallas-flota».
