@@ -43,4 +43,12 @@ describe("encodeContentDisposition", () => {
     expect(header).toContain('filename="documento.xlsx"')
     expect(header).toContain("filename*=UTF-8''documento.xlsx")
   })
+
+  it("un nombre con guion largo o con tildes de un Mac cabe en la cabecera y conserva su nombre exacto", () => {
+    for (const name of ["Informe – final.pdf", "Informe año “v2”.pdf", "Informe año.pdf".normalize("NFD")]) {
+      const header = encodeContentDisposition(name)
+      expect(() => new Response("", { headers: { "Content-Disposition": header } })).not.toThrow()
+      expect(decodeURIComponent(header.split("filename*=UTF-8''")[1]!)).toBe(name)
+    }
+  })
 })
