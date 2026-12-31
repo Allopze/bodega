@@ -360,8 +360,8 @@ describe("estado de vinculación por actividad", () => {
 
   it("filtra «Requiere tu atención» y se apaga solo cuando ya no queda nada", () => {
     const { rerender } = renderTab({ activities, linkStates })
-    expect(screen.getByRole("button", { name: "Todas (5)" })).toHaveAttribute("aria-pressed", "true")
-    fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (3)" }))
+    expect(screen.getByRole("button", { name: /^Todas\s*5$/ })).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(screen.getByRole("button", { name: /^Requiere tu atención\s*3$/ }))
     expect(screen.queryByText("Actividad configurada")).toBeNull()
     expect(screen.getByText("Capacitar conductores")).toBeInTheDocument()
     expect(screen.getByText("Actividad inválida")).toBeInTheDocument()
@@ -394,7 +394,7 @@ describe("estado de vinculación por actividad", () => {
     const actions = await import("../../actions")
     ;(actions.reorderPdtpActivitiesAction as unknown as ReturnType<typeof vi.fn>).mockImplementation(mockReorder)
     renderTab({ activities, linkStates })
-    fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (3)" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Requiere tu atención\s*3$/ }))
     openRowMenu(2)
     fireEvent.click(screen.getByRole("menuitem", { name: "Subir" }))
     await vi.waitFor(() => expect(mockReorder).toHaveBeenCalled())
@@ -548,7 +548,7 @@ describe("la lista de actividades", () => {
     const linkStates = [linkState("act-link", "pending_link", "Falta vincular un curso.", "link")]
     const props = { programId: "program-1", programYear: 2027, periodStart: null, periodEnd: null, activities, schedule: makeCells([]), responsibleCatalog: [], catalogActivities: [], linkStates }
     const { rerender } = render(<ActividadesTab {...props} />)
-    fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (1)" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Requiere tu atención\s*1$/ }))
     expect(screen.queryByText("Actividad configurada")).toBeNull()
 
     rerender(<ActividadesTab {...props} savedActivity={{ activityId: "act-ok", title: "Actividad configurada" }} />)

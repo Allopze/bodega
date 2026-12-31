@@ -10,6 +10,7 @@ import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { Plus } from "@phosphor-icons/react/dist/ssr"
 import { buildPdtpProgramHref, resolvePdtpYear } from "../pdtp-context"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { PdtpYearPicker } from "../pdtp-sheet-table-ui"
 import { MetaBadge } from "@/components/states/state-badge"
 import { pdtpProgramStatusLabel, pdtpProgramStatusVariant } from "@/lib/prevention/pdtp"
@@ -119,7 +120,9 @@ export default async function PdtpProgramasListPage({ searchParams }: PdtpProgra
           <section aria-labelledby="pdtp-programas-anio">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 id="pdtp-programas-anio" className="text-sm font-semibold text-[var(--color-text)]">Programas {year}</h2>
-              <PdtpYearPicker current={year} years={issued.map((program) => program.year)} hrefBase="/prevencion/pdtp/programas" />
+              <ListingToolbar className="mb-0">
+                <PdtpYearPicker current={year} years={issued.map((program) => program.year)} hrefBase="/prevencion/pdtp/programas" />
+              </ListingToolbar>
             </div>
             {issuedForYear.length > 0 ? renderGrid(issuedForYear) : unactivatedOfYear ? (
               <p className="text-sm text-[var(--color-text-muted)]">El programa {year} sigue {unactivatedOfYear.status === "in_review" ? "en revisión" : "en borrador"}.</p>

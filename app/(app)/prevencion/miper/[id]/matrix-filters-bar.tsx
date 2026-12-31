@@ -2,7 +2,7 @@
 
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field } from "@/components/ui/field"
-import { FilterToolbar } from "@/components/ui/filter-toolbar"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { useSearchText } from "@/lib/hooks/use-search-text"
@@ -15,7 +15,7 @@ import { useWorkspaceFilterNavigation } from "./use-workspace-filter-navigation"
 export const useMatrixFilterNavigation = () => useWorkspaceFilterNavigation(MATRIX_FILTER_KEYS)
 
 /**
- * Barra de la matriz (spec §5.1, regla A2): búsqueda propia a la vista; el resto, en el cajón «Filtros (N)» de `FilterToolbar`, con chips.
+ * Barra de la matriz (spec §5.1, regla A2): búsqueda propia a la vista; el resto, en la hoja «Filtros» de `ListingToolbar`, con chips.
  */
 export function MatrixFiltersBar({ filters: parsed, riskFactors, hasBaseline, filtered = false }: {
   filters: GridFilters; riskFactors: ReadonlyArray<{ id: string; name: string }>; hasBaseline: boolean
@@ -34,7 +34,7 @@ export function MatrixFiltersBar({ filters: parsed, riskFactors, hasBaseline, fi
   }
   const chips = matrixFilterChips(filters, riskFactors)
   return (
-    <FilterToolbar
+    <ListingToolbar
       activeChips={chips}
       // Sin chip de búsqueda, una búsqueda sola no dejaría «Limpiar filtros» a mano (A2, fila 7).
       hasActiveFilters={filtered}
@@ -72,10 +72,8 @@ export function MatrixFiltersBar({ filters: parsed, riskFactors, hasBaseline, fi
           </fieldset>
         </div>
       )}
-    >
-      <Field label="Buscar en la matriz" htmlFor="miper-matrix-search" className="w-full sm:w-80">
-        <Input id="miper-matrix-search" type="search" {...search} placeholder="Actividad, tarea, peligro, medida…" />
-      </Field>
-    </FilterToolbar>
+      className="mb-0"
+      search={<Input type="search" aria-label="Buscar en la matriz" className="w-full sm:w-80" {...search} placeholder="Actividad, tarea, peligro, medida…" />}
+    />
   )
 }

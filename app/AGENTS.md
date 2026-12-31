@@ -324,7 +324,7 @@ Un filtro, el período, una búsqueda o una página de la lista es **estado de l
 | Filtro, período, chip o página de la lista | `useUrlFilters`: `setFilter`, `setFilters`, `clearFilters`, y `updateParams` para lo que no calza en ésos |
 | Buscador que se aplica solo | `FilterSearchInput`, o `useSearchText` si la caja es propia |
 | Barra que escribe todos sus valores, también los que eligió el servidor (Inicio, Reportes, programa preventivo) | `navigateScope` de `useUrlNavigation` |
-| Enlaces que comparten la barra con filtros | `StageTabs`, o `SegmentedControl` con `onSelect` |
+| Enlaces que comparten la barra con filtros | `StageTabs` o `ListingViews`, o `SegmentedControl` con `onSelect` |
 
 **Por qué.** Mientras la página nueva no llega, `useSearchParams` y las props del servidor siguen siendo las anteriores, y Next descarta la navegación en curso apenas se pide otra. Un control que parte de lo que se ve borra el cambio previo: con señal lenta, elegir la faena y enseguida el estado dejaba sólo el estado, y el buscador quitaba la casilla recién marcada (2026-12-28). Los ganchos parten de lo último que se pidió. Para probar un control con la página anterior todavía cargando: `lib/testing/slow-router.tsx`.
 

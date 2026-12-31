@@ -41,6 +41,7 @@ function incident(overrides: Partial<Parameters<typeof IncidentList>[0]["inciden
 function renderList(props: Partial<Parameters<typeof IncidentList>[0]> = {}) {
   return render(
     <IncidentList
+      period={{}}
       incidents={[incident()]}
       worksites={[{ id: "ws-1", name: "Faena Norte" }]}
       counts={COUNTS}
@@ -241,7 +242,7 @@ describe("lista de incidentes — el código anterior también se encuentra", ()
     return render(
       <ShellHeaderProvider>
         <TopBarSearch value={value} />
-        <IncidentList incidents={incidents} worksites={[{ id: "ws-1", name: "Faena Norte" }]} counts={COUNTS} statusCounts={STATUS_COUNTS} canReport />
+        <IncidentList period={{}} incidents={incidents} worksites={[{ id: "ws-1", name: "Faena Norte" }]} counts={COUNTS} statusCounts={STATUS_COUNTS} canReport />
       </ShellHeaderProvider>,
     )
   }

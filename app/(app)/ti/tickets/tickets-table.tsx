@@ -85,9 +85,18 @@ function subline(row: Row): string {
   ].filter(Boolean).join(" · ")
 }
 
-export function TicketsTable({ rows }: { rows: Row[]; canManage: boolean }) {
+/** La tabla sigue montada sin filas: así su barra no se desmonta y no se pierde lo que se escribe. */
+export function TicketsTable({ rows, toolbar, empty }: {
+  rows: Row[]
+  toolbar: React.ReactNode
+  empty: { title: string; description: string; action?: React.ReactNode }
+}) {
   return (
     <DataTable
+      toolbar={toolbar}
+      emptyTitle={empty.title}
+      emptyDescription={empty.description}
+      emptyAction={empty.action}
       caption="Tickets de mesa de ayuda TI"
       columns={COLUMNS}
       rows={rows as unknown as Record<string, unknown>[]}
@@ -141,8 +150,6 @@ export function TicketsTable({ rows }: { rows: Row[]; canManage: boolean }) {
           </Link>
         )
       }}
-      emptyTitle="Sin tickets"
-      emptyDescription="No hay tickets que coincidan con los filtros."
       pageSize={DEFAULT_PAGE_SIZE}
       viewKey="ti-tickets"
       enableColumnToggle

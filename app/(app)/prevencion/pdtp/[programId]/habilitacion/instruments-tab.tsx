@@ -16,7 +16,8 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { RowActions } from "@/components/ui/row-actions"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { countOf } from "@/lib/utils"
 import { linkCenterLink } from "@/lib/prevention/pdtp-readiness-links"
@@ -397,27 +398,25 @@ function AvailableInstruments({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        {connectors.length > 1 && (
-          <SegmentedControl
+      <ListingToolbar
+        views={connectors.length > 1 ? (
+          <ListingViews
             ariaLabel="Submódulo de los instrumentos disponibles"
-            items={connectors.map((candidate) => ({
-              key: candidate.key,
-              label: candidate.label,
-              active: candidate.key === connector.key,
-              onClick: () => setConnectorKey(candidate.key),
-            }))}
+            onSelect={setConnectorKey}
+            views={connectors.map((candidate) => ({ key: candidate.key, label: candidate.label, active: candidate.key === connector.key }))}
           />
-        )}
-        <Input
-          type="search"
-          className="sm:max-w-xs"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          aria-label={`Buscar instrumento disponible de ${connector.label}`}
-          placeholder="Código o nombre"
-        />
-      </div>
+        ) : undefined}
+        search={
+          <Input
+            type="search"
+            className="w-full sm:w-72"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={`Buscar instrumento disponible de ${connector.label}`}
+            placeholder="Código o nombre"
+          />
+        }
+      />
 
       <p role="status" aria-live="polite" className="sr-only">
         {loading ? "Buscando…" : state.status === "error" ? "" : `${available.length} instrumentos disponibles`}

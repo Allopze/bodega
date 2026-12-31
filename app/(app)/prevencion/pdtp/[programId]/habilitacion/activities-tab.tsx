@@ -13,10 +13,11 @@ import { instrumentHeading, programLabel, worksiteScopeLabel } from "@/component
 import { Button } from "@/components/ui/button"
 import { TouchCheckbox } from "@/components/prevention/pdtp-links/touch-checkbox"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { Field } from "@/components/ui/field"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { RowActions } from "@/components/ui/row-actions"
-import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Sheet,
@@ -255,8 +256,8 @@ export function ActivitiesTab({
   const chips: ActiveFilterChip[] = [
     ...(worksite ? [{ key: "faena", label: "Faena", value: worksite, displayValue: programWorksites.find((item) => item.id === worksite)?.name ?? worksite, inBar: programWorksites.some((item) => item.id === worksite) }] : []),
     ...(stateFilter ? [{ key: "estado", label: "Estado", value: stateFilter, displayValue: PDTP_LINK_STATE_LABELS[stateFilter as PdtpLinkState] ?? stateFilter, inBar: stateOptions.includes(stateFilter as PdtpLinkState) }] : []),
-    ...(connectorFilter ? [{ key: "submodulo", label: "Submódulo", value: connectorFilter, displayValue: connectorOptions.find((option) => option.key === connectorFilter)?.label ?? connectorFilter, inBar: connectorOptions.some((option) => option.key === connectorFilter) }] : []),
-    ...(responsible ? [{ key: "responsable", label: "Responsable", value: responsible, displayValue: responsible, inBar: responsibleOptions.includes(responsible) }] : []),
+    ...(connectorFilter ? [{ key: "submodulo", label: "Submódulo", value: connectorFilter, displayValue: connectorOptions.find((option) => option.key === connectorFilter)?.label ?? connectorFilter }] : []),
+    ...(responsible ? [{ key: "responsable", label: "Responsable", value: responsible, displayValue: responsible }] : []),
   ]
   const hasFilters = chips.length > 0 || attention || Boolean(searchQuery.trim())
 
@@ -527,23 +528,53 @@ export function ActivitiesTab({
   const linkingConnector = linking?.connectorKey ? connectorByKey.get(linking.connectorKey) : undefined
   const unlinkedLabel = (row: ActivityRowVm) => `N°${row.n} ${row.title}`
 
-  return (
-    <div>
-      <div className="mb-3">
-        <SegmentedControl
-          ariaLabel="Qué actividades mostrar"
-          items={[
-            { key: "todos", label: "Todos", active: !attention, onClick: () => setFilter("atencion", null) },
-            { key: "atencion", label: `Requiere tu atención (${attentionCount})`, active: attention, onClick: () => setFilter("atencion", "1") },
-          ]}
-        />
-      </div>
-
-      <FilterToolbar
+  // Estado y faena a la vista; submódulo y responsable, en la hoja (con su chip).
+  const secondaryCount = [connectorFilter, responsible].filter(Boolean).length
+  const toolbar = (
+    <>
+      <ListingToolbar
+        views={
+          <ListingViews
+            ariaLabel="Qué actividades mostrar"
+            onSelect={(key) => setFilter("atencion", key === "atencion" ? "1" : null)}
+            views={[
+              { key: "todos", label: "Todos", active: !attention },
+              { key: "atencion", label: "Requiere tu atención", count: attentionCount, countTone: "signal", active: attention },
+            ]}
+          />
+        }
         activeChips={chips}
+        activeCount={secondaryCount}
         hasActiveFilters={hasFilters}
         onRemoveChip={(key) => setFilter(key, null)}
         onClearAll={() => clearFilters()}
+        overflowTitle="Filtros de actividades"
+        overflowFilters={connectorOptions.length > 1 || responsibleOptions.length > 1 ? (
+          <>
+            {connectorOptions.length > 1 && (
+              <Field label="Submódulo">
+                <Select value={connectorFilter || ANY} onValueChange={(value) => setFilter("submodulo", value)}>
+                  <SelectTrigger aria-label="Filtrar por submódulo"><SelectValue placeholder="Submódulo" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY}>Todos los submódulos</SelectItem>
+                    {connectorOptions.map((option) => <SelectItem key={option.key} value={option.key}>{option.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+            {responsibleOptions.length > 1 && (
+              <Field label="Responsable">
+                <Select value={responsible || ANY} onValueChange={(value) => setFilter("responsable", value)}>
+                  <SelectTrigger aria-label="Filtrar por responsable"><SelectValue placeholder="Responsable" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY}>Todos los responsables</SelectItem>
+                    {responsibleOptions.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+          </>
+        ) : undefined}
       >
         {programWorksites.length > 1 && (
           <Select value={worksite || ANY} onValueChange={(value) => setFilter("faena", value)}>
@@ -561,25 +592,7 @@ export function ActivitiesTab({
             {stateOptions.map((state) => <SelectItem key={state} value={state}>{PDTP_LINK_STATE_LABELS[state]}</SelectItem>)}
           </SelectContent>
         </Select>
-        {connectorOptions.length > 1 && (
-          <Select value={connectorFilter || ANY} onValueChange={(value) => setFilter("submodulo", value)}>
-            <SelectTrigger aria-label="Filtrar por submódulo"><SelectValue placeholder="Submódulo" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ANY}>Todos los submódulos</SelectItem>
-              {connectorOptions.map((option) => <SelectItem key={option.key} value={option.key}>{option.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        )}
-        {responsibleOptions.length > 1 && (
-          <Select value={responsible || ANY} onValueChange={(value) => setFilter("responsable", value)}>
-            <SelectTrigger aria-label="Filtrar por responsable"><SelectValue placeholder="Responsable" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ANY}>Todos los responsables</SelectItem>
-              {responsibleOptions.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        )}
-      </FilterToolbar>
+      </ListingToolbar>
 
       {anyCanLink && canSelectAll && (
         <div className="mb-3">
@@ -606,12 +619,17 @@ export function ActivitiesTab({
           </div>
         </div>
       )}
+    </>
+  )
 
+  return (
+    <div>
       <p role="status" aria-live="polite" className="sr-only">
         Mostrando {rows.length} de {allRows.length} actividades.
       </p>
 
       <DataTable
+        toolbar={toolbar}
         caption="Actividades del programa y los instrumentos que las acreditan"
         columns={columns}
         rows={rows}

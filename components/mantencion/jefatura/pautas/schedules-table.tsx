@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { DataTable } from "@/components/ui/data-table"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatReading, plural } from "@/lib/mantencion/format"
@@ -61,21 +61,23 @@ export function SchedulesTable({ rows }: { rows: ScheduleListRow[] }) {
   const visible = rows.filter((row) => matchesScheduleSearch(row, q))
   const chips: ActiveFilterChip[] = q ? [{ key: "q", label: "Búsqueda", value: q, displayValue: q, inBar: true }] : []
   return (
-    <div className="flex flex-col gap-3">
-      <FilterToolbar
-        activeChips={chips}
-        onRemoveChip={(key) => setFilter(key, null)}
-        onClearAll={() => setFilters({ q: null })}
-      >
-        <FilterSearchInput
-          param="q"
-          pageKeys={[]}
-          placeholder="Nombre de la pauta"
-          ariaLabel="Buscar pautas por nombre"
-          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
+    <DataTable
+      toolbar={(
+        <ListingToolbar
+          search={(
+            <FilterSearchInput
+              param="q"
+              pageKeys={[]}
+              placeholder="Nombre de la pauta"
+              ariaLabel="Buscar pautas por nombre"
+              className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
+            />
+          )}
+          activeChips={chips}
+          onRemoveChip={(key) => setFilter(key, null)}
+          onClearAll={() => setFilters({ q: null })}
         />
-      </FilterToolbar>
-      <DataTable
+      )}
       caption="Pautas de mantención"
       columns={COLUMNS}
       rows={visible as Row[]}
@@ -117,6 +119,5 @@ export function SchedulesTable({ rows }: { rows: ScheduleListRow[] }) {
         )
       }}
     />
-    </div>
   )
 }

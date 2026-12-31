@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation"
 import { ExportExcelButton } from "@/components/ui/export-excel-button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { SavedViews } from "@/components/ui/saved-views"
 import { useSearchText } from "@/lib/hooks/use-search-text"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -34,6 +34,8 @@ interface ServerListFiltersProps {
   supplierOptions?: ServerListFilterOption[]
   exportTipo?: string
   actions?: React.ReactNode
+  /** Las etapas de la lista (`StageTabs`), en la misma fila. */
+  views?: React.ReactNode
 }
 
 const ALL = "_all"
@@ -62,6 +64,7 @@ const ServerListFiltersInner = React.memo(function ServerListFiltersInner({
   supplierOptions,
   exportTipo,
   actions,
+  views,
 }: ServerListFiltersProps) {
   useWorksiteFilterPresence(Boolean(worksiteOptions?.length))
   const pathname = usePathname()
@@ -105,24 +108,26 @@ const ServerListFiltersInner = React.memo(function ServerListFiltersInner({
   const hasActiveFilters = hasServerListFilters(searchParams)
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      views={views}
+      search={
+        <div className="relative flex w-full items-center sm:w-auto">
+          <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 shrink-0 text-[var(--color-text-subtle)]" aria-hidden />
+          <Input
+            type="search"
+            {...search}
+            placeholder={searchPlaceholder}
+            aria-label="Buscar"
+            className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-64"
+          />
+        </div>
+      }
       hasActiveFilters={hasActiveFilters}
       activeChips={activeChips}
       onRemoveChip={removeChip}
       onClearAll={clearAll}
       actions={toolbarActions}
     >
-      <div className="relative flex w-full items-center sm:w-auto">
-        <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 shrink-0 text-[var(--color-text-subtle)]" aria-hidden />
-        <Input
-          type="search"
-          {...search}
-          placeholder={searchPlaceholder}
-          aria-label="Buscar"
-          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-64"
-        />
-      </div>
-
       {selectOptions.map(({ key, allLabel, ariaLabel, prop }) => {
         const options = optionFor({ statusOptions, urgencyOptions, worksiteOptions, supplierOptions }, prop)
         if (!options?.length) return null
@@ -145,7 +150,7 @@ const ServerListFiltersInner = React.memo(function ServerListFiltersInner({
           Hay filtros activos
         </span>
       )}
-    </FilterToolbar>
+    </ListingToolbar>
   )
 })
 

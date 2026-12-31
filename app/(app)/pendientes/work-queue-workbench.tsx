@@ -9,7 +9,10 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { Field } from "@/components/ui/field"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Callout } from "@/components/ui/callout"
 import { DEFAULT_QUEUE_SORT, OPERATIONAL_MODULE_LABELS } from "@/lib/work-queue"
 import { PriorityBadge } from "@/components/ui/priority-badge"
@@ -23,8 +26,8 @@ import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { startPdtpScheduledInstanceAction } from "@/app/(app)/prevencion/pdtp/actions/scheduled-instances"
 
 // Sin "Sin responsable" ni "Asignadas a mí" desde 2026-10-05 (decisión de
-// producto: sin responsables genéricos). Cinco vistas caben todas a la vista
-// (A2), así que no hay sección "Vistas adicionales".
+// producto: sin responsables genéricos). Las cinco van como vistas de la barra,
+// así que no hay sección "Vistas adicionales".
 const QUICK_FILTERS = [
   ["all", "Todas"], ["critical", "Críticas"], ["overdue", "Vencidas"], ["today", "Hoy"], ["blocked", "Bloqueadas"],
 ] as const
@@ -126,8 +129,8 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
   const priority = searchParams.get("priority")
   const status = searchParams.get("estado")
   const quickLabel = QUICK_FILTERS.find(([value]) => value === activeQuick)?.[1]
-  // `inBar`: la búsqueda y las vistas rápidas (píldoras con la activa marcada) están justo sobre la barra y la faena es
-  // su select; ninguno se repite bajo ella. Módulo, prioridad y estado sólo viven en «Más filtros»: su chip se queda.
+  // `inBar`: la búsqueda, la vista rápida activa y la faena se leen en la barra; ninguno se repite bajo ella.
+  // Módulo, prioridad y estado sólo viven en «Más filtros»: su chip se queda.
   if (query) activeChips.push({ key: "q", label: "Búsqueda", value: query, displayValue: query, inBar: true })
   if (quickLabel && activeQuick !== "all") activeChips.push({ key: "quick", label: "Vista rápida", value: activeQuick, displayValue: quickLabel, inBar: true })
   if (worksiteId && worksiteId !== "all") {
@@ -157,78 +160,39 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
         </p>
       </div>
 
-      <form onSubmit={submitSearch} className="flex flex-col gap-2 sm:flex-row sm:items-center" role="search">
-        <label className="sr-only" htmlFor="work-queue-search">Buscar en pendientes</label>
-        {/* `Input` compartido y no un `<input>` crudo: trae `text-base` en móvil
-            (con 12 px iOS hace zoom al enfocar) y `h-11`. El `flex-1` va sólo
-            desde `sm`: en la columna móvil su base 0 anulaba la altura y el
-            campo se aplastaba a 16 px (UX-02). */}
-        <Input
-          id="work-queue-search"
-          type="search"
-          {...search}
-          placeholder="Buscar código, tarea o faena"
-          className="min-w-0 sm:h-8 sm:flex-1"
-        />
-        {/* Lupa, no embudo: el embudo significa filtrar y este botón busca. */}
-        <Button type="submit" variant="secondary" size="sm"><MagnifyingGlass size={14} />Buscar</Button>
-      </form>
-
-      {/* «Mías» es la vista por defecto (D1): lo asignado a otra persona queda a un clic, en «Del equipo». */}
-      <div className="flex flex-wrap gap-1" role="group" aria-label="De quién son los pendientes">
-        {([["mine", `Mías (${result.summary.viewMine})`, null], ["team", `Del equipo (+${result.summary.otherCount})`, "equipo"]] as const).map(([value, label, param]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={activeView === value}
-            onClick={() => update({ vista: param })}
-            className={cn(
-              "flex h-9 shrink-0 items-center rounded-[var(--radius)] border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]",
-              activeView === value ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)] text-[var(--color-primary-ink)]" : "border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]",
-            )}
-          >{label}</button>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap gap-1 pb-1" aria-label="Vistas rápidas de pendientes">
-        {QUICK_FILTERS.map(([value, label]) => {
-          const count = result.summary[value]
-          // Un chip en 0 lleva a una lista vacía. Se probó deshabilitarlo, pero
-          // sigue siendo un destino legítimo: pulsarlo es cómo el usuario
-          // confirma "no hay nada crítico ahora mismo", y con la vista rápida
-          // aplicada la lista vacía lo dice explícitamente. Lo que faltaba no
-          // era bloquear el click sino explicar el 0.
-          const empty = count === 0 && activeQuick !== value
-          return (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={activeQuick === value}
-              title={empty ? "Sin pendientes en esta vista con los filtros actuales" : undefined}
-              onClick={() => update({ quick: value })}
-              className={cn(
-                "flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius)] border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]",
-                activeQuick === value ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)] text-[var(--color-primary-ink)]" : "border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]",
-                /* Borde discontinuo y no `opacity-60`: la opacidad se aplica a
-                 * todo el chip, y sobre `--color-text-muted` dejaba el texto en
-                 * 2.95:1 contra el blanco — `color-contrast` `serious` en la
-                 * auditoría axe. El conteo en 0 y el `title` ya dicen que la
-                 * vista está vacía; atenuarla no puede costar poder leerla. */
-                empty && "border-dashed",
-              )}
-            >
-              {label}
-              {/* El conteo evita tener que pulsar el chip para descubrir si trae algo. */}
-              <span className={cn(
-                "rounded-full px-1.5 text-2xs tabular-nums",
-                activeQuick === value ? "bg-[var(--color-primary)] text-white" : "bg-[var(--color-surface-2)] text-[var(--color-text-subtle)]",
-              )}>{count}</span>
-            </button>
-          )
-        })}
-      </div>
-
-      <FilterToolbar
+      <ListingToolbar
+        views={
+          <ListingViews
+            ariaLabel="Vistas rápidas de pendientes"
+            historyMode="replace"
+            pageKeys={["cursor"]}
+            views={QUICK_FILTERS.map(([value, label]) => ({
+              key: value,
+              label,
+              // El conteo evita tener que abrir la vista para saber si trae algo.
+              count: result.summary[value],
+              active: activeQuick === value,
+              title: result.summary[value] === 0 && activeQuick !== value ? "Sin pendientes en esta vista con los filtros actuales" : undefined,
+              params: { quick: value === "all" ? null : value },
+            }))}
+          />
+        }
+        search={
+          <form onSubmit={submitSearch} className="flex w-full flex-col gap-2 sm:w-72 sm:flex-row sm:items-center" role="search">
+            <label className="sr-only" htmlFor="work-queue-search">Buscar en pendientes</label>
+            {/* `Input` compartido y no un `<input>` crudo: trae `text-base` en móvil
+                (con 12 px iOS hace zoom al enfocar) y `h-11` (UX-02). */}
+            <Input
+              id="work-queue-search"
+              type="search"
+              {...search}
+              placeholder="Buscar código, tarea o faena"
+              className="min-w-0 sm:h-8 sm:flex-1"
+            />
+            {/* Lupa, no embudo: el embudo significa filtrar y este botón busca. */}
+            <Button type="submit" variant="secondary" size="sm"><MagnifyingGlass size={14} />Buscar</Button>
+          </form>
+        }
         activeChips={activeChips}
         activeCount={advancedFilterCount}
         hasActiveFilters={activeFilters > 0}
@@ -236,23 +200,36 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
         onClearAll={clearFilters}
         overflowFilters={
           <>
-            <Select value={searchParams.get("module") ?? "all"} onValueChange={(value) => update({ module: value })}>
-              <SelectTrigger aria-label="Filtrar por módulo"><SelectValue placeholder="Módulo" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">Todos los módulos</SelectItem>{modules.map((item) => <SelectItem key={item} value={item}>{OPERATIONAL_MODULE_LABELS[item]}</SelectItem>)}</SelectContent>
-            </Select>
-            <Select value={searchParams.get("priority") ?? "all"} onValueChange={(value) => update({ priority: value })}>
-              <SelectTrigger aria-label="Filtrar por prioridad"><SelectValue placeholder="Prioridad" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">Todas las prioridades</SelectItem><SelectItem value="critical">Crítica</SelectItem><SelectItem value="high">Alta</SelectItem><SelectItem value="normal">Normal</SelectItem><SelectItem value="low">Baja</SelectItem></SelectContent>
-            </Select>
-            <Select value={searchParams.get("estado") ?? "all"} onValueChange={(value) => update({ estado: value })}>
-              <SelectTrigger aria-label="Filtrar por estado"><SelectValue placeholder="Estado" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">Todos los estados</SelectItem>{statuses.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
-            </Select>
+            <Field label="Módulo" htmlFor="pendientes-modulo">
+              <Select value={searchParams.get("module") ?? "all"} onValueChange={(value) => update({ module: value })}>
+                <SelectTrigger id="pendientes-modulo" aria-label="Filtrar por módulo"><SelectValue placeholder="Módulo" /></SelectTrigger>
+                <SelectContent><SelectItem value="all">Todos los módulos</SelectItem>{modules.map((item) => <SelectItem key={item} value={item}>{OPERATIONAL_MODULE_LABELS[item]}</SelectItem>)}</SelectContent>
+              </Select>
+            </Field>
+            <Field label="Prioridad" htmlFor="pendientes-prioridad">
+              <Select value={searchParams.get("priority") ?? "all"} onValueChange={(value) => update({ priority: value })}>
+                <SelectTrigger id="pendientes-prioridad" aria-label="Filtrar por prioridad"><SelectValue placeholder="Prioridad" /></SelectTrigger>
+                <SelectContent><SelectItem value="all">Todas las prioridades</SelectItem><SelectItem value="critical">Crítica</SelectItem><SelectItem value="high">Alta</SelectItem><SelectItem value="normal">Normal</SelectItem><SelectItem value="low">Baja</SelectItem></SelectContent>
+              </Select>
+            </Field>
+            <Field label="Estado" htmlFor="pendientes-estado">
+              <Select value={searchParams.get("estado") ?? "all"} onValueChange={(value) => update({ estado: value })}>
+                <SelectTrigger id="pendientes-estado" aria-label="Filtrar por estado"><SelectValue placeholder="Estado" /></SelectTrigger>
+                <SelectContent><SelectItem value="all">Todos los estados</SelectItem>{statuses.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+              </Select>
+            </Field>
           </>
         }
       >
-        {/* El ancho lo devuelve `FilterToolbar`; el mínimo es para que el
-            nombre de faena no baile de ancho al cambiar de selección. */}
+        {/* «Mías» es la vista por defecto (D1): lo asignado a otra persona queda a un clic, en «Del equipo». */}
+        <SegmentedControl
+          variant="segmented"
+          ariaLabel="De quién son los pendientes"
+          items={[
+            { key: "mine", label: `Mías (${result.summary.viewMine})`, active: activeView === "mine", onClick: () => update({ vista: null }) },
+            { key: "team", label: `Del equipo (+${result.summary.otherCount})`, active: activeView === "team", onClick: () => update({ vista: "equipo" }) },
+          ]}
+        />
         <Select value={searchParams.get("faena") ?? "all"} onValueChange={(value) => update({ faena: value })}>
           <SelectTrigger aria-label="Filtrar por faena" className="h-11 min-w-44 sm:h-8 text-xs"><SelectValue placeholder="Faena" /></SelectTrigger>
           <SelectContent><SelectItem value="all">Todas las faenas</SelectItem>{worksites.map((worksite) => <SelectItem key={worksite.id} value={worksite.id}>{worksite.name}</SelectItem>)}</SelectContent>
@@ -264,7 +241,7 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
           <SelectTrigger aria-label="Ordenar por" className="h-11 min-w-52 sm:h-8 text-xs"><SelectValue placeholder="Ordenar por" /></SelectTrigger>
           <SelectContent><SelectItem value="priority">Ordenar por prioridad</SelectItem><SelectItem value="due">Ordenar por vencimiento</SelectItem><SelectItem value="oldest">Más antiguas primero</SelectItem><SelectItem value="newest">Más recientes primero</SelectItem></SelectContent>
         </Select>
-      </FilterToolbar>
+      </ListingToolbar>
 
       {result.sourceErrors.length > 0 && (
         <Callout tone="warning" icon={<WarningCircle size={18} />} className="px-3 py-2">

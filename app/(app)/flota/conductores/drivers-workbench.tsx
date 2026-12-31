@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ExportButton } from "@/components/ui/export-button"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
+import { DensityToggle } from "@/components/ui/table-controls"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
-import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { DriverCandidate, DriverRosterRow } from "@/lib/services/driver-licenses-contract"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -181,11 +182,11 @@ export function DriversWorkbench({
     [exportFilters, openRegister],
   )
 
-  const estadoItems = DRIVER_ESTADOS.map((key) => ({
+  const estadoViews = DRIVER_ESTADOS.map((key) => ({
     key,
-    label: `${DRIVER_ESTADO_LABEL[key]} · ${counts[key]}`,
+    label: DRIVER_ESTADO_LABEL[key],
+    count: counts[key],
     active: estado === key,
-    onClick: () => changeEstado(key),
   }))
 
   const activeChips: ActiveFilterChip[] = []
@@ -218,12 +219,15 @@ export function DriversWorkbench({
         {/* Sin licencias registradas no hay nada que filtrar: «Requieren atención · 0 /
             Vigentes · 0 / Todos · 0» eran tres chips para una lista vacía (F12). */}
         {(rows.length > 0 || faena) && (
-        <FilterToolbar
+        <ListingToolbar
           className="mb-0"
+          views={rows.length > 0 && (
+            <ListingViews ariaLabel="Estado de las licencias" views={estadoViews} onSelect={(key) => changeEstado(key as DriverEstado)} />
+          )}
           activeChips={activeChips}
           onRemoveChip={() => changeFaena(null)}
+          actions={<DensityToggle rows={visibleRows.length} />}
         >
-          {rows.length > 0 && <SegmentedControl ariaLabel="Estado de las licencias" items={estadoItems} />}
           {(worksites.length > 1 || faena) && (
             <Select value={faena ?? ALL_WORKSITES} onValueChange={(value) => changeFaena(value === ALL_WORKSITES ? null : value)}>
               <SelectTrigger className="w-full text-xs sm:w-56" aria-label="Faena">
@@ -237,7 +241,7 @@ export function DriversWorkbench({
               </SelectContent>
             </Select>
           )}
-        </FilterToolbar>
+        </ListingToolbar>
         )}
 
         {unclassifiedWorkers > 0 && (

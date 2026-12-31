@@ -109,14 +109,16 @@ function RowActions({ row, suppliers, stacked }: { row: Row; suppliers: { id: st
   )
 }
 
-export function MaintenanceTable({ rows, canManage = false, suppliers = [], hasFilters = false }: {
+export function MaintenanceTable({ rows, canManage = false, suppliers = [], hasFilters = false, toolbar }: {
   rows: Row[]
   canManage?: boolean
   suppliers?: { id: string; name: string }[]
   hasFilters?: boolean
+  toolbar?: React.ReactNode
 }) {
   return (
     <DataTable
+      toolbar={toolbar}
       caption="Mantenciones y reparaciones TI"
       columns={COLUMNS}
       rows={rows}

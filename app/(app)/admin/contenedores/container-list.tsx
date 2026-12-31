@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Input } from "@/components/ui/input"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { RowActions } from "@/components/ui/row-actions"
@@ -119,8 +119,8 @@ export function ContainerList({ rows, worksites, canManage }: {
     />
   ) : null
 
-  return <div className="space-y-4">
-    <FilterToolbar
+  const toolbar = (
+    <ListingToolbar
       activeChips={chips}
       onRemoveChip={(key) => setFilters({ [key]: null })}
       onClearAll={() => clearFilters()}
@@ -141,9 +141,12 @@ export function ContainerList({ rows, worksites, canManage }: {
             <SelectItem key={value} value={value}>{CONTAINER_STATUS_LABELS[value]}</SelectItem>)}
         </SelectContent>
       </Select>
-    </FilterToolbar>
+    </ListingToolbar>
+  )
 
+  return <div className="space-y-4">
     <DataTable
+      toolbar={toolbar}
       caption="Contenedores"
       columns={COLUMNS}
       rows={visible}

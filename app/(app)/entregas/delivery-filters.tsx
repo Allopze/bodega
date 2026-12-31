@@ -1,7 +1,7 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -37,18 +37,20 @@ export function DeliveryFilters({ worksites, faena, q = "" }: DeliveryFiltersPro
   if (worksite) activeChips.push({ key: "faena", label: "Faena", value: worksite.id, displayValue: worksite.name, inBar: true })
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      search={
+        <FilterSearchInput
+          param="q"
+          placeholder="Buscar trabajador, RUT, código o producto..."
+          ariaLabel="Buscar en el historial de entregas"
+          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
+        />
+      }
       activeChips={activeChips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => clearFilters()}
       hasActiveFilters={activeChips.length > 0}
     >
-      <FilterSearchInput
-        param="q"
-        placeholder="Buscar trabajador, RUT, código o producto..."
-        ariaLabel="Buscar en el historial de entregas"
-        className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-72"
-      />
       <OptionSelect
         aria-label="Filtrar por faena"
         className="h-11 w-full text-xs sm:h-8 sm:w-52"
@@ -57,6 +59,6 @@ export function DeliveryFilters({ worksites, faena, q = "" }: DeliveryFiltersPro
         value={faena}
         onValueChange={(value) => setFilter("faena", value)}
       />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

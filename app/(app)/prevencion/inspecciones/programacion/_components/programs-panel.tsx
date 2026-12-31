@@ -6,7 +6,7 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
@@ -126,24 +126,24 @@ export function InspectionProgramsPanel({
     <div className="space-y-4">
       {/* Sin programaciones no hay nada que filtrar: sólo el estado vacío y su acción. */}
       {programs.length > 0 && (
-        <FilterToolbar
-          // El `mb-4` de la barra se sumaba al espacio entre bloques de este panel.
-          className="mb-0"
+        <ListingToolbar
           activeChips={activeChips}
           onRemoveChip={removeChip}
           onClearAll={clearAll}
           hasActiveFilters={isFiltered}
           actions={<p className="text-eyebrow" aria-live="polite">{countLabel}</p>}
+          // Búsqueda y selects miden lo mismo (36 px desde `sm`): antes eran 34, 36 y 30.
+          search={
+            <FilterSearchInput
+              pageKeys={[]}
+              placeholder="Instrumento, sujeto o riesgo"
+              ariaLabel="Buscar programaciones"
+              // 224 px a 1024 para que búsqueda, los dos selects y «Limpiar filtros» quepan en
+              // una fila; con más pozo (xl) se ensancha.
+              className="h-11 w-full pl-8 text-xs sm:h-9 sm:w-56 xl:w-72"
+            />
+          }
         >
-          {/* Búsqueda y selects miden lo mismo (36 px desde `sm`): antes eran 34, 36 y 30. */}
-          <FilterSearchInput
-            pageKeys={[]}
-            placeholder="Instrumento, sujeto o riesgo"
-            ariaLabel="Buscar programaciones"
-            // 224 px a 1024 para que búsqueda, los dos selects y «Limpiar filtros» quepan en
-            // una fila; con más pozo (xl) se ensancha.
-            className="h-11 w-full pl-8 text-xs sm:h-9 sm:w-56 xl:w-72"
-          />
           <Select value={stateFilter} onValueChange={changeState}>
             <SelectTrigger aria-label="Filtrar programaciones por estado" className="min-w-0 flex-1 sm:min-w-40 sm:flex-none">
               <SelectValue />
@@ -161,7 +161,7 @@ export function InspectionProgramsPanel({
               {worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
             </SelectContent>
           </Select>
-        </FilterToolbar>
+        </ListingToolbar>
       )}
 
       {/* `aria-busy` mientras la URL nueva se resuelve en el servidor: la lista vieja sigue en

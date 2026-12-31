@@ -2,7 +2,7 @@
 
 import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatDate } from "@/lib/utils"
@@ -34,7 +34,7 @@ const SITUATION_OPTIONS: OptionSelectOption[] = RECORD_SITUATIONS.map((value) =>
  * sin mover el scroll) y la lista se filtra en el servidor: por eso la búsqueda es propia y
  * esta ruta está en `ROUTES_WITH_OWN_SEARCH`.
  *
- * La revisión NO está aquí: son las pestañas sobre la tabla (regla A5, una
+ * La revisión NO es un filtro: son las vistas de la barra (`views`, regla A5: una
  * dimensión = una representación), así que ni es un filtro del panel ni cuenta
  * en «Más filtros (N)», y «Limpiar filtros» no cambia de pestaña.
  *
@@ -44,7 +44,12 @@ const SITUATION_OPTIONS: OptionSelectOption[] = RECORD_SITUATIONS.map((value) =>
  * del trabajo» (en taller, con ítems no realizados) son las dos mitades de la
  * columna «Estado».
  */
-export function RecordsFilters({ options, allWorksitesLabel = "Todas las faenas" }: { options: RecordFilterOptions; allWorksitesLabel?: string }) {
+export function RecordsFilters({ options, allWorksitesLabel = "Todas las faenas", views }: {
+  options: RecordFilterOptions
+  allWorksitesLabel?: string
+  /** Las pestañas de revisión (`StageTabs`): las arma la página con sus contadores y van en la misma fila. */
+  views?: React.ReactNode
+}) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters()
   const filters = parseRecordFilters(Object.fromEntries(searchParams.entries()))
   const showWorksite = options.worksites.length > 1
@@ -74,7 +79,9 @@ export function RecordsFilters({ options, allWorksitesLabel = "Todas las faenas"
   add("situacion", "Estado del trabajo", filters.situation, labelOf(SITUATION_OPTIONS, filters.situation))
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      views={views}
+      search={<FilterSearchInput param="equipo" placeholder="Folio, código o patente" ariaLabel="Folio, código o patente" className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-52" />}
       overflowTitle="Más filtros de registros"
       overflowDescription="Acota por quién registró, el estado del registro y del trabajo, o una alerta."
       activeChips={chips}
@@ -98,7 +105,6 @@ export function RecordsFilters({ options, allWorksitesLabel = "Todas las faenas"
         </>
       )}
     >
-      <FilterSearchInput param="equipo" placeholder="Folio, código o patente" ariaLabel="Folio, código o patente" className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-52" />
       {showWorksite && (
         // «Todas las faenas» sólo para quien ve la empresa entera; con alcance limitado, «Todas tus faenas» (UI-REG-8).
         <OptionSelect aria-label="Filtrar por faena" className={BAR_SELECT_CLASS} emptyLabel={allWorksitesLabel} options={worksiteOptions} value={getFilter("faena")} onValueChange={(v) => setFilter("faena", v)} />
@@ -106,6 +112,6 @@ export function RecordsFilters({ options, allWorksitesLabel = "Todas las faenas"
       <OptionSelect aria-label="Filtrar por tipo de mantención" className={BAR_SELECT_CLASS} emptyLabel="Todos los tipos" options={KIND_OPTIONS} value={getFilter("tipo")} onValueChange={(v) => setFilter("tipo", v)} />
       {/* Como sus vecinas («Todas las faenas», «Todos los tipos»), la opción vacía dice de qué es: «Todos» a secas no lo decía. */}
       <OptionSelect aria-label="Filtrar por quién hizo el trabajo" className={BAR_SELECT_CLASS} emptyLabel="Todos los mecánicos y talleres" options={options.executors} value={getFilter("hecho")} onValueChange={(v) => setFilter("hecho", v)} />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

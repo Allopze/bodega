@@ -15,6 +15,7 @@ import { Field } from "@/components/ui/field"
 import { EvidenceField } from "@/components/prevention/evidence-field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { useOperation } from "@/lib/hooks/use-operation"
@@ -110,7 +111,13 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
         </Callout>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <ListingToolbar
+        actions={canManage ? (
+          <Button type="button" onClick={() => setCreateOpen(true)} disabled={worksites.length === 0}>
+            Registrar interacción
+          </Button>
+        ) : undefined}
+      >
         <Select value={kind} onValueChange={setKind}>
           <SelectTrigger className="w-64" aria-label="Tipo"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -129,12 +136,7 @@ export function EngagementsWorkbench({ engagements, worksites, responsibles, can
             ))}
           </SelectContent>
         </Select>
-        {canManage && (
-          <Button type="button" className="ml-auto" onClick={() => setCreateOpen(true)} disabled={worksites.length === 0}>
-            Registrar interacción
-          </Button>
-        )}
-      </div>
+      </ListingToolbar>
 
       {checklist ? (
         // INC-09: lo entregado y lo recibido, por faena, contra lo que el art. 20 (y, si Chome es contratista, el DS 76) manda intercambiar.

@@ -6,7 +6,8 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { RowActions } from "@/components/ui/row-actions"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
 import { PencilSimple, Warning, ArrowsMerge, Sparkle } from "@phosphor-icons/react"
@@ -226,53 +227,44 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
   )
 
   return (
-    <Tabs value={tab} onValueChange={(v) => setTab(v as "active" | "inactive")}>
-      <TabsList className="mb-3">
-        <TabsTrigger value="active">
-          Vigentes{" "}
-          <span className="ml-0.5 text-xs text-text-subtle">{activeRows.length}</span>
-        </TabsTrigger>
-        <TabsTrigger value="inactive">
-          Dadas de baja{" "}
-          <span className="ml-0.5 text-xs text-text-subtle">{inactiveRows.length}</span>
-        </TabsTrigger>
-      </TabsList>
-
-      <TabsContent value="active">
-        {suggestions.length > 0 && (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-(--color-border) bg-(--color-surface-2) px-3 py-2">
-            <span className="text-sm text-(--color-text-muted)">
-              {suggestions.length} {pluralize(suggestions.length, "familia")} sin tipo de EPP (la zona del cuerpo que protege) {pluralize(suggestions.length, "tiene", "tienen")} uno que se deduce de su nombre.
-            </span>
-            <Button type="button" size="sm" onClick={() => setReviewOpen(true)}>
-              <Sparkle size={15} />Revisar sugerencias
-            </Button>
-          </div>
+    <>
+      <DataTable
+        caption={tab === "active" ? "Familias EPP vigentes" : "Familias de EPP dadas de baja"}
+        columns={COLUMNS}
+        rows={tab === "active" ? activeRows : inactiveRows}
+        searchKeys={["canonicalName", "skuSearch", "brand", "model", "certification"]}
+        pageResetKey={tab}
+        toolbar={(
+          <>
+            <ListingToolbar
+              views={(
+                <ListingViews
+                  ariaLabel="Estado de las familias de EPP"
+                  onSelect={(key) => setTab(key as "active" | "inactive")}
+                  views={[
+                    { key: "active", label: "Vigentes", count: activeRows.length, active: tab === "active" },
+                    { key: "inactive", label: "Dadas de baja", count: inactiveRows.length, active: tab === "inactive" },
+                  ]}
+                />
+              )}
+            />
+            {tab === "active" && suggestions.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border border-(--color-border) bg-(--color-surface-2) px-3 py-2">
+                <span className="text-sm text-(--color-text-muted)">
+                  {suggestions.length} {pluralize(suggestions.length, "familia")} sin tipo de EPP (la zona del cuerpo que protege) {pluralize(suggestions.length, "tiene", "tienen")} uno que se deduce de su nombre.
+                </span>
+                <Button type="button" size="sm" onClick={() => setReviewOpen(true)}>
+                  <Sparkle size={15} />Revisar sugerencias
+                </Button>
+              </div>
+            )}
+          </>
         )}
-        <DataTable
-          caption="Familias EPP vigentes"
-          columns={COLUMNS}
-          rows={activeRows}
-          searchKeys={["canonicalName", "skuSearch", "brand", "model", "certification"]}
-          emptyTitle="Sin familias vigentes"
-          emptyDescription="Ninguna familia de EPP tiene variantes activas."
-          renderMobileCard={renderMobileCard}
-          renderRow={renderRow}
-        />
-      </TabsContent>
-
-      <TabsContent value="inactive">
-        <DataTable
-          caption="Familias de EPP dadas de baja"
-          columns={COLUMNS}
-          rows={inactiveRows}
-          searchKeys={["canonicalName", "skuSearch", "brand", "model", "certification"]}
-          emptyTitle="Sin familias dadas de baja"
-          emptyDescription="Aquí aparecen las familias cuyas variantes se desactivaron. Su historial de entregas se conserva."
-          renderMobileCard={renderMobileCard}
-          renderRow={renderRow}
-        />
-      </TabsContent>
+        emptyTitle={tab === "active" ? "Sin familias vigentes" : "Sin familias dadas de baja"}
+        emptyDescription={tab === "active" ? "Ninguna familia de EPP tiene variantes activas." : "Aquí aparecen las familias cuyas variantes se desactivaron. Su historial de entregas se conserva."}
+        renderMobileCard={renderMobileCard}
+        renderRow={renderRow}
+      />
 
       <EppFamilyForm
         key={editFamily?.id ?? "none"}
@@ -295,6 +287,6 @@ export function EppFamilyList({ families, eppTypes, categories }: Props) {
         candidates={mergeCandidates}
         onClose={() => setMergeSource(null)}
       />
-    </Tabs>
+    </>
   )
 }

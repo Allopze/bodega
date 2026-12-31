@@ -28,20 +28,20 @@ interface Props {
   suppliers: Array<{ id: string; name: string }>
   current: AdvancedFilterValues
   setFilters: (patch: Record<string, string>) => void
-  /** Cierra la hoja de `FilterToolbar` después de aplicar. */
+  /** Cierra la hoja de `ListingToolbar` después de aplicar. */
   onApplied: () => void
 }
 
 /**
  * Contenido de la hoja «Más filtros» del Seguimiento.
  *
- * La hoja la abre `FilterToolbar` (`overflowFilters`), que ya trae el contador
+ * La hoja la abre `ListingToolbar` (`overflowFilters`), que ya trae el contador
  * de filtros activos, el botón y los objetivos táctiles. Antes este archivo
  * montaba su propio `Sheet`: la pantalla tenía dos hojas equivalentes y la de
- * `FilterToolbar` —el patrón que usan las demás listas— no existía (UIUX-82).
+ * `ListingToolbar` —el patrón que usan las demás listas— no existía (UIUX-82).
  *
  * El panel aplica un borrador al confirmar, así que va con `overflowFooter={false}`:
- * el «Listo» de `FilterToolbar` cerraba la hoja descartando lo elegido.
+ * el «Listo» de `ListingToolbar` cerraba la hoja descartando lo elegido.
  */
 export function ConsolidatedFiltersAdvanced({
   categories,

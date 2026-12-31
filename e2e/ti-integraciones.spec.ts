@@ -31,8 +31,8 @@ test.describe("Integraciones de TI", () => {
     await page.goto("/ti/integraciones")
     await page.getByRole("link", { name: /Sin corridas/ }).click()
     await expect(page).toHaveURL(/estado=never/)
-    await expect(page.getByText("Mostrando:")).toBeVisible()
-    await page.getByRole("link", { name: "Ver todas", exact: true }).click()
+    await expect(page.getByText("Filtros activos:")).toBeVisible()
+    await page.getByRole("button", { name: "Eliminar filtro Estado" }).click()
     await expect(page).not.toHaveURL(/estado=/)
   })
 

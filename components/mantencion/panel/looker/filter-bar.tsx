@@ -6,7 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
-import { FilterToolbar } from "@/components/ui/filter-toolbar"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { PeriodControl } from "@/components/ui/period-control"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { earlyMonthAwareRange } from "@/lib/indicators/period"
@@ -169,7 +169,7 @@ export function LookerFilterBar({
 
   return (
     <div data-looker-filter-bar="" data-looker-filter-ready={ready ? "" : undefined}>
-      <FilterToolbar
+      <ListingToolbar
         activeChips={chips}
         onRemoveChip={(key) => {
           const chip = chips.find((item) => item.key === key)
@@ -258,7 +258,7 @@ export function LookerFilterBar({
           </>
         )}
         {frequencyInBar(filters.tab) && frequencyControl}
-      </FilterToolbar>
+      </ListingToolbar>
     </div>
   )
 }

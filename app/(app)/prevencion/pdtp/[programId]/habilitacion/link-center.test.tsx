@@ -185,18 +185,18 @@ describe("«Por actividad»: filtros", () => {
     renderCenter()
     // Pendientes de vinculación o de habilitación con acción propia: N°2, N°3, N°4 y N°7.
     // N°6 sólo puede pedirlo a otra persona; N°1 y N°5 no piden nada.
-    expect(screen.getByRole("button", { name: "Requiere tu atención (4)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención\s*4$/ })).toBeInTheDocument()
   })
 
   it("no cuenta lo que esta persona no puede resolver: sin permiso de vincular sólo queda lo que lleva a otra pantalla", () => {
     // N°2, N°3 y N°7 piden «Vincular» y esta persona no puede; N°4 «Habilitar» lleva a la pantalla del curso.
     renderCenter({ connectors: CONNECTORS.map((connector) => ({ ...connector, canLink: false })) })
-    expect(screen.getByRole("button", { name: "Requiere tu atención (1)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención\s*1$/ })).toBeInTheDocument()
   })
 
   it("elegirlo escribe `atencion=1`", () => {
     renderCenter()
-    fireEvent.click(screen.getByRole("button", { name: "Requiere tu atención (4)" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Requiere tu atención\s*4$/ }))
     expect(mocks.replace).toHaveBeenCalledWith(expect.stringContaining("atencion=1"), { scroll: false })
   })
 
@@ -600,7 +600,7 @@ describe("lo que la persona no puede resolver no se ofrece ni se cuenta (R1)", (
     expect(within(row).queryByRole("button", { name: /Corregir/ })).toBeNull()
     expect(within(row).getByText("Pídeselo a quien administra el programa")).toBeInTheDocument()
     expect(within(row).getAllByText(/Ninguno de los responsables definidos puede registrarla/).length).toBeGreaterThan(0)
-    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención\s*0$/ })).toBeInTheDocument()
   })
 
   const EDITOR = "/prevencion/pdtp/prog-1/editar?seccion=actividades&corregir=act-8#actividad-8"
@@ -608,7 +608,7 @@ describe("lo que la persona no puede resolver no se ofrece ni se cuenta (R1)", (
   it("en borrador, «Corregir» lleva al formulario donde sí se corrige y la fila cuenta", () => {
     renderCenter({ overviews: [INVALID], canManage: true, connectors: [], programStatus: "draft", blockingStatus: { "act-8": "permission_gap" } })
     expect(table().getByRole("link", { name: "Corregir · N°8 Actividad sin responsable" })).toHaveAttribute("href", EDITOR)
-    expect(screen.getByRole("button", { name: "Requiere tu atención (1)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención\s*1$/ })).toBeInTheDocument()
   })
 
   it("si lo que falta es quién ejecuta, lleva a «Revisión»", () => {
@@ -628,7 +628,7 @@ describe("lo que la persona no puede resolver no se ofrece ni se cuenta (R1)", (
   it("con el programa en revisión no hay botón y no cuenta", () => {
     renderCenter({ overviews: [INVALID], connectors: [], programStatus: "in_review" })
     expect(table().getByText("Se corrige con el programa en borrador")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención\s*0$/ })).toBeInTheDocument()
   })
 
   it("un instrumento con problemas se sigue resolviendo en el panel, también con el programa activo", () => {
@@ -676,13 +676,13 @@ describe("lo que la persona no puede resolver no se ofrece ni se cuenta (R1)", (
     const row = table().getByText("Capacitar en primeros auxilios").closest("tr") as HTMLElement
     expect(within(row).queryByRole("link", { name: /Habilitar/ })).toBeNull()
     expect(within(row).getByText("Pídeselo a quien administra Capacitación")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención\s*0$/ })).toBeInTheDocument()
   })
 
   it("con el permiso del módulo, «Habilitar» se ofrece aunque no pueda vincular", () => {
     renderCenter({ connectors: CONNECTORS.map((connector) => ({ ...connector, canLink: false, canEnable: true })) })
     expect(table().getByRole("link", { name: "Habilitar · N°4 Capacitar en primeros auxilios" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Requiere tu atención (1)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención\s*1$/ })).toBeInTheDocument()
   })
 })
 

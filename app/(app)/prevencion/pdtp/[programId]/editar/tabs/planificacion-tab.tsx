@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import {
   DropdownMenu,
@@ -294,35 +296,30 @@ export function PlanificacionTab({ programId, year, periodStart, periodEnd, acti
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtrar actividades">
-          {PLAN_FILTERS.map((option) => (
-            <Button
-              key={option.key}
-              type="button"
-              variant={filter === option.key ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={filter === option.key}
-              onClick={() => setFilter(option.key)}
-            >
-              {option.label} ({counts[option.key]})
-            </Button>
-          ))}
-        </div>
-        <div className="flex items-center gap-2">
-          <PdtpDensityToggle density={density} onToggle={toggleDensity} />
-        <details className="text-xs text-[var(--color-text-muted)]">
-          <summary className="cursor-pointer py-1 pointer-coarse:py-3.5">¿Cómo funciona?</summary>
-          <p className="mt-1 max-w-prose leading-5">
-            Cada fila es una actividad y cada columna una semana del mes: escribe cuántas veces debe realizarse.
-            Lo que escribas se guarda solo, sin pulsar nada; la barra al pie avisa mientras haya cambios pendientes.
-            Los atajos de la izquierda de cada fila rellenan el período completo del programa
-            ({horizon.months.length} {pluralize(horizon.months.length, "mes", "meses")} de {year},
-            {" "}{horizon.weeksPerMonth} {pluralize(horizon.weeksPerMonth, "semana")} por mes).
-          </p>
-        </details>
-        </div>
-      </div>
+      <ListingToolbar
+        views={
+          <ListingViews
+            ariaLabel="Filtrar actividades"
+            onSelect={(key) => setFilter(key as PlanFilter)}
+            views={PLAN_FILTERS.map((option) => ({ key: option.key, label: option.label, count: counts[option.key], active: filter === option.key }))}
+          />
+        }
+        actions={
+          <>
+            <PdtpDensityToggle density={density} onToggle={toggleDensity} />
+            <details className="text-xs text-[var(--color-text-muted)]">
+              <summary className="cursor-pointer py-1 pointer-coarse:py-3.5">¿Cómo funciona?</summary>
+              <p className="mt-1 max-w-prose leading-5">
+                Cada fila es una actividad y cada columna una semana del mes: escribe cuántas veces debe realizarse.
+                Lo que escribas se guarda solo, sin pulsar nada; la barra al pie avisa mientras haya cambios pendientes.
+                Los atajos de la izquierda de cada fila rellenan el período completo del programa
+                ({horizon.months.length} {pluralize(horizon.months.length, "mes", "meses")} de {year},
+                {" "}{horizon.weeksPerMonth} {pluralize(horizon.weeksPerMonth, "semana")} por mes).
+              </p>
+            </details>
+          </>
+        }
+      />
 
       <RoleLoadPanel activities={activities} cells={liveCellsForRoleLoad} catalog={responsibleCatalog} />
 

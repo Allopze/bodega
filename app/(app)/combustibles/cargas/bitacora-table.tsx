@@ -156,6 +156,41 @@ const serializeColumnKeys = (keys: string[]) => JSON.stringify(keys)
 export const rowKey = (row: Pick<FuelLogRow, "source" | "id">) => `${row.source}:${row.id}`
 
 /**
+ * Las columnas elegidas, recordadas por persona. La llama quien pone el menú «Columnas» fuera de la tabla (la barra de
+ * la pantalla) y se la pasa a `BitacoraTable`: así hay un solo estado.
+ */
+export function useBitacoraColumns(initialColumnKeys?: string[]) {
+  const [storedKeys, setStoredKeys] = useLocalStorageState<string[]>(COLUMNS_STORAGE_KEY, initialColumnKeys ?? DEFAULT_COLUMN_KEYS, parseColumnKeys, serializeColumnKeys)
+  const visible = new Set(storedKeys)
+  function toggle(key: string) {
+    const next = new Set(visible)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    // El orden es el del catálogo, no el del clic.
+    setStoredKeys(COLUMNS.filter((column) => next.has(column.key)).map((column) => column.key))
+  }
+  return { visible, toggle }
+}
+
+export type BitacoraColumns = ReturnType<typeof useBitacoraColumns>
+
+/** Menú «Columnas» de la tabla. En el teléfono no aparece: allí las filas son tarjetas. */
+export function BitacoraColumnsMenu({ state }: { state: BitacoraColumns }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="sm" className="hidden md:inline-flex"><GearSix size={14} className="mr-1" />Columnas</Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto p-2">
+        <div className="space-y-1.5">
+          {COLUMNS.map((column) => (
+            <Checkbox key={column.key} id={`col-${column.key}`} label={column.label} checked={state.visible.has(column.key)} onChange={() => state.toggle(column.key)} />
+          ))}
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
  * La tabla de «Cargas a equipos». El selector de columnas recuerda la elección
  * de la persona; la selección de filas vive en quien la usa (el cabezal de la
  * pantalla, que muestra «Exportar (N seleccionadas)»). Bajo `md` las filas se
@@ -170,6 +205,7 @@ export function BitacoraTable({
   currentUserId,
   canWithdrawOthers = false,
   initialColumnKeys,
+  columnState,
 }: {
   rows: EnrichedRow[]
   canViewPersonal: boolean
@@ -181,21 +217,15 @@ export function BitacoraTable({
   canWithdrawOthers?: boolean
   /** Sólo para pruebas: columnas iniciales sin leer lo guardado. */
   initialColumnKeys?: string[]
+  /** Columnas controladas desde fuera: el menú «Columnas» lo pone quien las pasa. */
+  columnState?: BitacoraColumns
 }) {
-  const [storedKeys, setStoredKeys] = useLocalStorageState<string[]>(COLUMNS_STORAGE_KEY, initialColumnKeys ?? DEFAULT_COLUMN_KEYS, parseColumnKeys, serializeColumnKeys)
-  const visible = new Set(storedKeys)
+  const ownColumns = useBitacoraColumns(initialColumnKeys)
+  const { visible } = columnState ?? ownColumns
   const columns = COLUMNS.filter((column) => visible.has(column.key))
   const selectable = Boolean(onSelectedKeysChange)
   const selected = selectedKeys ?? new Set<string>()
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(rowKey(row)))
-
-  function toggleColumn(key: string) {
-    const next = new Set(visible)
-    if (next.has(key)) next.delete(key)
-    else next.add(key)
-    // El orden es el del catálogo, no el del clic.
-    setStoredKeys(COLUMNS.filter((column) => next.has(column.key)).map((column) => column.key))
-  }
 
   function toggleRow(key: string) {
     if (!onSelectedKeysChange) return
@@ -216,18 +246,11 @@ export function BitacoraTable({
 
   return (
     <div>
-      <div className="mb-2 hidden items-center justify-between gap-2 md:flex">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="sm"><GearSix size={14} className="mr-1" />Columnas</Button></DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto p-2">
-            <div className="space-y-1.5">
-              {COLUMNS.map((column) => (
-                <Checkbox key={column.key} id={`col-${column.key}`} label={column.label} checked={visible.has(column.key)} onChange={() => toggleColumn(column.key)} />
-              ))}
-            </div>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      {!columnState && (
+        <div className="mb-2 hidden items-center justify-between gap-2 md:flex">
+          <BitacoraColumnsMenu state={ownColumns} />
+        </div>
+      )}
 
       {/* Escritorio: la tabla. Sigue siendo ancha con las 21 columnas opcionales (la persona elige cuáles ve),
           así que va con pista de desplazamiento: sin ella no hay señal de que falten columnas a la derecha. */}

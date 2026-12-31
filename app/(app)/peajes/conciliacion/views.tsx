@@ -4,6 +4,7 @@ import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/ui/data-table"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { TableCell, TableCellNum, TableRow } from "@/components/ui/table"
 import { plateParts, plazaName } from "@/lib/fleet/tolls/cost-view"
@@ -29,11 +30,13 @@ export function TollFilters({ filters, sites, plates }: { filters: Filters; site
     />
   )
   return (
-    <div className="flex flex-wrap gap-2" aria-busy={isPending}>
-      {select("faena", "Todas las faenas", sites.map((s) => ({ label: s.name, value: s.id })))}
-      {select("cuenta", "Todas las concesionarias", Object.entries(operators).map(([value, [label]]) => ({ value, label })))}
-      {select("patente", "Todas las patentes", options(plates))}
-      {select("estado", "Todos los estados", options(STATUSES))}
+    <div aria-busy={isPending}>
+      <ListingToolbar>
+        {select("faena", "Todas las faenas", sites.map((s) => ({ label: s.name, value: s.id })))}
+        {select("cuenta", "Todas las concesionarias", Object.entries(operators).map(([value, [label]]) => ({ value, label })))}
+        {select("patente", "Todas las patentes", options(plates))}
+        {select("estado", "Todos los estados", options(STATUSES))}
+      </ListingToolbar>
     </div>
   )
 }
@@ -65,17 +68,21 @@ export function TollTable({
   grouped,
   groups,
   lines,
+  filtersBar,
 }: {
   grouped: keyof typeof GROUP_LABELS | null
   showMap: boolean
   groups: ReturnType<typeof summary>
   lines: Line[]
+  /** La barra de filtros: va en la tabla para compartir fila con sus controles. */
+  filtersBar: React.ReactNode
 }) {
   const { setFilter } = useUrlFilters()
   if (grouped)
     return (
       <DataTable
         {...shared}
+        toolbar={filtersBar}
         caption="Resumen de peajes conciliados"
         rows={groups}
         searchKeys={["name"]}
@@ -102,6 +109,7 @@ export function TollTable({
   return (
     <DataTable
       {...shared}
+      toolbar={filtersBar}
       caption="Detalle de pasadas y cobros"
       rows={lines}
       searchKeys={["plate", "point", "site", "operator", "status"]}

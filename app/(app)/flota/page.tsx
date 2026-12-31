@@ -161,15 +161,18 @@ export default async function FlotaPage({
       <CoverageNotice gapMonths={pageData.summary.providerGapMonths} subject={fleetProviderGapSubject(FLEET_OVERVIEW_LOOKBACK_MONTHS)} sourcesHref={fuelSourcesHref(session)} className="my-2" />
 
       {/* Sin tarjetas alrededor: los filtros son una barra y la tabla es la única superficie. */}
-      <FleetFilters
-        operationalStatuses={operationalStatuses}
-        responsibleUsers={responsibleUsers}
-        worksites={worksiteOptions}
-        current={{ estado: filterEstado, responsable: filterResponsable, vencimiento: filterVencimiento, revision: filterRevision, ubicacion: filterUbicacion, faena: filterFaena, q }}
-        warningDays={warningDays}
+      <FleetTable
+        toolbar={(
+          <FleetFilters
+            operationalStatuses={operationalStatuses}
+            responsibleUsers={responsibleUsers}
+            worksites={worksiteOptions}
+            current={{ estado: filterEstado, responsable: filterResponsable, vencimiento: filterVencimiento, revision: filterRevision, ubicacion: filterUbicacion, faena: filterFaena, q }}
+            warningDays={warningDays}
+          />
+        )}
+        vehicles={pageData.rows} hasAnyVehicle={pageData.index.length > 0} canViewCosts={canViewCosts} canViewFuel={canViewFuel} today={today} warningDays={warningDays}
       />
-
-      <FleetTable vehicles={pageData.rows} hasAnyVehicle={pageData.index.length > 0} canViewCosts={canViewCosts} canViewFuel={canViewFuel} today={today} warningDays={warningDays} />
       <ServerPagination pagination={pagination} hrefForPage={pageHref} />
     </PageContainer>
   )

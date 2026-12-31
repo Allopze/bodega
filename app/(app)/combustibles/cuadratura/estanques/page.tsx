@@ -14,7 +14,8 @@ import { KpiCard } from "@/components/ui/kpi-card"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionNav } from "@/components/ui/section-nav"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { FuelBreadcrumbs } from "@/components/combustibles/fuel-breadcrumbs"
 import { FuelHeaderActions } from "@/components/combustibles/fuel-header-actions"
 import { getFuelCycleComparison, getFuelStorageBalances, getFuelStorageDailyFlows, listFuelCycleMovements, CYCLE_DIFF_NORMAL_PCT, CYCLE_DIFF_WARNING_PCT, type CycleStage } from "@/lib/combustibles/fuel-cycle"
@@ -181,18 +182,21 @@ export default async function CuadraturaEstanquesPage({ searchParams }: { search
               id="movimientos-lista"
               title="Movimientos"
               question="Recepciones, traspasos y entregas, con el documento que los respalda."
-              actions={
-                <SegmentedControl
-                  variant="pills"
-                  ariaLabel="Filtrar movimientos por etapa"
-                  items={[
-                    { key: "todos", label: "Todos", active: !stage, href: allHref },
-                    { key: "received", label: "Recepciones", active: stage === "received", href: receivedHref },
-                    { key: "delivered", label: "Entregas", active: stage === "delivered", href: deliveredHref },
-                  ]}
-                />
-              }
             >
+              <ListingToolbar
+                views={(
+                  <ListingViews
+                    ariaLabel="Filtrar movimientos por etapa"
+                    historyMode="replace"
+                    pageKeys={["pagina"]}
+                    views={[
+                      { key: "todos", label: "Todos", active: !stage, params: { etapa: null } },
+                      { key: "received", label: "Recepciones", active: stage === "received", params: { etapa: "received" } },
+                      { key: "delivered", label: "Entregas", active: stage === "delivered", params: { etapa: "delivered" } },
+                    ]}
+                  />
+                )}
+              />
               {movements.failed ? (
                 <SectionError what="los movimientos" />
               ) : movementRows.length === 0 ? (

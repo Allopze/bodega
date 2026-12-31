@@ -148,19 +148,18 @@ export function RequestList({
         title="Solicitudes de EPPs, servicios, repuestos u otros"
         body="Crea solicitudes de EPPs, servicios, repuestos u otros para tus faenas. EPP y otros se envían a aprobación al crearlos; repuestos y servicios pasan antes por un borrador para adjuntar cotizaciones."
       />
-      {/* A5: el estado vive en las tabs, así que la barra no repite su select. */}
-      {stageTabs.length > 0 && <StageTabs tabs={stageTabs} ariaLabel="Etapa de la solicitud" />}
-      {/* REQ-004: la barra pasaba sólo búsqueda y faena, así que `urgencia` —el
-          parámetro al que apunta la señal del encabezado— no tenía ningún
-          control en pantalla: ni para ponerlo ni para quitarlo. `URGENCY_OPTIONS`
-          es la misma fuente única que ya usa Aprobaciones. */}
-      <ServerListFilters
-        searchPlaceholder="Buscar por código o producto..."
-        urgencyOptions={[...URGENCY_OPTIONS]}
-        worksiteOptions={worksiteOptions}
-      />
       <DataTable
         caption="Solicitudes"
+        toolbar={
+          // A5: el estado vive en las etapas, así que la barra no repite su select. La urgencia sí va: es el parámetro al que
+          // apunta la señal del encabezado, y sin control no había cómo ponerla ni quitarla (REQ-004).
+          <ServerListFilters
+            views={stageTabs.length > 0 && <StageTabs tabs={stageTabs} ariaLabel="Etapa de la solicitud" />}
+            searchPlaceholder="Buscar por código o producto..."
+            urgencyOptions={[...URGENCY_OPTIONS]}
+            worksiteOptions={worksiteOptions}
+          />
+        }
         enableColumnToggle
         hideDensityToggle
         viewKey="sol"

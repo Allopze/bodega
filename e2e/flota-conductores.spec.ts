@@ -30,9 +30,9 @@ const NOMBRES = {
 
 type Segmento = "Requieren atención" | "Vigentes" | "Todos"
 
-/** El segmento por su rótulo, sin atarse al número: «Requieren atención · 3». */
+/** La vista por su rótulo, sin atarse al número: «Requieren atención 3». */
 const segmento = (page: Page, nombre: Segmento) =>
-  page.getByRole("button", { name: new RegExp(`^${nombre} · \\d+$`) })
+  page.getByRole("button", { name: new RegExp(`^${nombre} \\d+$`) })
 
 const contador = async (page: Page, nombre: Segmento) =>
   Number((await segmento(page, nombre).textContent())?.match(/(\d+)$/)?.[1])

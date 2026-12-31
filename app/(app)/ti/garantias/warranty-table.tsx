@@ -32,9 +32,10 @@ const COLUMNS = [
   { key: "worker", label: "Asignado a" },
 ]
 
-export function WarrantyTable({ rows, hasFilters = false }: { rows: Row[]; hasFilters?: boolean }) {
+export function WarrantyTable({ rows, hasFilters = false, toolbar }: { rows: Row[]; hasFilters?: boolean; toolbar?: React.ReactNode }) {
   return (
     <DataTable
+      toolbar={toolbar}
       caption="Garantías de activos TI"
       columns={COLUMNS}
       rows={rows}

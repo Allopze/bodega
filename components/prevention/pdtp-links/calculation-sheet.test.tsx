@@ -87,7 +87,7 @@ describe("PdtpCalculationSheet", () => {
     openSheet()
     const heading = await screen.findByRole("heading", { name: "Registros (3)" })
     const section = heading.closest("section") as HTMLElement
-    expect(within(section).getByText("Cuenta")).toBeInTheDocument()
+    expect(within(section).getByText("Cuenta", { ignore: "script, style, [data-listing-views] *" })).toBeInTheDocument()
     expect(within(section).getAllByText("Repetido").length).toBeGreaterThan(0)
     expect(within(section).getAllByText("No cuenta").length).toBeGreaterThan(0)
     expect(within(section).getByText("Ya contó en una sesión anterior.")).toBeInTheDocument()
@@ -100,7 +100,7 @@ describe("PdtpCalculationSheet", () => {
     openSheet()
     await screen.findByRole("heading", { name: "Registros (3)" })
     const group = screen.getByRole("group", { name: "Filtrar registros por resultado" })
-    fireEvent.click(within(group).getByRole("button", { name: "No cuenta (1)" }))
+    fireEvent.click(within(group).getByRole("button", { name: /^No cuenta\s*1$/ }))
     expect(screen.getByText("Charla de turno")).toBeInTheDocument()
     expect(screen.queryByText("Ya contó en una sesión anterior.")).toBeNull()
   })

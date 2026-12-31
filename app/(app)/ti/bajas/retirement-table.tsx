@@ -66,9 +66,10 @@ function Signatories({ row, muted }: { row: Row; muted?: boolean }) {
 }
 
 /** `canManage` acá es `ti:reverse_retirement`, no `ti:manage_assets`: revertir es un permiso propio. */
-export function RetirementTable({ rows, canManage = false, hasFilters = false }: { rows: Row[]; canManage?: boolean; hasFilters?: boolean }) {
+export function RetirementTable({ rows, canManage = false, hasFilters = false, toolbar }: { rows: Row[]; canManage?: boolean; hasFilters?: boolean; toolbar?: React.ReactNode }) {
   return (
     <DataTable
+      toolbar={toolbar}
       caption="Bajas de activos TI"
       columns={COLUMNS}
       rows={rows}

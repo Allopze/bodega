@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/table"
 import { Pagination } from "@/components/ui/pagination"
 import { MetaBadge } from "@/components/states/state-badge"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Button } from "@/components/ui/button"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -37,6 +38,7 @@ import {
   PdtpStatusBadge,
   PdtpResponsibleChips,
   PdtpActivitySummary,
+  PDTP_STATUS_FILTER_HINTS,
   PdtpDensityToggle,
   usePdtpDensity,
   PdtpPlanViewToggle,
@@ -619,17 +621,10 @@ export function PdtpSheetTable({
 
   return (
     <div ref={listTopRef} className="space-y-4">
-      {/* Activity status summary + density toggle */}
+      {/* Vistas por estado y preferencias de lectura de la tabla */}
       {sourceActivities.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {focused ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm text-[var(--color-text-muted)]">Viendo sólo la actividad N°{focused.n}</p>
-              <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => updateParams((params) => params.delete("actividad"))}>
-                Ver todas
-              </Button>
-            </div>
-          ) : <PdtpActivitySummary
+        <ListingToolbar
+          views={focused ? undefined : <PdtpActivitySummary
             counts={statusCounts}
             activeFilter={statusFilter}
             onFilter={(next) => {
@@ -638,36 +633,50 @@ export function PdtpSheetTable({
               setFilter("estado", next === "all" ? null : next)
             }}
           />}
-          {/* Densidad, semántica de las cifras y meses no recortan el
-              conjunto: son cómo se lee la tabla. Estaban en la misma fila que
-              los chips y las empujaban a dos líneas antes de la primera
-              actividad (A2, UIUX-111). */}
-          <details className="relative">
-            <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-[var(--radius-md)] border border-[var(--color-border-control)] bg-[var(--color-surface)] px-2.5 text-xs font-medium text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] sm:min-h-0 sm:h-[34px]">
-              Opciones de tabla
-            </summary>
-            <div className="mt-2 flex flex-col items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-sm">
+          actions={
+            <>
+              {/* Densidad propia de las tablas PDTP (`pdtp-table-density`): la tabla no es una `DataTable`. */}
               <PdtpDensityToggle density={density} onToggle={toggleDensity} />
+              {/* La semántica de las cifras y los meses no recortan el conjunto: son
+                  cómo se lee la planilla anual (A2, UIUX-111). */}
               {viewMode === "anual" && (
-                <>
-                  <PdtpPlanViewToggle mode={planViewMode} onChange={setPlanViewMode} />
-                  <button
-                    type="button"
-                    onClick={toggleMonthsExpanded}
-                    className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
-                  >
-                    {monthsExpanded ? "Colapsar meses" : `Ver todos los meses (${visibleMonths.length}/12)`}
-                  </button>
-                  {planViewDescription && (
-                    <p id="pdtp-plan-view-description" className="max-w-sm text-xs text-[var(--color-text-muted)]">
-                      {planViewDescription}
-                    </p>
-                  )}
-                </>
+                <details className="relative">
+                  <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-[var(--radius-md)] border border-[var(--color-border-control)] bg-[var(--color-surface)] px-2.5 text-xs font-medium text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] sm:min-h-0 sm:h-[34px]">
+                    Opciones de tabla
+                  </summary>
+                  <div className="mt-2 flex flex-col items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-sm">
+                    <PdtpPlanViewToggle mode={planViewMode} onChange={setPlanViewMode} />
+                    <button
+                      type="button"
+                      onClick={toggleMonthsExpanded}
+                      className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"
+                    >
+                      {monthsExpanded ? "Colapsar meses" : `Ver todos los meses (${visibleMonths.length}/12)`}
+                    </button>
+                    {planViewDescription && (
+                      <p id="pdtp-plan-view-description" className="max-w-sm text-xs text-[var(--color-text-muted)]">
+                        {planViewDescription}
+                      </p>
+                    )}
+                  </div>
+                </details>
               )}
+            </>
+          }
+        >
+          {focused && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm text-[var(--color-text-muted)]">Viendo sólo la actividad N°{focused.n}</p>
+              <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => updateParams((params) => params.delete("actividad"))}>
+                Ver todas
+              </Button>
             </div>
-          </details>
-        </div>
+          )}
+        </ListingToolbar>
+      )}
+
+      {!focused && statusFilter !== "all" && PDTP_STATUS_FILTER_HINTS[statusFilter] && (
+        <p className="max-w-prose text-xs text-[var(--color-text-muted)]">{PDTP_STATUS_FILTER_HINTS[statusFilter]}</p>
       )}
 
       {viewMode === "semana" && !focused && statusFilter === "all" && pendingInOtherWeeks > 0 && (

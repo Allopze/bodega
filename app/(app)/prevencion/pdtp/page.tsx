@@ -25,6 +25,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { KpiCard } from "@/components/ui/kpi-card"
 import { ChartBar, ListChecks, Plus, ShieldCheck, WarningCircle } from "@phosphor-icons/react/dist/ssr"
 import { countOf } from "@/lib/utils"
@@ -293,8 +294,8 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
       )}
 
       {/* Barra de Filtros Primarios */}
-      <Card variant="floating" className="mb-6 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-4">
+      <div className="mb-6">
+        <ListingToolbar className="mb-2">
           <PdtpYearPicker current={year} years={allPrograms.map((program) => program.year)} hrefBase="/prevencion/pdtp" worksiteId={selectedWorksiteId} />
           <PdtpWorksitePicker
             current={selectedWorksiteId}
@@ -303,6 +304,8 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
             // El operativo no se escribe: un enlace guardado hoy seguiría en este año el próximo.
             year={requestedYear ? year : undefined}
           />
+        </ListingToolbar>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {focusProgram && (
             <span className="text-xs text-[var(--color-text-muted)]">
               {activeProgram ? "Programa activo" : "Programa en borrador"}:{" "}
@@ -328,7 +331,7 @@ export default async function PdtpDashboardPage({ searchParams }: PdtpDashboardP
             </span>
           )}
         </div>
-      </Card>
+      </div>
 
       {mustChooseProgram ? (
         <Card variant="floating" className="px-4 py-8">

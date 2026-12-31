@@ -8,6 +8,7 @@ import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
@@ -65,6 +66,8 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
     { id: "expired" as const, label: "Mandatos vencidos", value: expiredCount, detail: expiredCount === 0 ? "Sin mandatos vencidos" : "Requieren nueva elección" },
   ]
 
+  const activeMetric = metrics.find((metric) => metric.id === organizationFilter)
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 overflow-hidden border-y border-[var(--color-border)] lg:grid-cols-4">
@@ -83,6 +86,13 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
         ))}
       </div>
 
+      {activeMetric && (
+        <ListingToolbar
+          activeChips={[{ key: "faenas", label: "Faenas", value: activeMetric.id, displayValue: activeMetric.label }]}
+          onRemoveChip={() => setOrganizationFilter("all")}
+        />
+      )}
+
       {filtered.length === 0 ? (
         <EmptyState
           icon={<MapPin size={24} />}
@@ -92,7 +102,8 @@ export function WorksiteOrganizationList({ worksites }: { worksites: WorksiteRow
             : "Quita el filtro activo o limpia la búsqueda del encabezado para volver a ver la organización preventiva."}
           action={worksites.length === 0
             ? <Button asChild size="sm" variant="secondary"><Link href="/dashboard">Volver al inicio</Link></Button>
-            : <Button size="sm" variant="secondary" onClick={() => { setOrganizationFilter("all"); setSearchQuery("") }}>Mostrar todas</Button>}
+            // Con una tarjeta puesta, la salida es su chip; el botón queda para cuando sólo filtra el TopBar.
+            : activeMetric ? undefined : <Button size="sm" variant="secondary" onClick={() => setSearchQuery("")}>Mostrar todas</Button>}
         />
       ) : (
         <>

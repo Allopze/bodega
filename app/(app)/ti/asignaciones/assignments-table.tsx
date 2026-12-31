@@ -83,13 +83,14 @@ function AcceptanceBadge({ row }: { row: Row }) {
   return <MetaBadge meta={IT_ACCEPTANCE_META[row.acceptanceStatus] ?? { label: row.acceptanceStatus, variant: "warning" }} />
 }
 
-export function AssignmentsTable({ rows, canManage, workers, worksites, references = {}, hasFilters = false }: {
+export function AssignmentsTable({ rows, canManage, workers, worksites, references = {}, hasFilters = false, toolbar }: {
   rows: Row[]
   canManage: boolean
   workers: { id: string; name: string; lastName: string; worksiteId?: string }[]
   worksites: { id: string; name: string }[]
   references?: DeliveryReferenceMap
   hasFilters?: boolean
+  toolbar?: React.ReactNode
 }) {
   // Una sola hoja montada a la vez, controlada desde aquí: las acciones secundarias
   // viven en un menú, y un `SheetTrigger` dentro de un menú se desmonta al cerrarlo.
@@ -143,6 +144,7 @@ export function AssignmentsTable({ rows, canManage, workers, worksites, referenc
   return (
     <>
       <DataTable
+        toolbar={toolbar}
         caption="Entregas y custodia de activos TI"
         columns={COLUMNS}
         rows={rows}

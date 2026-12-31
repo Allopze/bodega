@@ -5,6 +5,7 @@ import * as React from "react"
 import Link from "next/link"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Callout } from "@/components/ui/callout"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 import type { pdtpPrograms } from "@/db/schema"
@@ -266,7 +267,7 @@ export function AudiencePreviewPanel({
     <div className="border-t border-[var(--color-border)] px-4 py-4">
       <h4 className="text-h3 text-[var(--color-text)]">Previsualizar por responsable, audiencia o faena</h4>
       <p className="mt-1 text-xs text-[var(--color-text-muted)]">Muestra exactamente qué actividades vería esa combinación, sin crear una copia del programa.</p>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <ListingToolbar className="mt-3 mb-0">
         <Select value={responsableSlug} onValueChange={setResponsableSlug}>
           <SelectTrigger className="w-56" aria-label="Responsable"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -290,7 +291,7 @@ export function AudiencePreviewPanel({
             </SelectContent>
           </Select>
         )}
-      </div>
+      </ListingToolbar>
       {audienceRoles.length === 0 && responsableSlug === ALL && (
         <p className="mt-2 text-xs text-[var(--color-text-subtle)]">Ninguna actividad tiene audiencia asignada todavía; el filtro por responsable sigue disponible.</p>
       )}

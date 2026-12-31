@@ -1,7 +1,7 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   ANOMALY_SEVERITY_LABELS,
@@ -31,6 +31,8 @@ export function InboxFilterBar({
   rules,
   chips,
   allWorksitesLabel = ALL_WORKSITES_LABEL,
+  views,
+  children,
 }: {
   worksites: { id: string; name: string }[]
   /** Rótulo de «todas» según el alcance de quien mira (`allWorksitesLabel`); sin él, el global. */
@@ -41,6 +43,10 @@ export function InboxFilterBar({
   /** Las reglas con casos pendientes, para el selector «Regla». Vacío o ausente: no se ofrece. */
   rules?: ReadonlyArray<{ ruleCode: string; label: string }>
   chips: ActiveFilterChip[]
+  /** Las vistas por tipo de pendiente o de decisión, si la pestaña las tiene. */
+  views?: React.ReactNode
+  /** Criterios propios de la página que van en la misma fila (la decisión tomada). */
+  children?: React.ReactNode
 }) {
   useWorksiteFilterPresence(worksites.length > 1)
   const { searchParams, setFilter, setFilters } = useUrlFilters({ pageKey: "pagina", resetPageKeys: ["item"] })
@@ -57,7 +63,7 @@ export function InboxFilterBar({
     ? (rules.some((item) => item.ruleCode === rule) || !rule ? rules : [{ ruleCode: rule, label: rule }, ...rules])
     : []
   const showRule = ruleOptions.length > 0
-  if (!showWorksites && !showSeverity && !showState && !showRule && chips.length === 0) return null
+  if (!views && !children && !showWorksites && !showSeverity && !showState && !showRule && chips.length === 0) return null
 
   // `inBar`: faena, regla, gravedad y estado del caso se leen en su select de la barra (la faena, sólo si está entre
   // sus opciones: una «Otra faena» deja el select en blanco y su chip es lo único que la nombra). La carga llega
@@ -72,12 +78,14 @@ export function InboxFilterBar({
   const toolbarChips = chips.map((chip) => (shownInBar(chip) ? { ...chip, inBar: true } : chip))
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      views={views}
       activeChips={toolbarChips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => setFilters(Object.fromEntries(FILTER_KEYS.map((key) => [key, null])))}
       hasActiveFilters={chips.length > 0}
     >
+      {children}
       {showWorksites ? (
         <Select value={faena || ALL} onValueChange={(value) => setFilter("faena", value)}>
           <SelectTrigger className="h-11 w-full text-xs max-sm:w-[calc(50%-0.25rem)] sm:h-8 sm:w-auto sm:min-w-[10rem]" aria-label="Filtrar por faena">
@@ -122,6 +130,6 @@ export function InboxFilterBar({
           </SelectContent>
         </Select>
       ) : null}
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

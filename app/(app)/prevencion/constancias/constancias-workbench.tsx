@@ -5,6 +5,7 @@ import { useSafeShellHeader } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -94,7 +95,8 @@ export function ConstanciasWorkbench({
             ))}
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2">
+          {/* El estado se elige también en las dos cifras de arriba (doble control previo, se conserva). */}
+          <ListingToolbar className="mb-0 mt-4">
             <Select value={status} onValueChange={setStatus}>
               <SelectTrigger className="w-44" aria-label="Estado"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -107,7 +109,7 @@ export function ConstanciasWorkbench({
               <SelectTrigger className="w-56" aria-label="Faena"><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="all">Todas las faenas visibles</SelectItem>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
             </Select>
-          </div>
+          </ListingToolbar>
 
           {debts.length === 0 ? (
             <EmptyState title="Sin deudas de constancia" description="Todas las actividades de constancia están al día en las faenas visibles." />

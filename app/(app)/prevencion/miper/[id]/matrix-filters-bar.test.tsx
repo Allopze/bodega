@@ -82,7 +82,7 @@ describe("MatrixFiltersBar: navegación de filtros", () => {
   it("marcar una clasificación conserva tarea y suma a la lista", () => {
     const spy = replace()
     render(<MatrixFiltersBar {...props} filters={f} />)
-    fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }))
     fireEvent.click(screen.getByLabelText("Moderado"))
     const url = last(spy)
     expect(url.searchParams.get("tarea")).toBe("k1")
@@ -92,7 +92,7 @@ describe("MatrixFiltersBar: navegación de filtros", () => {
   it("lo marcado antes de que se pinte el primer cambio se suma, no lo borra", () => {
     // El render sigue trayendo los filtros de antes: con una matriz larga, el segundo toque llega primero.
     render(<MatrixFiltersBar {...props} filters={f} />)
-    fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }))
     fireEvent.click(screen.getByLabelText("Moderado"))
     fireEvent.click(screen.getByLabelText("Tolerable"))
     fireEvent.click(screen.getByLabelText("Observados"))

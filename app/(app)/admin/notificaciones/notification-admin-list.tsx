@@ -7,6 +7,7 @@ import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { TableRow, TableCell } from "@/components/ui/table"
@@ -90,6 +91,22 @@ export function NotificationAdminList({ rows, oldestReadDate, retentionDays }: N
     )
   }
 
+  const toolbar = (
+    <ListingToolbar
+      hasActiveFilters={filtersActive}
+      onClearAll={() => { setReadState(""); setType(""); setUser("") }}
+      actions={filtersActive && (
+        <span className="text-xs text-[var(--color-text-muted)]" role="status">
+          {countOf(filtered.length, "notificación", "notificaciones")}
+        </span>
+      )}
+    >
+      <OptionSelect aria-label="Filtrar por estado" emptyLabel="Todas, leídas y sin leer" options={READ_STATE_OPTIONS} value={readState} onValueChange={setReadState} className="w-52" />
+      <OptionSelect aria-label="Filtrar por tipo" emptyLabel="Todos los tipos" options={typeOptions} value={type} onValueChange={setType} className="w-56" />
+      <OptionSelect aria-label="Filtrar por usuario" emptyLabel="Todos los usuarios" options={userOptions} value={user} onValueChange={setUser} className="w-56" />
+    </ListingToolbar>
+  )
+
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 text-sm">
@@ -106,22 +123,6 @@ export function NotificationAdminList({ rows, oldestReadDate, retentionDays }: N
         </Button>
       </div>
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <OptionSelect aria-label="Filtrar por estado" emptyLabel="Todas, leídas y sin leer" options={READ_STATE_OPTIONS} value={readState} onValueChange={setReadState} className="w-52" />
-        <OptionSelect aria-label="Filtrar por tipo" emptyLabel="Todos los tipos" options={typeOptions} value={type} onValueChange={setType} className="w-56" />
-        <OptionSelect aria-label="Filtrar por usuario" emptyLabel="Todos los usuarios" options={userOptions} value={user} onValueChange={setUser} className="w-56" />
-        {filtersActive && (
-          <>
-            <Button type="button" variant="ghost" size="sm" onClick={() => { setReadState(""); setType(""); setUser("") }}>
-              Limpiar filtros
-            </Button>
-            <span className="text-xs text-[var(--color-text-muted)]" role="status">
-              {countOf(filtered.length, "notificación", "notificaciones")}
-            </span>
-          </>
-        )}
-      </div>
-
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
@@ -134,6 +135,7 @@ export function NotificationAdminList({ rows, oldestReadDate, retentionDays }: N
         onConfirm={confirmCleanup}
       />
       <DataTable
+        toolbar={toolbar}
         caption="Notificaciones de la plataforma"
         columns={COLUMNS}
         rows={dataRows}

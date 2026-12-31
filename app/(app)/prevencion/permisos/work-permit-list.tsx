@@ -14,14 +14,16 @@ import { Textarea } from "@/components/ui/textarea"
 import { OperationMessage } from "@/components/prevention/operation-message"
 import { useOperation } from "@/lib/hooks/use-operation"
 import { transitionWorkPermitAction } from "./actions"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { PERMIT_STATUS_LABELS, permitStatusMeta, stopWorkDescription } from "@/lib/prevention/permits"
 import { permitNeedsAttention } from "@/lib/prevention/permit-list-filters"
-import { cn, formatDateTime } from "@/lib/utils"
+import { formatDateTime } from "@/lib/utils"
 import { NewPermitDialog, PermitTypeDialog, type PtsOptionItem } from "./permit-dialogs"
 
 interface PermitTypeItem {
@@ -134,12 +136,7 @@ export function WorkPermitList({ permits, canManage, canRequest, canSuspend = fa
   const STATUS_LABELS = PERMIT_STATUS_LABELS as Record<string, string>
   // `inBar`: el estado y la faena se leen en sus controles de la barra.
   const activeChips: ActiveFilterChip[] = []
-  if (soloAtencion) activeChips.push({
-    key: "vista",
-    label: "Vista",
-    value: ATTENTION_VIEW,
-    displayValue: "Requiere tu atención",
-  })
+  if (soloAtencion) activeChips.push({ key: "vista", label: "Vista", value: ATTENTION_VIEW, displayValue: "Requiere tu atención", inBar: true })
   if (status !== "all") activeChips.push({ key: "status", label: "Estado", value: status, displayValue: STATUS_LABELS[status] ?? status, inBar: true })
   if (worksite !== "all") {
     const ws = permitWorksites.find((w) => w.id === worksite)
@@ -148,63 +145,44 @@ export function WorkPermitList({ permits, canManage, canRequest, canSuspend = fa
   function handleRemoveChip(key: string) {
     setFilters({ [key]: null })
   }
+  // «Requiere tu atención» se combina con el estado: va como interruptor aparte, o la fila de vistas mostraría dos activas.
+  const toolbar = (
+    <ListingToolbar
+      views={
+        <ListingViews
+          ariaLabel="Filtrar por estado del permiso"
+          onSelect={(key) => setFilters({ status: key === "all" ? null : key })}
+          views={statusTabs.map((tab) => ({ key: tab.value, label: tab.label ?? tab.value, count: tab.count, active: status === tab.value }))}
+        />
+      }
+      activeChips={activeChips}
+      onRemoveChip={handleRemoveChip}
+      onClearAll={clearUrlFilters}
+      hasActiveFilters={status !== "all" || worksite !== "all" || soloAtencion}
+    >
+      <SegmentedControl
+        variant="segmented"
+        ariaLabel="Permisos por atender"
+        items={[{
+          key: ATTENTION_VIEW,
+          label: `Requiere tu atención (${attentionCount})`,
+          active: soloAtencion,
+          onClick: () => setFilters({ vista: soloAtencion ? null : ATTENTION_VIEW }),
+        }]}
+      />
+      <Select value={worksite} onValueChange={(value) => setFilters({ worksite: value === "all" ? null : value })}>
+        <SelectTrigger className="w-52" aria-label="Faena"><SelectValue placeholder="Faena" /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">Todas las faenas</SelectItem>
+          {permitWorksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </ListingToolbar>
+  )
   return (
-    <div className="space-y-4">
-      <div className="flex max-w-full items-end gap-0 overflow-x-auto border-b border-[var(--color-border)]" role="group" aria-label="Filtrar por estado del permiso">
-        <button
-          type="button"
-          onClick={() => setFilters({ vista: soloAtencion ? null : ATTENTION_VIEW })}
-          aria-pressed={soloAtencion}
-          className={cn(
-            "-mb-px shrink-0 whitespace-nowrap px-3.5 pb-2.5 pt-1 text-sm font-medium",
-            "border-b-2 transition-[color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
-            soloAtencion
-              ? "border-[var(--color-signal)] text-[var(--color-signal-ink)]"
-              : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-[var(--color-border-strong)]",
-          )}
-        >
-          Requiere tu atención
-          <span className={cn("ml-1.5 font-mono text-xs tabular-nums", soloAtencion ? "opacity-80" : "text-[var(--color-text-faint)]")}>{attentionCount}</span>
-        </button>
-        {statusTabs.map((tab) => {
-          const active = status === tab.value
-          return (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => setFilters({ status: tab.value === "all" ? null : tab.value })}
-              aria-pressed={active}
-              className={cn(
-                "-mb-px shrink-0 whitespace-nowrap px-3.5 pb-2.5 pt-1 text-sm font-medium",
-                "border-b-2 transition-[color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out)]",
-                active
-                  ? "border-[var(--color-text)] text-[var(--color-text)]"
-                  : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-[var(--color-border-strong)]",
-              )}
-            >
-              {tab.label}
-              <span className={cn("ml-1.5 font-mono text-xs tabular-nums", active ? "opacity-80" : "text-[var(--color-text-faint)]")}>{tab.count}</span>
-            </button>
-          )
-        })}
-      </div>
-
-      <FilterToolbar
-        activeChips={activeChips}
-        onRemoveChip={handleRemoveChip}
-        onClearAll={clearUrlFilters}
-        hasActiveFilters={status !== "all" || worksite !== "all" || soloAtencion}
-      >
-        <Select value={worksite} onValueChange={(value) => setFilters({ worksite: value === "all" ? null : value })}>
-          <SelectTrigger className="w-52" aria-label="Faena"><SelectValue placeholder="Faena" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todas las faenas</SelectItem>
-            {permitWorksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </FilterToolbar>
-
+    <div>
       <DataTable
+        toolbar={toolbar}
         caption="Permisos de trabajo"
         columns={COLUMNS}
         rows={rows}

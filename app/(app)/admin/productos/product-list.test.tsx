@@ -85,7 +85,7 @@ describe("catálogo de productos", () => {
   it("no ofrece «Seleccionar todo» en una pestaña vacía", () => {
     renderList()
     expect(screen.getByText("Seleccionar todo")).toBeVisible()
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Inactivos/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Inactivos/ }))
     expect(screen.queryByText("Seleccionar todo")).toBeNull()
   })
 
@@ -135,7 +135,7 @@ describe("catálogo de productos", () => {
 
   it("cuenta las pestañas sin paréntesis", () => {
     renderList()
-    expect(screen.getByRole("tab", { name: "Activos 2" })).toBeVisible()
-    expect(screen.getByRole("tab", { name: "Inactivos 0" })).toBeVisible()
+    expect(screen.getByRole("button", { name: /^Activos\s*2$/ })).toBeVisible()
+    expect(screen.getByRole("button", { name: /^Inactivos\s*0$/ })).toBeVisible()
   })
 })

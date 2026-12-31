@@ -57,6 +57,9 @@ function findElement(node: ReactNode, type: unknown): Found | null {
   return findElement((node.props as { children?: ReactNode }).children, type)
 }
 
+/** Las pestañas van en la barra del listado: la página se las pasa a `PartsNotesFilters` como `views`. */
+const stageTabs = (tree: ReactNode) => findElement(findElement(tree, PartsNotesFilters)!.props.views as ReactNode, StageTabs)!
+
 const COUNTS = { por_aprobar: 0, por_revisar: 4, en_compra: 2, en_recepcion: 3, cerradas: 17 }
 const AGE_COUNTS = { "0-2": 2, "3-6": 1, "7-13": 0, "14+": 1 }
 const NO_URGENT = { por_aprobar: 0, por_revisar: 0, en_compra: 0, en_recepcion: 0, cerradas: 0 }
@@ -113,7 +116,7 @@ describe("/mantencion/notas-pedido · acceso", () => {
 describe("/mantencion/notas-pedido · pestañas", () => {
   it("quien sólo ve: cuatro pestañas con su conteo y sin consultar la conciliación", async () => {
     const tree = await page()
-    const tabs = findElement(tree, StageTabs)!.props.tabs as Array<{ label: string; count: number }>
+    const tabs = stageTabs(tree).props.tabs as Array<{ label: string; count: number }>
     expect(tabs.map((tab) => [tab.label, tab.count])).toEqual([["Pendientes", 4], ["En compra", 2], ["En recepción", 3], ["Cerradas", 17]])
     expect(listConciliation).not.toHaveBeenCalled()
     expect(findElement(tree, PartsNotesTable)!.props.rows).toEqual([noteRow()])
@@ -122,7 +125,7 @@ describe("/mantencion/notas-pedido · pestañas", () => {
 
   it("quien administra suma «Por conciliar» con su conteo", async () => {
     session.permissions = ["mant:np:view_worksite", "mant:np:manage"]
-    const tabs = findElement(await page(), StageTabs)!.props.tabs as Array<{ label: string; count: number }>
+    const tabs = stageTabs(await page()).props.tabs as Array<{ label: string; count: number }>
     expect(tabs.map((tab) => [tab.label, tab.count])).toEqual([["Pendientes", 4], ["En compra", 2], ["En recepción", 3], ["Cerradas", 17], ["Por conciliar", 3]])
     // Fuera de esa pestaña la conciliación sólo se pide para contar.
     expect(listConciliation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ page: 1, pageSize: 1 }))

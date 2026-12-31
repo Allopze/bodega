@@ -80,9 +80,8 @@ export default async function MantencionesPage({
         ) : undefined}
       />
 
-      <MaintenanceFilters current={{ tipo, faena, desde, hasta }} worksites={worksitesList} />
-
       <MaintenanceTable
+        toolbar={<MaintenanceFilters current={{ tipo, faena, desde, hasta }} worksites={worksitesList} />}
         rows={rows}
         canManage={canManage}
         suppliers={suppliersList}

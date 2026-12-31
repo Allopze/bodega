@@ -5,6 +5,8 @@ import { useFormAction } from "@/lib/hooks/use-form-action"
 import {useEffect, useMemo, useState} from "react"
 import { ArrowClockwise, Prohibit, X } from "@phosphor-icons/react"
 import { toast } from "@/lib/toast"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Button } from "@/components/ui/button"
@@ -80,28 +82,23 @@ export function UserInvitationsPanel({ invitations }: { invitations: InvitationR
     // interna de la sección anterior (filas de tabla a ~60px). Sin esto el título
     // quedaba a ~25px de la última fila y se leía como parte de la tabla.
     <section className="mt-12 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold text-[var(--color-text)]">Invitaciones enviadas</h2>
-          <p className="text-xs text-[var(--color-text-subtle)]">Revisa enlaces pendientes, cancela accesos y reenvía invitaciones.</p>
-        </div>
-        <div className="inline-flex rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5">
-          <button
-            type="button"
-            onClick={() => setStatus("pending")}
-            className={`h-11 sm:h-8 px-3 text-xs font-medium ${status === "pending" ? "bg-[var(--color-surface-2)] text-[var(--color-text)]" : "text-[var(--color-text-subtle)]"}`}
-          >
-            Pendientes
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatus("all")}
-            className={`h-11 sm:h-8 px-3 text-xs font-medium ${status === "all" ? "bg-[var(--color-surface-2)] text-[var(--color-text)]" : "text-[var(--color-text-subtle)]"}`}
-          >
-            Todas
-          </button>
-        </div>
+      <div>
+        <h2 className="text-sm font-semibold text-[var(--color-text)]">Invitaciones enviadas</h2>
+        <p className="text-xs text-[var(--color-text-subtle)]">Revisa enlaces pendientes, cancela accesos y reenvía invitaciones.</p>
       </div>
+
+      <ListingToolbar
+        views={
+          <ListingViews
+            ariaLabel="Ver invitaciones"
+            onSelect={(key) => setStatus(key === "all" ? "all" : "pending")}
+            views={[
+              { key: "pending", label: "Pendientes", active: status === "pending" },
+              { key: "all", label: "Todas", active: status === "all" },
+            ]}
+          />
+        }
+      />
 
       {copyUrl && (
         <div className="flex items-center gap-2 rounded-[var(--radius-lg)] border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3">

@@ -17,6 +17,7 @@ import { PdtpWorksitePicker, PdtpViewToggle, PdtpYearPicker } from "@/app/(app)/
 import { ReportsScopeControls } from "@/app/(app)/reportes/reports-scope-controls"
 import { DEFAULT_REPORT_PERIOD, REPORT_PERIODS } from "@/app/(app)/reportes/reportes-period"
 import { MultiSelectPopover } from "@/components/mantencion/panel/looker/multi-select-popover"
+import { ListingViews } from "@/components/ui/listing-views"
 import { PeriodControl } from "@/components/ui/period-control"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { StageTabs } from "@/components/ui/stage-tabs"
@@ -47,6 +48,17 @@ describe("con el filtro anterior todavía cargando", () => {
     expect(requests.at(-1)).toEqual({ href: "/lista?faena=ws-1&estado=abierta", mode: "push" })
     await pageArrives()
     expect(screen.getByRole("link", { name: "Abiertas" })).toHaveAttribute("aria-current", "page")
+  })
+
+  it("una vista de varios parámetros suelta la incompatible, conserva lo pedido y con `replace` no abre historial", async () => {
+    const views = [
+      { key: "terminar", label: "Por terminar", active: true, params: { ver: "terminar", vacaciones: null } },
+      { key: "acumuladas", label: "Acumuladas", active: false, params: { ver: null, vacaciones: "acumuladas" } },
+    ]
+    render(<SlowRouter initial="ver=terminar&page=2"><Worksite /><ListingViews ariaLabel="Ver" historyMode="replace" views={views} /></SlowRouter>)
+    await click("button", "Elegir faena")
+    await click("link", "Acumuladas")
+    expect(requests.at(-1)).toEqual({ href: "/lista?faena=ws-1&vacaciones=acumuladas", mode: "replace" })
   })
 
   it("un segmento con `onSelect` también; sin él, sigue su enlace", async () => {

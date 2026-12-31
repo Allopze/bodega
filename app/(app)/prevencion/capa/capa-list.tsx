@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Pagination } from "@/components/ui/pagination"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { StageTabs } from "@/components/ui/stage-tabs"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -152,9 +152,9 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
         ))}
       </div>
 
-      <StageTabs tabs={buildCapaStatusTabs(statusCounts)} ariaLabel="Estado de las acciones CAPA" param="status" />
-
-      <FilterToolbar
+      {/* Fuera de la tabla (propia): el vacío la reemplaza y la barra se queda. */}
+      <ListingToolbar
+        views={<StageTabs tabs={buildCapaStatusTabs(statusCounts)} ariaLabel="Estado de las acciones CAPA" param="status" />}
         activeChips={activeChips}
         onRemoveChip={handleRemoveChip}
         onClearAll={clearFilters}
@@ -186,7 +186,7 @@ export function CapaList({ actions, worksites, counts, statusCounts, pagination 
             {worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
           </SelectContent>
         </Select>
-      </FilterToolbar>
+      </ListingToolbar>
 
       {filtered.length === 0 ? (
         <EmptyState

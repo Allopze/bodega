@@ -30,6 +30,8 @@ Examples:
 - a vehicle shown with a different identifier or order than in the next screen → use
   `VehicleIdentity` (`components/fleet/vehicle-identity.tsx`: internal code in mono, «Type · plate»
   below) and `StateBadge entity="fleet"` for its operational status;
+- a filter row, a strip of state pills or a density strip drawn differently in each list → `ListingToolbar`
+  (`components/ui/listing-toolbar.tsx`, contract in `docs/ui/listing-toolbar.md`), passed as `toolbar` to its `DataTable`;
 - per-row actions repeated as several buttons in every row → `RowActions`
   (`components/ui/row-actions.tsx`); never a page-local menu;
 - an entity split into two columns (code and plate, name and email) → one cell; for vehicles,

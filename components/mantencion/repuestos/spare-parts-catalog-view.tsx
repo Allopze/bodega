@@ -9,6 +9,7 @@ import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ExportButton } from "@/components/ui/export-button"
 import { useSafeShellHeader } from "@/components/layout/header-context"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { PageHeader } from "@/components/ui/page-header"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { StageTabs } from "@/components/ui/stage-tabs"
@@ -183,8 +184,9 @@ export function SparePartsCatalogView({ rows, counts, tab, units }: SparePartsCa
       />
 
       {total > 0 && (
-        <div className="mb-3">
-          <React.Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
+        // Sólo vistas: la búsqueda es la del TopBar. Va fuera de la tabla porque una pestaña vacía no la monta.
+        <ListingToolbar
+          views={(
             <StageTabs
               ariaLabel="Estado de los repuestos"
               tabs={[
@@ -192,8 +194,8 @@ export function SparePartsCatalogView({ rows, counts, tab, units }: SparePartsCa
                 { value: "inactivos", label: "Inactivos", count: counts.inactive },
               ]}
             />
-          </React.Suspense>
-        </div>
+          )}
+        />
       )}
 
       {rows.length === 0 ? (

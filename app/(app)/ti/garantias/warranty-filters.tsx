@@ -1,20 +1,17 @@
 "use client"
 
-import Link from "next/link"
-import { usePathname } from "next/navigation"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { FilterToolbar } from "@/components/ui/filter-toolbar"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
-import { cn } from "@/lib/utils"
 import { WARRANTY_BANDS, type WarrantyView } from "./warranty-windows"
 
 const ALL = "_all"
 
 /**
- * Bandas de garantía (pastillas con contador) + faena. La dimensión "ventana"
- * tiene una sola representación interactiva (A5): las pastillas; no hay además
- * un Select. Son enlaces con `aria-current="true"` —no `"page"`, que declara
- * una página distinta— y `scroll={false}` para no perder la posición.
+ * Bandas de garantía (vistas con contador) + faena. La dimensión "ventana"
+ * tiene una sola representación interactiva (A5): las vistas; no hay además
+ * un Select. Son enlaces que conservan el orden de la tabla (`_sort`, `_dir`).
  */
 export function WarrantyFilters({
   view, faena, counts, worksites,
@@ -24,68 +21,45 @@ export function WarrantyFilters({
   counts: Record<string, number>
   worksites: { id: string; name: string }[]
 }) {
-  const pathname = usePathname()
-  const { searchParams, setFilter } = useUrlFilters()
+  const { setFilter } = useUrlFilters()
 
-  function hrefForView(nextView: string) {
-    // Parte de la URL viva: el DataTable persiste `_cols`, `_sort` y `_dir`, y
-    // reconstruir desde cero los borraba al cambiar de banda.
-    const params = new URLSearchParams(searchParams.toString())
-    if (nextView) params.set("ventana", nextView)
-    else params.delete("ventana")
-    const qs = params.toString()
-    return qs ? `${pathname}?${qs}` : pathname
-  }
-
-  const pills = [{ value: "" as WarrantyView, label: "Todas" }, ...WARRANTY_BANDS]
-  // Una vista heredada (`expiring_60`…) no tiene pastilla: ninguna queda activa.
+  const bands = [{ value: "" as WarrantyView, label: "Todas" }, ...WARRANTY_BANDS]
   return (
-    <div className="mb-4 flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por vigencia de garantía">
-        {pills.map((w) => {
-          const active = view === w.value
-          return (
-            <Link
-              key={w.value || "todas"}
-              href={hrefForView(w.value)}
-              scroll={false}
-              aria-current={active ? "true" : undefined}
-              className={cn(
-                "inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors sm:min-h-8",
-                active
-                  ? "bg-[var(--color-primary)] text-white"
-                  : "bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]",
-              )}
-            >
-              {w.label}
-              <span className="font-mono tabular-nums">{counts[w.value] ?? 0}</span>
-            </Link>
-          )
-        })}
-      </div>
-      <FilterToolbar
-        className="mb-0"
-        // `inBar`: el selector de la barra ya dice la faena; el chip sólo cuenta como filtro activo.
-        activeChips={faena ? [{
-          key: "faena",
-          label: "Faena",
-          value: faena,
-          displayValue: worksites.find((w) => w.id === faena)?.name ?? "Faena",
-          inBar: true,
-        }] : []}
-        onRemoveChip={() => setFilter("faena", null)}
-        onClearAll={() => setFilter("faena", null)}
-      >
-        <Select value={faena || ALL} onValueChange={(v) => setFilter("faena", v)}>
-          <SelectTrigger className="h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]" aria-label="Filtrar por faena">
-            <SelectValue placeholder="Todas las faenas" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Todas las faenas</SelectItem>
-            {worksites.map((w) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </FilterToolbar>
-    </div>
+    <ListingToolbar
+      // Una vista heredada (`expiring_60`…) no tiene pestaña: ninguna queda activa.
+      views={
+        <ListingViews
+          ariaLabel="Filtrar por vigencia de garantía"
+          pageKeys={[]}
+          views={bands.map((band) => ({
+            key: band.value || "todas",
+            label: band.label,
+            count: counts[band.value] ?? 0,
+            active: view === band.value,
+            params: { ventana: band.value || null },
+          }))}
+        />
+      }
+      // `inBar`: el selector de la barra ya dice la faena; el chip sólo cuenta como filtro activo.
+      activeChips={faena ? [{
+        key: "faena",
+        label: "Faena",
+        value: faena,
+        displayValue: worksites.find((w) => w.id === faena)?.name ?? "Faena",
+        inBar: true,
+      }] : []}
+      onRemoveChip={() => setFilter("faena", null)}
+      onClearAll={() => setFilter("faena", null)}
+    >
+      <Select value={faena || ALL} onValueChange={(v) => setFilter("faena", v)}>
+        <SelectTrigger className="h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]" aria-label="Filtrar por faena">
+          <SelectValue placeholder="Todas las faenas" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL}>Todas las faenas</SelectItem>
+          {worksites.map((w) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </ListingToolbar>
   )
 }

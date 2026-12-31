@@ -8,7 +8,8 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import {
   Sheet,
   SheetBody,
@@ -294,17 +295,17 @@ function RecordsList({ records }: { records: PdtpCalculationRecord[] }) {
     <section aria-labelledby="calc-records-title" className="space-y-2">
       <h3 id="calc-records-title" className="text-sm font-semibold text-[var(--color-text)]">Registros ({records.length})</h3>
       {present.length > 1 && (
-        <SegmentedControl
-          ariaLabel="Filtrar registros por resultado"
-          items={[
-            { key: "all", label: `Todos (${records.length})`, active: filter === "all", onClick: () => { setFilter("all"); setShown(RECORDS_PAGE) } },
-            ...present.map((status) => ({
-              key: status,
-              label: `${PDTP_CALCULATION_RECORD_LABELS[status]} (${counts[status]})`,
-              active: filter === status,
-              onClick: () => { setFilter(status); setShown(RECORDS_PAGE) },
-            })),
-          ]}
+        <ListingToolbar
+          views={
+            <ListingViews
+              ariaLabel="Filtrar registros por resultado"
+              onSelect={(key) => { setFilter(key as PdtpCalculationRecordStatus | "all"); setShown(RECORDS_PAGE) }}
+              views={[
+                { key: "all", label: "Todos", count: records.length, active: filter === "all" },
+                ...present.map((status) => ({ key: status, label: PDTP_CALCULATION_RECORD_LABELS[status], count: counts[status], active: filter === status })),
+              ]}
+            />
+          }
         />
       )}
       <ul className="divide-y divide-[var(--color-border)] rounded-[var(--radius-lg)] border border-[var(--color-border)]">

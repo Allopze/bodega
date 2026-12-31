@@ -8,10 +8,10 @@ import { Callout } from "@/components/ui/callout"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
-import { FilterToolbar } from "@/components/ui/filter-toolbar"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { OptionSelect } from "@/components/ui/option-select"
 import { RowActions } from "@/components/ui/row-actions"
-import { SegmentedControl } from "@/components/ui/segmented-control"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
@@ -24,7 +24,6 @@ import { rutSearchText } from "@/lib/rut"
 import { toast } from "@/lib/toast"
 import { formatDate } from "@/lib/utils"
 import { bringAbsenceAction, explainItemAction, withdrawExplanationAction } from "./actions"
-import { viewHref } from "./labels"
 import { PersonCell } from "./person-cell"
 
 /** Se arreglan escribiendo en la ficha. */
@@ -62,34 +61,45 @@ export function IssueList({ items, view }: { items: TransferItemView[]; view: "d
     <IssueActions item={item} onExplain={() => { setExplaining(item); setOpen(true) }} />
   )
 
-  return (
-    <>
-      {explained.length > 0 && (
-        <SegmentedControl
+  const reasonOptions = [...reasons].map(([value, { label, count }]) => ({ value, label: `${label} (${count})` }))
+  const toolbar = (
+    <ListingToolbar
+      views={explained.length > 0 && (
+        <ListingViews
           ariaLabel="Ver diferencias"
-          className="mb-3"
-          items={[
-            { key: "pendientes", label: `Sin explicar (${pending.length})`, active: !showExplained, href: viewHref(view) },
-            { key: "explicadas", label: `Explicadas (${explained.length})`, active: showExplained, href: `${viewHref(view)}&ver=explicadas` },
+          historyMode="replace"
+          views={[
+            { key: "pendientes", label: "Sin explicar", count: pending.length, active: !showExplained, params: { ver: null, motivo: null } },
+            { key: "explicadas", label: "Explicadas", count: explained.length, active: showExplained, params: { ver: "explicadas", motivo: null } },
           ]}
         />
       )}
+      hasActiveFilters={reason !== ""}
+      onClearAll={() => setFilter("motivo", null)}
+      // Con un solo motivo no hay selector: si la dirección igual lo trae, el chip es lo que lo dice.
+      activeChips={reason ? [{ key: "motivo", label: "Motivo", value: reason, displayValue: reasons.get(reason)?.label ?? reason, inBar: reasons.size > 1 }] : []}
+      onRemoveChip={(key) => setFilter(key, null)}
+    >
       {reasons.size > 1 && (
-        <FilterToolbar hasActiveFilters={reason !== ""} onClearAll={() => setFilter("motivo", null)}>
-          <OptionSelect
-            aria-label="Filtrar por motivo"
-            className="w-full sm:w-72"
-            value={reason}
-            onValueChange={(value) => setFilter("motivo", value)}
-            emptyLabel="Todos los motivos"
-            options={[...reasons].map(([value, { label, count }]) => ({ value, label: `${label} (${count})` }))}
-          />
-        </FilterToolbar>
+        <OptionSelect
+          aria-label="Filtrar por motivo"
+          className="w-full sm:w-72"
+          value={reason}
+          onValueChange={(value) => setFilter("motivo", value)}
+          emptyLabel="Todos los motivos"
+          options={reasonOptions}
+        />
       )}
+    </ListingToolbar>
+  )
+
+  return (
+    <>
       {items.some((item) => item.workerId && !item.hasFile) && (
         <p className="mb-3 text-sm text-[var(--color-text-subtle)]">Quien todavía no tiene ficha la recibe la primera vez que se aplica el traslado.</p>
       )}
       <DataTable
+        toolbar={toolbar}
         caption={view === "diferencias" ? "Diferencias" : "Por resolver"}
         columns={COLUMNS}
         rows={rows}

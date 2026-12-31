@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { EmptyState } from "@/components/ui/empty-state"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
@@ -172,13 +172,12 @@ export function InspectionTemplatesPanel({ templates, catalogActivities = [], do
 
   return (
     <div className="space-y-4">
-      <FilterToolbar
-        className="mb-0"
+      <ListingToolbar
         activeChips={chips}
         onRemoveChip={(key) => setFilters({ [key]: null })}
         onClearAll={clearAll}
+        search={<FilterSearchInput param="q" pageKeys={[]} placeholder="Buscar código o nombre" ariaLabel="Buscar plantillas" className={SEARCH_CLASS} />}
       >
-        <FilterSearchInput param="q" pageKeys={[]} placeholder="Buscar código o nombre" ariaLabel="Buscar plantillas" className={SEARCH_CLASS} />
         <OptionSelect
           aria-label="Filtrar plantillas por tipo"
           className={SELECT_CLASS}
@@ -195,7 +194,7 @@ export function InspectionTemplatesPanel({ templates, catalogActivities = [], do
           value={statusOption ? status : ""}
           onValueChange={(value) => setFilters({ estado: value || null })}
         />
-      </FilterToolbar>
+      </ListingToolbar>
 
       {silentCount > 0 && (
         <Callout

@@ -1,6 +1,7 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
 import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
@@ -72,7 +73,7 @@ export function DashboardScopeControls({
   const showWorksitePicker = worksites.length > 1
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <ListingToolbar className="mb-0">
       {showWorksitePicker && (
         <WorksiteSelect
           worksites={worksites as Array<{ id: string; name: string }>}
@@ -110,6 +111,6 @@ export function DashboardScopeControls({
           {PERIOD_FIXED_LABEL}
         </span>
       )}
-    </div>
+    </ListingToolbar>
   )
 }

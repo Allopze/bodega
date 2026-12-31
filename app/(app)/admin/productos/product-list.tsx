@@ -15,7 +15,8 @@ import { MetaBadge, metaFor, type StateMetaInput } from "@/components/states/sta
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { TableRow, TableCell, TableCellNum } from "@/components/ui/table"
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { formatCLP, formatDateTime, pluralize } from "@/lib/utils"
 import { toggleProductActive, getProductForEdit, prepareAddVariantForProduct, bulkToggleProductActiveAction } from "./actions"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -522,97 +523,78 @@ export function ProductList({ products, categories, allSuppliers, sizeFamilies, 
         </button>
       </div>
 
-      <Tabs
-        value={tab}
-        onValueChange={(v) => setTab(v as "active" | "inactive")}
-      >
-        <div className="flex items-center justify-between mb-3">
-          <TabsList>
-            <TabsTrigger value="active">
-              Activos{" "}
-              <span className="ml-0.5 text-xs text-[var(--color-text-subtle)]">{activeFamilies.length}</span>
-            </TabsTrigger>
-            <TabsTrigger value="inactive">
-              Inactivos{" "}
-              <span className="ml-0.5 text-xs text-[var(--color-text-subtle)]">{inactiveFamilies.length}</span>
-            </TabsTrigger>
-          </TabsList>
-        </div>
-
-        {currentFamilies.length > 0 && <div className="flex items-center gap-3 mb-3">
-          <Checkbox
-            ref={selectAllRef}
-            checked={allSelected}
-            onChange={toggleSelectAll}
-            label={<span className="text-xs text-[var(--color-text-subtle)]">
-              {selectedIds.size > 0 ? `${selectedIds.size} ${pluralize(selectedIds.size, "seleccionado")}` : "Seleccionar todo"}
-            </span>}
-          />
-        </div>}
-
-        {selectedIds.size > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-chrome)] px-4 py-2 mb-3">
-            <span className="text-sm font-medium text-[var(--color-text)]">
-              {selectedIds.size} {pluralize(selectedIds.size, "producto")} {pluralize(selectedIds.size, "seleccionado")}
-            </span>
-            <div className="flex items-center gap-2">
-              {tab === "inactive" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setBulkActionType("activate")}
-                >
-                  Activar seleccionados
-                </Button>
+      <DataTable
+        caption={tab === "active" ? "Productos activos" : "Productos inactivos"}
+        columns={COLUMNS_WITH_CHECKBOX}
+        rows={tab === "active" ? activeFamilies : inactiveFamilies}
+        searchKeys={CONTRACT.searchKeys as (keyof ProductFamilyRow)[]}
+        tableClassName="table-fixed min-w-0"
+        pageSize={25}
+        pageResetKey={tab}
+        toolbar={(
+          <>
+            <ListingToolbar
+              views={(
+                <ListingViews
+                  ariaLabel="Estado de los productos"
+                  onSelect={(key) => setTab(key as "active" | "inactive")}
+                  views={[
+                    { key: "active", label: "Activos", count: activeFamilies.length, active: tab === "active" },
+                    { key: "inactive", label: "Inactivos", count: inactiveFamilies.length, active: tab === "inactive" },
+                  ]}
+                />
               )}
-              {tab === "active" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setBulkActionType("deactivate")}
-                >
-                  Desactivar seleccionados
-                </Button>
-              )}
-              <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                Limpiar selección
-              </Button>
-            </div>
-          </div>
+            />
+            {currentFamilies.length > 0 && <div className="flex items-center gap-3 mb-3">
+              <Checkbox
+                ref={selectAllRef}
+                checked={allSelected}
+                onChange={toggleSelectAll}
+                label={<span className="text-xs text-[var(--color-text-subtle)]">
+                  {selectedIds.size > 0 ? `${selectedIds.size} ${pluralize(selectedIds.size, "seleccionado")}` : "Seleccionar todo"}
+                </span>}
+              />
+            </div>}
+
+            {selectedIds.size > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-chrome)] px-4 py-2 mb-3">
+                <span className="text-sm font-medium text-[var(--color-text)]">
+                  {selectedIds.size} {pluralize(selectedIds.size, "producto")} {pluralize(selectedIds.size, "seleccionado")}
+                </span>
+                <div className="flex items-center gap-2">
+                  {tab === "inactive" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setBulkActionType("activate")}
+                    >
+                      Activar seleccionados
+                    </Button>
+                  )}
+                  {tab === "active" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setBulkActionType("deactivate")}
+                    >
+                      Desactivar seleccionados
+                    </Button>
+                  )}
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
+                    Limpiar selección
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
         )}
-
-        <TabsContent value="active">
-          <DataTable
-            caption="Productos activos"
-            columns={COLUMNS_WITH_CHECKBOX}
-            rows={activeFamilies}
-            searchKeys={CONTRACT.searchKeys as (keyof ProductFamilyRow)[]}
-            tableClassName="table-fixed min-w-0"
-            pageSize={25}
-            emptyTitle="Sin productos activos"
-            emptyDescription="No hay productos activos en el catálogo."
-            renderRow={renderRow}
-            renderMobileCard={renderMobileCard}
-          />
-        </TabsContent>
-
-        <TabsContent value="inactive">
-          <DataTable
-            caption="Productos inactivos"
-            columns={COLUMNS_WITH_CHECKBOX}
-            rows={inactiveFamilies}
-            searchKeys={CONTRACT.searchKeys as (keyof ProductFamilyRow)[]}
-            tableClassName="table-fixed min-w-0"
-            pageSize={25}
-            emptyTitle="Sin productos inactivos"
-            emptyDescription="No hay productos dados de baja en el catálogo."
-            renderRow={renderRow}
-            renderMobileCard={renderMobileCard}
-          />
-        </TabsContent>
-      </Tabs>
+        emptyTitle={tab === "active" ? "Sin productos activos" : "Sin productos inactivos"}
+        emptyDescription={tab === "active" ? "No hay productos activos en el catálogo." : "No hay productos dados de baja en el catálogo."}
+        renderRow={renderRow}
+        renderMobileCard={renderMobileCard}
+      />
 
       {/* Bulk action confirm dialog */}
       <ConfirmDialog

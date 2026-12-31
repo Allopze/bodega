@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { DegradedDataBanner } from "@/components/ui/degraded-data-banner"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { PeriodControl } from "@/components/ui/period-control"
 import { MetaBadge } from "@/components/states/state-badge"
 import { KpiCard } from "@/components/ui/kpi-card"
@@ -339,11 +340,8 @@ export default async function OperationalControlPage({
           la columna 296 px fuera del pozo a 768 y 1024 px. */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card>
-          <CardHeader className="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <CardHeader>
             <CardTitle as="h2">Vehículos y estado operacional</CardTitle>
-            {contractCosts && contractCosts.contractOptions.length > 0 && (
-              <ContractFilter options={contractCosts.contractOptions} value={selectedContractId} />
-            )}
           </CardHeader>
           <CardContent>
             {revision === "medidor-gps" && (
@@ -362,8 +360,18 @@ export default async function OperationalControlPage({
             )}
             <OperationalAssetsTable
               // En la revisión de medidores la columna «Discrepancia GPS» es el
-              // motivo de la lista: se remonta para que arranque visible.
-              key={`${revision ?? "todos"}:${selectedContractId ?? "todos"}`}
+              // motivo de la lista: se remonta para que arranque visible. El contrato
+              // no entra en la llave: remontar desmontaba la barra y soltaba el foco
+              // del selector recién usado.
+              key={revision ?? "todos"}
+              pageResetKey={selectedContractId ?? "todos"}
+              toolbar={(
+                <ListingToolbar>
+                  {contractCosts && contractCosts.contractOptions.length > 0 ? (
+                    <ContractFilter options={contractCosts.contractOptions} value={selectedContractId} />
+                  ) : null}
+                </ListingToolbar>
+              )}
               assets={visibleAssets}
               canViewCosts={canViewCosts}
               canViewInspections={canViewInspections}

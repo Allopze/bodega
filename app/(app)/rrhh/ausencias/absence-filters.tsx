@@ -3,7 +3,7 @@
 import * as React from "react"
 import { useSafeShellHeader, useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { DateRangePicker } from "@/components/ui/date-range-picker"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
 import { ABSENCE_STATUS_LABELS, ABSENCE_TYPE_LABELS } from "@/lib/hr/catalog"
@@ -78,7 +78,7 @@ export function AbsenceFilters({ worksites, full, types, personName }: AbsenceFi
     : []
 
   return (
-    <FilterToolbar
+    <ListingToolbar
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, null)}
       hasActiveFilters={FILTER_KEYS.some((key) => value(key))}
@@ -122,6 +122,6 @@ export function AbsenceFilters({ worksites, full, types, personName }: AbsenceFi
           />
         </>
       )}
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

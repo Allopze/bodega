@@ -6,7 +6,7 @@ import { Field } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Button } from "@/components/ui/button"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { MONTH_LABELS } from "@/lib/utils"
 
@@ -133,7 +133,7 @@ export function PdtpActivitiesFilters({
   const clearAll = () => clearFilters(["programa", "hoja", "faena", "vista"])
 
   return (
-    <FilterToolbar
+    <ListingToolbar
       activeChips={activeChips}
       onRemoveChip={removeChip}
       onClearAll={clearAll}
@@ -189,17 +189,6 @@ export function PdtpActivitiesFilters({
             </Field>
           )}
         </>
-      }
-      actions={
-        <SegmentedControl
-          eyebrow="Vista"
-          ariaLabel="Cambiar vista"
-          variant="segmented"
-          items={[
-            { key: "semana", label: isCurrentPeriod ? "Esta semana" : "Semanal", active: viewMode === "semana", onClick: () => setFilters({ vista: "semana" }) },
-            { key: "anual", label: "Vista anual", active: viewMode === "anual", onClick: () => setFilters({ vista: "anual" }) },
-          ]}
-        />
       }
     >
       {showWorksitePicker && (
@@ -267,7 +256,17 @@ export function PdtpActivitiesFilters({
           {assigneeFilterActive ? "Ver todas las actividades" : "Sólo las asignadas a mí"}
         </Button>
       )}
-    </FilterToolbar>
+
+      <SegmentedControl
+        eyebrow="Vista"
+        ariaLabel="Cambiar vista"
+        variant="segmented"
+        items={[
+          { key: "semana", label: isCurrentPeriod ? "Esta semana" : "Semanal", active: viewMode === "semana", onClick: () => setFilters({ vista: "semana" }) },
+          { key: "anual", label: "Vista anual", active: viewMode === "anual", onClick: () => setFilters({ vista: "anual" }) },
+        ]}
+      />
+    </ListingToolbar>
   )
 }
 

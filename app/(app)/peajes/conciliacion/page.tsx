@@ -109,7 +109,6 @@ export default async function TollReconciliationPage({
         carryParams={["desde", "hasta", "faena", "cuenta", "patente", "estado"]}
       />
       <div className="space-y-4">
-        <TollFilters filters={filters} sites={sites} plates={data.plates} />
         {!result.success && (
           <Callout role="alert">El período no sirve o supera los 366 días. Se muestra {monthFullLabel(month)}.</Callout>
         )}
@@ -165,6 +164,7 @@ export default async function TollReconciliationPage({
           />
         )}
         <TollTable
+          filtersBar={<TollFilters filters={filters} sites={sites} plates={data.plates} />}
           showMap={showMap}
           grouped={grouped}
           groups={grouped ? summary(data.lines, GROUPS[grouped]) : []}

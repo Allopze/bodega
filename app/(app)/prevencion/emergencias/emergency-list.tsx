@@ -6,7 +6,7 @@ import { navTransition } from "@/lib/navigation/transition-types"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { DataTable } from "@/components/ui/data-table"
 import { MetaBadge } from "@/components/states/state-badge"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Pagination } from "@/components/ui/pagination"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { TableCell, TableRow } from "@/components/ui/table"
@@ -190,7 +190,7 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
         </div>
       )}
 
-      <FilterToolbar
+      <ListingToolbar
         activeChips={activeChips}
         onRemoveChip={() => setFilters({ vista: null })}
         onClearAll={() => clearUrlFilters(["tab"])}
@@ -206,7 +206,7 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
             Simulacros ({counts.totalDrills})
           </button>
         </div>
-      </FilterToolbar>
+      </ListingToolbar>
 
       {tab === "plans" && (
         <>

@@ -1,6 +1,7 @@
 "use client"
 
 import { Field } from "@/components/ui/field"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -20,7 +21,7 @@ export function CarpetaControls({ worksites, worksiteId, mandante }: {
   const { setFilter } = useUrlFilters()
 
   return (
-    <div className="mb-4 flex flex-wrap items-end gap-3">
+    <ListingToolbar className="mb-4">
       {worksites.length === 1 ? (
         <p className="text-sm text-[var(--color-text-muted)]">
           Faena: <span className="font-medium text-[var(--color-text)]">{worksites[0]!.name}</span>
@@ -47,6 +48,6 @@ export function CarpetaControls({ worksites, worksiteId, mandante }: {
           </SelectContent>
         </Select>
       </Field>
-    </div>
+    </ListingToolbar>
   )
 }

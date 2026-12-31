@@ -46,9 +46,9 @@ describe("lista de faenas", () => {
   it("las faenas cerradas se llaman así en la pestaña y en la insignia, no «Inactivas»", () => {
     renderList()
 
-    expect(screen.getByRole("tab", { name: /Cerradas\s*1/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Cerradas\s*1/ })).toBeInTheDocument()
     expect(screen.queryByText(/Inactiva/)).toBeNull()
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Cerradas/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Cerradas/ }))
     expect(within(screen.getByRole("table", { name: "Faenas cerradas" })).getByText("Cerrada")).toBeInTheDocument()
   })
 
@@ -74,7 +74,7 @@ describe("lista de faenas", () => {
 
   it("una faena cerrada se reabre desde su menú", async () => {
     renderList()
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Cerradas/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Cerradas/ }))
 
     const menu = await openRowMenu("Pacífico")
     expect(within(menu).getByRole("menuitem", { name: "Reabrir faena" })).toBeInTheDocument()

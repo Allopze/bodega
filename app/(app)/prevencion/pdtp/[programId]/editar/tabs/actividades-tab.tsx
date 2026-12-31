@@ -5,7 +5,8 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowDown, ArrowUp, ArrowsClockwise, Copy, Plus, Trash } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -465,28 +466,29 @@ export function ActividadesTab({
         </p>
       )}
       {items.length > 0 && (
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <Field label="Buscar actividad" htmlFor="pdtp-activity-search" className="w-full sm:w-80">
+        <ListingToolbar
+          views={attentionCount > 0 ? (
+            <ListingViews
+              ariaLabel="Filtrar actividades"
+              onSelect={(key) => setOnlyAttention(key === "attention")}
+              views={[
+                { key: "all", label: "Todas", count: items.length, active: !filterAttention },
+                { key: "attention", label: "Requiere tu atención", count: attentionCount, countTone: "signal", active: filterAttention },
+              ]}
+            />
+          ) : undefined}
+          search={
             <Input
-              id="pdtp-activity-search"
               type="search"
+              aria-label="Buscar actividad"
+              className="w-full sm:w-80"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="N°, nombre o responsable…"
               autoComplete="off"
             />
-          </Field>
-          {attentionCount > 0 && (
-            <SegmentedControl
-              ariaLabel="Filtrar actividades"
-              variant="segmented"
-              items={[
-                { key: "all", label: `Todas (${items.length})`, active: !filterAttention, onClick: () => setOnlyAttention(false) },
-                { key: "attention", label: `Requiere tu atención (${attentionCount})`, active: filterAttention, onClick: () => setOnlyAttention(true) },
-              ]}
-            />
-          )}
-        </div>
+          }
+        />
       )}
       <p role="status" className="sr-only">{isSearching ? countOf(visibleItems.length, "actividad encontrada", "actividades encontradas") : ""}</p>
       {items.length > 0 && (

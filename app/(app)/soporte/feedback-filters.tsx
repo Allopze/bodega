@@ -1,6 +1,6 @@
 "use client"
 
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -40,17 +40,19 @@ export function FeedbackFilters({ current }: { current: FeedbackListQuery }) {
     if (option) chips.push({ key, label, value: option.value, displayValue: option.label, inBar: true })
   }
   return (
-    <FilterToolbar
+    <ListingToolbar
       activeChips={chips}
       hasActiveFilters={chips.length > 0}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => clearFilters()}
+      search={
+        <FilterSearchInput
+          param="q"
+          placeholder="Buscar título o descripción..."
+          ariaLabel="Buscar reportes de soporte"
+        />
+      }
     >
-      <FilterSearchInput
-        param="q"
-        placeholder="Buscar título o descripción..."
-        ariaLabel="Buscar reportes de soporte"
-      />
       <OptionSelect
         aria-label="Filtrar por estado"
         className="h-11 w-full text-xs sm:h-8 sm:w-40"
@@ -83,6 +85,6 @@ export function FeedbackFilters({ current }: { current: FeedbackListQuery }) {
         value={current.sla ?? ""}
         onValueChange={(value) => setFilter("sla", value)}
       />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

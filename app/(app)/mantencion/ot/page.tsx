@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { Suspense } from "react"
 import { redirect } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -228,20 +227,16 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
 
       <SyncRejectionsCallout rows={syncRejections.rows} openCount={syncRejections.openCount} />
 
-      <div className="mb-3">
-        <Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
+      {/* UI-OT-17: «Abiertas» se dice con un chip removible en la barra de filtros, no con un párrafo. Los tiles del tablero enlazan a «todas las abiertas». */}
+      <OtListFilters
+        views={(
           <StageTabs tabs={buildOtTabs(list.counts, {
             hide: hiddenTabs,
             work: workTabs,
             // Con una búsqueda, «Todas» (sin pestaña) es la activa y suma las coincidencias de todos los estados.
             all: filters.q || filters.vehicleId ? { count: OT_VISIBLE_TABS.reduce((sum, tab) => sum + list.counts[tab], 0) } : undefined,
           })} ariaLabel="Estado de las órdenes de trabajo" pageParam="pagina" />
-        </Suspense>
-        {queueNotice && <p className="mt-1.5 text-xs text-[var(--color-text-muted)]">{queueNotice}</p>}
-      </div>
-
-      {/* UI-OT-17: «Abiertas» se dice con un chip removible en la barra de filtros, no con un párrafo. Los tiles del tablero enlazan a «todas las abiertas». */}
-      <OtListFilters
+        )}
         openTab={filters.tab === "abiertas"}
         showMechanic={!onlyExecutes}
         allWorksitesLabel={allWorksitesLabel(workOrderVisibility(viewer).kind === "all")}
@@ -251,6 +246,8 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
           label: item.plate && item.plate !== item.code ? `${item.code} · ${item.plate}` : item.code,
         }))}
       />
+
+      {queueNotice && <p className="-mt-1.5 mb-3 text-xs text-[var(--color-text-muted)]">{queueNotice}</p>}
 
       {resultsMode && list.rows.length > 0 && (
         <h2 className="mb-2 text-sm font-semibold text-[var(--color-text)]">

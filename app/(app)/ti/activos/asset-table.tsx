@@ -40,11 +40,20 @@ function StatusBadge({ status }: { status: string }) {
   return <MetaBadge meta={{ label: meta.label, variant: meta.variant }} dot />
 }
 
-export function AssetTable({ rows }: { rows: AssetRow[] }) {
+export function AssetTable({ rows, toolbar, emptyAction }: {
+  rows: AssetRow[]
+  /** La barra de filtros: la tabla le entrega la densidad y sigue montada sin filas, así no se pierde lo que se escribe. */
+  toolbar: React.ReactNode
+  emptyAction: React.ReactNode
+}) {
   const router = useRouter()
 
   return (
     <DataTable
+      toolbar={toolbar}
+      emptyTitle="No hay activos con estos filtros"
+      emptyDescription="Ningún activo cumple todos los filtros aplicados. Quita alguno para ver más resultados."
+      emptyAction={emptyAction}
       caption="Inventario de activos TI"
       columns={COLUMNS}
       rows={rows as unknown as Record<string, unknown>[]}
@@ -109,9 +118,6 @@ export function AssetTable({ rows }: { rows: AssetRow[] }) {
           </Link>
         )
       }}
-      // El vacío "sin activos" / "sin filtros que coincidan" lo pinta la página.
-      emptyTitle="Ningún activo coincide con los filtros"
-      emptyDescription="Prueba con otro código, marca, serie o persona."
       pageSize={25}
       enableColumnToggle
       viewKey="ti-activos"

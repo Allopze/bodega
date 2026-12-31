@@ -62,6 +62,14 @@ export default async function HrAbsencesPage({ searchParams }: { searchParams: P
     if (params.q) search.set("q", params.q)
     return `${BASE}?${search}`
   }
+  const filters = (
+    <AbsenceFilters
+      worksites={visibleWorksites}
+      full={params.view === "todas"}
+      types={types}
+      personName={params.view === "todas" && params.workerId ? list?.rows[0]?.workerName ?? "Una persona" : undefined}
+    />
+  )
   const approvedHref = (from: string, to: string) => hrefWithShared({ vista: "todas", estado: "aprobada", desde: from, hasta: to })
 
   return (
@@ -96,13 +104,8 @@ export default async function HrAbsencesPage({ searchParams }: { searchParams: P
         ]}
       />
 
-      <AbsenceFilters
-        worksites={visibleWorksites}
-        full={params.view === "todas"}
-        types={types}
-        personName={params.view === "todas" && params.workerId ? list?.rows[0]?.workerName ?? "Una persona" : undefined}
-      />
-
+      {/* Con lista, los filtros van en la barra de la tabla; el calendario no tiene tabla y los lleva encima. */}
+      {calendar && filters}
       {calendar && (
         <AbsenceCalendar
           month={params.month}
@@ -116,6 +119,7 @@ export default async function HrAbsencesPage({ searchParams }: { searchParams: P
       {list && (
         <>
           <AbsenceTable
+            toolbar={filters}
             rows={list.rows}
             pending={pendingView}
             canManage={canManage}

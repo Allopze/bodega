@@ -106,14 +106,16 @@ export function RecepcionTable({ orders, wsMap, supMap, progressMap, guideMap, c
 
   return (
     <div className="flex flex-col gap-4">
-    {stageTabs.length > 0 && <StageTabs tabs={stageTabs} ariaLabel="Etapa de la recepción" />}
-    <ServerListFilters
-      searchPlaceholder="Buscar por código o proveedor..."
-      worksiteOptions={worksiteOptions}
-      supplierOptions={supplierOptions}
-    />
     <DataTable
       caption="Órdenes de compra en recepción"
+      toolbar={
+        <ServerListFilters
+          views={stageTabs.length > 0 && <StageTabs tabs={stageTabs} ariaLabel="Etapa de la recepción" />}
+          searchPlaceholder="Buscar por código o proveedor..."
+          worksiteOptions={worksiteOptions}
+          supplierOptions={supplierOptions}
+        />
+      }
       columns={COLUMNS}
       rows={rows}
       searchKeys={["code"]}

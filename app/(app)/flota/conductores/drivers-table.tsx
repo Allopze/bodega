@@ -155,6 +155,8 @@ export function DriversTable({
 
   return (
     <DataTable
+      // Va en la barra, que sigue puesta cuando esta tabla se desmonta sin filas.
+      hideDensityToggle
       caption="Licencias de conducir por trabajador"
       columns={COLUMNS}
       rows={rows}

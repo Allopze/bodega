@@ -74,8 +74,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
           {canTransfer && <TransferButton />}
         </div>}
       />
-      <TransferFilters worksiteId={worksiteId} worksites={worksites} />
-      <TransfersTable rows={rows} canTransfer={canTransfer} showAllHref={hiddenByFilters ? `/flota/traslados?desde=${ALL_TIME_FROM}` : undefined} />
+      <TransfersTable toolbar={<TransferFilters worksiteId={worksiteId} worksites={worksites} />} rows={rows} canTransfer={canTransfer} showAllHref={hiddenByFilters ? `/flota/traslados?desde=${ALL_TIME_FROM}` : undefined} />
     </PageContainer>
   )
 }

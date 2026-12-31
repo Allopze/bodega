@@ -3,6 +3,8 @@ import { MetaBadge } from "@/components/states/state-badge"
 import { Card } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ExportButton } from "@/components/ui/export-button"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
@@ -54,12 +56,6 @@ export async function CourseGapsSection({
   const pagination = resolvePagination({ pageParam: requested, totalItems: first.total, pageSize: PAGE_SIZE })
   const page = pagination.offset === 0 ? first : await listCourseGaps(access, { worksiteId: worksiteId || undefined, statuses, limit: PAGE_SIZE, offset: pagination.offset })
 
-  const toggleParams = { ...params }
-  delete toggleParams[PAGE_PARAM]
-  if (includeExpiring) delete toggleParams[INCLUDE_PARAM]
-  else toggleParams[INCLUDE_PARAM] = INCLUDE_VALUE
-  const toggleHref = buildPaginationHref(BASE_PATH, toggleParams, 1)
-
   const gapTotal = first.counts.sin_curso + first.counts.vencido + first.counts.no_completado_a_tiempo
   return (
     <Card variant="floating" as="section" aria-labelledby="course-gaps-title" className="mt-4 overflow-hidden">
@@ -72,14 +68,25 @@ export async function CourseGapsSection({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={toggleHref} scroll={false} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline sm:min-h-0">
-            {includeExpiring ? "Ocultar las que vencen pronto" : `Incluir las que vencen en 60 días (${first.counts.por_vencer})`}
-          </Link>
           {canExport && (
             <ExportButton action={exportCourseGapsAction} filters={{ worksiteId: worksiteId || undefined, includeExpiring }} ariaLabel="Exportar Excel de personas sin curso o con curso vencido" />
           )}
         </div>
       </div>
+
+      <ListingToolbar
+        className="mb-0 px-4 pt-1"
+        views={(
+          <ListingViews
+            ariaLabel="Personas sin curso: alcance"
+            pageKeys={[PAGE_PARAM]}
+            views={[
+              { key: "brechas", label: "Sin curso vigente", count: gapTotal, active: !includeExpiring, params: { [INCLUDE_PARAM]: null } },
+              { key: INCLUDE_VALUE, label: "Con las que vencen en 60 días", count: gapTotal + first.counts.por_vencer, active: includeExpiring, params: { [INCLUDE_PARAM]: INCLUDE_VALUE } },
+            ]}
+          />
+        )}
+      />
 
       {page.rows.length === 0 ? (
         <EmptyState

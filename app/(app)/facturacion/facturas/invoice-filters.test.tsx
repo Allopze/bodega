@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Barra de filtros de Facturación › Facturas sobre `FilterToolbar`: lo que se lee en un control de la barra
+ * Barra de filtros de Facturación › Facturas sobre `ListingToolbar`: lo que se lee en un control de la barra
  * (período, cliente, estado de pago, búsqueda) no se repite como chip; lo de «Más filtros» sí, y quitarlo
  * conserva el resto de la URL.
  */

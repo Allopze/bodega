@@ -15,6 +15,7 @@ import {
 } from "@/lib/services/prevention-pdtp"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
+import { ApprovalsScopeBar } from "./approvals-scope-bar"
 import { PendingExecutionsList } from "./pending-executions-list"
 import { WeeklyScheduledSection } from "./weekly-scheduled-section"
 import { NotApplicableReviewSection, type NotApplicableReviewItem } from "./not-applicable-review-section"
@@ -120,6 +121,11 @@ export default async function PdtpApprovalsPage({ searchParams }: PdtpApprovalsP
         viewerCanApprove
         subject="las ejecuciones del programa"
         className="mb-4"
+      />
+
+      <ApprovalsScopeBar
+        program={program ? { id: program.id, title: program.title } : null}
+        worksite={worksite ?? null}
       />
 
       {/* Va también sin pendientes: al aprobar las últimas, lo que no se pudo tiene que seguir a la vista. */}

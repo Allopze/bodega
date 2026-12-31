@@ -25,7 +25,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar } from "@/components/ui/filter-toolbar"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { FileInput } from "@/components/ui/file-input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { StageTabs } from "@/components/ui/stage-tabs"
@@ -251,7 +251,39 @@ export function TrainingOccurrenceList({
 
   return (
     <div className="flex flex-col gap-4">
-      <Card variant="floating" className="flex flex-wrap items-end gap-3 px-4 py-3">
+      <ListingToolbar
+        className="mb-0"
+        // Las vistas son enlaces (`StageTabs`): cambian la URL y el servidor vuelve a consultar.
+        // El alto se reserva mientras `useSearchParams` espera.
+        views={
+          <React.Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
+            <StageTabs tabs={tabs} ariaLabel="Filtrar por estado" />
+          </React.Suspense>
+        }
+        search={
+          <React.Suspense fallback={null}>
+            <FilterSearchInput
+              param="q"
+              placeholder="Buscar actividad o faena"
+              ariaLabel="Buscar actividad o faena"
+              className="h-11 w-full pl-8 text-sm sm:h-9 sm:w-64"
+            />
+          </React.Suspense>
+        }
+        activeChips={selectedMonth === null ? [] : [{
+          key: "mes",
+          label: "Mes",
+          value: String(selectedMonth),
+          displayValue: `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`,
+        }]}
+        onRemoveChip={() => navigate((params) => params.delete("mes"))}
+        actions={
+          <p className="flex items-center gap-2 text-xs text-[var(--color-text-subtle)]">
+            <Certificate size={16} aria-hidden />
+            <span>{programLabel}</span>
+          </p>
+        }
+      >
         {/* Sin rótulo encima: el `SelectTrigger` ya se anuncia «Filtrar por faena»
           * y la `Field` apilaba una línea de eyebrow sobre cada control de la barra. */}
         <Select
@@ -261,7 +293,7 @@ export function TrainingOccurrenceList({
             else params.set("faena", value)
           })}
         >
-          <SelectTrigger id="training-worksite-filter" aria-label="Filtrar por faena" className="h-9 min-w-[15rem] text-sm">
+          <SelectTrigger id="training-worksite-filter" aria-label="Filtrar por faena" className="h-9 min-w-[13rem] text-sm">
             {/* Hijos explícitos: en el servidor Radix no sabe el texto del valor
               * «all» y dejaba el selector en blanco hasta hidratar. */}
             <SelectValue placeholder="Todas las faenas">{selectedWorksiteLabel}</SelectValue>
@@ -292,38 +324,7 @@ export function TrainingOccurrenceList({
             ))}
           </SelectContent>
         </Select>
-        <React.Suspense fallback={null}>
-          <FilterSearchInput
-            param="q"
-            placeholder="Buscar actividad o faena"
-            ariaLabel="Buscar actividad o faena"
-            className="h-11 w-full pl-8 text-sm sm:h-9 sm:w-72"
-          />
-        </React.Suspense>
-        <p className="ml-auto flex items-center gap-2 text-xs text-[var(--color-text-subtle)]">
-          <Certificate size={16} aria-hidden />
-          <span>{programLabel}</span>
-        </p>
-      </Card>
-
-      {selectedMonth !== null && (
-        <FilterToolbar
-          className="mb-0"
-          activeChips={[{
-            key: "mes",
-            label: "Mes",
-            value: String(selectedMonth),
-            displayValue: `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`,
-          }]}
-          onRemoveChip={() => navigate((params) => params.delete("mes"))}
-        />
-      )}
-
-      {/* Las pestañas son enlaces (`StageTabs`): cambian la URL y el servidor
-        * vuelve a consultar. El alto se reserva mientras `useSearchParams` espera. */}
-      <React.Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
-        <StageTabs tabs={tabs} ariaLabel="Filtrar por estado" />
-      </React.Suspense>
+      </ListingToolbar>
 
       {rows.length === 0 ? (
         <EmptyList

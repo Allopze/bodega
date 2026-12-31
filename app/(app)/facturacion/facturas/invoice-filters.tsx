@@ -5,7 +5,7 @@ import { OptionSelect } from "@/components/ui/option-select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 
 /**
@@ -13,7 +13,7 @@ import { useUrlFilters } from "@/lib/hooks/use-url-filters"
  *
  * Van en la URL porque definen QUÉ conjunto se está mirando: eso hace el
  * resultado compartible, enlazable desde el resumen y sobreviviente a un
- * refresco. Usa la barra compartida (`FilterToolbar`): período, cliente, estado
+ * refresco. Usa la barra compartida (`ListingToolbar`): período, cliente, estado
  * de pago y búsqueda a la vista; estado documental, fuente y las dos casillas en
  * «Más filtros». Lo que ya se lee en un control de la barra no se repite como
  * chip (`inBar`); lo de «Más filtros» sí, para que nadie lea una tabla filtrada
@@ -43,7 +43,10 @@ export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: st
   const overflowCount = activeChips.filter((entry) => !entry.inBar).length
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      search={
+        <FilterSearchInput param="q" pageKeys={["pagina"]} debounceMs={null} placeholder="Folio o RUT" ariaLabel="Buscar por folio o RUT" className="w-full pl-8 sm:w-52" />
+      }
       activeChips={activeChips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => clearFilters()}
@@ -110,8 +113,7 @@ export function InvoiceFiltersBar({ clients }: { clients: { id: string; name: st
         className={selectClass}
         aria-label="Estado de pago"
       />
-      <FilterSearchInput param="q" pageKeys={["pagina"]} debounceMs={null} placeholder="Folio o RUT" ariaLabel="Buscar por folio o RUT" className="w-full pl-8 sm:w-52" />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }
 

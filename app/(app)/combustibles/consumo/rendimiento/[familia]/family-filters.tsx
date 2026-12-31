@@ -4,7 +4,7 @@ import * as React from "react"
 import { useSearchParams } from "next/navigation"
 import { Combobox } from "@/components/ui/combobox"
 import { Label } from "@/components/ui/field"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
@@ -67,7 +67,7 @@ export function FamilyFilters({ worksites, mandantes, media, vehicles, allWorksi
 
   return (
     <div aria-busy={isPending || undefined}>
-      <FilterToolbar
+      <ListingToolbar
         activeChips={chips}
         onRemoveChip={(key) => setFilter(key, null)}
         onClearAll={() => setFilters(Object.fromEntries(MANAGED_KEYS.map((key) => [key, null])))}
@@ -130,7 +130,7 @@ export function FamilyFilters({ worksites, mandantes, media, vehicles, allWorksi
             </SelectContent>
           </Select>
         ) : null}
-      </FilterToolbar>
+      </ListingToolbar>
     </div>
   )
 }

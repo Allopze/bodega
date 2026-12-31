@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { FileInput } from "@/components/ui/file-input"
-import { FilterToolbar } from "@/components/ui/filter-toolbar"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Input } from "@/components/ui/input"
 import { PageContainer } from "@/components/ui/page-container"
 import { Breadcrumbs, PageHeader } from "@/components/ui/page-header"
@@ -238,8 +238,17 @@ export function AlcotestWorkbench({
       {complianceCalendar}
 
       <section className="mt-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-[var(--color-text)]">Casillas del programa {slotYear}</h2>
+        <h2 className="text-sm font-semibold text-[var(--color-text)]">Casillas del programa {slotYear}</h2>
+        <ListingToolbar
+          className="mb-0 mt-2"
+          activeChips={selectedMonth === null ? [] : [{
+            key: "mes",
+            label: "Mes",
+            value: String(selectedMonth),
+            displayValue: `${MONTH_NAMES[selectedMonth - 1]} ${slotYear}`,
+          }]}
+          onRemoveChip={() => filterSlots({ mes: null })}
+        >
           {worksites.length > 1 && (
             <Select
               value={selectedWorksiteId ?? undefined}
@@ -253,20 +262,7 @@ export function AlcotestWorkbench({
               </SelectContent>
             </Select>
           )}
-        </div>
-
-        {selectedMonth !== null && (
-          <FilterToolbar
-            className="mb-0 mt-2"
-            activeChips={[{
-              key: "mes",
-              label: "Mes",
-              value: String(selectedMonth),
-              displayValue: `${MONTH_NAMES[selectedMonth - 1]} ${slotYear}`,
-            }]}
-            onRemoveChip={() => filterSlots({ mes: null })}
-          />
-        )}
+        </ListingToolbar>
 
         <h3 className="text-eyebrow mt-3">Controles</h3>
         <div className="mt-2">

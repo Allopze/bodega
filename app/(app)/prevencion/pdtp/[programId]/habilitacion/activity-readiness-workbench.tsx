@@ -5,11 +5,11 @@ import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { MetaBadge } from "@/components/states/state-badge"
 import { EmptyState } from "@/components/ui/empty-state"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { Tooltip } from "@/components/ui/tooltip"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
-import { cn } from "@/lib/utils"
 import { ResolveAction, type ReadinessResolution } from "./resolve-action"
 import { readinessGroupCopy, readinessGroupRank } from "./readiness-copy"
 import type { PdtpFulfillmentCoverageIssue } from "@/lib/services/prevention-pdtp"
@@ -31,7 +31,7 @@ import type { PdtpFulfillmentCoverageIssue } from "@/lib/services/prevention-pdt
  * 3. **Tabla cruda y no `DataTable`**: hacen falta filas de encabezado de grupo
  *    dentro del `<tbody>` y una columna de acción con tres formas distintas.
  *    Caben en `renderRow`, pero la toolbar de `DataTable` (densidad, columnas,
- *    paginador) aparece igual y compite con los chips y el `FilterToolbar`.
+ *    paginador) aparece igual y compite con los chips y el `ListingToolbar`.
  *
  * Una cuarta, del Centro de vinculaciones: **una fila con varios instrumentos posibles los
  * muestra todos**, cada uno con su acción. Antes sólo se veía el primero (`instruments[0]`) y
@@ -188,43 +188,21 @@ export function ActivityReadinessWorkbench({
         del programa están listas. Estas son las que todavía no.
       </p>
 
-      <div className="mb-3 flex flex-wrap gap-1" aria-label="Vistas rápidas">
-        {QUICK_VIEWS.map(({ value, label }) => {
-          const count = counts[value]
-          // Un chip en 0 sigue siendo un destino legítimo: pulsarlo es cómo el
-          // usuario confirma "no hay nada que frene la firma".
-          const empty = count === 0 && view !== value
-          return (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={view === value}
-              title={empty ? "Sin actividades en esta vista con los filtros actuales" : undefined}
-              onClick={() => setFilter("vista", value === "all" ? null : value)}
-              className={cn(
-                "flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius)] border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]",
-                view === value
-                  ? "border-[var(--color-primary)] bg-[var(--color-primary-tint)] text-[var(--color-primary-ink)]"
-                  : "border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]",
-                /* Borde discontinuo y no `opacity-60`: atenuar con opacidad
-                 * baja el texto a 2.95:1 sobre blanco y reprueba WCAG AA
-                 * (axe lo marca `serious`). El chip tiene que seguir siendo
-                 * legible: su conteo en 0 ya es la señal, y el `title` la
-                 * explica. */
-                empty && "border-dashed",
-              )}
-            >
-              {label}
-              <span className={cn(
-                "rounded-full px-1.5 text-2xs tabular-nums",
-                view === value ? "bg-[var(--color-primary)] text-white" : "bg-[var(--color-surface-2)] text-[var(--color-text-subtle)]",
-              )}>{count}</span>
-            </button>
-          )
-        })}
-      </div>
-
-      <FilterToolbar
+      <ListingToolbar
+        // Un chip en 0 sigue siendo un destino legítimo: pulsarlo es cómo se confirma «no hay nada que frene la firma».
+        views={
+          <ListingViews
+            ariaLabel="Vistas rápidas"
+            onSelect={(value) => setFilter("vista", value === "all" ? null : value)}
+            views={QUICK_VIEWS.map(({ value, label }) => ({
+              key: value,
+              label,
+              count: counts[value],
+              active: view === value,
+              title: counts[value] === 0 && view !== value ? "Sin actividades en esta vista con los filtros actuales" : undefined,
+            }))}
+          />
+        }
         activeChips={activeChips}
         hasActiveFilters={hasFilters}
         onRemoveChip={(key) => setFilter(key, null)}
@@ -254,7 +232,7 @@ export function ActivityReadinessWorkbench({
             {Object.entries(SORTS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
           </SelectContent>
         </Select>
-      </FilterToolbar>
+      </ListingToolbar>
 
       {/* Sin esto, quien navega con lector de pantalla pulsa un chip y no
           recibe ninguna señal de que la lista cambió. */}

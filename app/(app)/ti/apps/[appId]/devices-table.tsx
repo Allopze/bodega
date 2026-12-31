@@ -1,6 +1,5 @@
 "use client"
 
-import Link from "next/link"
 import { DataTable } from "@/components/ui/data-table"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
@@ -117,7 +116,6 @@ export function DevicesTable({ app, rows, filtered }: { app: FieldAppId; rows: D
       pageSize={25}
       emptyTitle={filtered ? "Ningún teléfono cumple este filtro" : "Sin teléfonos"}
       emptyDescription={filtered ? "Ningún teléfono está en esta situación." : "Aún no llegan avisos de esta app."}
-      emptyAction={filtered ? <Link href={`/ti/apps/${app}`} replace scroll={false} className="text-sm text-[var(--color-primary-ink)] hover:underline">Ver todos</Link> : undefined}
       renderRow={(raw) => {
         const row = raw as unknown as DeviceTableRow
         return (

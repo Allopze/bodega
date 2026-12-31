@@ -130,7 +130,8 @@ describe("UserList — filtros por estado y por rol", () => {
   it("filtrar por estado deja sólo las filas de ese estado y se puede limpiar", () => {
     renderFiltered()
 
-    fireEvent.click(screen.getByRole("button", { name: "Pendientes 1" }))
+    // jsdom junta el espacio del contador anidado; el navegador dice «Pendientes 1».
+    fireEvent.click(screen.getByRole("button", { name: /^Pendientes ?1$/ }))
     expect(tableNames()).toHaveLength(1)
     expect(tableNames()[0]).toContain("Beto Pendiente")
 

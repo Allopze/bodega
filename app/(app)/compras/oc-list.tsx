@@ -4,6 +4,7 @@ import Link from "next/link"
 import { navTransition } from "@/lib/navigation/transition-types"
 import { usePathname } from "next/navigation"
 import { DataTable } from "@/components/ui/data-table"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { ORDERS_PAGE_SIZE } from "@/lib/constants"
 import { hasServerListFilters } from "@/components/ui/server-list-filters"
 import { StageTabs, type StageTab } from "@/components/ui/stage-tabs"
@@ -90,12 +91,12 @@ export function OcList({
         />
       )}
 
-      {/* A5: el estado vive en las tabs, así que la barra no repite su select. */}
-      {stageTabs.length > 0 && <StageTabs tabs={stageTabs} ariaLabel="Etapa de la orden de compra" />}
-
       {/* OC table */}
       <DataTable
         caption="Órdenes de compra"
+        // A5: el estado vive en las etapas. Faena y proveedor los pone la barra de la página, que manda también sobre
+        // los pendientes; ésta es sólo de las órdenes.
+        toolbar={<ListingToolbar views={stageTabs.length > 0 && <StageTabs tabs={stageTabs} ariaLabel="Etapa de la orden de compra" />} />}
         enableColumnToggle
         viewKey="oc"
         stickyFirstColumn

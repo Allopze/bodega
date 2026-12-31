@@ -1,7 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { Suspense } from "react"
 import { ConciliationList } from "@/components/mantencion/jefatura/notas-pedido/conciliation-list"
 import { PartsNotesAgeChart } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-age-chart"
 import { PartsNotesClosedFilter } from "@/components/mantencion/jefatura/notas-pedido/parts-notes-closed-filter"
@@ -135,28 +134,24 @@ export default async function PartsNotesPage({ searchParams }: { searchParams: P
         ) : undefined}
       />
 
-      <div className="mb-3">
-        <Suspense fallback={<div className="h-11 border-b border-[var(--color-border)] sm:h-9" aria-hidden />}>
-          <StageTabs tabs={buildPartsNotesTabs(list.counts, canManage ? (conciliation?.total ?? 0) : null, defaultTab, approverOnly)} ariaLabel="Estado de las notas de pedido" pageParam="pagina" />
-        </Suspense>
-      </div>
+      {/* Bajo `lg` la cabecera no muestra sus señales (`PageHeader`): las urgentes van aquí para que no falten en el teléfono (UI-NP-17). */}
+      {!onConciliation && <div className="mb-3 lg:hidden"><HeaderSignals signals={headerSignals} allClearLabel="Sin urgentes" /></div>}
 
-      {/* Dentro de «Cerradas», el resultado (cerrada, rechazada o anulada) se elige con chips, cada uno con su cifra. */}
-      {query.tab === "cerradas" && (
-        <div className="mb-3">
+      <PartsNotesFilters
+        worksites={worksites}
+        allWorksitesLabel={allWorksitesLabel(viewer.isGlobal)}
+        tab={query.tab}
+        views={<StageTabs tabs={buildPartsNotesTabs(list.counts, canManage ? (conciliation?.total ?? 0) : null, defaultTab, approverOnly)} ariaLabel="Estado de las notas de pedido" pageParam="pagina" />}
+        // Dentro de «Cerradas», el resultado (cerrada, rechazada o anulada) se elige con chips, cada uno con su cifra.
+        resultFilter={query.tab === "cerradas" && (
           <PartsNotesClosedFilter
             counts={{ total: list.counts.cerradas, ...list.closedCounts }}
             active={filters.status}
             path={PATHNAME}
             raw={raw}
           />
-        </div>
-      )}
-
-      {/* Bajo `lg` la cabecera no muestra sus señales (`PageHeader`): las urgentes van aquí para que no falten en el teléfono (UI-NP-17). */}
-      {!onConciliation && <div className="mb-3 lg:hidden"><HeaderSignals signals={headerSignals} allClearLabel="Sin urgentes" /></div>}
-
-      <PartsNotesFilters worksites={worksites} allWorksitesLabel={allWorksitesLabel(viewer.isGlobal)} tab={query.tab} />
+        )}
+      />
 
       {/* La antigüedad sólo tiene sentido donde la nota espera algo: en las tres pestañas abiertas. */}
       {!onConciliation && query.tab !== "cerradas" && <PartsNotesAgeChart counts={list.ageCounts} active={filters.age} path={PATHNAME} raw={raw} />}

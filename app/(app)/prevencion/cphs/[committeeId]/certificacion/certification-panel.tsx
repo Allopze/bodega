@@ -14,6 +14,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
@@ -177,12 +178,17 @@ export function CertificationPanel({ committeeId, dossiers, selected, canCertify
 
       <section id="certification-requirements" className="space-y-3">
         <h2 className="text-sm font-semibold">Requisitos ({filteredRequirements.length} de {selected.summary.total})</h2>
+        {requirementFilter !== "all" && (
+          <ListingToolbar
+            activeChips={[{ key: "requisitos", label: "Requisitos", value: requirementFilter, displayValue: requirementFilter === "met" ? "Cumplidos" : "Brechas abiertas" }]}
+            onRemoveChip={() => setRequirementFilter("all")}
+          />
+        )}
         {filteredRequirements.length === 0 ? (
           <EmptyState
             icon={<Certificate size={24} />}
             title="No hay requisitos en este filtro"
-            description="Vuelve al expediente completo para revisar los demás requisitos."
-            action={<Button size="sm" variant="secondary" onClick={() => setRequirementFilter("all")}>Ver todos</Button>}
+            description="Quita el filtro para revisar los demás requisitos."
             compact
           />
         ) : (

@@ -363,13 +363,11 @@ export default async function ComprasPage({
       {/* El trabajo activo del módulo va primero: qué solicitudes aprobadas
           siguen esperando una OC. El registro de OC queda debajo, para el
           seguimiento (emitir un borrador, perseguir su factura, anularla). */}
-      <div className="mb-4">
-        <ServerListFilters
-          searchPlaceholder="Buscar solicitud, OC o proveedor..."
-          worksiteOptions={worksiteOptions}
-          supplierOptions={supplierOptions}
-        />
-      </div>
+      <ServerListFilters
+        searchPlaceholder="Buscar solicitud, OC o proveedor..."
+        worksiteOptions={worksiteOptions}
+        supplierOptions={supplierOptions}
+      />
 
       {/* La vista de emitidas responde otra pregunta («cuáles son esas N OC del
           período»): la cola de solicitudes sin OC no le pertenece y arriba se

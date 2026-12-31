@@ -15,9 +15,9 @@ const LOOKUPS: CargasFilterLookups = {
 }
 
 describe("CargasFilters: «Requiere tu atención» como primer filtro (TB5)", () => {
-  it("ofrece Todos · Requiere tu atención (N) con la cifra del servidor, antes del buscador", () => {
+  it("ofrece las vistas Todos y Requiere tu atención N con la cifra del servidor, antes del buscador", () => {
     render(<CargasFilters lookups={LOOKUPS} canViewPersonal={false} attentionCount={1234} />)
-    const atencion = screen.getByRole("button", { name: "Requiere tu atención (1.234)" })
+    const atencion = screen.getByRole("button", { name: /^Requiere tu atención ?1\.234$/ })
     expect(atencion).toHaveAttribute("aria-pressed", "false")
     expect(screen.getByRole("button", { name: "Todos" })).toHaveAttribute("aria-pressed", "true")
     // Es el primer control de la barra: quien revisa no tiene que abrir el select de estado.
@@ -28,12 +28,12 @@ describe("CargasFilters: «Requiere tu atención» como primer filtro (TB5)", ()
   it("con `pendiente=si` el segmentado queda activo, que es la misma condición de la insignia «Pendiente»", () => {
     current.query = "pendiente=si"
     render(<CargasFilters lookups={LOOKUPS} canViewPersonal={false} attentionCount={12} />)
-    expect(screen.getByRole("button", { name: "Requiere tu atención (12)" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: /^Requiere tu atención ?12$/ })).toHaveAttribute("aria-pressed", "true")
   })
 
   it("sin la cifra del servidor dice cero, no inventa un número", () => {
     render(<CargasFilters lookups={LOOKUPS} canViewPersonal={false} />)
-    expect(screen.getByRole("button", { name: "Requiere tu atención (0)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Requiere tu atención ?0$/ })).toBeInTheDocument()
   })
 })
 

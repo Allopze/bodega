@@ -11,7 +11,8 @@ import { resolveWorksiteScope } from "@/lib/auth/scope"
 import { listProposals } from "@/lib/services/billing/proposals"
 import { listActiveClients, listActiveContracts, listInvoices, todayIso } from "@/lib/services/billing/queries"
 import { formatMoney } from "@/lib/services/billing/money"
-import { formatDateTime, formatPeriod, proposalStatusLabel } from "@/lib/services/billing/labels"
+import { formatDateTime, formatPeriod, isProposalStatus, proposalStatusLabel } from "@/lib/services/billing/labels"
+import { UrlFilterChips } from "@/components/ui/url-filter-chips"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -102,6 +103,15 @@ export default async function ProposalsPage({
             />
           ) : undefined
         }
+      />
+
+      {/* Estos tres criterios sólo llegan por la dirección: el chip dice que la lista está recortada y permite quitarlos. */}
+      <UrlFilterChips
+        chips={[
+          ...(filters.estado ? [{ key: "estado", label: "Estado", value: filters.estado, displayValue: isProposalStatus(filters.estado) ? proposalStatusLabel(filters.estado).label : filters.estado }] : []),
+          ...(filters.cliente ? [{ key: "cliente", label: "Cliente", value: filters.cliente, displayValue: clients.find((client) => client.id === filters.cliente)?.name ?? proposals[0]?.clientName ?? "Otro cliente" }] : []),
+          ...(filters.periodo ? [{ key: "periodo", label: "Período", value: filters.periodo, displayValue: formatPeriod(filters.periodo) }] : []),
+        ]}
       />
 
       {proposals.length === 0 ? (

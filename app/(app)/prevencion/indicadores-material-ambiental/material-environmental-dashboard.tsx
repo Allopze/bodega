@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation"
 import { Siren, Wrench, Drop } from "@phosphor-icons/react/dist/ssr"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { EmptyState } from "@/components/ui/empty-state"
 
@@ -76,7 +77,7 @@ export function MaterialEnvironmentalDashboard({
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <ListingToolbar>
         <Select value={selectedWorksiteId} onValueChange={setSelectedWorksiteId}>
           <SelectTrigger aria-label="Faena" className="w-64"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -93,7 +94,7 @@ export function MaterialEnvironmentalDashboard({
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </ListingToolbar>
 
       <div className="grid grid-cols-2 overflow-hidden border-y border-[var(--color-border)] lg:grid-cols-4">
         <div className="border-r border-[var(--color-border)] px-4 py-3">

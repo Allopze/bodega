@@ -13,7 +13,8 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Button } from "@/components/ui/button"
 import { listLicenses, getLicensesAssignments } from "@/lib/services/ti/licenses"
 import { licenseRenewal } from "@/lib/services/ti/license-renewal"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { listAssetOptions } from "@/lib/services/ti/assets"
 import { LicenseList } from "./license-list"
 import { LicenseCta, LicenseSheet } from "./license-sheet"
@@ -79,14 +80,17 @@ export default async function LicenciasPage({
       />
 
       {(renewingCount > 0 || onlyRenewing) && (
-        <SegmentedControl
-          className="mb-4"
-          ariaLabel="Filtrar licencias por renovación"
-          variant="segmented"
-          items={[
-            { key: "todas", label: `Todas (${licenses.length})`, active: !onlyRenewing, href: "/ti/licencias" },
-            { key: "proxima", label: `Por renovar (${renewingCount})`, active: onlyRenewing, href: "/ti/licencias?renovacion=proxima" },
-          ]}
+        <ListingToolbar
+          views={
+            <ListingViews
+              ariaLabel="Filtrar licencias por renovación"
+              historyMode="replace"
+              views={[
+                { key: "todas", label: "Todas", count: licenses.length, active: !onlyRenewing, params: { renovacion: null } },
+                { key: "proxima", label: "Por renovar", count: renewingCount, active: onlyRenewing, params: { renovacion: "proxima" } },
+              ]}
+            />
+          }
         />
       )}
 

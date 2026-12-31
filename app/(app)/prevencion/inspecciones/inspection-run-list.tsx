@@ -16,7 +16,7 @@ import { ExportLink } from "@/components/ui/export-button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DateRangePicker } from "@/components/ui/date-range-picker"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Pagination } from "@/components/ui/pagination"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { useSearchText } from "@/lib/hooks/use-search-text"
@@ -346,12 +346,27 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
 
       {activities}
 
-      <FilterToolbar
+      <ListingToolbar
         activeChips={activeChips}
         onRemoveChip={handleRemoveChip}
         onClearAll={clearFilters}
         hasActiveFilters={isFiltered}
         activeCount={secondaryActiveCount}
+        search={
+          /* Bajo `xl` la búsqueda ocupa su propia fila: a 1024 px compartía la
+             primera con los selects y empujaba «Más filtros» a una segunda fila
+             solo. La altura del input es la de los selects (36 px; solo mide 34). */
+          <div className="relative w-full xl:w-64">
+            <MagnifyingGlass size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-subtle)]" />
+            <Input
+              type="search"
+              {...searchBox}
+              placeholder="Código, plantilla, sujeto o faena"
+              aria-label="Buscar inspecciones"
+              className="pl-9 sm:h-9"
+            />
+          </div>
+        }
         overflowFilters={
           <>
             <Field label="Responsable" hint="Quién tiene asignada la ejecución.">
@@ -376,22 +391,9 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
           </>
         }
       >
-        {/* Bajo `xl` la búsqueda ocupa su propia fila: a 1024 px compartía la
-            primera con los selects y empujaba «Más filtros» a una segunda fila
-            solo. Los selects van en un contenedor de ancho fijo porque la barra
-            fuerza `w-auto` a sus botones directos y los dejaba a ancho del
-            contenido, distinto en cada carga según la opción elegida. La altura
-            del input es la de los selects (36 px; el input solo mide 34). */}
-        <div className="relative w-full xl:w-64">
-          <MagnifyingGlass size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-subtle)]" />
-          <Input
-            type="search"
-            {...searchBox}
-            placeholder="Código, plantilla, sujeto o faena"
-            aria-label="Buscar inspecciones"
-            className="pl-9 sm:h-9"
-          />
-        </div>
+        {/* Los selects van en un contenedor de ancho fijo porque la barra fuerza
+            `w-auto` a sus botones directos y los dejaba a ancho del contenido,
+            distinto en cada carga según la opción elegida. */}
         <div className="w-[calc(50%-0.25rem)] sm:w-48">
           <Select value={status} onValueChange={(value) => setFilters({ estado: value === "all" ? null : value, vista: null, pagina: null })}>
             <SelectTrigger aria-label="Estado de la inspección"><SelectValue placeholder="Estado" /></SelectTrigger>
@@ -419,7 +421,7 @@ export function InspectionRunList({ runs, summary, page, pageSize, overdueProgra
             </SelectContent>
           </Select>
         </div>
-      </FilterToolbar>
+      </ListingToolbar>
 
       {/* `aria-busy` mientras la URL nueva se resuelve en el servidor: la lista
           vieja sigue en pantalla y, sin esto, nada dice que ya se pidió otra. */}

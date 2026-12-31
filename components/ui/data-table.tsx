@@ -1,17 +1,16 @@
 "use client"
 
 import * as React from "react"
-import { CaretUp, CaretDown, CaretUpDown, GearSix } from "@phosphor-icons/react"
+import { CaretUp, CaretDown, CaretUpDown } from "@phosphor-icons/react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   TableRoot, Table, TableCaption, TableHeader, TableBody, TableRow, TableHead,
 } from "@/components/ui/table"
 import { Pagination } from "@/components/ui/pagination"
 import { EmptyState } from "@/components/ui/empty-state"
 import { SkeletonRow } from "@/components/ui/skeleton"
+import { ColumnsMenu, DENSITY_MIN_ROWS, DensityToggle, TableControlsContext, useTableDensity } from "@/components/ui/table-controls"
 import { cn, matchesQuery } from "@/lib/utils"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
@@ -83,39 +82,15 @@ function sortValueOf<T>(column: ColumnDef<T>): (row: T) => SortValue {
  * compacto lo quiere en todas. Se persiste en localStorage y se lee con
  * useSyncExternalStore para que dos tablas en la misma pantalla no se
  * desincronicen. `visual-design/density.md`: cómodo es el default; compacto
- * existe para operadores expertos en monitores grandes.
+ * existe para operadores expertos en monitores grandes. El almacén y el control
+ * viven en `table-controls.tsx`.
  */
-const DENSITY_KEY = "table-density"
-const DENSITY_EVENT = "table-density-change"
-type Density = "comfortable" | "compact"
-
 function defaultColumnKeys<T extends { key: string; defaultVisible?: boolean }>(columns: T[]) {
   return columns.reduce<string[]>((keys, column) => {
     if (column.defaultVisible !== false) keys.push(column.key)
     return keys
   }, [])
 }
-
-function getDensitySnapshot(): Density {
-  if (typeof window === "undefined") return "comfortable"
-  return localStorage.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable"
-}
-function subscribeDensity(onChange: () => void) {
-  window.addEventListener("storage", onChange)
-  window.addEventListener(DENSITY_EVENT, onChange)
-  return () => {
-    window.removeEventListener("storage", onChange)
-    window.removeEventListener(DENSITY_EVENT, onChange)
-  }
-}
-function setDensity(value: Density) {
-  localStorage.setItem(DENSITY_KEY, value)
-  window.dispatchEvent(new Event(DENSITY_EVENT))
-}
-
-/** Umbral desde el que la densidad cambia algo perceptible. Por debajo, el
- *  control sería adorno: la tabla entra completa en pantalla igual. */
-const DENSITY_MIN_ROWS = 8
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -133,10 +108,12 @@ const DataTableInner = <T extends object>({
   emptyAction,
   explainEmptySearch = false,
   pageSize = 20,
+  pageResetKey,
   searchPlaceholder = "Buscar...",
   className,
   tableClassName,
   actions,
+  toolbar,
   loading = false,
   disableInternalSearch = false,
   disableSort = false,
@@ -150,7 +127,7 @@ const DataTableInner = <T extends object>({
   onVisibleRowsChange,
 }: DataTableProps<T>) => {
   const { searchQuery, setSearchQuery } = useSafeShellHeader()
-  const density = React.useSyncExternalStore(subscribeDensity, getDensitySnapshot, () => "comfortable" as Density)
+  const density = useTableDensity()
   const { searchParams, navigate } = useUrlNavigation()
   // ── E-2 · Vistas guardadas ────────────────────────────────────────────────
   // Cuando viewKey está definido, la visibilidad de columnas y el sort se
@@ -271,6 +248,11 @@ const DataTableInner = <T extends object>({
   })
   const [page,
   setPage]    = React.useState(1)
+  const [seenResetKey, setSeenResetKey] = React.useState(pageResetKey)
+  if (seenResetKey !== pageResetKey) {
+    setSeenResetKey(pageResetKey)
+    setPage(1)
+  }
 
   /** La columna por la que se está ordenando de verdad, o `null`. `aria-sort` va sólo en ella. */
   const activeSortKey = sortKey && sortableKeys.has(sortKey) && sortDir ? sortKey : null
@@ -302,6 +284,29 @@ const DataTableInner = <T extends object>({
   const totalFiltered = sorted.length
   // Sólo se ofrece donde cambia algo: en una tabla de 3 filas es adorno.
   const showDensityToggle = totalFiltered >= DENSITY_MIN_ROWS
+  const hasDensityToggle = showDensityToggle && !hideDensityToggle
+  const tableControls = hasDensityToggle || enableColumnToggle ? (
+    <>
+      {hasDensityToggle && <DensityToggle rows={totalFiltered} />}
+      {enableColumnToggle && (
+        <ColumnsMenu
+          // Con tarjetas en el teléfono no hay columnas que ocultar.
+          className={renderMobileCard ? "max-md:hidden" : undefined}
+          // Sólo columnas con rótulo: la de acciones (`label: ""`) no es un dato y el menú la mostraba como «_actions».
+          columns={columns.filter((column) => column.toggleable !== false && column.label)}
+          visibleKeys={visibleKeys}
+          onToggle={toggleColumn}
+          onReset={viewKey ? () => {
+            setVisibleKeys(new Set(defaultColumnKeys(columns)))
+            setSortKey(null)
+            setSortDir(null)
+          } : undefined}
+        />
+      )}
+    </>
+  ) : null
+  // Con `toolbar` los controles van en ella; la franja propia queda para quien no tiene barra o usa `search`/`actions`.
+  const ownControls = toolbar ? null : tableControls
   const onlyTableControls = !hasExplicitSearch && !actions
   // `page` puede quedar más allá del rango real si el buscador del TopBar o el
   // dataset (`rows`) cambian sin pasar por `toggleSort`/`onSearchChange`. Se
@@ -404,8 +409,8 @@ const DataTableInner = <T extends object>({
   }, [sortKey, sortDir])
   return (
     <div className={cn("flex flex-col", className)}>
-      {/* Toolbar — shown when there's an explicit search input, actions, or column toggle */}
-      {(hasExplicitSearch || actions || enableColumnToggle || (showDensityToggle && !hideDensityToggle)) && (
+      {toolbar && <TableControlsContext.Provider value={tableControls}>{toolbar}</TableControlsContext.Provider>}
+      {(hasExplicitSearch || actions || ownControls) && (
         <div className={cn(
           "flex flex-col gap-3 sm:flex-row sm:items-center",
           // Sólo controles de la tabla (Columnas y/o Densidad, sin buscador ni
@@ -436,76 +441,7 @@ const DataTableInner = <T extends object>({
                 aria-label="Buscar en la tabla"
               />
             )}
-            {showDensityToggle && !hideDensityToggle && (
-              <div
-                role="group"
-                aria-label="Densidad de la tabla"
-                className="hidden sm:inline-flex rounded-(--radius) border border-[var(--color-border-control)] bg-[var(--color-surface)] p-0.5"
-              >
-                {([["comfortable", "Cómodo"], ["compact", "Compacto"]] as const).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setDensity(value)}
-                    aria-pressed={density === value}
-                    className={cn(
-                      "rounded-[calc(var(--radius)-2px)] px-2 py-1 text-xs font-medium transition-colors duration-(--duration-fast) pointer-coarse:min-h-11",
-                      density === value
-                        ? "bg-[var(--color-surface-2)] text-[var(--color-text)]"
-                        : "text-[var(--color-text-subtle)] hover:text-[var(--color-text)]",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {enableColumnToggle && (
-              // Un `DropdownMenu` no sirve aquí: Radix navega las flechas sólo
-              // entre `role="menuitem"` y encierra Tab dentro del contenido, así
-              // que las casillas nativas quedaban fuera de los dos mecanismos y
-              // el teclado no podía marcar ninguna (UIUX-44). En un `Popover` Tab
-              // recorre los controles y Space/Enter marcan cada casilla.
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button type="button" variant="ghost" size="sm" className="h-11 text-xs sm:h-8">
-                    <GearSix size={14} className="mr-1" aria-hidden />
-                    Columnas
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="start" className="w-64 p-3">
-                  <p className="mb-2 text-xs font-medium text-[var(--color-text-subtle)]">Columnas visibles</p>
-                  <div className="space-y-1.5">
-                    {/* Sólo columnas con rótulo: la de acciones (`label: ""`) no
-                        es un dato y el menú la mostraba como «_actions». */}
-                    {columns
-                      .filter((column) => column.toggleable !== false && column.label)
-                      .map((column) => (
-                        <Checkbox
-                          key={column.key}
-                          id={`col-${column.key}`}
-                          label={column.label}
-                          checked={visibleKeys.has(column.key)}
-                          onChange={() => toggleColumn(column.key)}
-                        />
-                      ))}
-                  </div>
-                  {viewKey && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVisibleKeys(new Set(defaultColumnKeys(columns)))
-                        setSortKey(null)
-                        setSortDir(null)
-                      }}
-                      className="mt-2 w-full rounded-[var(--radius)] px-2 py-1.5 text-xs text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] transition-colors"
-                    >
-                      Restablecer vista
-                    </button>
-                  )}
-                </PopoverContent>
-              </Popover>
-            )}
+            {ownControls}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>

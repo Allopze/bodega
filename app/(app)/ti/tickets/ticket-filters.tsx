@@ -1,6 +1,7 @@
 "use client"
 
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { Field } from "@/components/ui/field"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -32,16 +33,21 @@ const SELECT_CLASS = "h-11 w-full text-xs sm:h-8 sm:w-44"
  * `ROUTES_WITH_OWN_SEARCH`): la lista pagina en el servidor y el filtro de la
  * shell solo vería la página cargada.
  *
- * Primarios: búsqueda, responsable, vencimiento, prioridad y orden. Categoría y
- * faena van en «Más filtros», con contador de los activos (A2). El estado no
- * está aquí: lo expresan las pastillas (A5).
+ * A la vista: búsqueda, atención y responsable. Vencimiento, prioridad, categoría,
+ * faena y orden van en «Más filtros», con contador de los activos (A2). El estado no
+ * es un criterio: lo expresan las vistas (A5), que llegan en `views`.
  */
 export function TicketFilters({
   worksites,
   canManage,
+  views,
+  attention,
 }: {
   worksites: { id: string; name: string }[]
   canManage: boolean
+  views?: React.ReactNode
+  /** «Todos · Requiere tu atención»: un eje distinto del estado, así que va con los criterios. */
+  attention?: React.ReactNode
 }) {
   const { getFilter: get, setFilter, clearFilters } = useUrlFilters({ pageKey: "pagina" })
   const q = get("q")
@@ -56,8 +62,8 @@ export function TicketFilters({
   const priorityOptions: OptionSelectOption[] = IT_TICKET_PRIORITIES.map((p) => ({ value: p, label: IT_TICKET_PRIORITY_META[p]?.label ?? p }))
   const categoryOptions: OptionSelectOption[] = IT_TICKET_CATEGORIES.map((c) => ({ value: c, label: IT_TICKET_CATEGORY_META[c] ?? c }))
 
-  // `inBar`: búsqueda, responsable, vencimiento y prioridad se leen en su control de la barra y no se repiten bajo
-  // ella. Categoría y faena sólo viven en «Más filtros»: su chip se queda.
+  // `inBar`: búsqueda y responsable se leen en su control de la barra y no se repiten bajo ella.
+  // Vencimiento, prioridad, categoría, faena y orden sólo viven en «Más filtros»: su chip se queda.
   const chips: ActiveFilterChip[] = []
   const addChip = (key: string, label: string, value: string, options: OptionSelectOption[], inBar = false) => {
     const match = options.find((o) => o.value === value)
@@ -65,49 +71,89 @@ export function TicketFilters({
   }
   if (q) chips.push({ key: "q", label: "Búsqueda", value: q, displayValue: q, inBar: true })
   addChip("asignado", "Responsable", assignee, ASSIGNEE_OPTIONS, true)
-  addChip("vencimiento", "Vencimiento", due, DUE_OPTIONS, true)
-  addChip("prioridad", "Prioridad", priority, priorityOptions, true)
+  addChip("vencimiento", "Vencimiento", due, DUE_OPTIONS)
+  addChip("prioridad", "Prioridad", priority, priorityOptions)
   addChip("categoria", "Categoría", category, categoryOptions)
   addChip("faena", "Faena", worksite, worksiteOptions)
+  if (order !== DEFAULT_TICKET_ORDER) addChip("orden", "Orden", order, ORDER_OPTIONS)
 
-  const overflowActive = [category, worksite].filter(Boolean).length
+  // El orden no es una condición: con sólo él puesto no hay nada que limpiar y el botón no se ofrece.
+  const clearable = Boolean(q || assignee || due || priority || category || worksite)
+  const overflowActive = [due, priority, category, worksite, order !== DEFAULT_TICKET_ORDER].filter(Boolean).length
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      views={views}
+      search={
+        <FilterSearchInput
+          param="q"
+          pageKeys={["pagina"]}
+          placeholder="Buscar ticket, trabajador o equipo..."
+          ariaLabel="Buscar tickets"
+        />
+      }
       activeChips={chips}
       activeCount={overflowActive}
       onRemoveChip={(key) => setFilter(key, null)}
-      // Conserva el estado (pastilla), «Requiere tu atención» y el orden: no son filtros de esta barra.
-      onClearAll={() => clearFilters(["estado", "atencion", "orden"])}
+      // Conserva el estado (vista), «Requiere tu atención» y el orden: no son filtros de esta barra.
+      onClearAll={clearable ? () => clearFilters(["estado", "atencion", "orden"]) : undefined}
       overflowFilters={(
         <>
-          <OptionSelect
-            aria-label="Filtrar por categoría"
-            className={SELECT_CLASS}
-            emptyLabel="Todas las categorías"
-            options={categoryOptions}
-            value={category}
-            onValueChange={(v) => setFilter("categoria", v)}
-          />
-          {worksites.length > 1 && (
+          <Field label="Vencimiento" htmlFor="tickets-vencimiento">
             <OptionSelect
-              aria-label="Filtrar por faena"
-              className={SELECT_CLASS}
-              emptyLabel="Todas las faenas"
-              options={worksiteOptions}
-              value={worksite}
-              onValueChange={(v) => setFilter("faena", v)}
+              id="tickets-vencimiento"
+              aria-label="Filtrar por vencimiento"
+              emptyLabel="Todos los vencimientos"
+              options={DUE_OPTIONS}
+              value={due}
+              onValueChange={(v) => setFilter("vencimiento", v)}
             />
+          </Field>
+          <Field label="Prioridad" htmlFor="tickets-prioridad">
+            <OptionSelect
+              id="tickets-prioridad"
+              aria-label="Filtrar por prioridad"
+              emptyLabel="Toda prioridad"
+              options={priorityOptions}
+              value={priority}
+              onValueChange={(v) => setFilter("prioridad", v)}
+            />
+          </Field>
+          <Field label="Categoría" htmlFor="tickets-categoria">
+            <OptionSelect
+              id="tickets-categoria"
+              aria-label="Filtrar por categoría"
+              emptyLabel="Todas las categorías"
+              options={categoryOptions}
+              value={category}
+              onValueChange={(v) => setFilter("categoria", v)}
+            />
+          </Field>
+          {worksites.length > 1 && (
+            <Field label="Faena" htmlFor="tickets-faena">
+              <OptionSelect
+                id="tickets-faena"
+                aria-label="Filtrar por faena"
+                emptyLabel="Todas las faenas"
+                options={worksiteOptions}
+                value={worksite}
+                onValueChange={(v) => setFilter("faena", v)}
+              />
+            </Field>
           )}
+          <Field label="Orden" htmlFor="tickets-orden">
+            <OptionSelect
+              id="tickets-orden"
+              aria-label="Ordenar por"
+              options={ORDER_OPTIONS}
+              value={order}
+              onValueChange={(v) => setFilter("orden", v === DEFAULT_TICKET_ORDER ? null : v)}
+            />
+          </Field>
         </>
       )}
     >
-      <FilterSearchInput
-        param="q"
-        pageKeys={["pagina"]}
-        placeholder="Buscar ticket, trabajador o equipo..."
-        ariaLabel="Buscar tickets"
-      />
+      {attention}
       {canManage && (
         <OptionSelect
           aria-label="Filtrar por responsable"
@@ -118,29 +164,6 @@ export function TicketFilters({
           onValueChange={(v) => setFilter("asignado", v)}
         />
       )}
-      <OptionSelect
-        aria-label="Filtrar por vencimiento"
-        className={SELECT_CLASS}
-        emptyLabel="Todos los vencimientos"
-        options={DUE_OPTIONS}
-        value={due}
-        onValueChange={(v) => setFilter("vencimiento", v)}
-      />
-      <OptionSelect
-        aria-label="Filtrar por prioridad"
-        className={SELECT_CLASS}
-        emptyLabel="Toda prioridad"
-        options={priorityOptions}
-        value={priority}
-        onValueChange={(v) => setFilter("prioridad", v)}
-      />
-      <OptionSelect
-        aria-label="Ordenar por"
-        className={SELECT_CLASS}
-        options={ORDER_OPTIONS}
-        value={order}
-        onValueChange={(v) => setFilter("orden", v === DEFAULT_TICKET_ORDER ? null : v)}
-      />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

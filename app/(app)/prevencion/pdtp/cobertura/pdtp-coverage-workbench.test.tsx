@@ -67,7 +67,7 @@ describe("PdtpCoverageWorkbench", () => {
     render(<PdtpCoverageWorkbench coverage={coverage} worksites={[]} canManage={false} />)
 
     expect(screen.getByRole("status")).toHaveTextContent("actividades sin fuente demostrable")
-    expect(screen.getByText("Sin fuente")).toBeDefined()
+    expect(screen.getByText("Sin fuente", { ignore: "script, style, [data-listing-views] *" })).toBeDefined()
     expect(screen.getByRole("link", { name: /Control MIPER · MIPER v2/ })).toHaveAttribute("href", "/prevencion/miper/controles/control-1")
     expect(screen.getByRole("link", { name: /Requisito legal · DS44 v1/ })).toHaveAttribute("href", "/prevencion/requisitos-legales/requirement-1")
     expect(screen.getByRole("link", { name: /Incidente\/CAPA · CAPA v4/ })).toHaveAttribute("href", "/prevencion/capa/capa-1")
@@ -209,8 +209,8 @@ describe("PdtpCoverageWorkbench", () => {
 
     expect(screen.queryByText("N°1 · Actividad 1")).toBeNull()
     expect(screen.getByText("N°2 · Actividad 2")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Sin fuente (2)" })).toHaveAttribute("aria-current", "page")
-    expect(screen.getByRole("link", { name: "Todas (3)" })).toHaveAttribute("href", "/prevencion/pdtp/cobertura")
+    expect(screen.getByRole("link", { name: /^Sin fuente\s*2$/ })).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("link", { name: /^Todas\s*3$/ })).toHaveAttribute("href", "/prevencion/pdtp/cobertura")
     expect(screen.getByRole("link", { name: /Sin origen/ })).toHaveAttribute("href", "/prevencion/pdtp/cobertura?fuente=sin#actividades")
   })
 })

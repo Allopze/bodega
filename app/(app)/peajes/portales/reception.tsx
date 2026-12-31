@@ -1,3 +1,5 @@
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import Link from "next/link"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Badge } from "@/components/ui/badge"
@@ -82,18 +84,19 @@ export function ReceptionTable({
 }
 
 /** La recepción se mira por año. */
+/** El año que se mira y sus vecinos. Cambiar de año cierra el detalle de una consulta, que es del año anterior. */
 export function YearLinks({ year, current }: { year: string; current: string }) {
-  const link = (to: number) => (
-    <Link className="inline-flex min-h-11 items-center underline-offset-2 hover:underline sm:min-h-8" scroll={false} href={`/peajes/portales?anio=${to}`}>
-      Ver {to}
-    </Link>
-  )
+  const years = [String(+year - 1), year, ...(year < current ? [String(+year + 1)] : [])]
   return (
-    <nav aria-label="Año" className="flex items-center gap-4 text-sm">
-      {link(+year - 1)}
-      <span aria-current="page" className="font-semibold">{year}</span>
-      {year < current && link(+year + 1)}
-    </nav>
+    <ListingToolbar
+      className="mb-0"
+      views={
+        <ListingViews
+          ariaLabel="Año"
+          views={years.map((value) => ({ key: value, label: value, active: value === year, params: { anio: value, consulta: null } }))}
+        />
+      }
+    />
   )
 }
 

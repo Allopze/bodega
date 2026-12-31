@@ -12,6 +12,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
@@ -82,6 +83,7 @@ const DERIVED_BADGE: Record<string, "success" | "danger" | "outline" | "default"
 }
 
 type ActivityFilter = "all" | "done" | "overdue" | "due"
+const ACTIVITY_FILTER_LABELS = { done: "Realizadas", overdue: "Atrasadas", due: "Exigibles (cumplimiento)" } as const
 
 export function ProgramHeaderActions({ committeeId, committeeActive, selected, members }: {
   committeeId: string
@@ -170,6 +172,13 @@ export function ProgramPanel({ committeeId, committeeActive, programs, selected,
         <MetaBadge meta={{ label: `${COMMITTEE_PROGRAM_STATUS_LABELS[selected.status] ?? selected.status}`, variant: selected.status === "active" ? "success" : selected.status === "closed" ? "outline" : "default" }} />
       </div>
 
+      {activityFilter !== "all" && (
+        <ListingToolbar
+          activeChips={[{ key: "actividades", label: "Actividades", value: activityFilter, displayValue: ACTIVITY_FILTER_LABELS[activityFilter] }]}
+          onRemoveChip={() => setActivityFilter("all")}
+        />
+      )}
+
       {selected.activities.length === 0 ? (
         <EmptyState
           icon={<ClipboardText size={24} />}
@@ -182,8 +191,7 @@ export function ProgramPanel({ committeeId, committeeActive, programs, selected,
         <EmptyState
           icon={<ClipboardText size={24} />}
           title="No hay actividades en este filtro"
-          description="Prueba otra métrica o vuelve a mostrar el programa completo."
-          action={<Button size="sm" variant="secondary" onClick={() => setActivityFilter("all")}>Ver todas</Button>}
+          description="Prueba otra métrica o quita el filtro para ver el programa completo."
           compact
         />
       ) : (
