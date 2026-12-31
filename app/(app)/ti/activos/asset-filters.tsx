@@ -2,7 +2,8 @@
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { Field } from "@/components/ui/field"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -62,7 +63,8 @@ function workerLabel(w: { name: string; lastName: string }) {
   return `${w.name} ${w.lastName}`.trim()
 }
 
-function SelectFilter({ value, onValue, allLabel, ariaLabel, options }: {
+function SelectFilter({ id, value, onValue, allLabel, ariaLabel, options }: {
+  id?: string
   value: string
   onValue: (v: string) => void
   allLabel: string
@@ -71,7 +73,7 @@ function SelectFilter({ value, onValue, allLabel, ariaLabel, options }: {
 }) {
   return (
     <Select value={value || ALL} onValueChange={onValue}>
-      <SelectTrigger className="h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]" aria-label={ariaLabel}>
+      <SelectTrigger id={id} className="h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]" aria-label={ariaLabel}>
         <SelectValue placeholder={allLabel} />
       </SelectTrigger>
       <SelectContent>
@@ -85,12 +87,13 @@ function SelectFilter({ value, onValue, allLabel, ariaLabel, options }: {
 export function AssetFilters({ types, workers, worksites, suppliers, current }: AssetFiltersProps) {
   useWorksiteFilterPresence()
   const { setFilter, clearFilters } = useUrlFilters({ pageKey: "pagina" })
-  // Tipo, estado, faena y orden están en la barra sólo desde `sm`; en el teléfono viven en «Más filtros» y su chip es
+  // Tipo, estado y faena están en la barra sólo desde `sm`; en el teléfono viven en «Más filtros» y su chip es
   // lo único que dice qué está aplicado. `"sm"` oculta el chip desde `sm` por CSS (sin parpadeo al hidratar).
   const primaryInBar = "sm" as const
 
   const overflowKeys = ["trabajador", "proveedor", "garantia", "antiguedad", "antiguedad_min"] as const
-  const activeCount = overflowKeys.filter((key) => typeof current[key] === "string" && current[key]).length
+  const ordered = typeof current.orden === "string" && current.orden !== "" && current.orden !== "codigo"
+  const activeCount = overflowKeys.filter((key) => typeof current[key] === "string" && current[key]).length + (ordered ? 1 : 0)
 
   // Los filtros primarios viven inline en `sm+`; en móvil se pliegan en el
   // mismo Sheet de «Más filtros» para que la tabla no quede bajo cinco filas
@@ -118,66 +121,81 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
         ariaLabel="Filtrar por faena"
         options={worksites.map((w) => ({ value: w.id, label: w.name }))}
       />
-      <div className="flex items-center gap-2">
-        <span className="shrink-0 text-xs font-medium text-[var(--color-text-muted)]">Ordenar</span>
+    </>
+  )
+
+  const overflowFilters = (
+    <>
+      <div className="flex flex-col gap-3 sm:hidden">
+        {primaryFilters}
+      </div>
+      <Field label="Orden" htmlFor="activos-orden">
         <SelectFilter
+          id="activos-orden"
           value={String(current.orden ?? "")}
           onValue={(v) => setFilter("orden", v === "codigo" ? null : v)}
           allLabel="Código A-Z"
           ariaLabel="Ordenar el inventario"
           options={ORDER_OPTIONS}
         />
-      </div>
+      </Field>
+      <Field label="Trabajador" htmlFor="activos-trabajador">
+        <SelectFilter
+          id="activos-trabajador"
+          value={String(current.trabajador ?? "")}
+          onValue={(v) => setFilter("trabajador", v)}
+          allLabel="Todos los trabajadores"
+          ariaLabel="Filtrar por trabajador"
+          options={workers.map((w) => ({ value: w.id, label: workerLabel(w) }))}
+        />
+      </Field>
+      <Field label="Proveedor" htmlFor="activos-proveedor">
+        <SelectFilter
+          id="activos-proveedor"
+          value={String(current.proveedor ?? "")}
+          onValue={(v) => setFilter("proveedor", v)}
+          allLabel="Todos los proveedores"
+          ariaLabel="Filtrar por proveedor"
+          options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
+        />
+      </Field>
+      <Field label="Garantía" htmlFor="activos-garantia">
+        <SelectFilter
+          id="activos-garantia"
+          value={String(current.garantia ?? "")}
+          onValue={(v) => setFilter("garantia", v)}
+          allLabel="Toda garantía"
+          ariaLabel="Filtrar por garantía"
+          options={WARRANTY_OPTIONS}
+        />
+      </Field>
+      <Field label="Antigüedad máxima" htmlFor="activos-antiguedad">
+        <SelectFilter
+          id="activos-antiguedad"
+          value={String(current.antiguedad ?? "")}
+          onValue={(v) => setFilter("antiguedad", v)}
+          allLabel="Toda antigüedad"
+          ariaLabel="Filtrar por antigüedad máxima"
+          options={AGE_OPTIONS}
+        />
+      </Field>
+      <Field label="Antigüedad mínima" htmlFor="activos-antiguedad_min">
+        <SelectFilter
+          id="activos-antiguedad_min"
+          value={String(current.antiguedad_min ?? "")}
+          onValue={(v) => setFilter("antiguedad_min", v)}
+          allLabel="Cualquier antigüedad mínima"
+          ariaLabel="Filtrar por antigüedad mínima"
+          options={MIN_AGE_OPTIONS}
+        />
+      </Field>
     </>
-  )
-
-  const overflowFilters = (
-    <div className="flex flex-col gap-3 py-2">
-      <div className="flex flex-col gap-3 sm:hidden">
-        {primaryFilters}
-      </div>
-      <SelectFilter
-        value={String(current.trabajador ?? "")}
-        onValue={(v) => setFilter("trabajador", v)}
-        allLabel="Todos los trabajadores"
-        ariaLabel="Filtrar por trabajador"
-        options={workers.map((w) => ({ value: w.id, label: workerLabel(w) }))}
-      />
-      <SelectFilter
-        value={String(current.proveedor ?? "")}
-        onValue={(v) => setFilter("proveedor", v)}
-        allLabel="Todos los proveedores"
-        ariaLabel="Filtrar por proveedor"
-        options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
-      />
-      <SelectFilter
-        value={String(current.garantia ?? "")}
-        onValue={(v) => setFilter("garantia", v)}
-        allLabel="Toda garantía"
-        ariaLabel="Filtrar por garantía"
-        options={WARRANTY_OPTIONS}
-      />
-      <SelectFilter
-        value={String(current.antiguedad ?? "")}
-        onValue={(v) => setFilter("antiguedad", v)}
-        allLabel="Toda antigüedad"
-        ariaLabel="Filtrar por antigüedad máxima"
-        options={AGE_OPTIONS}
-      />
-      <SelectFilter
-        value={String(current.antiguedad_min ?? "")}
-        onValue={(v) => setFilter("antiguedad_min", v)}
-        allLabel="Cualquier antigüedad mínima"
-        ariaLabel="Filtrar por antigüedad mínima"
-        options={MIN_AGE_OPTIONS}
-      />
-    </div>
   )
 
   // Chips removibles de TODOS los filtros activos (A2). Antes solo cubrían los
   // cinco plegados: con tipo/estado/faena aplicados no se veía ninguno y el
   // badge de «Más filtros» decía 0 porque cuenta solo ese panel. `inBar`: la
-  // búsqueda y, desde `sm`, tipo/estado/faena/orden se leen en su control de la
+  // búsqueda y, desde `sm`, tipo/estado/faena se leen en su control de la
   // barra y no se repiten bajo ella; los de «Más filtros» y `reparacion` (viene
   // de un enlace) se quedan.
   const chips: ActiveFilterChip[] = [
@@ -186,7 +204,7 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
     current.reparacion === "demorada"
       ? { key: "reparacion", label: "Reparación", value: "demorada", displayValue: "Demorada (+14 días)" } : null,
     typeof current.orden === "string" && current.orden && current.orden !== "codigo"
-      ? { key: "orden", label: "Orden", value: current.orden, displayValue: ORDER_OPTIONS.find((o) => o.value === current.orden)?.label ?? current.orden, inBar: primaryInBar } : null,
+      ? { key: "orden", label: "Orden", value: current.orden, displayValue: ORDER_OPTIONS.find((o) => o.value === current.orden)?.label ?? current.orden } : null,
     typeof current.tipo === "string" && current.tipo
       ? { key: "tipo", label: "Tipo", value: current.tipo, displayValue: types.find((t) => t.id === current.tipo)?.name ?? "—", inBar: primaryInBar } : null,
     typeof current.estado === "string" && current.estado
@@ -206,23 +224,25 @@ export function AssetFilters({ types, workers, worksites, suppliers, current }: 
   ].filter((c): c is ActiveFilterChip => c !== null)
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      search={
+        <FilterSearchInput
+          param="q"
+          pageKeys={["pagina"]}
+          placeholder="Buscar código, marca, serie o persona..."
+          ariaLabel="Buscar activos"
+        />
+      }
       overflowFilters={overflowFilters}
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, null)}
       activeCount={activeCount}
       onClearAll={() => clearFilters(VIEW_KEYS)}
     >
-      <FilterSearchInput
-        param="q"
-        pageKeys={["pagina"]}
-        placeholder="Buscar código, marca, serie o persona..."
-        ariaLabel="Buscar activos"
-      />
       {/* En móvil estos filtros viven en el Sheet de «Más filtros». */}
       <div className="hidden flex-wrap items-center gap-2.5 sm:flex">
         {primaryFilters}
       </div>
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

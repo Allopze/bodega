@@ -1,6 +1,6 @@
 "use client"
 
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { IT_RETIREMENT_REASONS } from "@/lib/validation/ti"
@@ -25,7 +25,7 @@ export function RetirementFilters({
 
   const trigger = "h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]"
   return (
-    <FilterToolbar
+    <ListingToolbar
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => clearFilters()}
@@ -48,6 +48,6 @@ export function RetirementFilters({
           {worksites.map((w) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
         </SelectContent>
       </Select>
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

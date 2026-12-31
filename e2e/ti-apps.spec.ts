@@ -87,14 +87,14 @@ test.describe("TI › Apps", () => {
 
     await page.getByRole("main").getByRole("link", { name: /Atascados o con error/ }).click()
     await expect(page).toHaveURL(/estado=atencion/)
-    await expect(page.getByText("Mostrando:")).toBeVisible()
+    await expect(page.getByText("Filtros activos:")).toBeVisible()
 
     const conError = page.getByRole("row", { name: new RegExp(shortId(PPA_ERROR)) })
     await expect(conError).toBeVisible()
     await expect(conError).toContainText("Con error")
     await expect(page.getByRole("row", { name: new RegExp(shortId(PPA_OK)) })).toHaveCount(0)
 
-    await page.getByRole("link", { name: "Ver todos", exact: true }).click()
+    await page.getByRole("button", { name: "Eliminar filtro Estado" }).click()
     await expect(page).not.toHaveURL(/estado=/)
     await expect(page.getByRole("row", { name: new RegExp(shortId(PPA_OK)) })).toBeVisible()
   })

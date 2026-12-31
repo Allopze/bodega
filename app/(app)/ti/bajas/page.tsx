@@ -77,9 +77,7 @@ export default async function BajasPage({
         ) : undefined}
       />
 
-      <RetirementFilters current={{ motivo, faena }} worksites={worksitesList} />
-
-      <RetirementTable rows={rows} canManage={canReverse} hasFilters={Boolean(motivo || faena)} />
+      <RetirementTable toolbar={<RetirementFilters current={{ motivo, faena }} worksites={worksitesList} />} rows={rows} canManage={canReverse} hasFilters={Boolean(motivo || faena)} />
     </PageContainer>
   )
 }

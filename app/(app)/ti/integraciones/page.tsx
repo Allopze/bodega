@@ -9,7 +9,7 @@ import { PageContainer } from "@/components/ui/page-container"
 import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
 import { EmptyState } from "@/components/ui/empty-state"
 import { MetaBadge } from "@/components/states/state-badge"
-import { Button } from "@/components/ui/button"
+import { UrlFilterChips } from "@/components/ui/url-filter-chips"
 import { formatDateTime } from "@/lib/utils"
 import { INTEGRATION_STATUS_META, RUN_OUTCOME_LABEL, parseEstadoFilter } from "./status"
 
@@ -70,20 +70,13 @@ export default async function IntegracionesPage({
             <Link href={href} replace scroll={false} className={className} {...rest}>{children}</Link>
           )}
         />
-        {estado && (
-          <p className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-text-muted)]">
-            <span>Mostrando: <span className="font-medium text-[var(--color-text)]">{INTEGRATION_STATUS_META[estado].label}</span></span>
-            <Link href="/ti/integraciones" replace scroll={false} className="text-[var(--color-primary-ink)] hover:underline">Ver todas</Link>
-          </p>
-        )}
-
+        <UrlFilterChips chips={estado ? [{ key: "estado", label: "Estado", value: estado, displayValue: INTEGRATION_STATUS_META[estado].label }] : []} />
         {visible.length === 0 ? (
           <section className={CARD}>
             <EmptyState
               compact
               title="Ninguna integración en este estado"
               description="Ninguna sincronización ni tarea programada está así ahora. Quita el filtro para ver todas."
-              action={<Button asChild variant="secondary" size="sm"><Link href="/ti/integraciones" replace scroll={false}>Ver todas</Link></Button>}
             />
           </section>
         ) : (

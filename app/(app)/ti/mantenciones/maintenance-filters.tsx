@@ -1,6 +1,6 @@
 "use client"
 
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DatePicker } from "@/components/ui/date-picker"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -33,7 +33,7 @@ export function MaintenanceFilters({
 
   const trigger = "h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]"
   return (
-    <FilterToolbar
+    <ListingToolbar
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => clearFilters()}
@@ -73,6 +73,6 @@ export function MaintenanceFilters({
         ariaLabel="Mantenciones hasta"
         className="sm:w-40"
       />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

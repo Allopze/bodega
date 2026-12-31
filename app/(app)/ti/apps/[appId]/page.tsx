@@ -27,6 +27,7 @@ import { SummaryBar, type SummaryStat } from "@/components/ui/summary-bar"
 import { EmptyState } from "@/components/ui/empty-state"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
+import { UrlFilterChips } from "@/components/ui/url-filter-chips"
 import { ChartDataTable } from "@/components/charts/chart-data-table"
 import { MechanicAppInstallDialog } from "@/components/mantencion/jefatura/shared/mechanic-app-install-dialog"
 import { formatDate, formatDateTime, formatPercent, formatQty } from "@/lib/utils"
@@ -147,10 +148,9 @@ export default async function FieldAppDetailPage({
           <h2 id="telefonos" className="text-base font-semibold">Teléfonos</h2>
           <p className="mt-1 text-sm text-[var(--color-text-muted)]">Los que avisaron en los últimos 90 días, con lo que quedó sin enviar.</p>
           {filter && (
-            <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-[var(--color-text-muted)]">
-              <span>Mostrando: <span className="font-medium text-[var(--color-text)]">{DEVICE_FILTERS[filter]}</span></span>
-              <Link href={base} replace scroll={false} className="text-[var(--color-primary-ink)] hover:underline">Ver todos</Link>
-            </p>
+            <div className="mt-3">
+              <UrlFilterChips chips={[{ key: "estado", label: "Estado", value: filter, displayValue: DEVICE_FILTERS[filter] }]} />
+            </div>
           )}
           <div className="mt-4">
             {devices.length === 0 && !filter ? (

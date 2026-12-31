@@ -17,8 +17,7 @@ import { listAssetOptions } from "@/lib/services/ti/assets"
 import { TicketsTable } from "./tickets-table"
 import { TicketCta } from "./ticket-sheet"
 import { TicketFilters } from "./ticket-filters"
-import { TicketStatusPills } from "./status-pills"
-import { EmptyState } from "@/components/ui/empty-state"
+import { TicketStatusViews } from "./status-pills"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { buildPaginationHref, resolvePagination } from "@/lib/pagination"
 import { DEFAULT_PAGE_SIZE } from "@/lib/constants"
@@ -100,6 +99,39 @@ export default async function TicketsPage({
     listAssetOptions(assetScope),
   ])
 
+  // Tres vacíos distintos: nada por atender, nada que calce con los filtros y nada todavía.
+  const empty = onlyAttention && !hasOtherFilters
+    ? {
+        title: "Nada requiere tu atención",
+        description: canManage
+          ? "No tienes tickets por atender ni hay tickets sin responsable. Los que esperan al usuario o al proveedor siguen en «Todos»."
+          : "Ningún ticket tuyo espera tu respuesta. Su avance sigue en «Todos».",
+        action: (
+          <Link href={buildPaginationHref("/ti/tickets", { ...sp, atencion: undefined }, 1, "pagina")} scroll={false}>
+            <Button variant="secondary" size="sm">Ver todos</Button>
+          </Link>
+        ),
+      }
+    : hasFilters
+      ? {
+          title: "Ningún ticket coincide con estos filtros",
+          description: "Prueba con otros términos o quita algún filtro para ver más tickets.",
+          action: (
+            <Link href="/ti/tickets" scroll={false}>
+              <Button variant="secondary" size="sm">Limpiar filtros</Button>
+            </Link>
+          ),
+        }
+      : {
+          title: ownTicketsOnly ? "Todavía no has reportado ningún problema" : "No hay tickets abiertos ni cerrados",
+          description: ownTicketsOnly
+            ? "Crea un ticket para que el equipo de TI central atienda el requerimiento de tu faena."
+            : "Cuando alguien reporte un problema de equipos, cuentas o accesos, aparecerá aquí.",
+          action: canCreate ? (
+            <TicketCta workers={workersList} worksites={worksitesList} assets={assetOptions} />
+          ) : undefined,
+        }
+
   return (
     <PageContainer>
       <PageHeader
@@ -117,69 +149,31 @@ export default async function TicketsPage({
         </p>
       )}
 
-      <SegmentedControl
-        ariaLabel="Filtrar por atención requerida"
-        variant="segmented"
-        className="mb-4"
-        items={[
-          { key: "todos", label: "Todos", active: !onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, atencion: undefined }, 1, "pagina") },
-          { key: "atencion", label: `Requiere tu atención (${attentionCount})`, active: onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, atencion: "1" }, 1, "pagina") },
-        ]}
-      />
-      <TicketFilters worksites={worksitesList} canManage={canManage} />
-      <TicketStatusPills current={status ?? (onlyOpen ? "abiertos" : "")} counts={statusCounts} query={sp} />
-
-      {/* Uno u otro, no los dos: `DataTable` ya pinta su propio "Sin
-          resultados", así que renderizar ambos apilaba dos estados vacíos. Se
-          conserva el de acá, que distingue "no hay nada todavía" de "los
-          filtros no calzan", y ofrece la acción para dejar de estar vacío. */}
-      {rows.length > 0 ? (
-        <>
-          <TicketsTable rows={rows} canManage={canManage} />
-          <ServerPagination
-            pagination={pagination}
-            hrefForPage={(page) => buildPaginationHref("/ti/tickets", sp, page, "pagina")}
+      <TicketsTable
+        rows={rows}
+        empty={empty}
+        toolbar={
+          <TicketFilters
+            worksites={worksitesList}
+            canManage={canManage}
+            views={<TicketStatusViews current={status ?? (onlyOpen ? "abiertos" : "")} counts={statusCounts} />}
+            attention={
+              <SegmentedControl
+                ariaLabel="Filtrar por atención requerida"
+                variant="segmented"
+                items={[
+                  { key: "todos", label: "Todos", active: !onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, atencion: undefined }, 1, "pagina") },
+                  { key: "atencion", label: `Requiere tu atención (${attentionCount})`, active: onlyAttention, href: buildPaginationHref("/ti/tickets", { ...sp, atencion: "1" }, 1, "pagina") },
+                ]}
+              />
+            }
           />
-        </>
-      ) : onlyAttention && !hasOtherFilters ? (
-        <EmptyState
-          className="mt-4"
-          compact
-          title="Nada requiere tu atención"
-          description={canManage
-            ? "No tienes tickets por atender ni hay tickets sin responsable. Los que esperan al usuario o al proveedor siguen en «Todos»."
-            : "Ningún ticket tuyo espera tu respuesta. Su avance sigue en «Todos»."}
-          action={
-            <Link href={buildPaginationHref("/ti/tickets", { ...sp, atencion: undefined }, 1, "pagina")} scroll={false}>
-              <Button variant="secondary" size="sm">Ver todos</Button>
-            </Link>
-          }
-        />
-      ) : hasFilters ? (
-        <EmptyState
-          className="mt-4"
-          compact
-          title="Ningún ticket coincide con estos filtros"
-          description="Prueba con otros términos o quita algún filtro para ver más tickets."
-          action={
-            <Link href="/ti/tickets" scroll={false}>
-              <Button variant="secondary" size="sm">Limpiar filtros</Button>
-            </Link>
-          }
-        />
-      ) : (
-        <EmptyState
-          className="mt-4"
-          compact
-          title={ownTicketsOnly ? "Todavía no has reportado ningún problema" : "No hay tickets abiertos ni cerrados"}
-          description={
-            ownTicketsOnly
-              ? "Crea un ticket para que el equipo de TI central atienda el requerimiento de tu faena."
-              : "Cuando alguien reporte un problema de equipos, cuentas o accesos, aparecerá aquí."
-          }
-          action={canCreate ? (
-            <TicketCta workers={workersList} worksites={worksitesList} assets={assetOptions} />
-          ) : undefined}
+        }
+      />
+      {rows.length > 0 && (
+        <ServerPagination
+          pagination={pagination}
+          hrefForPage={(page) => buildPaginationHref("/ti/tickets", sp, page, "pagina")}
         />
       )}
     </PageContainer>

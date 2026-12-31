@@ -145,44 +145,39 @@ export default async function InventarioPage({
         ) : undefined}
       />
 
-      {/* Sin activos y sin filtros no hay nada que filtrar: se omite la barra. */}
-      {(hasFilters || !isEmpty) && (
-        <AssetFilters
-          types={types}
-          workers={activeWorkers}
-          worksites={activeWorksites}
-          suppliers={activeSuppliers}
-          current={sp}
+      {/* Sin activos y sin filtros no hay nada que filtrar: se omite la barra con su tabla. */}
+      {isEmpty && !hasFilters ? (
+        <EmptyState
+          icon={<Package size={22} aria-hidden />}
+          title="Aún no hay activos"
+          description={canManage
+            ? "Registra el primer equipo para llevar su custodia, mantenciones y garantía en un solo lugar."
+            : "Cuando TI registre equipos aparecerán aquí. Si esperabas verlos, consulta con quien administra el inventario."}
+          action={canManage ? <NewAssetCta assetTypes={types} suppliers={activeSuppliers} worksites={activeWorksites} canManageTypes={canAdminTypes} /> : undefined}
         />
-      )}
-
-      {isEmpty ? (
-        // Un solo estado vacío (antes se apilaban este y el de la tabla).
-        hasFilters ? (
-          <EmptyState
-            compact
-            icon={<Package size={22} aria-hidden />}
-            title="No hay activos con estos filtros"
-            description="Ningún activo cumple todos los filtros aplicados. Quita alguno para ver más resultados."
-            action={<Button asChild variant="secondary" size="sm"><Link href="/ti/activos" scroll={false}>Limpiar filtros</Link></Button>}
-          />
-        ) : (
-          <EmptyState
-            icon={<Package size={22} aria-hidden />}
-            title="Aún no hay activos"
-            description={canManage
-              ? "Registra el primer equipo para llevar su custodia, mantenciones y garantía en un solo lugar."
-              : "Cuando TI registre equipos aparecerán aquí. Si esperabas verlos, consulta con quien administra el inventario."}
-            action={canManage ? <NewAssetCta assetTypes={types} suppliers={activeSuppliers} worksites={activeWorksites} canManageTypes={canAdminTypes} /> : undefined}
-          />
-        )
       ) : (
         <>
-          <p className="mb-2 text-sm text-[var(--color-text-muted)]" aria-live="polite">
-            <span className="font-semibold text-[var(--color-text)]">{pagination.totalItems}</span>{" "}
-            {pagination.totalItems === 1 ? "activo" : "activos"}{hasFilters ? " con los filtros aplicados" : ""}
-          </p>
-          <AssetTable rows={assets as AssetRow[]} />
+          <AssetTable
+            rows={assets as AssetRow[]}
+            emptyAction={<Button asChild variant="secondary" size="sm"><Link href="/ti/activos" scroll={false}>Limpiar filtros</Link></Button>}
+            toolbar={
+              <>
+                <AssetFilters
+                  types={types}
+                  workers={activeWorkers}
+                  worksites={activeWorksites}
+                  suppliers={activeSuppliers}
+                  current={sp}
+                />
+                {!isEmpty && (
+                  <p className="mb-2 text-sm text-[var(--color-text-muted)]" aria-live="polite">
+                    <span className="font-semibold text-[var(--color-text)]">{pagination.totalItems}</span>{" "}
+                    {pagination.totalItems === 1 ? "activo" : "activos"}{hasFilters ? " con los filtros aplicados" : ""}
+                  </p>
+                )}
+              </>
+            }
+          />
           <ServerPagination
             pagination={pagination}
             hrefForPage={(page) => buildPaginationHref("/ti/activos", sp, page, "pagina")}

@@ -1,7 +1,7 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useSearchText } from "@/lib/hooks/use-search-text"
@@ -62,18 +62,20 @@ export function AccessFilters({
   }
 
   return (
-    <FilterToolbar
+    <ListingToolbar
+      search={
+        <Input
+          aria-label="Buscar trabajador"
+          {...searchBox}
+          placeholder="Buscar trabajador…"
+          className="h-11 w-full text-xs sm:h-8 sm:w-56"
+        />
+      }
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, null)}
       onClearAll={() => clearFilters()}
       hasActiveFilters={Boolean(search)}
     >
-      <Input
-        aria-label="Buscar trabajador"
-        {...searchBox}
-        placeholder="Buscar trabajador…"
-        className="h-11 w-full text-xs sm:h-8 sm:w-56"
-      />
       <Select value={worksite || ALL} onValueChange={(v) => setFilter("faena", v)}>
         <SelectTrigger className="h-11 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[9rem]" aria-label="Filtrar accesos por faena">
           <SelectValue placeholder="Todas las faenas" />
@@ -92,6 +94,6 @@ export function AccessFilters({
           {systems.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
         </SelectContent>
       </Select>
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

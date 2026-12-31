@@ -61,9 +61,7 @@ export default async function GarantiasPage({
         breadcrumb={<Breadcrumbs items={[{ label: "Inicio", href: "/dashboard" }, { label: "TI", href: "/ti" }, { label: "Garantías y proveedores" }]} />}
       />
 
-      <WarrantyFilters view={view} faena={faena} counts={counts} worksites={worksitesList} />
-
-      <WarrantyTable rows={warrantyRows} hasFilters={Boolean(view || faena)} />
+      <WarrantyTable toolbar={<WarrantyFilters view={view} faena={faena} counts={counts} worksites={worksitesList} />} rows={warrantyRows} hasFilters={Boolean(view || faena)} />
 
       <div className="mt-6">
         <SupplierLinksPanel links={supplierLinks} canManage={canManage} suppliers={suppliersList} />

@@ -99,9 +99,8 @@ export default async function AsignacionesPage({
         ) : undefined}
       />
 
-      <AssignmentFilters worksites={worksitesList} counts={alertCounts} />
-
       <AssignmentsTable
+        toolbar={<AssignmentFilters worksites={worksitesList} counts={alertCounts} />}
         rows={assignments}
         canManage={canManage}
         workers={workersList}
