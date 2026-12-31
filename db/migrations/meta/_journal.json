@@ -3109,6 +3109,13 @@
       "when": 1798657273641,
       "tag": "0443_portal_mandantes",
       "breakpoints": true
+    },
+    {
+      "idx": 444,
+      "version": "7",
+      "when": 1798760265509,
+      "tag": "0444_ot_partes_y_detencion",
+      "breakpoints": true
     }
   ]
 }

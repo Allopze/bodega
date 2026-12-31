@@ -93,7 +93,7 @@ const entry = (): WorkOrderEntryPayload => ({
 /** OT de la jefatura (por asignar), asignada y, salvo que se pida otra cosa, ya en taller. */
 async function otFor(mechanic: string = IDS.mecBio, options: { start?: boolean; maintenance?: boolean } = {}) {
   const input = createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: options.maintenance ?? false, requestDate: today,
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: options.maintenance ?? false, requestDate: today,
     requesterName: "Alexis Morales", repairDescription: "Fuga de aceite en el motor", observations: null,
     annexItems: ["Cambiar manguera de aire"], maintenanceItems: [], assignedToUserId: null,
   })

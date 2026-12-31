@@ -72,7 +72,7 @@ async function viewerOf(userId: string) {
 
 function createInput(overrides: Record<string, unknown> = {}) {
   return createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: true, requestDate: today,
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: true, requestDate: today,
     requesterName: "Ana Contrato", repairDescription: "Fuga de aceite en el motor", observations: null,
     annexItems: ["Cambiar manguera de aire", "Revisar sistema de frenos"], maintenanceItems: ["Mantención de 10.000 km"],
     assignedToUserId: null, ...overrides,

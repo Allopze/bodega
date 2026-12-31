@@ -7,6 +7,10 @@ import { mantDrivers, mantWorkshops } from "./mantencion-catalogs"
 import { preventionInspectionFindings } from "./prevention/inspections"
 import { mantRecords, type MantEquipmentSnapshot } from "./mantencion-records"
 import { mantSchedules } from "./mantencion-schedules"
+// Ruta relativa, como en `mantencion-records.ts`: drizzle-kit no resuelve el alias `@/`.
+import { EQUIPMENT_SYSTEMS } from "../../lib/mantencion/equipment-systems"
+
+const EQUIPMENT_SYSTEMS_SQL = sql.raw(`ARRAY[${EQUIPMENT_SYSTEMS.map((system) => `'${system}'`).join(", ")}]::text[]`)
 
 /**
  * Orden de trabajo de reparación/mantención (2026-11-02), calcada del talonario
@@ -101,6 +105,18 @@ export const mantWorkOrders = pgTable("mant_work_orders", {
   actionType:            text("action_type"),
   /** Especialidades del trabajo: mecánica, eléctrica, soldadura, hidráulica. */
   specialties:           text("specialties").array(),
+  // ── Dónde falla y si detiene el equipo (ficha con el camión, 2026-12-31) ──
+  /**
+   * Partes del equipo que afecta (`EQUIPMENT_SYSTEMS`), en el orden del catálogo. Null = no se informó: las OT anteriores, las que
+   * nacen de un hallazgo o del aviso del mecánico, y las que alguien dejó en blanco porque no lo sabía.
+   */
+  affectedSystems:       text("affected_systems").array(),
+  /**
+   * «¿Puede seguir trabajando?»: `false` = la falla deja el equipo detenido. Sólo de una reparación; null = no se preguntó.
+   * Le da prioridad a la OT y su color en la ficha. NO cambia el estado operativo del equipo, que sigue saliendo de las OT en
+   * taller (`work-orders/vehicle-status.ts`).
+   */
+  canKeepWorking:        boolean("can_keep_working"),
   /** Horas hombre del trabajo. Sólo horas: la mano de obra interna no se valoriza. */
   laborHours:            numeric("labor_hours", { precision: 8, scale: 2, mode: "number" }),
   /**
@@ -205,6 +221,8 @@ export const mantWorkOrders = pgTable("mant_work_orders", {
   `),
   check("mant_work_orders_action_type_valid", sql`${table.actionType} IS NULL OR ${table.actionType} IN ('preventiva', 'correctiva', 'predictiva')`),
   check("mant_work_orders_specialties_valid", sql`${table.specialties} IS NULL OR ${table.specialties} <@ ARRAY['mecanica', 'electrica', 'soldadura', 'hidraulica']::text[]`),
+  check("mant_work_orders_affected_systems_valid", sql`${table.affectedSystems} IS NULL OR (cardinality(${table.affectedSystems}) > 0 AND ${table.affectedSystems} <@ ${EQUIPMENT_SYSTEMS_SQL})`),
+  check("mant_work_orders_can_keep_working_valid", sql`${table.canKeepWorking} IS NULL OR ${table.repair}`),
   check("mant_work_orders_labor_hours_valid", sql`${table.laborHours} IS NULL OR (${table.laborHours} >= 0 AND ${table.laborHours} <= 10000)`),
   index("mant_work_orders_action_type_idx").on(table.actionType),
   index("mant_work_orders_schedule_idx").on(table.scheduleId),

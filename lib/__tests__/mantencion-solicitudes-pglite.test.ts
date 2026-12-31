@@ -459,7 +459,7 @@ describe("la jefatura y el catálogo ven el pedido", () => {
 
   it("D26: la OT que dio de alta la jefatura en la web no sugiere a nadie (su solicitante no es un pedido del mecánico), ni una que no existe", async () => {
     const created = await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
-      clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: todayInChile(), requesterName: "Ana Contrato",
+      canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: todayInChile(), requesterName: "Ana Contrato",
       repairDescription: "Cambio de neumático delantero", observations: null, annexItems: [], maintenanceItems: [], assignedToUserId: null,
     }))
     if (!created.ok) throw new Error(created.message)
@@ -536,7 +536,7 @@ const entryPayload = (overrides: Partial<WorkOrderEntryPayload> = {}): WorkOrder
 /** Una OT de la jefatura asignada a `mechanic` y, con `started`, con su ingreso a taller registrado. */
 async function orderOf(mechanic: string = IDS.mecBio, started = true): Promise<string> {
   const created = await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
     repairDescription: "Fuga de aceite en el motor", observations: null, annexItems: [], maintenanceItems: [], assignedToUserId: null,
   }))
   if (!created.ok) throw new Error(created.message)

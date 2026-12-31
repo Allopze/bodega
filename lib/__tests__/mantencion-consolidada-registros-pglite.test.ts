@@ -150,7 +150,7 @@ describe("antes de la actualización: preventivas firmadas y una OT abierta", ()
     registros.push({ id: ka91.id, version: 1, filas: ka91.filas }, { id: kpl.id, version: 1, filas: kpl.filas })
 
     const ot = await createWorkOrder(await actorOf(IDS.adminBio), createWorkOrderSchema.parse({
-      clientRequestId: crypto.randomUUID(), vehicleId: KA91, repair: true, maintenance: true, requestDate: daysAgo(3),
+      canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: KA91, repair: true, maintenance: true, requestDate: daysAgo(3),
       requesterName: "Ana Contrato", repairDescription: "Revisión previa a la actualización de pautas", observations: null,
       annexItems: ["Cambiar manguera de aire"], maintenanceItems: ["Mantención de 300 h"], assignedToUserId: MECANICO,
     }))

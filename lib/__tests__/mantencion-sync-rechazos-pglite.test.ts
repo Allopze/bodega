@@ -82,7 +82,7 @@ async function tokenOf(userId: string) {
 const today = todayInChile()
 async function assignedOt(mechanic: string = IDS.mecBio, vehicleId: string = IDS.truckBio) {
   const created = await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
     repairDescription: "Fuga de aceite en el motor", observations: null, annexItems: [], maintenanceItems: [], assignedToUserId: null,
   }))
   if (!created.ok) throw new Error(created.message)

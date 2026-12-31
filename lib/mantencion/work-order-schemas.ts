@@ -4,6 +4,7 @@ import { REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { todayInChile } from "@/lib/utils"
 import { workOrderEntrySchema } from "./contracts"
 import { ACTION_TYPES, SPECIALTIES } from "./action-type"
+import { EQUIPMENT_SYSTEMS } from "./equipment-systems"
 import { hasAtMostDecimals, OT_ITEM_MAX_PER_KIND, OT_LABOR_HOURS_MAX } from "./work-order-states"
 
 /**
@@ -43,8 +44,19 @@ const laborHours = z.number({ error: "Indica las horas hombre como número." })
   .max(OT_LABOR_HOURS_MAX, `Las horas hombre no pueden pasar de ${OT_LABOR_HOURS_MAX.toLocaleString("es-CL")}.`)
   .refine((value) => hasAtMostDecimals(value, 2), "Usa como máximo dos decimales en las horas hombre.")
 
+/**
+ * Qué parte falla y si el equipo puede seguir trabajando (2026-12-31). La parte es siempre opcional: quien no la sabe la deja en
+ * blanco. La respuesta la exige sólo el alta web de una reparación (`createWorkOrderSchema`): editar una OT anterior, que no la
+ * tiene, no se bloquea por eso. Un campo que no llega (`undefined`) se conserva; `null` lo borra.
+ */
+const failureFields = {
+  affectedSystems: z.array(z.enum(EQUIPMENT_SYSTEMS)).max(EQUIPMENT_SYSTEMS.length).optional(),
+  canKeepWorking: z.boolean().nullable().optional(),
+}
+
 const requestFields = {
   ...classificationFields,
+  ...failureFields,
   repair: z.boolean(),
   maintenance: z.boolean(),
   // OT-11: una solicitud no se puede fechar en el futuro (la fecha es civil, en hora de Chile).
@@ -78,7 +90,8 @@ export function dropHiddenItems(input: unknown): unknown {
   const data = input as Record<string, unknown>
   return {
     ...data,
-    ...(data.repair === false ? { annexItems: [] } : {}),
+    // «¿Puede seguir trabajando?» es de la reparación: sin ella no se pregunta, y la base lo rechaza.
+    ...(data.repair === false ? { annexItems: [], canKeepWorking: null } : {}),
     ...(data.maintenance === false ? { maintenanceItems: [] } : {}),
   }
 }
@@ -89,7 +102,12 @@ export const createWorkOrderSchema = z.preprocess(dropHiddenItems, z.object({
   ...requestFields,
   /** Sólo jefatura (`mant:ot:manage`): asignar al crear. */
   assignedToUserId: id.nullable(),
-}).superRefine(refineRequest))
+}).superRefine((data, ctx) => {
+  refineRequest(data, ctx)
+  if (data.repair && typeof data.canKeepWorking !== "boolean") {
+    ctx.addIssue({ code: "custom", path: ["canKeepWorking"], message: "Indica si el equipo puede seguir trabajando." })
+  }
+}))
 export type CreateWorkOrderInput = z.infer<typeof createWorkOrderSchema>
 
 export const editWorkOrderSchema = z.preprocess(dropHiddenItems, z.object({
