@@ -9,7 +9,7 @@ import { recordAudit } from "@/lib/audit"
 import { isInvitationUsable } from "@/lib/auth/invitations"
 import { isPasswordSetupPending } from "@/lib/auth/password-setup"
 import { clearUserRbacCache } from "@/lib/auth/rbac"
-import { onlySelfService } from "@/lib/auth/self-service-accounts"
+import { activeChomeAccount, onlySelfService } from "@/lib/auth/self-service-accounts"
 import { progressiveDaysPerYear } from "@/lib/hr/balance"
 import { updateHrPersonSchema, updateMyContactSchema, type UpdateHrPersonInput, type UpdateMyContactInput } from "@/lib/hr/schemas"
 import { isMaskedContact } from "@/lib/hr/text"
@@ -301,7 +301,7 @@ async function managerColumns(tx: Tx, workerId: string, manager: string | null) 
   const kind = manager.slice(0, separator)
   const id = manager.slice(separator + 1)
   const [account] = await tx.select({ userId: users.id, workerId: users.workerId }).from(users)
-    .where(and(kind === "worker" ? eq(users.workerId, id) : eq(users.id, id), eq(users.isActive, true))).limit(1)
+    .where(and(kind === "worker" ? eq(users.workerId, id) : eq(users.id, id), activeChomeAccount)).limit(1)
   if (!account) throw new HrError("Esa jefatura no tiene una cuenta activa. Elige otra persona.", "invalid")
   if (account.workerId === workerId) throw new HrError("Una persona no puede ser su propia jefatura.", "invalid")
   if (kind === "user" && !account.workerId) return { managerWorkerId: null, managerUserId: id }
@@ -416,7 +416,7 @@ export async function listManagers(actor: HrActor): Promise<Array<{ value: strin
   }).from(users)
     .leftJoin(workers, eq(workers.id, users.workerId))
     .leftJoin(worksites, eq(worksites.id, workers.worksiteId))
-    .where(eq(users.isActive, true))
+    .where(activeChomeAccount)
   return rows.flatMap((row) => {
     if (!row.linkedWorkerId) return [{ value: `user:${row.userId}`, label: row.userName, hint: "Cuenta sin ficha" }]
     if (!row.workerActive) return []

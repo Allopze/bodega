@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm"
 import { AuthShell } from "@/components/layout/auth-shell"
 import { Callout } from "@/components/ui/callout"
 import { db } from "@/db"
-import { userInvitations } from "@/db/schema"
+import { clientPortalUsers, userInvitations, users } from "@/db/schema"
 import { auth } from "@/lib/auth/auth"
 import { getUserCount, hashInvitationToken } from "@/lib/auth/bootstrap"
 import { getInvitationStatus } from "@/lib/auth/invitations"
@@ -39,8 +39,12 @@ export default async function RegistroPage({ searchParams }: RegistroPageProps) 
         where: eq(userInvitations.tokenHash, hashInvitationToken(token)),
       })
       const status = invitation && getInvitationStatus(invitation)
-      // A los trabajadores los invita Recursos Humanos, siempre con su ficha.
-      const askAgain = `Pide otra ${invitation?.workerId ? "a Recursos Humanos" : "al administrador"}.`
+      // A los trabajadores los invita Recursos Humanos, siempre con su ficha; a la gente de un mandante, su contacto en Chome.
+      const [portal] = invitation
+        ? await db.select({ userId: users.id }).from(users)
+          .innerJoin(clientPortalUsers, eq(clientPortalUsers.userId, users.id)).where(eq(users.email, invitation.email)).limit(1)
+        : []
+      const askAgain = `Pide otra ${invitation?.workerId ? "a Recursos Humanos" : portal ? "a tu contacto en Chome" : "al administrador"}.`
 
       if (!invitation || !status) {
         inviteError = "Este enlace no es válido. Ábrelo de nuevo desde el correo de la invitación."

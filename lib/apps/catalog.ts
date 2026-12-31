@@ -48,6 +48,7 @@ const APP_META: Record<string, AppMeta> = {
   warehouse:          { href: "/bodega",                iconName: "Warehouse" },
   deliveries:         { href: "/entregas",              iconName: "HardHat" },
   billing:            { href: "/facturacion",           iconName: "Receipt" },
+  mandantes:          { href: "/mandantes",             iconName: "Handshake" },
   reports:            { href: "/reportes",              iconName: "ChartBar" },
   analytics:          { href: "/analitica",             iconName: "ChartLineUp" },
   prevention:         { href: "/prevencion",            iconName: "ShieldCheck" },

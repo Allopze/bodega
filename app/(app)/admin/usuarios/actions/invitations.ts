@@ -5,7 +5,7 @@ import { safeActionMessage } from "@/lib/action-error"
 import { revalidatePath } from "next/cache"
 import { and, eq, inArray, isNull } from "drizzle-orm"
 import { db } from "@/db"
-import { roles, userInvitations, users } from "@/db/schema"
+import { clientPortalUsers, roles, userInvitations, users } from "@/db/schema"
 import { nanoid } from "@/lib/id"
 import { recordAudit } from "@/lib/audit"
 import { generateInvitationToken, hashInvitationToken } from "@/lib/auth/bootstrap"
@@ -44,6 +44,10 @@ async function validateInvitationRoleScope(
   session: NonNullable<Awaited<ReturnType<typeof requireAdminPermission>>>,
   invitation: typeof userInvitations.$inferSelect,
 ): Promise<ActionState | null> {
+  const [portal] = await db.select({ userId: users.id }).from(users)
+    .innerJoin(clientPortalUsers, eq(clientPortalUsers.userId, users.id)).where(eq(users.email, invitation.email))
+  if (portal) return { ok: false, message: "Es de una persona de un mandante: se administra en Mandantes" }
+
   // La invitación lleva su alcance en worksiteAssignmentsJson: un admin acotado
   // no puede tocar invitaciones de faenas que no administra (misma regla que
   // page.tsx al listarlas). Sin asignaciones = invitación global, gestionable.

@@ -140,6 +140,9 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   dispatch_guide: "Guía de despacho",
   contract: "Contrato",
   contract_vehicle_assignment: "Asignación de vehículo a contrato",
+  // Mandantes
+  client_portal_access: "Acceso de un mandante",
+  client_report: "Informe a un mandante",
   // Facturación
   billing_invoice: "Factura de venta",
   billing_invoices: "Facturas de venta",

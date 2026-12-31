@@ -148,8 +148,8 @@ async function ingresar(page: Page, email: string, password: string, comprobarQu
 /** Log in as an E2E user (admin by default) and verify we land on dashboard. */
 export async function login(page: Page, email = "admin@e2e.chome.cl", password = "chome2026") {
   // El mecánico de campo (mant app:use + ot:execute sin jefatura) aterriza en su app, no en el tablero (M10), y
-  // quien sólo tiene el rol `trabajador`, en `/mi`.
-  await ingresar(page, email, password, () => expect(page).toHaveURL(/\/(dashboard|m\/mantencion|mi$)/, { timeout: 15_000 }))
+  // quien sólo tiene el rol `trabajador`, en `/mi`. La persona de un mandante, en su portal.
+  await ingresar(page, email, password, () => expect(page).toHaveURL(/\/(dashboard|m\/mantencion|mi$|portal$)/, { timeout: 15_000 }))
 }
 
 /** Entra sin suponer adónde aterriza el rol: el administrador de contrato, por ejemplo, no tiene por qué ver el tablero. */

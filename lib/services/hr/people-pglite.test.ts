@@ -179,6 +179,15 @@ describe("fichas de Recursos Humanos", () => {
     expect(await row("ana")).toMatchObject({ managerWorkerId: null, managerUserId: null })
   })
 
+  it("la persona de un mandante ni se ofrece ni se acepta como jefatura", async () => {
+    await testDb.insert(schema.clients).values({ id: "cli-mandante", rut: "76000000-0", name: "Mandante" })
+    await testDb.insert(schema.users).values({ id: "u-mandante", name: "Persona Mandante", email: "persona@mandante.test", hashedPassword: "hash" })
+    await testDb.insert(schema.clientPortalUsers).values({ userId: "u-mandante", clientId: "cli-mandante" })
+    const { listManagers, updatePerson } = await people()
+    expect((await listManagers(hrActor("paula"))).map((option) => option.value)).not.toContain("user:u-mandante")
+    await expect(updatePerson(hrActor("paula"), { ...await form("ana"), manager: "user:u-mandante" })).rejects.toThrow("cuenta activa")
+  })
+
   it("nadie se cambia la jefatura ni la antigüedad, tampoco desde una cuenta sin vincular; lo demás de su ficha sí", async () => {
     const { updatePerson, OWN_PERSON_MESSAGE } = await people()
     const paula = hrActor("paula")

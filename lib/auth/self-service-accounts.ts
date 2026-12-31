@@ -4,6 +4,7 @@
  */
 import { and, eq, not, sql, type SQL } from "drizzle-orm"
 import { roles, userPermissions, userRoles, users } from "@/db/schema"
+import { clientPortalAccountSql } from "@/lib/auth/client-portal"
 
 export const SELF_SERVICE_ROLE = "trabajador"
 
@@ -22,8 +23,11 @@ export const onlySelfService: SQL = sql`(
   AND NOT EXISTS (SELECT 1 FROM ${userPermissions} oa_up WHERE oa_up.user_id = ${users.id})
 )`
 
+/** Cuenta activa de alguien de Chome: deja fuera a las personas de un mandante, que sólo usan el portal. */
+export const activeChomeAccount: SQL = and(eq(users.isActive, true), not(clientPortalAccountSql()))!
+
 /**
  * Cuenta activa de alguien que trabaja en la plataforma. Es la condición de los selectores de personas: un responsable,
  * un técnico o un destinatario tiene que poder abrir lo que se le asigna.
  */
-export const operatingAccount: SQL = and(eq(users.isActive, true), not(onlySelfService))!
+export const operatingAccount: SQL = and(activeChomeAccount, not(onlySelfService))!

@@ -9,6 +9,7 @@ import { isPasswordSetupPending } from "@/lib/auth/password-setup"
 import { nanoid } from "@/lib/id"
 import { logger } from "@/lib/logger"
 import { resolveTrustedClientIp } from "@/lib/security/login-rate-limit-ip"
+import { isPortalAccessRevoked } from "@/lib/services/client-portal/access"
 import { checkRateLimit, CONNECTION_LIMIT, recordFailure, recordSuccess } from "@/lib/services/rate-limit"
 import { registerUserSchema, type ActionState } from "@/lib/validation/masters"
 import { hashPassword } from "@/lib/auth/password-hash"
@@ -155,6 +156,10 @@ export async function registerUser(
         if (existing) {
           if (!isPasswordSetupPending(existing.hashedPassword)) {
             validationFailure = { ok: false, fieldErrors: { email: ["Este correo ya está registrado"] } }
+            throw new RegistrationRollback()
+          }
+          if (await isPortalAccessRevoked(tx, existing.id)) {
+            validationFailure = { ok: false, fieldErrors: { token: ["Invitación inválida o ya utilizada"] } }
             throw new RegistrationRollback()
           }
           id = existing.id

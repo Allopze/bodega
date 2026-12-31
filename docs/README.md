@@ -33,6 +33,7 @@ planes, ADR, manuales y referencias por dominio— vive aquí.
 | `flota/` | Referencias de flota y equipos (`flota/referencias/`) |
 | `peajes.md` | Peajes por faena: pantallas, consulta a los portales, servicio y tarifas |
 | `investigacion/` | Investigaciones puntuales (por ejemplo VisionLink) |
+| `mandantes/` | Portal de mandantes: decisiones, qué se muestra, cómo se aísla una cuenta externa e informes pendientes |
 | `mantencion/` | Especificación, planes, ADR, matrices 2026-12 y referencias del módulo |
 | `manual-prevencion/` | Manual y guía de facilitación para usuarios |
 | `planificacion/` | Planes de mejora transversales (UI/UX de Miper y TI) |

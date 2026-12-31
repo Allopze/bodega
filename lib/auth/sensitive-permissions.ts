@@ -33,6 +33,8 @@ export const SENSITIVE_GRANT_PERMISSIONS: ReadonlySet<string> = new Set([
   "rrhh:health:view",
   "rrhh:documents:view",
   "rrhh:transfer:manage",
+  // Abrirle la plataforma a gente de otra empresa.
+  "mandantes:manage_access",
 ])
 
 /**

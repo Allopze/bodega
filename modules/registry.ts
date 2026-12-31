@@ -31,6 +31,7 @@ import { mantencionEquiposModule } from "@/modules/mantencion-equipos/manifest"
 import { preventionModule }    from "@/modules/prevention/manifest"
 import { operationsModule }    from "@/modules/operations/manifest"
 import { billingModule }       from "@/modules/billing/manifest"
+import { mandantesModule }     from "@/modules/mandantes/manifest"
 import { rrhhModule }          from "@/modules/rrhh/manifest"
 import { tiModule }            from "@/modules/ti/manifest"
 
@@ -54,6 +55,8 @@ export const registry = [
   operationsModule,
   // ── Facturación y Cobranza (cuentas por cobrar) ─────────────────────────
   billingModule,
+  // ── Mandantes: su portal y los informes que se les publican ─────────────
+  mandantesModule,
   // ── Prevención de riesgos (próximas entregas) ──────────────────────────
   sstModule,
   ppaModule,

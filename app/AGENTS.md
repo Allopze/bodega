@@ -217,6 +217,10 @@ Cada trabajador puede tener una cuenta que sólo sirve para sus vacaciones y per
 `operatingAccount` (`@/lib/auth/self-service-accounts`), no con `eq(users.isActive, true)`:
 quien tiene sólo ese rol no puede abrir lo que se le asigna. Si el trabajo exige un permiso,
 usa el helper que lo comprueba (`getUserIdsWithPermissionForWorksite`).
+
+También hay cuentas de gente de otra empresa, los mandantes, que sólo usan `/portal`. `operatingAccount`
+las deja fuera; una consulta propia sobre `users` tiene que excluirlas (`activeChomeAccount`). Lo que se
+muestra en `/portal` sale de Chome: ver `docs/mandantes/diseno.md` antes de agregarle un dato.
 <!-- END:page-layout -->
 
 <!-- BEGIN:search-architecture -->

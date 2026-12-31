@@ -13,6 +13,7 @@ const activeSnapshot: UserRbacSnapshot = {
   worksiteIds: ["ws-1"],
   depotWorksiteIds: ["ws-dep"],
   primaryWorksiteId: "ws-1",
+  clientId: null,
   // AUTH-003: la marca de revocación de sesiones viaja en el snapshot; nula =
   // esta persona nunca restableció su contraseña.
   sessionsValidFrom: null,
@@ -28,6 +29,12 @@ describe("applyRbacToToken", () => {
     expect(token.worksiteIds).toEqual(["ws-1"])
     expect(token.depotWorksiteIds).toEqual(["ws-dep"])
     expect(token.isActive).toBe(true)
+  })
+
+  it("conserva el mandante de una cuenta que perdió el acceso: sin él pasaría por una cuenta interna", () => {
+    const token: Record<string, unknown> = { clientId: "cli-1" }
+    applyRbacToToken(token, null)
+    expect(token).toMatchObject({ clientId: "cli-1", isActive: false, permissions: [] })
   })
 
   it("strips effective permissions for inactive or missing users", () => {

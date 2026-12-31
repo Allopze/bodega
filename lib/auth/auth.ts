@@ -166,6 +166,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (isSessionRevokedByCredentialChange(token[SESSION_ISSUED_AT_CLAIM], snapshot?.sessionsValidFrom)) {
           return null
         }
+        // Portal de mandantes: al quitarle el acceso, la sesión de la persona termina en la siguiente petición.
+        if (!snapshot && token.clientId) return null
         applyRbacToToken(token, snapshot)
       }
       return token
@@ -177,6 +179,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       session.user.worksiteIds      = token.worksiteIds as string[]
       session.user.depotWorksiteIds = (token.depotWorksiteIds as string[] | undefined) ?? []
       session.user.primaryWorksiteId = token.primaryWorksiteId as string | null
+      session.user.clientId         = (token.clientId as string | null | undefined) ?? null
       session.user.avatarColor      = token.avatarColor as string | null
       session.user.isActive         = token.isActive as boolean
       session.user.isGlobal         = token.isGlobal as boolean

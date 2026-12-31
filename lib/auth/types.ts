@@ -11,6 +11,8 @@ declare module "next-auth" {
       /** Depósitos activos que atiende sin tenerlos asignados; sólo se suman con `withDepots` (`lib/auth/scope.ts`). */
       depotWorksiteIds?: string[]
       primaryWorksiteId: string | null
+      /** Mandante de una cuenta externa (portal). Null o ausente = cuenta de Chome. Ver `lib/auth/client-portal.ts`. */
+      clientId?:         string | null
       avatarColor:       string | null
       isActive:          boolean
       isGlobal?:         boolean  // Derived from roles.is_global at login; optional for backward compat

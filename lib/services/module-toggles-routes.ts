@@ -21,6 +21,10 @@ export const ROUTE_OWNER_ALIASES: RouteOwnerRule[] = [
   // el interruptor del módulo; lo mismo sus rutas de API.
   { moduleId: "peajes", prefix: "/api/peajes" },
   { moduleId: "peajes", prefix: "/api/cron/fleet-tolls" },
+  // Mandantes: el portal (`/portal`), que no está en el menú, y los archivos de los informes por los dos lados.
+  { moduleId: "mandantes", prefix: "/portal" },
+  { moduleId: "mandantes", prefix: "/api/portal" },
+  { moduleId: "mandantes", prefix: "/api/mandantes" },
   // Recursos Humanos: lo que cada persona ve de sí misma en el teléfono, sus archivos y sus tareas programadas. Los
   // usan varias pantallas del módulo, así que sólo los corta el interruptor del módulo.
   { moduleId: "rrhh", prefix: "/mi" },

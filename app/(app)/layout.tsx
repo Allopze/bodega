@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { redirect } from "next/navigation"
 import { unstable_cache } from "next/cache"
 import { auth } from "@/lib/auth/auth"
+import { CLIENT_PORTAL_HOME, isClientPortalSession } from "@/lib/auth/client-portal"
 import { approvalQueueFilter } from "@/lib/approvals-queue"
 import { db } from "@/db"
 import { worksites, purchaseRequests, purchaseOrders, dispatchGuides } from "@/db/schema"
@@ -142,6 +143,9 @@ const NO_WORK_COUNTS: OperationalWorkCounts = { total: 0, ot: 0, registros: 0, n
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth()
   if (!session) redirect("/login")
+  // A la persona de un mandante la detiene el proxy, salvo en dos casos que terminan en el «no encontrado» de este
+  // marco: una dirección bajo `/portal` que no existe y las que llevan un punto, que el proxy no ve.
+  if (isClientPortalSession(session)) redirect(CLIENT_PORTAL_HOME)
   const pathname = (await headers()).get("x-chome-pathname")
   // El proxy es el punto de aplicación (corre en cada request, incluidas las
   // navegaciones RSC que NO vuelven a ejecutar este layout). Aquí el estado se

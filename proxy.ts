@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth/auth"
+import { CLIENT_PORTAL_HOME, isClientPortalPath, isClientPortalSession } from "@/lib/auth/client-portal"
 import { dropEarlyRenewal } from "@/lib/auth/session-renewal"
 import { isPublicPath, matchesRoutePrefix } from "@/lib/security/public-paths"
 import type { NextAuthRequest } from "next-auth"
@@ -100,6 +101,17 @@ async function route(req: NextAuthRequest) {
     configuredOrigin: process.env.AUTH_URL ?? process.env.NEXTAUTH_URL,
   })) {
     return withSecurityHeaders(NextResponse.json({ error: "Origen no permitido" }, { status: 403 }), csp)
+  }
+
+  // Portal de mandantes: una persona de otra empresa sólo llega a lo suyo, pida lo que pida. El módulo apagado se lo
+  // dice el propio portal: `/modulo-inactivo` vive en el marco interno.
+  if (isClientPortalSession(req.auth)) {
+    if (isClientPortalPath(pathname)) {
+      return withSecurityHeaders(NextResponse.next({ request: { headers: requestHeaders } }), csp)
+    }
+    return withSecurityHeaders(pathname.startsWith("/api/")
+      ? NextResponse.json({ error: "Sin permisos" }, { status: 403 })
+      : NextResponse.redirect(new URL(CLIENT_PORTAL_HOME, req.url)), csp)
   }
 
   // Punto único de aplicación para TODO lo autenticado, páginas incluidas.

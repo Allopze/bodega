@@ -11,6 +11,7 @@ const FILES: readonly (readonly [table: string, column: string, folder: string])
   ["purchase_order_invoices", "file_path", "purchase-orders"],
   ["repuesto_quotations", "file_path", "repuestos"],
   ["service_quotations", "file_path", "servicios"],
+  ["client_reports", "file_path", "client-reports"],
   ["dte_documents", "pdf_path", "dte"],
   ["dte_documents", "xml_path", "dte"],
   ["fuel_tae_evidence", "file_path", "fuel-tae"],
