@@ -645,7 +645,7 @@ siguen con su propio tope (§ Gráficos › Movimiento).
 | `PageTransition` + `navTransition()` | `components/layout/page-transition.tsx`, `lib/navigation/transition-types.ts` | `<Link transitionTypes={navTransition("avanzar")}>`: `navegar` (menú, paleta), `avanzar` (lista → detalle), `volver` (migas de pan). Sin tipo no anima. |
 | `Button done` / `useOperation().justSucceeded` / `useFormAction()[4]` | `components/ui/button.tsx` | El aviso al lector va por `announce()` (`lib/a11y/announce.ts`), nunca por una región dentro del botón. |
 | `CopyButton` | `components/ui/copy-button.tsx` | Única forma de copiar al portapapeles. |
-| `useActiveIndicator` | `lib/hooks/use-active-indicator.ts` | `Tabs` y `SegmentedControl variant="segmented"`. `StageTabs` y las `pills` no (borde por tono; pastillas con superficie propia). |
+| `useActiveIndicator` | `lib/hooks/use-active-indicator.ts` | `Tabs` y `SegmentedControl variant="segmented"`. `ListingViews` (y `StageTabs`) y las `pills` no (borde por tono; pastillas con superficie propia). |
 | `<details>` animado | `globals.css` (`::details-content`) | Un `<details>` con un menú `absolute` dentro lleva `data-no-motion` (el alto animado lo recortaría). |
 | Aparición de errores y avisos | `[data-field-error]`, `[data-callout]` | Sólo lo montado después de hidratar (`:root[data-motion-ready]`). |
 | Resaltado de fila | `withHighlight(url, id)` de `lib/navigation/highlight-param.ts`; `useHighlightSaved()` de `lib/hooks/use-highlight-saved.ts` | `DataTable` lo lee de `?resaltar=`, marca la fila y limpia la URL sin `router.refresh`. Un redirect de servidor usa `withHighlight`; el diálogo u hoja de alta o edición que se cierra sobre la misma lista llama `useHighlightSaved()(id)` tras el toast (`CatalogFormSheet`: prop `highlightSaved`) y no encadena `router.refresh()`. Sólo si la lista es un `DataTable` con clave de fila = ese id; si el flujo termina en la ficha, no aplica. |
@@ -1063,7 +1063,7 @@ trabajo, qué acción se espera. Resumen (detalle en [AGENTS.md](AGENTS.md)):
   contador; chips removibles de filtros activos **sólo para lo que no se lee en un
   control visible** (lo de «Más filtros», un clic en un gráfico, un enlace). Un chip
   cuyo valor ya dice un select/segmentado/búsqueda de la barra se marca
-  `inBar: true` (`ActiveFilterChip`, `components/ui/filter-toolbar.tsx`): no se
+  `inBar: true` (`ActiveFilterChip`, `components/ui/listing-toolbar.tsx`): no se
   pinta pero cuenta para «Limpiar filtros»; `inBar: "sm"` cuando el control sólo
   está en la barra desde `sm` (se oculta por CSS, sin parpadeo). Los controles de la
   barra llevan el rótulo adentro o un texto vacío que se explica solo («Todos los

@@ -48,6 +48,8 @@ const EXENTOS: Record<string, string> = {
     "Las pestañas Activos/Inactivos son de la página; los diálogos de estado son de una sola vista.",
   "app/(app)/prevencion/requisitos-legales/legal-requirements-workbench.tsx":
     "Las pestañas son de la página; los diálogos de requisito y evaluación son de una sola vista.",
+  "app/(app)/prevencion/permisos/work-permit-list.tsx":
+    "El `SegmentedControl` «Requiere tu atención» es de la lista; los diálogos son de una sola vista cada uno.",
   "app/(app)/prevencion/privacidad/solicitudes/privacy-requests-workbench.tsx":
     "El `SegmentedControl` de «Requiere tu atención» es de la lista; los diálogos (transición y exportación) son de una sola vista cada uno.",
   "app/(app)/prevencion/epp-preventivo/epp-gap-list.tsx":
