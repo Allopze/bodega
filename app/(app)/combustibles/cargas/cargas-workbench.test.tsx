@@ -15,6 +15,8 @@ vi.mock("next/navigation", () => ({
 // decisión de la mesa de trabajo entre «vacío» y «tabla» cuando falta el total.
 vi.mock("./cargas-filters", () => ({ CargasFilters: () => <div data-testid="filtros" /> }))
 vi.mock("./bitacora-table", () => ({
+  useBitacoraColumns: () => ({ visible: new Set<string>(), toggle: vi.fn() }),
+  BitacoraColumnsMenu: () => null,
   rowKey: (row: { source: string; id: string }) => `${row.source}:${row.id}`,
   BitacoraTable: ({ rows }: { rows: unknown[] }) => <table data-testid="bitacora"><tbody><tr><td>{rows.length} filas</td></tr></tbody></table>,
 }))

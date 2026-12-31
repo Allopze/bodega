@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { useSearchParams } from "next/navigation"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
@@ -23,6 +23,10 @@ export interface ControlFiltersProps {
   extraKeys?: string[]
   /** Filtros propios de la vista (unidad, medio, equipo), en la misma fila. */
   children?: React.ReactNode
+  /** Vistas de la lista que gobierna la barra (p. ej. dónde aparece el equipo). */
+  views?: React.ReactNode
+  /** Búsqueda propia de la vista. */
+  search?: React.ReactNode
   /** Chips de los filtros propios de la vista (los de faena y mandante los arma el componente). */
   extraChips?: ActiveFilterChip[]
   /** Filtros secundarios, tras «Más filtros (N)». `secondaryActive` es cuántos están puestos. */
@@ -34,7 +38,7 @@ export interface ControlFiltersProps {
 
 /**
  * Filtros del control: faena, mandante y los propios de la vista, todo en la
- * URL para poder compartirla. Es el `FilterToolbar` compartido (el mismo de
+ * URL para poder compartirla. Es el `ListingToolbar` compartido (el mismo de
  * Cargas y de Facturas y pagos): chips removibles bajo la barra y «Más filtros
  * (N)» para lo secundario. El período no vive aquí —lo elige `FuelPeriodControl`
  * en la cabecera y viaja por todo el módulo—, así que quitar los filtros no lo
@@ -46,6 +50,8 @@ export function ControlFilters({
   mandantes,
   extraKeys = [],
   children,
+  views,
+  search,
   extraChips = [],
   overflowFilters,
   secondaryActive = 0,
@@ -71,7 +77,7 @@ export function ControlFilters({
 
   return (
     <div aria-busy={isPending || undefined}>
-      <FilterToolbar
+      <ListingToolbar
         className="mb-6"
         activeChips={chips}
         onRemoveChip={(key) => setFilter(key, null)}
@@ -81,6 +87,8 @@ export function ControlFilters({
         overflowFilters={overflowFilters}
         overflowTitle={overflowTitle}
         overflowDescription={overflowDescription}
+        views={views}
+        search={search}
       >
         <WorksiteSelect
           worksites={worksites}
@@ -102,7 +110,7 @@ export function ControlFilters({
           </Select>
         ) : null}
         {children}
-      </FilterToolbar>
+      </ListingToolbar>
     </div>
   )
 }

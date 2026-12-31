@@ -1,7 +1,7 @@
 "use client"
 
 import { Field } from "@/components/ui/field"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { formatFuelVehicleStatus } from "@/lib/combustibles/validation"
@@ -13,11 +13,12 @@ import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 const LOCATION_PENDING_FILTER = "confirmar"
 
 /**
- * `FilterToolbar` fija `w-auto` a los botones de la barra, así que un `w-full`
- * en el trigger no se aplica (UIUX-203): el ancho se declara como base flexible
- * y todos los selectores miden lo mismo en vez de apilarse con anchos distintos.
+ * `ListingToolbar` fija `w-auto` a los botones de la barra, así que un `w-full`
+ * en el trigger no se aplica (UIUX-203): se declara un mínimo común para que los
+ * selectores midan parecido. No una base flexible: el grupo calculaba su ancho
+ * sin ella y bajaba «Más filtros» a una segunda fila con sitio de sobra.
  */
-const SELECT_CLASS = "grow basis-40 text-xs sm:grow-0 sm:basis-52"
+const SELECT_CLASS = "text-xs sm:min-w-44"
 
 interface FleetFiltersProps {
   operationalStatuses: string[]
@@ -62,8 +63,8 @@ function SearchInput({ current }: { current: string }) {
 export function FleetFilters({ operationalStatuses, responsibleUsers, worksites, current, warningDays }: FleetFiltersProps) {
   const { setFilter, clearFilters } = useUrlFilters()
 
-  // `inBar`: búsqueda, faena, estado, responsable, vencimiento y ubicación se leen en su control de la barra y no se repiten
-  // bajo ella. `revision` llega por enlace y no tiene control: su chip se queda.
+  // `inBar`: búsqueda, faena, estado y vencimiento se leen en su control de la barra y no se repiten bajo ella.
+  // Responsable y ubicación viven en la hoja y `revision` llega por enlace: su chip se queda.
   const activeChips: ActiveFilterChip[] = []
   if (current.faena) {
     const site = worksites.find((w) => w.id === current.faena)
@@ -74,7 +75,7 @@ export function FleetFilters({ operationalStatuses, responsibleUsers, worksites,
   }
   if (current.responsable) {
     const resp = responsibleUsers.find((r) => r.id === current.responsable)
-    if (resp) activeChips.push({ key: "responsable", label: "Responsable", value: resp.id, displayValue: resp.name, inBar: true })
+    if (resp) activeChips.push({ key: "responsable", label: "Responsable", value: resp.id, displayValue: resp.name })
   }
   if (current.vencimiento) {
     const vencLabel = current.vencimiento === "vencidos"
@@ -100,31 +101,50 @@ export function FleetFilters({ operationalStatuses, responsibleUsers, worksites,
   }
 
   return (
-    <FilterToolbar
+    <ListingToolbar
       activeChips={activeChips}
       onRemoveChip={(key) => setFilter(key, "")}
       onClearAll={() => clearFilters()}
       hasActiveFilters={activeChips.length > 0}
-      activeCount={current.ubicacion === LOCATION_PENDING_FILTER ? 1 : 0}
+      activeCount={(current.responsable ? 1 : 0) + (current.ubicacion === LOCATION_PENDING_FILTER ? 1 : 0)}
       overflowTitle="Más filtros de vehículos"
-      overflowDescription="Ubicación por confirmar: los equipos cuya faena o ubicación está sin validar."
+      overflowDescription="Responsable del equipo y equipos con la faena o ubicación sin validar."
       overflowFilters={(
-        <Field label="Ubicación" htmlFor="fleet-ubicacion">
-          <Select
-            value={current.ubicacion === LOCATION_PENDING_FILTER ? LOCATION_PENDING_FILTER : "all"}
-            onValueChange={(v) => setFilter("ubicacion", v === "all" ? "" : v)}
-          >
-            <SelectTrigger id="fleet-ubicacion" className="w-full text-xs" aria-label="Ubicación"><SelectValue placeholder="Todas las ubicaciones" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todas las ubicaciones</SelectItem>
-              <SelectItem value={LOCATION_PENDING_FILTER}>Ubicación por confirmar</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
+        <>
+          {/* Sin responsables en los datos no hay nada que elegir: un selector con una
+              sola opción invita a probar algo que no existe (UIUX-197). */}
+          {responsibleUsers.length > 0 && (
+            <Field label="Responsable" htmlFor="fleet-responsable">
+              <Select
+                value={current.responsable ?? "all"}
+                onValueChange={(v) => setFilter("responsable", v === "all" ? "" : v)}
+              >
+                <SelectTrigger id="fleet-responsable" className="w-full text-xs" aria-label="Responsable"><SelectValue placeholder="Todos los responsables" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los responsables</SelectItem>
+                  {responsibleUsers.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
+          <Field label="Ubicación" htmlFor="fleet-ubicacion">
+            <Select
+              value={current.ubicacion === LOCATION_PENDING_FILTER ? LOCATION_PENDING_FILTER : "all"}
+              onValueChange={(v) => setFilter("ubicacion", v === "all" ? "" : v)}
+            >
+              <SelectTrigger id="fleet-ubicacion" className="w-full text-xs" aria-label="Ubicación"><SelectValue placeholder="Todas las ubicaciones" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas las ubicaciones</SelectItem>
+                <SelectItem value={LOCATION_PENDING_FILTER}>Ubicación por confirmar</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+        </>
       )}
+      search={<SearchInput current={current.q ?? ""} />}
     >
-      <SearchInput current={current.q ?? ""} />
-
       <Select
         value={current.faena ?? "all"}
         onValueChange={(v) => setFilter("faena", v === "all" ? "" : v)}
@@ -152,23 +172,6 @@ export function FleetFilters({ operationalStatuses, responsibleUsers, worksites,
         </SelectContent>
       </Select>
 
-      {/* Sin responsables en los datos no hay nada que elegir: un selector con una
-          sola opción invita a probar algo que no existe (UIUX-197). */}
-      {responsibleUsers.length > 0 && (
-        <Select
-          value={current.responsable ?? "all"}
-          onValueChange={(v) => setFilter("responsable", v === "all" ? "" : v)}
-        >
-          <SelectTrigger className={SELECT_CLASS} aria-label="Responsable"><SelectValue placeholder="Todos los responsables" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos los responsables</SelectItem>
-            {responsibleUsers.map((u) => (
-              <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-
       <Select
         value={current.vencimiento ?? "all"}
         onValueChange={(v) => setFilter("vencimiento", v === "all" ? "" : v)}
@@ -181,6 +184,6 @@ export function FleetFilters({ operationalStatuses, responsibleUsers, worksites,
           <SelectItem value="al-dia">Al día</SelectItem>
         </SelectContent>
       </Select>
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

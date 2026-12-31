@@ -1,5 +1,7 @@
 "use client"
 
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { formatQty } from "@/lib/utils"
@@ -21,30 +23,29 @@ export function ArchivosFilters({ kind, status, counts, visibleKinds, total }: {
 }) {
   const { setFilter } = useUrlFilters({ pageKey: "pagina" })
   return (
-    <div className="mb-4 flex flex-col gap-3">
-      {visibleKinds.length > 1 ? (
+    <>
+      <ListingToolbar
+        views={visibleKinds.length > 1 ? (
+          <ListingViews
+            ariaLabel="Tipo de archivo"
+            views={[
+              { key: "todos", label: "Todos", count: Object.values(counts).reduce((sum, value) => sum + (value ?? 0), 0), active: !kind },
+              ...visibleKinds.map((visible) => ({ key: visible, label: IMPORTED_FILE_KIND_LABELS[visible], count: counts[visible] ?? 0, active: kind === visible })),
+            ]}
+            onSelect={(key) => setFilter("tipo", key === "todos" ? null : key)}
+          />
+        ) : null}
+      >
         <SegmentedControl
-          ariaLabel="Tipo de archivo"
+          variant="segmented"
+          ariaLabel="Estado del archivo"
           items={[
-            { key: "todos", label: `Todos (${formatQty(Object.values(counts).reduce((sum, value) => sum + (value ?? 0), 0))})`, active: !kind, onClick: () => setFilter("tipo", null) },
-            ...visibleKinds.map((visible) => ({
-              key: visible,
-              label: `${IMPORTED_FILE_KIND_LABELS[visible]} (${formatQty(counts[visible] ?? 0)})`,
-              active: kind === visible,
-              onClick: () => setFilter("tipo", visible),
-            })),
+            { key: "todos", label: "Todos", active: !status, onClick: () => setFilter("estado", null) },
+            ...STATUSES.map((value) => ({ key: value, label: IMPORTED_FILE_STATUS_LABELS[value], active: status === value, onClick: () => setFilter("estado", value) })),
           ]}
         />
-      ) : null}
-      <SegmentedControl
-        variant="segmented"
-        ariaLabel="Estado del archivo"
-        items={[
-          { key: "todos", label: "Todos", active: !status, onClick: () => setFilter("estado", null) },
-          ...STATUSES.map((value) => ({ key: value, label: IMPORTED_FILE_STATUS_LABELS[value], active: status === value, onClick: () => setFilter("estado", value) })),
-        ]}
-      />
+      </ListingToolbar>
       <p className="sr-only" role="status">{formatQty(total)} archivos</p>
-    </div>
+    </>
   )
 }

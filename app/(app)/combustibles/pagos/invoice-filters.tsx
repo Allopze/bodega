@@ -3,7 +3,7 @@
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Label } from "@/components/ui/field"
 import { OptionSelect } from "@/components/ui/option-select"
 import { WorksiteSelect } from "@/components/ui/worksite-select"
@@ -72,7 +72,7 @@ export function InvoiceFilters({ equipment, suppliers, worksites, products, curr
   }
 
   return (
-    <FilterToolbar
+    <ListingToolbar
       activeChips={chips}
       onRemoveChip={removeChip}
       onClearAll={() => setFilters({ ...Object.fromEntries([...INVOICE_FILTER_KEYS, ...Object.values(LEGACY_KEYS)].map((key) => [key, null])), q: null })}
@@ -117,13 +117,15 @@ export function InvoiceFilters({ equipment, suppliers, worksites, products, curr
           </div>
         </>
       }
+      search={
+        <FilterSearchInput
+          param="q"
+          placeholder="Buscar factura, equipo o proveedor"
+          ariaLabel="Buscar factura, equipo o proveedor"
+          pageKeys={RESET_PAGE_KEYS}
+        />
+      }
     >
-      <FilterSearchInput
-        param="q"
-        placeholder="Buscar factura, equipo o proveedor"
-        ariaLabel="Buscar factura, equipo o proveedor"
-        pageKeys={RESET_PAGE_KEYS}
-      />
       {worksites.length > 1 && (
         <WorksiteSelect
           worksites={worksites}
@@ -153,6 +155,6 @@ export function InvoiceFilters({ equipment, suppliers, worksites, products, curr
         aria-label="Filtrar por estado"
         className="h-11 w-full text-xs max-sm:w-[calc(50%-0.25rem)] sm:h-8 sm:w-40"
       />
-    </FilterToolbar>
+    </ListingToolbar>
   )
 }

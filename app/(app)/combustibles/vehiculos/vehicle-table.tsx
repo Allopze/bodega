@@ -3,7 +3,9 @@
 import * as React from "react"
 import { DataTable } from "@/components/ui/data-table"
 import { useCatalogSheet } from "@/components/admin/use-catalog-sheet"
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
+import { DensityToggle } from "@/components/ui/table-controls"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
@@ -148,44 +150,40 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
 
   return (
     <>
-      <Tabs
-        value={tab}
-        onValueChange={(v) => setTab(v as "active" | "inactive")}
-      >
-        {/* Pestañas y filtros en una sola fila: «Activos»/«Inactivos» son el estado (A5), faena y tipo son filtros. */}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <TabsList>
-            <TabsTrigger value="active">
-              Activos
-              <span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">{activeVehicles.length}</span>
-            </TabsTrigger>
-            <TabsTrigger value="inactive">
-              Inactivos
-              <span className="ml-1.5 text-xs text-[var(--color-text-subtle)]">{inactiveVehicles.length}</span>
-            </TabsTrigger>
-          </TabsList>
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={worksiteFilter} onValueChange={setWorksiteFilter}>
-              <SelectTrigger className="w-52" aria-label="Filtrar por faena"><SelectValue placeholder="Faena" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>Todas las faenas</SelectItem>
-                {worksiteOptions.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <Select value={typeFilter} onValueChange={setTypeFilter}>
-              <SelectTrigger className="w-52" aria-label="Filtrar por tipo de equipo"><SelectValue placeholder="Tipo de equipo" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>Todos los tipos</SelectItem>
-                {typeOptions.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            {hasFilter && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => { setWorksiteFilter(ALL); setTypeFilter(ALL) }}>
-                Quitar filtros
-              </Button>
-            )}
-          </div>
-        </div>
+      <div>
+        {/* «Activos»/«Inactivos» son el estado (A5) y van de vistas; faena y tipo son filtros. La barra queda fuera
+            de las dos tablas para que cambiar de vista no la remonte. */}
+        <ListingToolbar
+          views={(
+            <ListingViews
+              ariaLabel="Estado de los vehículos"
+              onSelect={(key) => setTab(key as "active" | "inactive")}
+              views={[
+                { key: "active", label: "Activos", count: activeVehicles.length, active: tab === "active" },
+                { key: "inactive", label: "Inactivos", count: inactiveVehicles.length, active: tab === "inactive" },
+              ]}
+            />
+          )}
+          hasActiveFilters={hasFilter}
+          onClearAll={() => { setWorksiteFilter(ALL); setTypeFilter(ALL) }}
+          clearLabel="Quitar filtros"
+          actions={<DensityToggle rows={(tab === "active" ? activeVehicles : inactiveVehicles).length} />}
+        >
+          <Select value={worksiteFilter} onValueChange={setWorksiteFilter}>
+            <SelectTrigger className="w-52" aria-label="Filtrar por faena"><SelectValue placeholder="Faena" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Todas las faenas</SelectItem>
+              {worksiteOptions.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={typeFilter} onValueChange={setTypeFilter}>
+            <SelectTrigger className="w-52" aria-label="Filtrar por tipo de equipo"><SelectValue placeholder="Tipo de equipo" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Todos los tipos</SelectItem>
+              {typeOptions.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </ListingToolbar>
 
         {/* «Seleccionar todo» sólo si la pestaña tiene filas que marcar. */}
         {(tab === "active" ? activeVehicles : inactiveVehicles).length > 0 && (
@@ -234,13 +232,15 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
           </div>
         )}
 
-        <TabsContent value="active">
+        {tab === "active" ? (
           <DataTable
+            key="active"
             caption="Vehículos activos"
             columns={COLUMNS_WITH_CHECKBOX}
             rows={activeVehicles}
             searchKeys={CONTRACT.searchKeys as (keyof VehicleRow)[]}
             tableClassName="table-fixed min-w-0"
+            hideDensityToggle
             pageSize={25}
             emptyTitle="Sin vehículos activos"
             emptyDescription={hasFilter ? "Ningún vehículo activo coincide con la faena y el tipo elegidos." : "No hay vehículos activos en el catálogo."}
@@ -248,15 +248,15 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
             renderMobileCard={renderMobileCard}
             onVisibleRowsChange={onVisibleActiveRowsChange}
           />
-        </TabsContent>
-
-        <TabsContent value="inactive">
+        ) : (
           <DataTable
+            key="inactive"
             caption="Vehículos inactivos"
             columns={COLUMNS_WITH_CHECKBOX}
             rows={inactiveVehicles}
             searchKeys={CONTRACT.searchKeys as (keyof VehicleRow)[]}
             tableClassName="table-fixed min-w-0"
+            hideDensityToggle
             pageSize={25}
             emptyTitle="Sin vehículos inactivos"
             emptyDescription={hasFilter ? "Ningún vehículo inactivo coincide con la faena y el tipo elegidos." : "No hay vehículos dados de baja en el catálogo."}
@@ -264,8 +264,8 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
             renderMobileCard={renderMobileCard}
             onVisibleRowsChange={onVisibleInactiveRowsChange}
           />
-        </TabsContent>
-      </Tabs>
+        )}
+      </div>
 
       {/* Activar/desactivar exige motivo (CO-025/CO-028): mismo diálogo para ambas direcciones. */}
       <Dialog open={toggleTarget !== null} onOpenChange={(open) => { if (!open) setToggleTarget(null) }}>

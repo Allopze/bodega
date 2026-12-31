@@ -631,7 +631,7 @@ test.describe("Control operacional — Por revisar", () => {
     const destino = await expectPorRevisar(page, "En seguimiento")
     expect(destino.searchParams.get("tipo")).toBe("caso")
     // Un solo tipo: sin el control «Tipo de pendiente» de «Por decidir».
-    await expect(page.getByRole("group", { name: "Tipo de pendiente" })).toHaveCount(0)
+    await expect(page.getByRole("navigation", { name: "Tipo de pendiente" })).toHaveCount(0)
   })
 
   test("«Decididas» es la otra vista y trae su pestaña activa", async ({ page }) => {

@@ -5,12 +5,12 @@ import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ALL_WORKSITES_LABEL } from "@/lib/auth/worksite-label"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingViews } from "@/components/ui/listing-views"
 import { useSearchText } from "@/lib/hooks/use-search-text"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import {
@@ -155,12 +155,12 @@ function OriginFilter({ selected, onChange }: { selected: FuelLoadOriginSlug[]; 
  * «con un caso abierto» y «con un pedido de revisión abierto»—) y, en «Más filtros (N)», el resto. Cada filtro activo tiene su chip. Se aplican al
  * instante: la URL cambia con `router.replace` sin saltar el scroll.
  *
- * TB5: el primer filtro es el segmentado `Todos · Requiere tu atención (N)`, con
+ * TB5: el primer control de la barra son las vistas `Todos` / `Requiere tu atención N`, con
  * la misma condición que pinta las insignias de «Pendiente» (`pendiente=si`, ya
  * existente en la URL) y la cifra calculada en el servidor con el alcance de la
  * sesión, para que el contador y las filas cuadren.
  */
-export function CargasFilters({ lookups, canViewPersonal, attentionCount = 0 }: { lookups: CargasFilterLookups; canViewPersonal: boolean; /** Cargas de la lista con algo abierto, con el alcance de la sesión. */ attentionCount?: number }) {
+export function CargasFilters({ lookups, canViewPersonal, attentionCount = 0, actions }: { lookups: CargasFilterLookups; canViewPersonal: boolean; /** Cargas de la lista con algo abierto, con el alcance de la sesión. */ attentionCount?: number; /** Controles de la tabla («Columnas»): su estado vive en quien la dibuja. */ actions?: React.ReactNode }) {
   useWorksiteFilterPresence(lookups.worksites.length > 0)
   const { searchParams, setFilter, setFilters, isPending } = useUrlFilters({ resetPageKeys: PAGE_KEYS })
   const get = (key: string) => searchParams.get(key) ?? ""
@@ -285,7 +285,7 @@ export function CargasFilters({ lookups, canViewPersonal, attentionCount = 0 }: 
 
   return (
     <div aria-busy={isPending}>
-      <FilterToolbar
+      <ListingToolbar
         hasActiveFilters={chips.length > 0 || Boolean(get("q"))}
         activeChips={chips}
         onRemoveChip={(key) => setFilter(key, null)}
@@ -294,24 +294,29 @@ export function CargasFilters({ lookups, canViewPersonal, attentionCount = 0 }: 
         overflowFilters={overflowFilters}
         overflowTitle="Más filtros"
         overflowDescription="Equipo, personas, sellos y fotos, y casos."
+        actions={actions}
+        // TB5: lo accionable va primero, con el mismo criterio que la insignia de «Pendiente» (`pendiente=si`).
+        views={(
+          <ListingViews
+            ariaLabel="Filtrar por atención requerida"
+            views={[
+              { key: "todos", label: "Todos", active: !pendingOnly },
+              { key: "atencion", label: "Requiere tu atención", count: attentionCount, active: pendingOnly },
+            ]}
+            onSelect={(key) => setFilter("pendiente", key === "atencion" ? "si" : null)}
+          />
+        )}
+        search={(
+          // `sm:w-80` y no `sm:w-64`: con «… o persona…» el placeholder mide ~240 px a 12 px y en 256 px de campo sólo caben ~212.
+          <FilterSearchInput
+            param="q"
+            placeholder={`${searchLabel}…`}
+            ariaLabel={searchLabel}
+            pageKeys={PAGE_KEYS}
+            className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-80"
+          />
+        )}
       >
-        {/* TB5: lo accionable va primero, con el mismo criterio que la insignia de «Pendiente» (`pendiente=si`). */}
-        <SegmentedControl
-          ariaLabel="Filtrar por atención requerida"
-          variant="segmented"
-          items={[
-            { key: "todos", label: "Todos", active: !pendingOnly, onClick: () => setFilter("pendiente", null) },
-            { key: "atencion", label: `Requiere tu atención (${attentionCount.toLocaleString("es-CL")})`, active: pendingOnly, onClick: () => setFilter("pendiente", "si") },
-          ]}
-        />
-        {/* `sm:w-80` y no `sm:w-64`: con «… o persona…» el placeholder mide ~240 px a 12 px y en 256 px de campo sólo caben ~212. */}
-        <FilterSearchInput
-          param="q"
-          placeholder={`${searchLabel}…`}
-          ariaLabel={searchLabel}
-          pageKeys={PAGE_KEYS}
-          className="h-11 w-full pl-8 text-xs sm:h-8 sm:w-80"
-        />
         <SelectFilter value={get("faena")} onValue={(next) => setFilter("faena", next)} allLabel={lookups.allWorksitesLabel ?? ALL_WORKSITES_LABEL} ariaLabel="Filtrar por faena" options={lookups.worksites} />
         <OriginFilter selected={origins} onChange={(next) => setFilter("como", next.length > 0 ? next.join(",") : null)} />
         <SelectFilter
@@ -324,7 +329,7 @@ export function CargasFilters({ lookups, canViewPersonal, attentionCount = 0 }: 
             ...PENDING_STATE_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
           ]}
         />
-      </FilterToolbar>
+      </ListingToolbar>
     </div>
   )
 }

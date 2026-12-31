@@ -3,7 +3,7 @@
 import { useMemo } from "react"
 import { SpinnerGap } from "@phosphor-icons/react"
 import { Label } from "@/components/ui/field"
-import { FilterToolbar, type ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { fuelRecordSourceLabel } from "@/lib/combustibles/source-labels"
@@ -43,7 +43,7 @@ function buildChips(section: ConsumptionFiltersProps["section"], filters: Consum
 }
 
 /**
- * Filtros de los análisis de «Consumo»: es el `FilterToolbar` compartido. A la
+ * Filtros de los análisis de «Consumo»: es el `ListingToolbar` compartido. A la
  * vista, la fuente (sólo tarjetas) y la patente; tras «Más filtros (N)», si la
  * patente está vinculada a un equipo. El proveedor se fija desde el gráfico de la
  * planilla y aparece como chip. El período no se elige aquí —vive en la cabecera—
@@ -58,7 +58,7 @@ export function ConsumptionFiltersBar({ section, fuentes, currentFilters, provee
   return (
     <section className="mb-2" aria-labelledby="consumption-filters-title" aria-busy={isPending || undefined}>
       <h3 id="consumption-filters-title" className="sr-only">Filtros del análisis de tarjetas</h3>
-      <FilterToolbar
+      <ListingToolbar
         className="mb-4"
         activeChips={chips}
         onRemoveChip={(key) => go({ [key]: null })}
@@ -80,6 +80,25 @@ export function ConsumptionFiltersBar({ section, fuentes, currentFilters, provee
             </Select>
           </div>
         }
+        actions={isPending ? <SpinnerGap size={16} className="animate-spin text-[var(--color-primary)]" aria-label="Actualizando análisis" /> : null}
+        search={
+          <div className="flex items-center gap-2">
+            <Label htmlFor="consumo-patente" className="sr-only">Patente</Label>
+            <Input
+              id="consumo-patente"
+              // eslint-disable-next-line local/ui-type-scale -- normaliza el dato, no es un rótulo
+              className="w-40 uppercase"
+              placeholder="Patente, ej. ABCD12"
+              {...patente}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault()
+                  event.currentTarget.blur()
+                }
+              }}
+            />
+          </div>
+        }
       >
         {section === "tarjetas" ? (
           <Select value={currentFilters.fuente ?? "all"} onValueChange={(value) => go({ fuente: value === "all" ? null : value })}>
@@ -90,24 +109,7 @@ export function ConsumptionFiltersBar({ section, fuentes, currentFilters, provee
             </SelectContent>
           </Select>
         ) : null}
-        <div className="flex items-center gap-2">
-          <Label htmlFor="consumo-patente" className="sr-only">Patente</Label>
-          <Input
-            id="consumo-patente"
-            // eslint-disable-next-line local/ui-type-scale -- normaliza el dato, no es un rótulo
-            className="w-40 uppercase"
-            placeholder="Patente, ej. ABCD12"
-            {...patente}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault()
-                event.currentTarget.blur()
-              }
-            }}
-          />
-        </div>
-        {isPending ? <SpinnerGap size={16} className="animate-spin text-[var(--color-primary)]" aria-label="Actualizando análisis" /> : null}
-      </FilterToolbar>
+      </ListingToolbar>
     </section>
   )
 }

@@ -111,7 +111,9 @@ function Items({ row }: { row: TransferListRow }) {
  * él los dejó (`voidable`) y para quien puede trasladar. Sin filas, el estado vacío dice si es por los filtros (y ofrece quitarlos) o si aún no hay
  * ninguno (y ofrece registrar el primero).
  */
-export function TransfersTable({ rows, canTransfer, showAllHref }: {
+export function TransfersTable({ toolbar, rows, canTransfer, showAllHref }: {
+  /** La barra de filtros de la lista (`TransferFilters`): la tabla le entrega la densidad. */
+  toolbar?: React.ReactNode
   rows: TransferListRow[]
   canTransfer: boolean
   /**
@@ -138,6 +140,7 @@ export function TransfersTable({ rows, canTransfer, showAllHref }: {
   return (
     <>
       <DataTable
+        toolbar={toolbar}
         caption="Traslados de equipos entre faenas"
         columns={COLUMNS}
         rows={data}

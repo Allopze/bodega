@@ -15,7 +15,7 @@ import { inPeriod } from "@/lib/combustibles/period"
 import type { FuelLogFilters, FuelLogSource } from "@/lib/combustibles/fuel-log-shared"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
-import { BitacoraTable, rowKey, type EnrichedRow } from "./bitacora-table"
+import { BitacoraColumnsMenu, BitacoraTable, rowKey, useBitacoraColumns, type EnrichedRow } from "./bitacora-table"
 import { CargasExportButton } from "./export-button"
 import type { TaeExportFilters } from "../tae/actions"
 import { CargasFilters, type CargasFilterLookups } from "./cargas-filters"
@@ -78,6 +78,7 @@ export function CargasWorkbench({
 }) {
   const { clearFilters } = useUrlFilters({ resetPageKeys: ["pagina", "page"] })
   const [selected, setSelected] = React.useState<Set<string>>(new Set())
+  const columnState = useBitacoraColumns()
   // El conteo y las filas son consultas distintas: si el conteo cae y la página
   // recibe 0, las filas que sí llegaron no se pueden ocultar (hallazgo 6.1). La
   // tabla se decide por `rows`, no por el total, y el aviso dice que falta el total.
@@ -110,7 +111,7 @@ export function CargasWorkbench({
         actions={header}
       />
       {before}
-      <CargasFilters lookups={lookups} canViewPersonal={canViewPersonal} attentionCount={pendingTotal} />
+      <CargasFilters lookups={lookups} canViewPersonal={canViewPersonal} attentionCount={pendingTotal} actions={isEmpty ? undefined : <BitacoraColumnsMenu state={columnState} />} />
 
       <p className="mb-2 text-xs text-[var(--color-text-muted)]" aria-live="polite">
         {countUnavailable
@@ -148,6 +149,7 @@ export function CargasWorkbench({
         )
       ) : (
         <BitacoraTable
+          columnState={columnState}
           rows={rows}
           canViewPersonal={canViewPersonal}
           selectedKeys={selected}

@@ -79,13 +79,13 @@ describe("lista de vehículos", () => {
 
   it("filtra por faena y por tipo, y los contadores de las pestañas siguen al filtro", () => {
     renderTable()
-    expect(screen.getByRole("tab", { name: /Activos\s*3/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Activos\s*3/ })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por faena" }))
     fireEvent.click(screen.getByRole("option", { name: "Santa Fe" }))
     expect(within(table()).getByText("BBBB-22")).toBeInTheDocument()
     expect(within(table()).queryByText("AAAA-11")).toBeNull()
-    expect(screen.getByRole("tab", { name: /Activos\s*1/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Activos\s*1/ })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Quitar filtros" }))
     fireEvent.click(screen.getByRole("combobox", { name: "Filtrar por tipo de equipo" }))
@@ -98,7 +98,7 @@ describe("lista de vehículos", () => {
     renderTable()
     expect(screen.getByText("Seleccionar todo")).toBeInTheDocument()
 
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Inactivos/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Inactivos/ }))
     expect(screen.queryByText("Seleccionar todo")).toBeNull()
   })
 

@@ -13,7 +13,8 @@ import { InboxList } from "@/components/combustibles/inbox/inbox-list"
 import { ChartSection } from "@/components/charts/chart-section"
 import { Callout } from "@/components/ui/callout"
 import { DegradedDataBanner } from "@/components/ui/degraded-data-banner"
-import type { ActiveFilterChip } from "@/components/ui/filter-toolbar"
+import type { ActiveFilterChip } from "@/components/ui/listing-toolbar"
+import { ListingViews } from "@/components/ui/listing-views"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionNav } from "@/components/ui/section-nav"
@@ -192,15 +193,18 @@ export default async function PorRevisarPage({ searchParams }: { searchParams: P
   // «Por decidir» se parte por tipo de decisión; «En seguimiento» es un solo tipo (los casos) y no lleva este
   // control; «Decididas» conserva los cuatro.
   const segmentKinds: readonly FuelInboxKind[] = tab === "por-decidir" ? FUEL_INBOX_ACTION_KINDS : tab === "decididas" ? FUEL_INBOX_KINDS : []
-  const kindItems = segmentKinds.length === 0 ? [] : [
-    // En «Por decidir» el total ya está en la pestaña de arriba («Por decidir N»): no se repite en el chip (A5).
+  // Las vistas por tipo: cada una quita los criterios que sólo existen para otro tipo.
+  const kindParams = (next: FuelInboxKind | undefined) => ({ tipo: next ?? null, decision: null, severidad: null, regla: null, estado: null, ref: null })
+  const kindViews = segmentKinds.length === 0 ? [] : [
+    // En «Por decidir» el total ya está en la pestaña de arriba («Por decidir N»): no se repite en la vista (A5).
     // En «Decididas» ninguna pestaña lo cuenta, así que ahí sí lo lleva.
-    { key: "todo", label: `Todo${view === "decididas" && totalCount !== null ? ` · ${totalCount}` : ""}`, active: kind === undefined, href: kindHref(undefined) },
+    { key: "todo", label: "Todo", count: view === "decididas" && totalCount !== null ? totalCount : undefined, active: kind === undefined, params: kindParams(undefined) },
     ...segmentKinds.map((value) => ({
       key: value,
-      label: `${FUEL_INBOX_KIND_LABELS[value]}${counts[value] !== null ? ` · ${counts[value]}` : ""}`,
+      label: FUEL_INBOX_KIND_LABELS[value],
+      count: counts[value] ?? undefined,
       active: kind === value,
-      href: kindHref(value),
+      params: kindParams(value),
     })),
   ]
 
@@ -274,8 +278,22 @@ export default async function PorRevisarPage({ searchParams }: { searchParams: P
         </Callout>
       ) : null}
 
-      <div className="mb-3 space-y-3">
-        {kindItems.length > 0 ? <SegmentedControl ariaLabel={tab === "decididas" ? "Tipo de decisión" : "Tipo de pendiente"} items={kindItems} /> : null}
+      <InboxFilterBar
+        allWorksitesLabel={allWorksitesLabel(resolveWorksiteScope(session))}
+        worksites={worksites}
+        showSeverity={caseOnly && view === "pendientes"}
+        showState={caseOnly && view === "pendientes"}
+        rules={rulesFailed || !caseOnly || view !== "pendientes" ? undefined : caseRules.map((rule) => ({ ruleCode: rule.ruleCode, label: caseRuleLabel(rule) }))}
+        chips={chips}
+        views={kindViews.length > 0 ? (
+          <ListingViews
+            ariaLabel={tab === "decididas" ? "Tipo de decisión" : "Tipo de pendiente"}
+            historyMode="replace"
+            pageKeys={["pagina", "item"]}
+            views={kindViews}
+          />
+        ) : null}
+      >
         {view === "decididas" ? (
           <SegmentedControl
             ariaLabel="Decisión tomada"
@@ -291,16 +309,7 @@ export default async function PorRevisarPage({ searchParams }: { searchParams: P
             ]}
           />
         ) : null}
-      </div>
-
-      <InboxFilterBar
-        allWorksitesLabel={allWorksitesLabel(resolveWorksiteScope(session))}
-        worksites={worksites}
-        showSeverity={caseOnly && view === "pendientes"}
-        showState={caseOnly && view === "pendientes"}
-        rules={rulesFailed || !caseOnly || view !== "pendientes" ? undefined : caseRules.map((rule) => ({ ruleCode: rule.ruleCode, label: caseRuleLabel(rule) }))}
-        chips={chips}
-      />
+      </InboxFilterBar>
 
       {listEmpty ? (
         degradedList ? null : caseOnly && !filtered && view === "pendientes" ? (

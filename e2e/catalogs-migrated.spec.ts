@@ -141,7 +141,7 @@ test.describe("Catálogos administrativos migrados", () => {
     await expect(page.getByRole("dialog")).toContainText("¿Desactivar vehículo?")
     await page.getByRole("dialog").getByLabel("Motivo").fill("Baja temporal para validar el ciclo E2E")
     await page.getByRole("dialog").getByRole("button", { name: "Desactivar" }).click()
-    await page.getByRole("tab", { name: /Inactivos/ }).click()
+    await page.getByRole("button", { name: /^Inactivos/ }).click()
     await expect(page.getByRole("button", { name: "Acciones de vehículo E2E-FUEL-1" })).toBeVisible()
 
     await chooseRowAction(page, "vehículo E2E-FUEL-1", "Activar")
@@ -151,8 +151,8 @@ test.describe("Catálogos administrativos migrados", () => {
     // La pantalla sigue en la pestaña «Inactivos» (antes la devolvía a
     // «Activos» el remontaje de la plataforma al revalidar): el vehículo
     // reactivado se busca donde quedó.
-    await expect(page.getByRole("tab", { name: /Inactivos 0/ })).toBeVisible()
-    await page.getByRole("tab", { name: /^Activos/ }).click()
+    await expect(page.getByRole("button", { name: /^Inactivos 0/ })).toBeVisible()
+    await page.getByRole("button", { name: /^Activos \d/ }).click()
     await expect(page.getByRole("button", { name: "Acciones de vehículo E2E-FUEL-1" })).toBeVisible()
   })
 

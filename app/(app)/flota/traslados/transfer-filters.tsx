@@ -1,6 +1,7 @@
 "use client"
 
 import { useWorksiteFilterPresence } from "@/components/layout/header-context"
+import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { OptionSelect } from "@/components/ui/option-select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 
@@ -13,12 +14,14 @@ export function TransferFilters({ worksiteId, worksites }: { worksiteId: string;
   useWorksiteFilterPresence()
   const { setFilter, isPending } = useUrlFilters()
   return (
-    <div className="flex flex-wrap items-center gap-2" aria-busy={isPending || undefined}>
-      <OptionSelect
-        aria-label="Filtrar por faena" className="h-11 w-full text-xs sm:h-8 sm:w-56" emptyLabel="Todas las faenas"
-        options={worksites.map((site) => ({ value: site.id, label: site.name }))}
-        value={worksiteId} onValueChange={(value) => setFilter("faena", value)}
-      />
+    <div aria-busy={isPending || undefined}>
+      <ListingToolbar>
+        <OptionSelect
+          aria-label="Filtrar por faena" className="h-11 w-full text-xs sm:h-8 sm:w-56" emptyLabel="Todas las faenas"
+          options={worksites.map((site) => ({ value: site.id, label: site.name }))}
+          value={worksiteId} onValueChange={(value) => setFilter("faena", value)}
+        />
+      </ListingToolbar>
     </div>
   )
 }

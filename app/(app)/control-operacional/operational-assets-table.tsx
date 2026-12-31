@@ -177,6 +177,8 @@ function assetHref(asset: OperationalAsset): string {
 }
 
 export function OperationalAssetsTable({
+  toolbar,
+  pageResetKey,
   assets,
   canViewCosts,
   canViewInspections,
@@ -188,6 +190,9 @@ export function OperationalAssetsTable({
   canViewMaintenance = false,
   showMeterMismatch = false,
 }: {
+  /** La barra de la lista: la tabla le entrega la densidad y «Columnas». */
+  toolbar?: React.ReactNode
+  pageResetKey?: string
   assets: OperationalAsset[]
   canViewCosts: boolean
   canViewInspections: boolean
@@ -433,6 +438,8 @@ export function OperationalAssetsTable({
 
   return (
     <DataTable
+      toolbar={toolbar}
+      pageResetKey={pageResetKey}
       caption="Activos operacionales"
       columns={COLUMNS(showMeterMismatch, canViewCosts, canViewInspections, canViewFuel, canViewCapa, canViewFleet, canViewWorkOrders, canViewPurchaseCosts, canViewMaintenance)}
       rows={assets}

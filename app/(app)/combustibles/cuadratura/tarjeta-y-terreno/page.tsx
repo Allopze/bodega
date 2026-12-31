@@ -9,7 +9,7 @@ import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionNav } from "@/components/ui/section-nav"
-import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ListingViews } from "@/components/ui/listing-views"
 import { ServerPagination } from "@/components/ui/server-pagination"
 import { FuelBreadcrumbs } from "@/components/combustibles/fuel-breadcrumbs"
 import { FuelHeaderActions } from "@/components/combustibles/fuel-header-actions"
@@ -77,9 +77,30 @@ export default async function CuadraturaTarjetaTerrenoPage({ searchParams }: { s
       />
       <SectionNav items={cuadraturaNavItems(session)} activeKey="tarjeta-y-terreno" ariaLabel="Vistas de cuadratura" carryParams={FUEL_CARRY_PARAMS} />
       <DegradedDataBanner degraded={degraded} total={total()} />
-      <ControlFilters worksites={ctx.worksites} allWorksitesLabel={ctx.allWorksitesLabel} extraKeys={["q", "cobertura"]}>
-        <FilterSearchInput param="q" placeholder="Buscar patente o equipo…" ariaLabel="Buscar patente o equipo" pageKeys={["pagina"]} />
-      </ControlFilters>
+      <ControlFilters
+        worksites={ctx.worksites}
+        allWorksitesLabel={ctx.allWorksitesLabel}
+        extraKeys={["q", "cobertura"]}
+        search={<FilterSearchInput param="q" placeholder="Buscar patente o equipo…" ariaLabel="Buscar patente o equipo" pageKeys={["pagina"]} />}
+        // Sin filas en el período no hay dónde repartir los equipos.
+        views={result.failed || (data?.rows.length ?? 0) === 0 ? null : (
+          <ListingViews
+            ariaLabel="Filtrar por dónde aparece el equipo"
+            historyMode="replace"
+            pageKeys={["pagina"]}
+            views={[
+              { key: "todos", label: "Todos", count: coverage.cardRows + coverage.fieldOnly, active: !coverageFilter, params: { cobertura: null } },
+              ...(Object.keys(COVERAGE_FILTER_LABEL) as CoverageFilter[]).map((key) => ({
+                key,
+                label: COVERAGE_FILTER_LABEL[key],
+                count: counts[key],
+                active: coverageFilter === key,
+                params: { cobertura: key },
+              })),
+            ]}
+          />
+        )}
+      />
 
 
       {result.failed ? (
@@ -109,20 +130,6 @@ export default async function CuadraturaTarjetaTerrenoPage({ searchParams }: { s
               </p>
             ) : null}
           </Callout>
-
-          <SegmentedControl
-            variant="pills"
-            ariaLabel="Filtrar por dónde aparece el equipo"
-            items={[
-              { key: "todos", label: `Todos (${coverage.cardRows + coverage.fieldOnly})`, active: !coverageFilter, href: hrefWith(PATH, sp, { cobertura: null, pagina: null }) },
-              ...(Object.keys(COVERAGE_FILTER_LABEL) as CoverageFilter[]).map((key) => ({
-                key,
-                label: `${COVERAGE_FILTER_LABEL[key]} (${counts[key]})`,
-                active: coverageFilter === key,
-                href: hrefWith(PATH, sp, { cobertura: key, pagina: null }),
-              })),
-            ]}
-          />
 
           {visible.length === 0 ? (
             <EmptyState

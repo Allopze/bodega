@@ -89,7 +89,9 @@ function NextExpiry({ vehicle, today, warningDays }: { vehicle: VehicleRow; toda
   )
 }
 
-export function FleetTable({ vehicles, hasAnyVehicle, canViewCosts, canViewFuel, today, warningDays }: {
+export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, canViewFuel, today, warningDays }: {
+  /** La barra de filtros de la lista (`FleetFilters`): la tabla le entrega la densidad. */
+  toolbar?: React.ReactNode
   vehicles: VehicleRow[]
   hasAnyVehicle: boolean
   canViewCosts: boolean
@@ -124,6 +126,7 @@ export function FleetTable({ vehicles, hasAnyVehicle, canViewCosts, canViewFuel,
 
   return (
     <DataTable
+      toolbar={toolbar}
       caption="Vehículos de la flota"
       columns={columns}
       rows={vehicles}
