@@ -28,17 +28,14 @@ import { noteVisibility } from "@/lib/services/mantencion/parts-notes/access"
 import { loadEquipmentCurrents } from "@/lib/services/mantencion/equipment-resolve"
 type EquipmentCurrentRow = Awaited<ReturnType<typeof loadEquipmentCurrents>>[number]
 import { loadFleet } from "@/lib/services/mantencion/fleet"
-import { listAssignableMechanics, listExecutionWorksiteOptions, listWorkOrderEquipmentOptions, listWorksiteMechanics } from "@/lib/services/mantencion/work-orders/query"
-import { todayInChile } from "@/lib/utils"
-import { getOperationalSettings } from "@/lib/services/system-settings"
 import { getVehiclePurchaseHistory } from "@/lib/services/vehicle-purchase-history"
-import type { NewOtSheetProps } from "@/components/mantencion/jefatura/ot/new-ot-sheet"
 import { LIFE_PAGE_SIZE, timelineWithoutListedOrders } from "@/components/mantencion/jefatura/equipos/equipment-life-section"
 import { EQUIPMENT_TIMELINE_LIMIT } from "@/components/mantencion/historial/equipment-timeline"
 import { listSchedules } from "@/lib/services/mantencion/schedules"
 import { getCurrentScheduleSnapshots } from "@/lib/services/mantencion/schedule-versions"
 import { PERFORMANCE_UNIT_LABELS } from "@/lib/combustibles/control/contracts"
 import { openVehicleFichaArea } from "../_ficha/access"
+import { loadNewOrderProps } from "../_ficha/new-order"
 import { vehicleFichaBreadcrumb, vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaIdentity, VehicleFichaPersonalUseBadge, VehicleFichaTabs } from "../_ficha/ficha-chrome"
 import { listPersonalUsePeriods } from "@/lib/services/fleet-personal-use"
 
@@ -147,28 +144,10 @@ export default async function EquipmentDetailPage({
     ? await getWorkOrderConsumptionImpact(workOrders.rows.map((row) => ({ id: row.id, status: row.status, workshopExitAt: row.workshopExitAt })))
     : []
 
-  // «Crear orden de trabajo» con este equipo elegido: sólo con permiso de crear y mientras el equipo siga activo.
-  // Las mismas reglas que el alta de la lista de órdenes (quien gestiona asigna a cualquier mecánico y, si no
-  // es global, parte con el de la faena del equipo); `createWorkOrder` las vuelve a validar.
-  const canCreateOrder = can(session, "mant:ot:create") && !row.retired
-  const canManageOrders = can(session, "mant:ot:manage")
   // Un equipo dado de baja no admite órdenes: quien podría crearlas lo ve dicho junto a la cabecera (UI-FIC-12).
   const orderNotice = can(session, "mant:ot:create") && row.retired ? "Equipo dado de baja: no admite órdenes." : null
-  let newOrder: NewOtSheetProps | null = null
-  if (canCreateOrder) {
-    const [options, mechanics, worksiteMechanics, executionWorksites, settings] = await Promise.all([
-      // Sólo el equipo de esta ficha, con el filtro en SQL: no se cargan todos los asignables para elegir uno (UI-FIC-12).
-      listWorkOrderEquipmentOptions(viewer, { vehicleId: id }),
-      canManageOrders ? listAssignableMechanics() : Promise.resolve(null),
-      canManageOrders && viewer.isGlobal ? Promise.resolve(null) : listWorksiteMechanics(viewer),
-      listExecutionWorksiteOptions(),
-      getOperationalSettings(),
-    ])
-    const equipment = options.filter((option) => option.id === id)
-    if (equipment.length > 0) {
-      newOrder = { equipment, mechanics, worksiteMechanics, worksites: executionWorksites, actionTypeRequired: settings.mantencionActionTypeRequired === 1, today: todayInChile(), defaultRequesterName: session.user.name ?? "", defaultVehicleId: id }
-    }
-  }
+  // «Crear orden de trabajo» con este equipo elegido, mientras siga activo.
+  const newOrder = row.retired ? null : await loadNewOrderProps(session, id, ctx.vehicle)
 
   // El perfil se lee una sola vez: de él salen la preventiva declarada y la fecha de la última edición (UI-FIC-12).
   const [current] = await loadEquipmentCurrents(db, id)

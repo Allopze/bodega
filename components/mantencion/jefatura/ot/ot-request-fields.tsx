@@ -369,13 +369,14 @@ function CanKeepWorkingField({
 }) {
   const labelId = React.useId()
   const errorId = React.useId()
-  const error = fieldError("canKeepWorking")
+  // El aviso pide responder: respondida, sobra aunque todavía no se reenvíe.
+  const error = values.canKeepWorking === null ? fieldError("canKeepWorking") : undefined
   const answer = values.canKeepWorking === null ? null : values.canKeepWorking ? "yes" : "no"
 
   return (
     <div className="flex flex-col gap-2">
       <p id={labelId} className="text-sm font-medium leading-tight text-[var(--color-text)]">
-        ¿Puede seguir trabajando?{!editing && <span aria-hidden className="text-[var(--color-danger)]">*</span>}
+        ¿Puede seguir trabajando?{!editing && <> <span aria-hidden className="text-[var(--color-danger)]">*</span></>}
       </p>
       <ChoiceCardGroup
         variant="compact"

@@ -33,8 +33,8 @@ export interface EquipmentStageProps {
   active?: EquipmentSystem | null
   /** La parte que se resalta desde fuera (al pasar por su orden en la lista). */
   highlighted?: EquipmentSystem | null
-  /** Tocar una parte, o `null` al tocar fuera o la que ya estaba elegida. */
-  onSelect: (system: EquipmentSystem | null) => void
+  /** Tocar una parte, o `null` al tocar fuera o la que ya estaba elegida. Sin ella, el dibujo sólo se mira. */
+  onSelect?: (system: EquipmentSystem | null) => void
   /** Rótulos con guía sobre las partes marcadas. Sin ellos (formulario), sólo el dibujo. */
   labels?: boolean
   /** Lo que acompaña al nombre en el rótulo (el estado de la orden). */
@@ -118,7 +118,7 @@ export function EquipmentStage({
           type="button"
           data-label={system}
           aria-pressed={system === active}
-          onClick={() => onSelect(system === active ? null : system)}
+          onClick={() => onSelect?.(system === active ? null : system)}
           className={cn(
             "absolute left-0 inline-flex min-h-8 max-w-[92%] items-center gap-2 whitespace-nowrap rounded-[var(--radius-md)] border bg-[var(--color-surface)] px-2.5 py-1 text-sm font-semibold text-[var(--color-text)] opacity-0 shadow-xs",
             "transition-[opacity,border-color] duration-(--duration-default) data-placed:opacity-100 pointer-coarse:min-h-9 motion-reduce:transition-none",
@@ -147,9 +147,9 @@ export function EquipmentStage({
         data-stage-frame=""
         className={cn("@container relative touch-manipulation", hovered ? "cursor-pointer" : "cursor-default")}
         style={{ aspectRatio: DRAWING_ASPECT }}
-        onPointerMove={(event) => { if (event.pointerType !== "touch") setHovered(zoneOf(event)) }}
+        onPointerMove={onSelect && ((event) => { if (event.pointerType !== "touch") setHovered(zoneOf(event)) })}
         onPointerLeave={() => setHovered(null)}
-        onClick={(event) => { const system = zoneOf(event); onSelect(system === active ? null : system) }}
+        onClick={onSelect && ((event) => { const system = zoneOf(event); onSelect(system === active ? null : system) })}
       >
         <img
           ref={base}

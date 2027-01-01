@@ -49,6 +49,11 @@ export interface VehicleFichaVehicle {
   /** Equipo sin patente (el perfil de Mantención lo marca; la patente guardada es un relleno). */
   noPlate: boolean
   typeName: string
+  typeSlug: string
+  /** Características de su ficha de Mantención (ampliroll, orugas…); vacío si no está en el plan. */
+  features: readonly string[]
+  model: string | null
+  year: number | null
   /**
    * Marca: la de la lista cerrada de Mantención si está en ella y, si no, el texto del padrón.
    * Antes cada pestaña leía la suya y un mismo camión decía «Volvo» en una y «VOLVO FH» en otra.
@@ -102,6 +107,10 @@ const loadFichaVehicle = cache(async (vehicleId: string): Promise<(VehicleFichaV
     code: fuelVehicles.code,
     plate: fuelVehicles.plate,
     typeName: fuelEquipmentTypes.name,
+    typeSlug: fuelEquipmentTypes.slug,
+    features: mantEquipmentProfiles.features,
+    model: fuelVehicles.model,
+    year: fuelVehicles.year,
     fleetBrand: fuelVehicles.brand,
     ownerName: fleetOwners.name,
     locationPendingConfirmation: fuelVehicles.locationPendingConfirmation,
@@ -129,9 +138,11 @@ const loadFichaVehicle = cache(async (vehicleId: string): Promise<(VehicleFichaV
     .where(eq(fuelVehicles.id, vehicleId))
     .limit(1)
   if (!row) return null
-  const { profileVehicleId, noPlate, code, fleetBrand, maintenanceBrand, contractName, ...vehicle } = row
+  const { profileVehicleId, noPlate, code, fleetBrand, maintenanceBrand, contractName, features, model, ...vehicle } = row
   return {
     ...vehicle,
+    features: features ?? [],
+    model: model?.trim() || null,
     contractName: contractName ?? null,
     code: code?.trim() || null,
     brand: maintenanceBrand ?? (fleetBrand?.trim() || null),

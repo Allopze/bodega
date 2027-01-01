@@ -1,38 +1,32 @@
-import type * as React from "react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { ArrowRight, Files, GasPump, IdentificationCard, Wrench } from "@phosphor-icons/react/dist/ssr"
-import { EquipmentStateBadge } from "@/components/mantencion/jefatura/shared/equipment-state-badge"
-import { MetaBadge } from "@/components/states/state-badge"
-import { cardSurface, CardTitle } from "@/components/ui/card"
-import { EmptyState } from "@/components/ui/empty-state"
-import { ExpiryStatus } from "@/components/ui/expiry-status"
+import { FLEET_STATE_META, fleetStateKey } from "@/components/states/state-badge"
 import { PageContainer } from "@/components/ui/page-container"
 import { PageHeader } from "@/components/ui/page-header"
-import { PERFORMANCE_UNIT_LABELS } from "@/lib/combustibles/control/contracts"
 import { resolveFuelPeriodForPage } from "@/lib/combustibles/period/server"
-import { FUEL_PERIOD_PARAMS, type ResolvedFuelPeriod } from "@/lib/combustibles/period/types"
+import { FUEL_PERIOD_PARAMS } from "@/lib/combustibles/period/types"
 import { can } from "@/lib/auth/can"
+import { equipmentDrawingKey, isTrackedEquipment, loadEquipmentDrawing } from "@/lib/fleet/equipment-drawings"
 import { logger } from "@/lib/logger"
-import { brandAndModel, dueText, meterName } from "@/lib/mantencion/format"
+import { mantEquipmentFeatureLabels } from "@/lib/mantencion/features"
+import { brandAndModel, meterName, remainingText } from "@/lib/mantencion/format"
 import { vehicleFichaHref, withSearchParams, type VehicleFichaArea } from "@/lib/routing/vehicle-ficha"
+import type { VehicleFichaVehicle } from "@/lib/services/vehicle-ficha"
 import {
-  loadFichaDocuments,
-  loadFichaFuel,
-  loadFichaMaintenance,
-  loadFichaState,
-  type FichaDocumentsSummary,
-  type FichaFuelSummary,
-  type FichaMaintenanceSummary,
+  loadFichaDocuments, loadFichaFuel, loadFichaMaintenance, loadFichaPosition, loadFichaState, loadFichaWork, type FichaMaintenanceSummary, type FichaStateSummary,
 } from "@/lib/services/vehicle-ficha-summary"
-import { cn, formatDate, formatQty } from "@/lib/utils"
-import { openVehicleFicha } from "./_ficha/access"
-import { fuelPendingText, openOrdersText } from "./_ficha/summary-text"
-import { vehicleFichaBreadcrumb, vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaPersonalUseBadge, VehicleFichaIdentity, VehicleFichaTabs } from "./_ficha/ficha-chrome"
-import { VehicleFichaEstado } from "./_estado/vehicle-estado-control"
-import { VehicleFichaEquipmentHold } from "./_ficha/equipment-hold-notice"
 import { listPersonalUsePeriods } from "@/lib/services/fleet-personal-use"
+import { formatDate, todayInChile } from "@/lib/utils"
+import { openVehicleFicha } from "./_ficha/access"
+import { VehicleFichaEquipmentHold } from "./_ficha/equipment-hold-notice"
+import { vehicleFichaBreadcrumb, vehicleFichaDescription, VehicleFichaEditAction, VehicleFichaPersonalUseBadge, VehicleFichaIdentity, VehicleFichaTabs } from "./_ficha/ficha-chrome"
+import { loadNewOrderProps } from "./_ficha/new-order"
+import { VehicleFichaEstado } from "./_estado/vehicle-estado-control"
+import { DocumentsCard, FuelCard, PositionCard } from "./_resumen/area-cards"
+import type { PreventiveSummary } from "./_resumen/preventive-card"
+import { Unavailable } from "./_resumen/summary-card"
+import { VehicleOverview } from "./_resumen/vehicle-overview"
 
 export const metadata: Metadata = { title: "Vehículo" }
 
@@ -55,26 +49,31 @@ export default async function VehicleSummaryPage({ params, searchParams }: { par
   const sp = await searchParams
   const { session, ctx } = await openVehicleFicha(id)
   if (ctx.areas.length === 1) redirect(withSearchParams(vehicleFichaHref(id, ctx.areas[0]!), sp))
-  // Insignia «En uso personal» de la cabecera: informativa, no tumba la página si falla.
-  const personalUsePeriods = await listPersonalUsePeriods(id).catch(() => [])
-
+  const { vehicle } = ctx
   const has = (area: VehicleFichaArea) => ctx.areas.includes(area)
+  const drawingKey = equipmentDrawingKey(vehicle)
   const fuelPeriod = has("combustible") ? await resolveFuelPeriodForPage(session, sp) : null
-  const [state, maintenance, fuel, documents] = await Promise.all([
-    has("flota") ? attempt("estado", loadFichaState(ctx.vehicle)) : null,
+  const [state, maintenance, fuel, documents, position, newOrder, drawing, personalUsePeriods] = await Promise.all([
+    has("flota") ? attempt("estado", loadFichaState(vehicle)) : null,
     has("mantencion") ? attempt("mantención", loadFichaMaintenance(session, id, ctx.hasMaintenanceProfile)) : null,
     fuelPeriod ? attempt("combustible", loadFichaFuel(session, id, fuelPeriod)) : null,
     has("flota") ? attempt("documentos", loadFichaDocuments(id)) : null,
+    // Informativos: sin ellos la ficha sigue sirviendo, así que no dejan un aviso en pantalla.
+    has("flota") ? attempt("posición", loadFichaPosition(session, id)) : null,
+    has("mantencion") ? attempt("nueva orden", loadNewOrderProps(session, id, vehicle)) : null,
+    drawingKey ? attempt("dibujo", loadEquipmentDrawing(drawingKey)) : null,
+    listPersonalUsePeriods(id).catch(() => []),
   ])
+  const unit = (maintenance?.ok && maintenance.value.unit) || "km"
+  const work = has("mantencion") ? await attempt("órdenes", loadFichaWork(session, id, unit)) : null
 
   // Mismo contexto que al navegar con las pestañas, sin arrastrar modos de edición.
   const periodParams = Object.fromEntries(FUEL_PERIOD_PARAMS.map((key) => [key, sp[key]]))
   const flotaHref = withSearchParams(vehicleFichaHref(id, "flota"), periodParams)
-  const { vehicle } = ctx
-  const equipment = state?.ok ? [brandAndModel(vehicle.brand, state.value.model), state.value.year].filter(Boolean).join(" · ") : ""
-  const canManagePlan = has("mantencion") && can(session, "mant:equipment:manage")
-  // El acceso a Flota ya incluye el alcance de la faena del vehículo.
-  const canManageDocuments = has("flota") && can(session, "flota:manage_documents")
+  const maintenancePath = vehicleFichaHref(id, "mantencion")
+  const maintenanceHref = withSearchParams(maintenancePath, periodParams)
+  const body = mantEquipmentFeatureLabels(vehicle.features.filter((feature) => ["ampliroll", "pluma", "aljibe", "recolector"].includes(feature)))
+
   return (
     <PageContainer width="workbench">
       <PageHeader
@@ -89,183 +88,68 @@ export default async function VehicleSummaryPage({ params, searchParams }: { par
       {vehicle.operationalStatus === "baja" && <VehicleFichaEstado vehicleId={vehicle.id} />}
       <VehicleFichaTabs ctx={ctx} active="resumen" />
 
-      <ul aria-label="Resumen del equipo" className="grid gap-3 md:grid-cols-2 md:gap-4">
-        {state && (
-          <SummaryItem title="Equipo" icon={<IdentificationCard />} href={`${flotaHref}#historial-estado`} action="Historial de estado">
-            {state.ok ? (
-              <>
-                {equipment && <p className="font-medium">{equipment}</p>}
-                <Muted>{state.value.responsibleName ? `Responsable · ${state.value.responsibleName}` : "Sin responsable asignado"}</Muted>
-                {state.value.since && <Muted>Estado actual desde el {formatDate(state.value.since)}</Muted>}
-                {state.value.reason && state.value.status !== "operativo" && <p>{state.value.reason}</p>}
-              </>
-            ) : <Unavailable />}
-          </SummaryItem>
-        )}
-        {maintenance && (
-          <MaintenanceItem
-            vehicleId={vehicle.id}
-            periodParams={periodParams}
-            summary={maintenance.ok ? maintenance.value : null}
-            canManage={canManagePlan}
-          />
-        )}
-        {fuel && fuelPeriod && (
-          <FuelItem
-            href={withSearchParams(vehicleFichaHref(id, "combustible"), sp)}
-            summary={fuel.ok ? fuel.value : null}
-            period={fuelPeriod}
-          />
-        )}
-        {documents && (
-          <SummaryItem
-            title="Documentos"
-            icon={<Files />}
-            href={`${flotaHref}#documentos`}
-            action={canManageDocuments && documents.ok && !documents.value.next ? "Gestionar vencimientos" : "Ver documentos"}
-          >
-            {documents.ok ? <DocumentsLine summary={documents.value} canManage={canManageDocuments} /> : <Unavailable />}
-          </SummaryItem>
-        )}
-      </ul>
+      <VehicleOverview
+        code={ctx.label}
+        title={[brandAndModel(vehicle.brand, vehicle.model), vehicle.year, body].filter(Boolean).join(" · ")}
+        tracked={isTrackedEquipment(vehicle)}
+        drawing={drawing?.ok ? drawing.value : null}
+        today={todayInChile()}
+        unit={unit}
+        work={work ? (work.ok ? work.value : "failed") : null}
+        newOrder={newOrder?.ok ? newOrder.value : null}
+        historyHref={maintenanceHref}
+        preventive={maintenance && preventiveSummary(maintenance.ok ? maintenance.value : null, {
+          canManage: can(session, "mant:equipment:manage"), vehicleId: id, href: maintenanceHref, editHref: withSearchParams(maintenancePath, { ...periodParams, editar: "plan" }),
+        })}
+        stateLine={state && <StateLine state={state.ok ? state.value : null} vehicle={vehicle} href={`${flotaHref}#historial-estado`} />}
+        // El acceso a Flota ya incluye el alcance de la faena del vehículo.
+        documents={documents && <DocumentsCard summary={documents.ok ? documents.value : null} href={`${flotaHref}#documentos`} canManage={can(session, "flota:manage_documents")} />}
+        others={[
+          fuel && fuelPeriod ? <FuelCard key="combustible" href={withSearchParams(vehicleFichaHref(id, "combustible"), sp)} summary={fuel.ok ? fuel.value : null} period={fuelPeriod} /> : null,
+          position?.ok && position.value ? <PositionCard key="posicion" position={position.value} /> : null,
+        ].filter((card) => card !== null)}
+      />
     </PageContainer>
   )
 }
 
-/** Toda la superficie lleva al mismo destino que el texto de acción. Sin controles anidados. */
-function SummaryItem({ title, icon, action, href, children }: {
-  title: string
-  icon: React.ReactNode
-  action: string
-  href: string
-  children: React.ReactNode
-}) {
-  return (
-    <li className="min-w-0 md:last:odd:col-span-2">
-      <Link
-        href={href}
-        className={cn(
-          cardSurface("floating"),
-          "group flex h-full flex-col items-start gap-3 p-4 md:p-5",
-          "transition-colors hover:border-[var(--color-border-control)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]",
-        )}
-      >
-        <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
-          <span aria-hidden className="text-[var(--color-primary-ink)] [&>svg]:size-5">{icon}</span>
-          {title}
-        </CardTitle>
-        <div className="grid w-full justify-items-start gap-1 text-sm [overflow-wrap:anywhere]">{children}</div>
-        <span className="mt-auto inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-primary-ink)] underline-offset-4 group-hover:underline group-focus-visible:underline">
-          {action} <ArrowRight size={15} weight="bold" aria-hidden />
-        </span>
-      </Link>
-    </li>
-  )
+/** «En reparación desde el 14-12-2026 · Cambio de neumáticos · Responsable: Juan · Historial de estado». */
+function StateLine({ state, vehicle, href }: { state: FichaStateSummary | null; vehicle: VehicleFichaVehicle; href: string }) {
+  if (!state) return <Unavailable />
+  const parts = [
+    state.since ? `${FLEET_STATE_META[fleetStateKey(vehicle)]?.label ?? "Estado actual"} desde el ${formatDate(state.since)}` : null,
+    state.reason && state.status !== "operativo" ? state.reason : null,
+    state.responsibleName ? `Responsable: ${state.responsibleName}` : "Sin responsable asignado",
+  ].filter(Boolean)
+  return <p>{parts.join(" · ")} · <Link href={href} className="font-medium text-[var(--color-primary-ink)] underline-offset-4 hover:underline">Historial de estado</Link></p>
 }
 
-function Unavailable() {
-  return <p className="text-[var(--color-warning-ink)]">No se pudo cargar el resumen de esta área.</p>
-}
-
-function Muted({ children }: { children: React.ReactNode }) {
-  return <p className="text-[var(--color-text-muted)]">{children}</p>
-}
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-
-function MaintenanceItem({ vehicleId, periodParams, summary, canManage }: {
-  vehicleId: string
-  periodParams: SearchParams
-  summary: FichaMaintenanceSummary | null
-  canManage: boolean
-}) {
-  const path = vehicleFichaHref(vehicleId, "mantencion")
-  const base = withSearchParams(path, periodParams)
-  const area = { title: "Mantención", icon: <Wrench /> }
-  if (!summary) return <SummaryItem {...area} href={base} action="Abrir mantención"><Unavailable /></SummaryItem>
-
-  const { status, unit, workshop } = summary
-  const orders = openOrdersText(summary.openOrders)
+/** La preventiva como la dibuja el Resumen: cuánto falta o, si el plan está incompleto, qué falta y a dónde ir a resolverlo. */
+function preventiveSummary(summary: FichaMaintenanceSummary | null, options: { canManage: boolean; vehicleId: string; href: string; editHref: string }): PreventiveSummary {
+  const base: PreventiveSummary = { state: null, unit: summary?.unit ?? "km", workshopDays: undefined, remaining: null, interval: null, progress: null, notice: null }
+  if (!summary) return { ...base, notice: { title: "No se pudo cargar el resumen de esta área.", href: options.href, action: "Abrir mantención" } }
+  const { status, unit } = summary
   if (!summary.inPlan || !status || !unit) {
-    return (
-      <SummaryItem
-        {...area}
-        href={canManage ? `/mantencion/equipos/incorporar?vehiculo=${encodeURIComponent(vehicleId)}` : base}
-        action={canManage ? "Incorporar a Mantención" : "Consultar requisitos"}
-      >
-        <EmptyState compact align="start" as="p" className="p-0" title="Fuera del plan de mantención"
-          description={canManage ? "Elige una pauta y registra la lectura inicial." : "El administrador de contrato de la faena puede incorporar el equipo."} />
-        {orders && summary.openOrders?.count ? <Muted>{capitalize(orders)}</Muted> : null}
-      </SummaryItem>
-    )
+    return { ...base, notice: {
+      title: "Fuera del plan de mantención",
+      description: options.canManage ? "Elige una pauta y registra la lectura inicial." : "El administrador de contrato de la faena puede incorporar el equipo.",
+      href: options.canManage ? `/mantencion/equipos/incorporar?vehiculo=${encodeURIComponent(options.vehicleId)}` : options.href,
+      action: options.canManage ? "Incorporar a Mantención" : "Consultar requisitos",
+    } }
   }
-
   const missing: Partial<Record<typeof status.state, string>> = {
     sin_lecturas: `Falta la lectura inicial del ${meterName(unit)}.`,
     sin_pauta: "Falta asignar una pauta de mantención.",
     sin_preventiva: "Falta registrar la última mantención preventiva.",
   }
-  const detail = missing[status.state] ?? (status.state === "baja" ? null : dueText(status, unit))
-  const editPlan = canManage && missing[status.state] !== undefined
-  return (
-    <SummaryItem
-      {...area}
-      href={editPlan ? withSearchParams(path, { ...periodParams, editar: "plan" }) : base}
-      action={editPlan ? "Editar plan de mantención" : "Consultar plan y registros"}
-    >
-      <EquipmentStateBadge state={status.state} workshop={workshop ? { days: workshop.daysStopped } : null} />
-      {detail && <p>{detail}</p>}
-      {orders && <Muted>{capitalize(orders)}</Muted>}
-    </SummaryItem>
-  )
-}
-
-const performanceNumber = (value: number) => formatQty(value, undefined, { maximumFractionDigits: 2 })
-const rangeNumber = (value: number) => formatQty(value, undefined, { maximumFractionDigits: 1 })
-
-function FuelItem({ href, summary, period }: { href: string; summary: FichaFuelSummary | null; period: ResolvedFuelPeriod }) {
-  const area = { title: "Combustible", icon: <GasPump /> }
-  if (!summary) return <SummaryItem {...area} href={href} action="Abrir combustible"><Unavailable /></SummaryItem>
-
-  const { vehicle, performance, pending } = summary
-  const hasPending = pending.carga + pending.pedido + pending.caso > 0
-  const hasMean = vehicle.unit && performance && performance.mean !== null
-  const target = hasPending ? "pendiente-title" : hasMean ? "rendimiento" : "cargas"
-  const action = hasPending ? "Revisar pendientes" : hasMean ? "Ver rendimiento" : "Revisar cargas"
-  return (
-    <SummaryItem {...area} href={`${href}#${target}`} action={action}>
-      <FuelLine summary={summary} period={period} />
-      <Muted>{hasPending ? capitalize(fuelPendingText(pending)) : "Sin revisiones pendientes"}</Muted>
-    </SummaryItem>
-  )
-}
-
-function FuelLine({ summary, period }: { summary: FichaFuelSummary; period: ResolvedFuelPeriod }) {
-  const { vehicle, performance } = summary
-  if (!vehicle.unit) return <p>Este equipo no mide rendimiento.</p>
-  if (!performance || performance.mean === null) {
-    return <EmptyState compact align="start" as="p" className="p-0" title={`Sin rendimiento calculado en ${period.inLabel}`} />
+  const gap = missing[status.state]
+  return {
+    ...base,
+    state: status.state,
+    workshopDays: summary.workshop ? summary.workshop.daysStopped : undefined,
+    remaining: gap || status.state === "baja" ? null : remainingText(status, unit) || null,
+    interval: status.nextIntervalValue,
+    progress: gap || status.state === "baja" ? null : summary.progress,
+    notice: gap ? { title: gap, href: options.canManage ? options.editHref : options.href, action: options.canManage ? "Editar plan de mantención" : "Consultar plan y registros" } : null,
   }
-  const unit = PERFORMANCE_UNIT_LABELS[vehicle.unit]
-  const { mean, normalRange: range } = performance
-  const position = range ? (mean < range.low ? "bajo" : mean > range.high ? "sobre" : "dentro de") : null
-  // Rinde peor con menos km/L o más L/h.
-  const worse = range && (vehicle.unit === "km_per_liter" ? mean < range.low : mean > range.high)
-  return (
-    <>
-      {worse && <MetaBadge meta={{ label: "Rinde peor que lo normal", variant: "warning" }} size="sm" />}
-      <p>
-        <span className="font-mono font-medium tabular-nums">{performanceNumber(mean)} {unit}</span> en {period.inLabel}
-        {range ? `, ${position} su rango normal (${rangeNumber(range.low)} a ${rangeNumber(range.high)})` : ""}
-      </p>
-    </>
-  )
-}
-
-function DocumentsLine({ summary, canManage }: { summary: FichaDocumentsSummary; canManage: boolean }) {
-  if (!summary.next) return (
-    <EmptyState compact align="start" as="p" className="p-0" title="Sin fechas de vencimiento"
-      description={canManage ? "Registra las fechas para anticipar las renovaciones." : "Aún no se puede calcular la próxima renovación."} />
-  )
-  return <ExpiryStatus status={summary.next.status} subject={summary.next.documentType} warningDays={summary.warningDays} />
 }

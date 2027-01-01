@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, notInArray, sql, type SQL } from "drizzle-orm"
 import { db } from "@/db"
 import { mantPartsNoteItems, mantPartsNotes, mantRecordParts, mantRecords, mantWorkOrders, products } from "@/db/schema"
+import { PARTS_NOTE_CLOSED_STATUSES } from "@/lib/mantencion/contracts"
 import type { MantRecordKind } from "@/lib/mantencion/types"
 import { recordVisibility, recordVisibilitySql, type MantViewer } from "./access"
 import { noteVisibility, noteVisibilitySql } from "./parts-notes/access"
@@ -86,9 +87,10 @@ function lineChargedTo(line: { chargeVehicleId: string | null; chargeCostCenterI
   return line.chargeCostCenterId === null && noteVehicleId === vehicleId
 }
 
-async function loadEquipmentNotes(vehicleId: string, visibility: SQL, limit: number): Promise<EquipmentList<EquipmentNote>> {
+async function loadEquipmentNotes(vehicleId: string, visibility: SQL, limit: number, openOnly = false): Promise<EquipmentList<EquipmentNote>> {
   const where = and(
     visibility,
+    openOnly ? notInArray(mantPartsNotes.status, [...PARTS_NOTE_CLOSED_STATUSES]) : undefined,
     sql`exists (select 1 from ${mantPartsNoteItems} where ${mantPartsNoteItems.noteId} = ${mantPartsNotes.id} and ${lineChargedSql(vehicleId)})`,
   )
   const [{ total } = { total: 0 }] = await db.select({ total: sql<number>`count(*)::int` }).from(mantPartsNotes).where(where)
@@ -209,4 +211,10 @@ export async function loadEquipmentParts(vehicleId: string, viewer: MantViewer, 
     canReadRecords ? loadEquipmentConsumptions(vehicleId, recordVisibilitySql(recordsVisibility), limit) : Promise.resolve(null),
   ])
   return { notes, consumptions }
+}
+
+/** Las notas de pedido que siguen abiertas (Resumen de la ficha); `null` sin permiso para verlas. */
+export async function loadEquipmentOpenNotes(vehicleId: string, viewer: MantViewer, limit = 20): Promise<EquipmentList<EquipmentNote> | null> {
+  const visibility = noteVisibility(viewer)
+  return visibility.kind === "none" ? null : loadEquipmentNotes(vehicleId, noteVisibilitySql(visibility), limit, true)
 }

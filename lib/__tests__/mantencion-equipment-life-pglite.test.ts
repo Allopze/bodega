@@ -29,7 +29,8 @@ vi.mock("@/db", () => ({
 
 const { getUserRbacById } = await import("@/lib/auth/rbac")
 const { recordVisibility, recordVisibilitySql, viewerFromSession } = await import("@/lib/services/mantencion/access")
-const { loadEquipmentInsurance, loadEquipmentWorkOrders, loadLifeRows, loadLifeTotals, loadOpenWorkOrdersSummary, insuranceState, INSURANCE_WARNING_DAYS } = await import("@/lib/services/mantencion/equipment-life")
+const { loadEquipmentInsurance, loadEquipmentWorkOrders, loadLifeRows, loadLifeTotals, insuranceState, INSURANCE_WARNING_DAYS } = await import("@/lib/services/mantencion/equipment-life")
+const { loadEquipmentOpenOrders, loadEquipmentSystemWorks } = await import("@/lib/services/mantencion/equipment-open-orders")
 const { expiryState } = await import("@/lib/expiry")
 const { exportEquipmentHistory } = await import("@/lib/services/mantencion/export-equipment-history")
 const { HISTORY_EXPORT_HEADERS } = await import("@/lib/services/mantencion/export-history")
@@ -313,20 +314,67 @@ describe("Resumen de la ficha del vehículo: OT abiertas", () => {
     ] as never)
   })
 
-  const summaryAs = async (userId: string) => loadOpenWorkOrdersSummary(IDS.truckBio, viewerFromSession(await sessionOf(userId)))
+  const ordersAs = async (userId: string) => loadEquipmentOpenOrders(IDS.truckBio, viewerFromSession(await sessionOf(userId)))
+  const set = (id: string, values: Record<string, unknown>) => testDb.update(schema.mantWorkOrders).set(values as never).where(eq(schema.mantWorkOrders.id, id))
 
-  it("cuenta sólo las abiertas (una anulada no cuenta) y nombra la más reciente", async () => {
-    const summary = await summaryAs(IDS.jefe)
-    expect(summary).toMatchObject({ count: 2, latest: { folio: "OT-BIO-0004", status: "asignada" } })
+  it("trae sólo las abiertas (una anulada no cuenta), de la más antigua a la más nueva", async () => {
+    const orders = await ordersAs(IDS.jefe)
+    expect(orders!.map((item) => item.folio)).toEqual(["OT-BIO-0003", "OT-BIO-0004"])
+    expect(orders![0]).toMatchObject({ problem: "Falla de frenos", systems: [], canKeepWorking: null, mechanicName: null, inWorkshopSince: null, estimatedDelivery: null })
+  })
+
+  it("la que deja el equipo detenido va primero, con sus partes en el orden del catálogo", async () => {
+    await set("0004", { canKeepWorking: false, affectedSystems: ["frenos", "motor"] })
+    await set("0003", { canKeepWorking: true, affectedSystems: ["electrico"] })
+    const orders = await ordersAs(IDS.jefe)
+    expect(orders!.map((item) => [item.folio, item.systems, item.canKeepWorking])).toEqual([
+      ["OT-BIO-0004", ["motor", "frenos"], false],
+      ["OT-BIO-0003", ["electrico"], true],
+    ])
+  })
+
+  it("en taller dice desde qué día y la entrega estimada; fuera de taller, no", async () => {
+    await set("0004", { status: "en_ejecucion", workshopKind: "interno", workshopEntryAt: "2026-10-21T02:30:00.000Z", startedAt: "2026-10-21T02:30:00.000Z", estimatedDeliveryDate: "2026-10-30" })
+    // 02:30 UTC del 21 es todavía el 20 en Chile.
+    expect((await ordersAs(IDS.jefe))!.find((item) => item.id === "0004")).toMatchObject({ inWorkshopSince: "2026-10-20", estimatedDelivery: "2026-10-30" })
+    await set("0004", { status: "trabajo_terminado", workshopExitAt: "2026-10-29T15:00:00.000Z", finishedAt: "2026-10-29T15:00:00.000Z" })
+    expect((await ordersAs(IDS.jefe))!.find((item) => item.id === "0004")).toMatchObject({ inWorkshopSince: null, estimatedDelivery: null })
+    await set("0004", { status: "asignada", workshopKind: null, workshopEntryAt: null, startedAt: null, workshopExitAt: null, finishedAt: null, estimatedDeliveryDate: null })
+  })
+
+  it("una mantención sin falla escrita dice lo que se pidió hacer", async () => {
+    await testDb.insert(schema.mantWorkOrders).values(order("0005", "solicitada", "2026-10-21T12:00:00.000Z", { repair: false, maintenance: true, repairDescription: null }) as never)
+    await testDb.insert(schema.mantWorkOrderItems).values([
+      { id: "i-2", workOrderId: "0005", kind: "mantencion", description: "Engrase general", sortOrder: 1, createdByUserId: IDS.jefe },
+      { id: "i-1", workOrderId: "0005", kind: "mantencion", description: "Cambio de aceite", sortOrder: 0, createdByUserId: IDS.jefe },
+    ] as never)
+    expect((await ordersAs(IDS.jefe))!.find((item) => item.id === "0005")).toMatchObject({ repair: false, problem: "Cambio de aceite · Engrase general" })
+    await testDb.delete(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.id, "0005"))
+  })
+
+  it("los trabajos por parte son los cerrados que dicen en cuál fueron", async () => {
+    const closed = {
+      assignedToUserId: IDS.mecBio, workshopKind: "interno", workshopEntryAt: "2026-09-02T12:00:00.000Z", startedAt: "2026-09-02T12:00:00.000Z", estimatedDeliveryDate: "2026-09-03",
+      workshopExitAt: "2026-09-03T12:00:00.000Z", finishedAt: "2026-09-03T12:00:00.000Z", receivedAt: "2026-09-04T12:00:00.000Z", receivedByUserId: IDS.jefe, receiverName: "Ana", receivedRecordedAt: "2026-09-04T12:00:00.000Z",
+      faenaReceivedAt: "2026-09-04T12:00:00.000Z", faenaReceivedByUserId: IDS.jefe, faenaReceiverName: "Ana", closedAt: "2026-09-04T12:00:00.000Z",
+    }
+    await testDb.insert(schema.mantWorkOrders).values([
+      order("0006", "cerrada", "2026-09-01T12:00:00.000Z", { ...closed, affectedSystems: ["frenos"], workPerformed: "Cambio de balatas", entryOdometer: 401300 }),
+      order("0007", "cerrada", "2026-09-01T12:00:00.000Z", { ...closed, workPerformed: "Sin parte" }),
+    ] as never)
+    const works = await loadEquipmentSystemWorks(IDS.truckBio, viewerFromSession(await sessionOf(IDS.jefe)), "km")
+    expect(works).toEqual([{ id: "0006", folio: "OT-BIO-0006", description: "Cambio de balatas", date: "2026-09-03", reading: 401300, systems: ["frenos"] }])
+    expect(await loadEquipmentSystemWorks(IDS.truckBio, viewerFromSession(await sessionOf(IDS.adminCho)), "km")).toEqual([])
+    await testDb.delete(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.status, "cerrada"))
   })
 
   it("respeta el alcance de OT: la administración de contrato de otra faena no las ve", async () => {
-    expect(await summaryAs(IDS.adminBio)).toMatchObject({ count: 2 })
-    expect(await summaryAs(IDS.adminCho)).toEqual({ count: 0, latest: null })
+    expect(await ordersAs(IDS.adminBio)).toHaveLength(2)
+    expect(await ordersAs(IDS.adminCho)).toEqual([])
   })
 
   it("sin permiso de OT no dice «sin órdenes abiertas»: no las menciona", async () => {
-    expect(await summaryAs(IDS.plain)).toBeNull()
+    expect(await ordersAs(IDS.plain)).toBeNull()
   })
 
   it("la tarjeta de OT de la ficha trae qué se hizo (o la falla pedida) y las horas hombre (SIM-FIC-1)", async () => {

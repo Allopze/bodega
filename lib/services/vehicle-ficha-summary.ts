@@ -5,9 +5,12 @@ import { fleetVehicleDocuments, fuelVehicleOperationalIntervals, fuelVehicles, u
 import { getEquipmentFuelSummary } from "@/lib/combustibles/equipment/get-equipment-file"
 import type { ResolvedFuelPeriod } from "@/lib/combustibles/period/types"
 import { expiryState, type ExpiryStatus } from "@/lib/expiry"
+import { routeLocation } from "@/lib/fleet/route-location"
 import type { MantEquipmentStatus, MantUnit } from "@/lib/mantencion/types"
+import { loadMergedGpsByVehicle } from "@/lib/services/fleet-gps-latest"
 import { equipmentScope, viewerFromSession } from "@/lib/services/mantencion/access"
-import { loadOpenWorkOrdersSummary } from "@/lib/services/mantencion/equipment-life"
+import { loadEquipmentOpenOrders, loadEquipmentSystemWorks, type EquipmentOpenOrder, type EquipmentSystemWork } from "@/lib/services/mantencion/equipment-open-orders"
+import { loadEquipmentOpenNotes, type EquipmentNote } from "@/lib/services/mantencion/equipment-parts"
 import { loadFleet } from "@/lib/services/mantencion/fleet"
 import { getFleetAdminSettings } from "@/lib/services/system-settings"
 import { todayInChile } from "@/lib/utils"
@@ -18,8 +21,6 @@ import { expiringDocuments } from "@/lib/validation/fleet-documents"
  */
 
 export interface FichaStateSummary {
-  model: string | null
-  year: number | null
   responsibleName: string | null
   /** `inactivo` para un vehículo dado de baja, sea cual sea su último estado operativo. */
   status: string
@@ -27,11 +28,9 @@ export interface FichaStateSummary {
   reason: string | null
 }
 
-/** Flota. Incluso sin historial de estado, la ficha conserva el modelo y el responsable. */
+/** Flota. Incluso sin historial de estado, la ficha conserva el responsable. */
 export async function loadFichaState(vehicle: { id: string; worksiteId: string; operationalStatus: string; isActive: boolean }): Promise<FichaStateSummary> {
   const [interval] = await db.select({
-    model: fuelVehicles.model,
-    year: fuelVehicles.year,
     responsibleName: users.name,
     status: fuelVehicleOperationalIntervals.status,
     startedAt: fuelVehicleOperationalIntervals.startedAt,
@@ -51,14 +50,14 @@ export async function loadFichaState(vehicle: { id: string; worksiteId: string; 
   // El intervalo abierto describe el estado guardado; si no coincide (dato heredado), no se inventa un «desde».
   const matches = interval.status === vehicle.operationalStatus && vehicle.isActive
   return {
-    model: interval.model, year: interval.year, responsibleName: interval.responsibleName,
+    responsibleName: interval.responsibleName,
     status, since: matches ? interval.startedAt : null, reason: matches ? interval.reason : null,
   }
 }
 
 export interface FichaDocumentsSummary {
-  /** El vencimiento más urgente (lo vencido más antiguo, después lo más próximo); `null` sin ninguna fecha. */
-  next: { documentType: string; status: ExpiryStatus } | null
+  /** Todos los vencimientos registrados, del más urgente al más lejano (lo vencido más antiguo primero). Vacío sin ninguna fecha. */
+  entries: Array<{ documentType: string; status: ExpiryStatus }>
   warningDays: number
 }
 
@@ -74,10 +73,9 @@ export async function loadFichaDocuments(vehicleId: string): Promise<FichaDocume
       .where(and(eq(fleetVehicleDocuments.vehicleId, vehicleId), eq(fleetVehicleDocuments.status, "current"))),
     getFleetAdminSettings(),
   ])
-  const entries = expiringDocuments(vehicle ?? {}, documents)
-  const first = entries[0]
+  const today = todayInChile()
   return {
-    next: first ? { documentType: first.documentType, status: expiryState(first.expiresAt, todayInChile(), warningDays) } : null,
+    entries: expiringDocuments(vehicle ?? {}, documents).map((entry) => ({ documentType: entry.documentType, status: expiryState(entry.expiresAt, today, warningDays) })),
     warningDays,
   }
 }
@@ -88,24 +86,71 @@ export interface FichaMaintenanceSummary {
   status: Pick<MantEquipmentStatus, "state" | "remaining" | "nextIntervalValue"> | null
   unit: MantUnit | null
   workshop: { daysStopped: number | null } | null
-  /** `null` sin permiso de OT. */
-  openOrders: Awaited<ReturnType<typeof loadOpenWorkOrdersSummary>>
+  /** Cuánto lleva entre la preventiva que ya cubrió y la que toca; `null` si falta la lectura o la próxima. */
+  progress: { from: number; current: number; currentDate: string; next: number } | null
 }
 
+const OUT_OF_PLAN: FichaMaintenanceSummary = { inPlan: false, status: null, unit: null, workshop: null, progress: null }
+
 export async function loadFichaMaintenance(session: Session, vehicleId: string, hasProfile: boolean): Promise<FichaMaintenanceSummary> {
-  const viewer = viewerFromSession(session)
-  if (!hasProfile) return { inPlan: false, status: null, unit: null, workshop: null, openOrders: await loadOpenWorkOrdersSummary(vehicleId, viewer) }
-  const [[row], openOrders] = await Promise.all([
-    loadFleet({ scope: equipmentScope(viewer), includeRetired: true, vehicleIds: [vehicleId], readingsPerEquipment: 1 }),
-    loadOpenWorkOrdersSummary(vehicleId, viewer),
-  ])
-  if (!row) return { inPlan: false, status: null, unit: null, workshop: null, openOrders }
+  if (!hasProfile) return OUT_OF_PLAN
+  const [row] = await loadFleet({ scope: equipmentScope(viewerFromSession(session)), includeRetired: true, vehicleIds: [vehicleId], readingsPerEquipment: 1 })
+  if (!row) return OUT_OF_PLAN
+  const { currentReading, nextReading, nextIntervalValue, milestone } = row.status
+  // Parte en la última cubierta. Sin ella (equipo recién incorporado), un servicio antes de la que toca, pero nunca después de su lectura.
+  const covered = milestone != null && nextReading !== null && milestone < nextReading ? milestone : Math.max(0, (nextReading ?? 0) - (nextIntervalValue ?? 0))
+  const from = currentReading ? Math.min(covered, currentReading.value) : covered
   return {
     inPlan: true,
     status: { state: row.status.state, remaining: row.status.remaining, nextIntervalValue: row.status.nextIntervalValue },
     unit: row.unit,
     workshop: row.workshop ? { daysStopped: row.workshop.daysStopped ?? null } : null,
-    openOrders,
+    progress: currentReading && nextReading !== null && from < nextReading
+      ? { from, current: currentReading.value, currentDate: currentReading.date, next: nextReading }
+      : null,
+  }
+}
+
+export interface FichaWorkSummary {
+  orders: EquipmentOpenOrder[]
+  /** Trabajos cerrados que dicen en qué parte fueron. */
+  works: EquipmentSystemWork[]
+  /** Notas de pedido abiertas; `null` sin permiso para verlas. */
+  notes: EquipmentNote[] | null
+}
+
+/** Órdenes abiertas, últimos trabajos y repuestos en camino. `null` sin permiso de OT: la ficha no habla de órdenes. */
+export async function loadFichaWork(session: Session, vehicleId: string, unit: MantUnit): Promise<FichaWorkSummary | null> {
+  const viewer = viewerFromSession(session)
+  const [orders, works, notes] = await Promise.all([
+    loadEquipmentOpenOrders(vehicleId, viewer),
+    loadEquipmentSystemWorks(vehicleId, viewer, unit),
+    loadEquipmentOpenNotes(vehicleId, viewer),
+  ])
+  return orders && { orders, works, notes: notes?.rows ?? null }
+}
+
+export interface FichaPositionSummary {
+  /** «A 3 km al sur de Lota»; `null` sin una localidad cerca. */
+  place: string | null
+  reportedAt: string
+  /** El equipo no informa hace más de 15 minutos. */
+  stale: boolean
+  /** `null` si el GPS no lo dice. */
+  ignition: boolean | null
+  speedKph: number
+}
+
+/** Última posición conocida, con el mismo alcance que Monitoreo GPS. `null` si el equipo no tiene GPS vinculado. */
+export async function loadFichaPosition(session: Session, vehicleId: string): Promise<FichaPositionSummary | null> {
+  const [position] = await loadMergedGpsByVehicle(session, { vehicleIds: [vehicleId] })
+  if (!position) return null
+  return {
+    place: routeLocation(position),
+    reportedAt: position.gpsReportedAt ?? position.observedAt,
+    stale: position.gpsIsStale,
+    ignition: position.ignitionKnown ? position.ignition : null,
+    speedKph: position.speedKph,
   }
 }
 

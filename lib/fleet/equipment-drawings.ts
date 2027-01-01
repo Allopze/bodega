@@ -12,6 +12,7 @@ import type { EquipmentDrawing } from "./equipment-drawing"
 const LOADERS = {
   "scania-p-ampliroll": () => import("./drawings/scania-p-ampliroll.json"),
   "man-tgs-ampliroll": () => import("./drawings/man-tgs-ampliroll.json"),
+  "mercedes-k-ampliroll": () => import("./drawings/mercedes-k-ampliroll.json"),
 } satisfies Record<string, () => Promise<{ default: unknown }>>
 
 export type EquipmentDrawingKey = keyof typeof LOADERS
