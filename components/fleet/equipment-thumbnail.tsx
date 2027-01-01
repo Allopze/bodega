@@ -16,6 +16,7 @@ export function EquipmentThumbnail({ drawingKey, typeSlug, className }: {
   return (
     <span className={cn("inline-flex h-[38px] w-[88px] shrink-0 items-center justify-center", className)}>
       {drawingKey ? (
+        // eslint-disable-next-line @next/next/no-img-element -- ya viene en WebP y a su tamaño (5 kB): el optimizador no agrega nada
         <img
           src={drawingThumbnail(drawingKey)}
           alt={drawingBody(drawingKey) ?? ""}
