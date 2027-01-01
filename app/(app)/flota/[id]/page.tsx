@@ -59,7 +59,7 @@ export default async function VehicleSummaryPage({ params, searchParams }: { par
     fuelPeriod ? attempt("combustible", loadFichaFuel(session, id, fuelPeriod)) : null,
     has("flota") ? attempt("documentos", loadFichaDocuments(id)) : null,
     // Informativos: sin ellos la ficha sigue sirviendo, así que no dejan un aviso en pantalla.
-    has("flota") ? attempt("posición", loadFichaPosition(session, id)) : null,
+    ctx.showsPosition ? attempt("posición", loadFichaPosition(session, id)) : null,
     has("mantencion") ? attempt("nueva orden", loadNewOrderProps(session, id, vehicle)) : null,
     drawingKey ? attempt("dibujo", loadEquipmentDrawing(drawingKey)) : null,
     listPersonalUsePeriods(id).catch(() => []),

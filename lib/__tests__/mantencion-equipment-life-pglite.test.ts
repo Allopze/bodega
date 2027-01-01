@@ -365,6 +365,12 @@ describe("Resumen de la ficha del vehículo: OT abiertas", () => {
     const works = await loadEquipmentSystemWorks(IDS.truckBio, viewerFromSession(await sessionOf(IDS.jefe)), "km")
     expect(works).toEqual([{ id: "0006", folio: "OT-BIO-0006", description: "Cambio de balatas", date: "2026-09-03", reading: 401300, systems: ["frenos"] }])
     expect(await loadEquipmentSystemWorks(IDS.truckBio, viewerFromSession(await sessionOf(IDS.adminCho)), "km")).toEqual([])
+    // Tope por parte: muchos trabajos de frenos no esconden el único de motor, aunque sea más antiguo.
+    await testDb.insert(schema.mantWorkOrders).values([
+      ...[1, 2, 3, 4].map((n) => order(`f-${n}`, "cerrada", `2026-09-0${n + 1}T12:00:00.000Z`, { ...closed, affectedSystems: ["frenos"], workPerformed: `Frenos ${n}`, workshopExitAt: `2026-09-1${n}T12:00:00.000Z`, finishedAt: `2026-09-1${n}T12:00:00.000Z` })),
+      order("m-1", "cerrada", "2026-08-01T12:00:00.000Z", { ...closed, affectedSystems: ["motor"], workPerformed: "Motor", workshopEntryAt: "2026-08-02T12:00:00.000Z", workshopExitAt: "2026-08-03T12:00:00.000Z" }),
+    ] as never)
+    expect((await loadEquipmentSystemWorks(IDS.truckBio, viewerFromSession(await sessionOf(IDS.jefe)), "km")).map((work) => work.description)).toEqual(["Frenos 4", "Frenos 3", "Frenos 2", "Motor"])
     await testDb.delete(schema.mantWorkOrders).where(eq(schema.mantWorkOrders.status, "cerrada"))
   })
 

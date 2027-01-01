@@ -20,6 +20,13 @@ describe("qué se pinta sobre el camión", () => {
     expect(marksOf([runs, stops]).get("frenos")).toBe("stopped")
   })
 
+  it("una reparación terminada que espera recepción ya no falla", () => {
+    for (const status of ["trabajo_terminado", "recepcionada"] as const) {
+      expect(marksOf([order({ status, canKeepWorking: false })]).size).toBe(0)
+      expect(workingLegend([order({ canKeepWorking: true }), order({ status })])).toBe("Puede seguir trabajando")
+    }
+  })
+
   it("una mantención pedida no es una falla", () => {
     expect(marksOf([order({ repair: false })]).size).toBe(0)
   })
@@ -40,6 +47,10 @@ describe("cuándo vuelve a trabajar", () => {
   it("una fecha pasada se dice atrasada; el mismo día, no", () => {
     expect(returnToWork([inWorkshop("2026-12-30")], "2026-12-31")).toEqual({ date: "2026-12-30", overdue: true })
     expect(returnToWork([inWorkshop("2026-12-31")], "2026-12-31")?.overdue).toBe(false)
+  })
+  it("no se promete si otra falla que lo detiene todavía no entra a taller", () => {
+    expect(returnToWork([inWorkshop("2027-01-02"), order({ canKeepWorking: false })], "2026-12-31")).toBeNull()
+    expect(returnToWork([inWorkshop("2027-01-02"), order({ canKeepWorking: true })], "2026-12-31")).not.toBeNull()
   })
   it("fuera de taller no se promete nada", () => {
     expect(returnToWork([order()], "2026-12-31")).toBeNull()

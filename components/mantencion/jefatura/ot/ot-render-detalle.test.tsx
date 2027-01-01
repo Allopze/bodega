@@ -96,6 +96,9 @@ describe("secciones del detalle, en el orden del talonario", () => {
   it("la reparación marca «Equipo detenido» sólo cuando la falla no deja seguir trabajando", () => {
     const { rerender } = render(<OtRepairSection detail={otDetail({ canKeepWorking: false })} />)
     expect(screen.getByText("Equipo detenido")).toBeTruthy()
+    // Terminado el trabajo, el equipo salió de taller: la falla ya no lo detiene.
+    rerender(<OtRepairSection detail={otDetail({ canKeepWorking: false, status: "trabajo_terminado" })} />)
+    expect(screen.queryByText("Equipo detenido")).toBeNull()
     rerender(<OtRepairSection detail={otDetail({ canKeepWorking: true })} />)
     expect(screen.queryByText("Equipo detenido")).toBeNull()
     rerender(<OtRepairSection detail={otDetail({ canKeepWorking: null })} />)

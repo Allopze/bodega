@@ -84,6 +84,8 @@ export interface VehicleFichaContext {
   areas: VehicleFichaArea[]
   /** Pestañas a dibujar: «Resumen» más las áreas cuando son dos o más; con una sola, sólo esa. */
   tabs: VehicleFichaTab[]
+  /** La última posición se muestra con las mismas reglas que Monitoreo GPS: su permiso es el de Flota, pero el submódulo se apaga aparte. */
+  showsPosition: boolean
   /**
    * «Editar vehículo» en la cabecera: el padrón (`admin:fleet_vehicles`) con la faena del vehículo
    * en su alcance, lo mismo que exige guardar. Es el único lugar donde se edita la identidad
@@ -180,6 +182,7 @@ export async function loadVehicleFichaContext(session: Session, vehicleId: strin
     permittedAreas,
     areas,
     tabs: fichaTabsFor(areas),
+    showsPosition: areas.includes("flota") && routeIsEnabled("/flota/monitoreo", toggles),
     canEditVehicle: can(session, "admin:fleet_vehicles") && canAccessWorksiteOrDepot(session, vehicle.worksiteId),
     canDecommission: vehicle.operationalStatus !== "baja" && can(session, "flota:decommission") && canAccessWorksiteOrDepot(session, vehicle.worksiteId),
     canReactivate: vehicle.operationalStatus === "baja" && can(session, "flota:reactivate") && canAccessWorksiteOrDepot(session, vehicle.worksiteId),

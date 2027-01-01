@@ -10,9 +10,18 @@ import type { EquipmentDrawing } from "./equipment-drawing"
 
 /** Las medidas de cada dibujo. Van en un archivo aparte para que el navegador baje sólo las del equipo que se mira. */
 const LOADERS = {
-  "scania-p-ampliroll": () => import("./drawings/scania-p-ampliroll.json"),
+  "ford-cargo-ampliroll": () => import("./drawings/ford-cargo-ampliroll.json"),
+  "freightliner-m2-chasis": () => import("./drawings/freightliner-m2-chasis.json"),
   "man-tgs-ampliroll": () => import("./drawings/man-tgs-ampliroll.json"),
+  "man-tgs-tracto": () => import("./drawings/man-tgs-tracto.json"),
+  "mercedes-actros-tracto": () => import("./drawings/mercedes-actros-tracto.json"),
+  "mercedes-atego-pluma": () => import("./drawings/mercedes-atego-pluma.json"),
+  "mercedes-k-4x2-chasis": () => import("./drawings/mercedes-k-4x2-chasis.json"),
+  "mercedes-k-aljibe": () => import("./drawings/mercedes-k-aljibe.json"),
   "mercedes-k-ampliroll": () => import("./drawings/mercedes-k-ampliroll.json"),
+  "scania-p-ampliroll": () => import("./drawings/scania-p-ampliroll.json"),
+  "sinotruk-t5g-ampliroll": () => import("./drawings/sinotruk-t5g-ampliroll.json"),
+  "vw-constellation-ampliroll": () => import("./drawings/vw-constellation-ampliroll.json"),
 } satisfies Record<string, () => Promise<{ default: unknown }>>
 
 export type EquipmentDrawingKey = keyof typeof LOADERS
@@ -32,8 +41,13 @@ export interface DrawingSubject {
   features: readonly string[]
 }
 
-/** Cabinas, por marca y modelo como están escritos en la flota. Los años separan dos generaciones con el mismo nombre. */
-const CABS: ReadonlyArray<{ cab: string; match: RegExp; from?: number; until?: number }> = [
+/** «Ford Cargo 2628», con la familia en la marca o en el modelo. La serie F («F-4000») es otra cabina. */
+const FORD_CARGO = /\bford\b(?!.*\bf-?\d).*\b\d{4}e?\b/
+/**
+ * Cabinas, por marca y modelo como están escritos en la flota. Los años separan dos generaciones con el mismo nombre; `singleAxle`, los
+ * modelos de esa cabina que tienen un solo eje motriz.
+ */
+const CABS: ReadonlyArray<{ cab: string; match: RegExp; from?: number; until?: number; singleAxle?: RegExp }> = [
   { cab: "scania-p", match: /\bscania\b.*\bp ?\d{3}\b/ },
   { cab: "man-tgs", match: /\bman\b.*\btgs\b/, from: 2020 },
   { cab: "man-tgs-2018", match: /\bman\b.*\btgs\b/, until: 2019 },
@@ -43,17 +57,16 @@ const CABS: ReadonlyArray<{ cab: string; match: RegExp; from?: number; until?: n
   { cab: "freightliner-fl80", match: /\bfreightliner\b.*\b(fl|mb)[- ]?80\b/ },
   { cab: "freightliner-columbia", match: /\bfreightliner\b.*\b(columbia|cl[- ]?120)\b/ },
   { cab: "iveco-eurocargo", match: /\biveco\b.*\bmlc?[- ]?160\b/, until: 2008 },
-  { cab: "mercedes-k", match: /\bmercedes\b.*\b(17(14|20)|24(23|28)|27(26|29))k?\b/ },
+  // Actros y Atego antes que los números sueltos: «Atego 1720» no es un 1720.
   { cab: "mercedes-actros", match: /\bmercedes\b.*\bactros\b/ },
   { cab: "mercedes-atego", match: /\bmercedes\b.*\batego\b/ },
-  { cab: "ford-cargo", match: /\bford\b.*\b\d{4}e?\b/, until: 2011 },
-  { cab: "ford-cargo-2012", match: /\bford\b.*\b\d{4}e?\b/, from: 2012 },
+  { cab: "mercedes-k", match: /\bmercedes\b.*\b(17(14|20)|24(23|28)|27(26|29))k?\b/, singleAxle: /\b17(14|20)k?\b/ },
+  { cab: "ford-cargo", match: FORD_CARGO, until: 2011, singleAxle: /\b5032\b/ },
+  { cab: "ford-cargo-2012", match: FORD_CARGO, from: 2012 },
   { cab: "vw-constellation", match: /\bconstellation\b/ },
   { cab: "volvo-vm", match: /\bvolvo\b.*\bvm\b/ },
   { cab: "chevrolet-npr", match: /\bnpr\b/ },
 ]
-/** De éstas hay con un eje motriz y con dos. */
-const SINGLE_AXLE = /\b(17(14|20)k?|5032)\b/
 /** Lo que va sobre el chasis, en el orden en que se busca. */
 const BODIES = ["ampliroll", "pluma", "aljibe", "recolector", "tracto"] as const
 
@@ -67,7 +80,7 @@ export function equipmentDrawingKey(subject: DrawingSubject, available: readonly
     && (rule.from === undefined || (year !== null && year >= rule.from))
     && (rule.until === undefined || (year !== null && year <= rule.until)))
   if (!found) return null
-  const cab = SINGLE_AXLE.test(name) ? `${found.cab}-4x2` : found.cab
+  const cab = found.singleAxle?.test(name) ? `${found.cab}-4x2` : found.cab
   const body = BODIES.find((feature) => subject.features.includes(feature)) ?? (subject.typeSlug === "tracto" ? "tracto" : null)
   // Sin carrocería informada (o sin dibujo de la suya) se muestra el camión sin ella: lo que se ve sigue siendo cierto.
   const key = [`${cab}-${body}`, `${cab}-chasis`].find((candidate) => available.includes(candidate))

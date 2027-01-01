@@ -62,6 +62,14 @@ export function VehicleOverview({
   const [creating, setCreating] = React.useState(false)
   const truck = React.useRef<HTMLElement>(null)
   const panel = React.useRef<HTMLDivElement>(null)
+  const heading = React.useRef<HTMLHeadingElement>(null)
+  // El panel cambió desde adentro: el botón que se usó ya no existe y el foco caería al principio de la página.
+  const followPanel = React.useRef(false)
+  React.useEffect(() => {
+    if (!followPanel.current) return
+    followPanel.current = false
+    heading.current?.focus({ preventScroll: true })
+  }, [active])
 
   const known = work === "failed" ? null : work
   const orders = known?.orders ?? []
@@ -90,6 +98,11 @@ export function VehicleOverview({
       const top = panel.current?.getBoundingClientRect().top ?? 0
       if (top > window.innerHeight - 300) showTruck(() => true)
     })
+  }
+
+  const selectInside = (system: EquipmentSystem | null) => {
+    followPanel.current = true
+    select(system)
   }
 
   const alt = `${code}${title ? `, ${title}` : ""}, visto de costado.${known ? ` ${marks.size ? `Con falla: ${equipmentSystemsText([...marks.keys()], { tracked })}.` : "Sin fallas pendientes."}` : ""}`
@@ -168,10 +181,10 @@ export function VehicleOverview({
                 {work === "failed" && <><h2 className="mb-1 text-h3 text-[var(--color-text)]">Órdenes abiertas</h2><Unavailable /></>}
                 {known && (active
                   ? <SystemPanel
-                      key={active} system={active} tracked={tracked} orders={ordersOf(active)} notes={notes} works={known.works.filter((item) => item.systems.includes(active))}
-                      unit={unit} historyHref={historyHref} onBack={() => select(null)} onCreate={createFor?.([active])}
+                      key={active} headingRef={heading} system={active} tracked={tracked} orders={ordersOf(active)} notes={notes} works={known.works.filter((item) => item.systems.includes(active))}
+                      unit={unit} historyHref={historyHref} onBack={() => selectInside(null)} onCreate={createFor?.([active])}
                     />
-                  : <OrdersPanel orders={orders} notes={notes} tracked={tracked} onHighlight={setHighlighted} onSelect={select} onCreate={createFor?.([])} />)}
+                  : <OrdersPanel headingRef={heading} orders={orders} notes={notes} tracked={tracked} onHighlight={setHighlighted} onSelect={selectInside} onCreate={createFor?.([])} />)}
               </div>
             </Card>
           )}
@@ -192,7 +205,11 @@ export function VehicleOverview({
             setActive(null)
             router.refresh()
             // Al cerrarse, el diálogo devuelve el foco (y la pantalla) al botón; después de eso se vuelve al camión, donde se ve la falla nueva.
-            setTimeout(() => showTruck((box) => box.top < 0 || box.top > window.innerHeight / 2), 420)
+            // Si ese botón era de la parte elegida ya no existe: el foco va a la lista, que ahora trae la orden.
+            setTimeout(() => {
+              if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
+              showTruck((box) => box.top < 0 || box.top > window.innerHeight / 2)
+            }, 420)
           }}
         />
       )}

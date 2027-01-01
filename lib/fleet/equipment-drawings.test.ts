@@ -53,6 +53,12 @@ describe("qué dibujo le toca a cada equipo", () => {
     expect(equipmentDrawingKey({ brand: null, model: null, year: null, features: [], typeSlug: "camion" }, ALL)).toBeNull()
   })
 
+  it("el nombre de la familia manda sobre el número", () => {
+    expect(keyOf("Mercedes-Benz", "Atego 1720", 2014, ["pluma"])).toBe("mercedes-atego-pluma")
+    expect(keyOf("Mercedes-Benz", "Actros 2729", 2014, ["tracto"])).toBe("mercedes-actros-tracto")
+    expect(keyOf("Ford", "F-4000", 2008)).toBeNull()
+  })
+
   it("un tractocamión sin características informadas se reconoce por su tipo", () => {
     expect(keyOf("Mercedes", "Actros new", 2020, [], "tracto")).toBe("mercedes-actros-tracto")
   })

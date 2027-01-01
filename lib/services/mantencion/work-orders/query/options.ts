@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { fuelEquipmentTypes, fuelVehicles, mantEquipmentProfiles, worksites } from "@/db/schema"
+import { fuelEquipmentTypes, fuelVehicles, mantBrands, mantEquipmentProfiles, worksites } from "@/db/schema"
 import { equipmentDrawingKey, isTrackedEquipment, type EquipmentDrawingKey } from "@/lib/fleet/equipment-drawings"
 import { type MantViewer } from "../../access"
 import { isOwnWorkshopOffered, listMantCatalogs, listOwnWorkshops } from "../../catalogs"
@@ -71,7 +71,8 @@ export async function listWorkOrderEquipmentOptions(viewer: MantViewer, options?
       plate: fuelVehicles.plate,
       typeName: fuelEquipmentTypes.name,
       typeSlug: fuelEquipmentTypes.slug,
-      brand: fuelVehicles.brand,
+      // La misma precedencia que la ficha (`loadFichaVehicle`): la marca del catálogo de Mantención y, si no, la del padrón.
+      brand: sql<string | null>`coalesce(${mantBrands.name}, ${fuelVehicles.brand})`,
       model: fuelVehicles.model,
       year: fuelVehicles.year,
       features: mantEquipmentProfiles.features,
@@ -84,6 +85,7 @@ export async function listWorkOrderEquipmentOptions(viewer: MantViewer, options?
     .innerJoin(fuelVehicles, eq(fuelVehicles.id, mantEquipmentProfiles.vehicleId))
     .innerJoin(fuelEquipmentTypes, eq(fuelEquipmentTypes.id, fuelVehicles.equipmentTypeId))
     .innerJoin(worksites, eq(worksites.id, fuelVehicles.worksiteId))
+    .leftJoin(mantBrands, eq(mantBrands.id, mantEquipmentProfiles.brandId))
     .where(and(
       eq(fuelVehicles.isActive, true),
       worksiteScope ? inArray(fuelVehicles.worksiteId, worksiteScope) : undefined,

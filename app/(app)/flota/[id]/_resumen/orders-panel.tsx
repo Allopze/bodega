@@ -11,6 +11,7 @@ import { equipmentSystemLabel, equipmentSystemsText, type EquipmentSystem } from
 import { formatReading } from "@/lib/mantencion/format"
 import { NOTE_STATUS_DETAIL } from "@/lib/mantencion/parts-note-status"
 import type { MantUnit } from "@/lib/mantencion/types"
+import { isStoppingEquipment } from "@/lib/mantencion/work-order-states"
 import type { EquipmentOpenOrder, EquipmentSystemWork } from "@/lib/services/mantencion/equipment-open-orders"
 import type { EquipmentNote } from "@/lib/services/mantencion/equipment-parts"
 import { formatDate } from "@/lib/utils"
@@ -40,7 +41,8 @@ function OrderMeta({ parts, children }: { parts: Array<string | null>; children?
 }
 
 /** Todas las órdenes abiertas y los repuestos en camino. Tocar una orden muestra su parte en el camión; si no dice cuál, la abre. */
-export function OrdersPanel({ orders, notes, tracked, onHighlight, onSelect, onCreate }: {
+export function OrdersPanel({ headingRef, orders, notes, tracked, onHighlight, onSelect, onCreate }: {
+  headingRef: React.Ref<HTMLHeadingElement>
   orders: EquipmentOpenOrder[]
   notes: EquipmentNote[]
   tracked: boolean
@@ -52,7 +54,7 @@ export function OrdersPanel({ orders, notes, tracked, onHighlight, onSelect, onC
   return (
     <>
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h2 className="text-h3 text-[var(--color-text)]">
+        <h2 ref={headingRef} tabIndex={-1} className="text-h3 text-[var(--color-text)] outline-none">
           Órdenes abiertas{orders.length > 0 && <span className="ml-2 font-normal tabular-nums text-[var(--color-text-muted)]">{orders.length}</span>}
         </h2>
         {onCreate && <Button size="sm" variant="primary" className="max-sm:hidden" aria-haspopup="dialog" onClick={onCreate}><Plus size={14} className="mr-1.5" aria-hidden />Crear orden</Button>}
@@ -61,7 +63,7 @@ export function OrdersPanel({ orders, notes, tracked, onHighlight, onSelect, onC
         <ul className="-mx-2">
           {orders.map((order) => {
             const first = order.systems[0]
-            const stopped = order.repair && order.canKeepWorking === false && <NotePriorityFlag kind="detenido" />
+            const stopped = isStoppingEquipment(order) && <NotePriorityFlag kind="detenido" />
             return (
               <li key={order.id} className="border-b border-[var(--color-border)] last:border-b-0">
                 {first ? (
@@ -113,7 +115,8 @@ export function OrdersPanel({ orders, notes, tracked, onHighlight, onSelect, onC
 const WORKS_SHOWN = 3
 
 /** Una parte del equipo: sus órdenes abiertas, lo último que se le hizo y «Crear orden» con la parte ya elegida. */
-export function SystemPanel({ system, tracked, orders, notes, works, unit, historyHref, onBack, onCreate }: {
+export function SystemPanel({ headingRef, system, tracked, orders, notes, works, unit, historyHref, onBack, onCreate }: {
+  headingRef: React.Ref<HTMLHeadingElement>
   system: EquipmentSystem
   tracked: boolean
   orders: EquipmentOpenOrder[]
@@ -130,13 +133,13 @@ export function SystemPanel({ system, tracked, orders, notes, works, unit, histo
       <button type="button" onClick={onBack} className="-ml-1 inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-sm)] px-1 text-xs font-medium text-[var(--color-primary-ink)] underline-offset-4 hover:underline pointer-coarse:min-h-11">
         <ArrowLeft size={14} weight="bold" aria-hidden />Todas las órdenes
       </button>
-      <h2 className="mt-1 text-h2 text-[var(--color-text)]">{equipmentSystemLabel(system, { tracked })}</h2>
+      <h2 ref={headingRef} tabIndex={-1} className="mt-1 text-h2 text-[var(--color-text)] outline-none">{equipmentSystemLabel(system, { tracked })}</h2>
       {orders.length === 0 && <p className="mt-1 text-sm text-[var(--color-text-muted)]">Sin órdenes abiertas.</p>}
       {orders.map((order) => (
         <div key={order.id} className="mt-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] p-3.5">
           <OrderHeading order={order} />
           <OrderMeta parts={[orderTiming(order), order.mechanicName ?? "sin asignar"]}>
-            {order.repair && order.canKeepWorking === false && <NotePriorityFlag kind="detenido" />}
+            {isStoppingEquipment(order) && <NotePriorityFlag kind="detenido" />}
           </OrderMeta>
           {order.estimatedDelivery && <p className="mt-2 border-t border-[var(--color-border)] pt-2 text-xs">Entrega estimada: <span className="font-semibold">{formatDate(order.estimatedDelivery)}</span></p>}
           {notes.filter((note) => note.workOrderId === order.id).map((note) => (

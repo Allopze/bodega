@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { mantWorkOrders, users } from "@/db/schema"
 import { equipmentSystemsOf, type EquipmentSystem } from "@/lib/mantencion/equipment-systems"
@@ -51,7 +51,7 @@ const REQUEST_TEXT = sql<string | null>`coalesce(
 
 const kindText = (order: { repair: boolean }) => (order.repair ? "Reparación" : "Mantención")
 
-/** Abiertas, primero la que deja el equipo detenido y después la más antigua. */
+/** Abiertas, primero la que hoy deja el equipo detenido (`isStoppingEquipment`) y después la más antigua. */
 export async function loadEquipmentOpenOrders(vehicleId: string, viewer: MantViewer): Promise<EquipmentOpenOrder[] | null> {
   const scope = workOrderScopeWhere(viewer)
   if (scope === null) return null
@@ -64,7 +64,7 @@ export async function loadEquipmentOpenOrders(vehicleId: string, viewer: MantVie
     .from(mantWorkOrders)
     .leftJoin(users, eq(users.id, mantWorkOrders.assignedToUserId))
     .where(and(eq(mantWorkOrders.vehicleId, vehicleId), inArray(mantWorkOrders.status, [...OT_OPEN_STATUSES]), scope))
-    .orderBy(asc(sql`case when ${mantWorkOrders.canKeepWorking} is false then 0 else 1 end`), asc(mantWorkOrders.requestDate), asc(mantWorkOrders.createdAt), asc(mantWorkOrders.id))
+    .orderBy(asc(sql`case when ${mantWorkOrders.canKeepWorking} is false and ${mantWorkOrders.status} in ('solicitada', 'asignada', 'en_ejecucion') then 0 else 1 end`), asc(mantWorkOrders.requestDate), asc(mantWorkOrders.createdAt), asc(mantWorkOrders.id))
   const events = await loadWorkshopEvents(rows.map((row) => row.id))
   return rows.map((row) => {
     const spell = workshopSpells(events.get(row.id) ?? [], row).at(-1)
@@ -82,10 +82,20 @@ export async function loadEquipmentOpenOrders(vehicleId: string, viewer: MantVie
   })
 }
 
-/** Trabajos ya cerrados que dicen en qué parte fueron, del más reciente al más antiguo. */
-export async function loadEquipmentSystemWorks(vehicleId: string, viewer: MantViewer, unit: MantUnit, limit = 40): Promise<EquipmentSystemWork[]> {
+const DONE_AT = sql`coalesce(${mantWorkOrders.workshopExitAt}, ${mantWorkOrders.closedAt}, ${mantWorkOrders.createdAt})`
+
+/**
+ * Trabajos ya cerrados que dicen en qué parte fueron, del más reciente al más antiguo: los últimos `perSystem` de CADA parte. Un tope
+ * parejo para todas dejaría «sin trabajos» a la que falla poco.
+ */
+export async function loadEquipmentSystemWorks(vehicleId: string, viewer: MantViewer, unit: MantUnit, perSystem = 3): Promise<EquipmentSystemWork[]> {
   const scope = workOrderScopeWhere(viewer)
   if (scope === null) return []
+  const latest = sql`(select ranked.id from (
+    select ${mantWorkOrders.id} as id, row_number() over (partition by part order by ${DONE_AT} desc, ${mantWorkOrders.id}) as place
+    from ${mantWorkOrders} cross join unnest(${mantWorkOrders.affectedSystems}) as part
+    where ${mantWorkOrders.vehicleId} = ${vehicleId} and ${mantWorkOrders.status} = 'cerrada' and ${scope}
+  ) ranked where ranked.place <= ${perSystem})`
   const rows = await db.select({
     id: mantWorkOrders.id, folio: mantWorkOrders.folio, repair: mantWorkOrders.repair,
     description: sql<string | null>`coalesce(nullif(btrim(${mantWorkOrders.workPerformed}), ''), ${REQUEST_TEXT})`,
@@ -93,9 +103,8 @@ export async function loadEquipmentSystemWorks(vehicleId: string, viewer: MantVi
     createdAt: mantWorkOrders.createdAt, entryOdometer: mantWorkOrders.entryOdometer, entryHourmeter: mantWorkOrders.entryHourmeter,
   })
     .from(mantWorkOrders)
-    .where(and(eq(mantWorkOrders.vehicleId, vehicleId), eq(mantWorkOrders.status, "cerrada"), isNotNull(mantWorkOrders.affectedSystems), scope))
-    .orderBy(desc(sql`coalesce(${mantWorkOrders.workshopExitAt}, ${mantWorkOrders.closedAt}, ${mantWorkOrders.createdAt})`), asc(mantWorkOrders.id))
-    .limit(limit)
+    .where(inArray(mantWorkOrders.id, latest))
+    .orderBy(desc(DONE_AT), asc(mantWorkOrders.id))
   return rows.map((row) => ({
     id: row.id, folio: row.folio,
     description: row.description ?? kindText(row),

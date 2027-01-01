@@ -10,7 +10,7 @@ import { MetaBadge, StateBadge } from "@/components/states/state-badge"
 import { equipmentSystemsText } from "@/lib/mantencion/equipment-systems"
 import { formatNumber, formatReading } from "@/lib/mantencion/format"
 import { closureBlockerItems, closureBlockerLine } from "@/lib/mantencion/parts-notes-closure"
-import { OT_ITEM_KIND_LABELS, type OtItemKind } from "@/lib/mantencion/work-order-states"
+import { isStoppingEquipment, OT_ITEM_KIND_LABELS, type OtItemKind } from "@/lib/mantencion/work-order-states"
 import { workshopSummary } from "@/lib/mantencion/workshops"
 import type { WorkOrderDetail, WorkOrderItemDetail, WorkOrderPartsRequest } from "@/lib/services/mantencion/work-orders/types"
 import { SparePartIdentity, SparePartName, SparePartReference, sparePartIdentity } from "@/components/mantencion/spare-part-reference"
@@ -221,7 +221,7 @@ export function OtRepairSection({ detail }: { detail: WorkOrderDetail }) {
   return (
     <SectionCard title="Reparación">
       <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">{detail.repairDescription || "Sin descripción."}</p>
-      {detail.canKeepWorking === false && <p className="mt-2"><NotePriorityFlag kind="detenido" /></p>}
+      {isStoppingEquipment(detail) && <p className="mt-2"><NotePriorityFlag kind="detenido" /></p>}
     </SectionCard>
   )
 }

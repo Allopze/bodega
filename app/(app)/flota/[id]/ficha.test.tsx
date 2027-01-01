@@ -89,6 +89,7 @@ function ctx(areas: Area[], permittedAreas: Area[] = areas, canEditVehicle = fal
     permittedAreas,
     areas,
     tabs: areas.length >= 2 ? ["resumen", ...areas] : areas,
+    showsPosition: areas.includes("flota"),
     canEditVehicle,
     canDecommission: false,
     canReactivate: false,
@@ -250,6 +251,37 @@ describe("Resumen", () => {
     fireEvent.click(within(truck().getByRole("group", { name: "Partes de KA-115" })).getByRole("button", { name: "Hidráulico" }))
     expect(orders().getByText("Sin órdenes abiertas.")).toBeDefined()
     expect(orders().getByRole("link", { name: "Ver todo el historial" })).toHaveAttribute("href", "/flota/veh-1/mantencion")
+  })
+
+  it("con teclado el foco sigue al panel: a la parte al abrirla desde la lista y a la lista al volver", async () => {
+    mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion"]))
+    render(await summaryPage())
+    fireEvent.click(orders().getByRole("button", { name: /Balatas gastadas/ }))
+    expect(document.activeElement).toBe(orders().getByRole("heading", { level: 2, name: "Frenos" }))
+    fireEvent.click(orders().getByRole("button", { name: "Todas las órdenes" }))
+    expect(document.activeElement).toBe(orders().getByRole("heading", { level: 2, name: /Órdenes abiertas/ }))
+    // Desde los botones de las partes el foco se queda donde está.
+    const motor = within(truck().getByRole("group", { name: "Partes de KA-115" })).getByRole("button", { name: /^Motor/ })
+    motor.focus()
+    fireEvent.click(motor)
+    expect(document.activeElement).toBe(motor)
+  })
+
+  it("una reparación ya terminada que espera recepción sigue en la lista, pero no como falla que lo detiene", async () => {
+    mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion"]))
+    mocks.work.mockResolvedValue({ works: [], notes: null, orders: [{ ...STOPPED, status: "trabajo_terminado", inWorkshopSince: null, estimatedDelivery: null }] })
+    render(await summaryPage())
+    expect(orders().getByText("Se cortó una manguera del turbo")).toBeDefined()
+    expect(screen.queryByText("Equipo detenido")).toBeNull()
+    expect(screen.queryByText("Detiene el equipo")).toBeNull()
+    expect(truck().getByRole("img").getAttribute("aria-label")).toContain("Sin fallas pendientes.")
+  })
+
+  it("con Monitoreo GPS apagado no consulta ni muestra la posición", async () => {
+    mocks.ctx.mockResolvedValue({ ...ctx(["flota", "mantencion"]), showsPosition: false })
+    render(await summaryPage())
+    expect(mocks.position).not.toHaveBeenCalled()
+    expect(screen.queryByText("Última posición")).toBeNull()
   })
 
   it("«Crear orden» desde una parte la lleva elegida; al crearla se queda en la ficha y la actualiza", async () => {
