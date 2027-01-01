@@ -297,6 +297,10 @@ Estructura de la app autenticada (`components/layout/app-shell.tsx`):
   permitido. También la abre el botón «Ir a…» de la TopBar. Un folio con
   prefijo (`SOL-`, `OC-`, `OT-`, `MP-`, `MC-`, `NP-`) ofrece ir directo al
   registro; los de Mantención pasan por `/mantencion/ir`, que aplica el alcance.
+  El código o la patente de un equipo (`KA-140`, `ka140`, `140`) ofrece su ficha:
+  la paleta pide los equipos al abrirse (`/api/apps/equipos`) y sólo vienen los
+  que esa persona puede abrir. Lo escrito tiene que parecer un código, para que
+  «ca» de «cargas» no llene la lista de equipos CA-….
 - **Feature toggles**: `enabledModuleIds` oculta módulos deshabilitados en toda
   la navegación.
 
@@ -604,8 +608,19 @@ es dato: cada mancha de color es una orden abierta.
   `prefers-reduced-motion`, ninguno.
 - **Créditos**: cinco cabinas parten de modelos de terceros (CC BY 4.0) y su
   autoría se muestra bajo el dibujo (`credit`). No la quites.
+- **Miniatura en la lista de vehículos** (`EquipmentThumbnail`): el mismo camión
+  recortado, en una caja de ancho fijo para que los códigos queden alineados.
+  Muestra lo que la fila no dice (ampliroll, aljibe, pluma), y eso mismo va en su
+  `alt`. Sin dibujo de su modelo lleva el ícono de su tipo (`EquipmentTypeIcon`).
+  En densidad compacta no se ve.
 
-Agregar un modelo: sus 25 imágenes WebP en `public/equipos/<clave>/`, sus medidas
+La tarjeta «Última posición» lleva un mapa fijo (`LazyPositionMap`) para ubicarse
+de un vistazo. Se carga al acercarse a la ventana, porque MapLibre pesa unos
+300 kB; con un dato atrasado el punto queda hueco, como «Sin dato de encendido»
+en Monitoreo; si el mapa no carga, la tarjeta queda con su texto. Toda la tarjeta
+abre Monitoreo GPS con ese equipo ya señalado (`gpsMonitoringHref(id)`).
+
+Agregar un modelo: sus 26 imágenes WebP en `public/equipos/<clave>/`, sus medidas
 en `lib/fleet/drawings/<clave>.json`, su línea en `LOADERS` y, si la cabina es
 nueva, su regla en `CABS` (`lib/fleet/equipment-drawings.ts`). La prueba
 `equipment-drawings.test.ts` comprueba que estén todas y que cada rótulo apunte a
