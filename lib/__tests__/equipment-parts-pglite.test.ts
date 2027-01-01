@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite"
+import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/pglite"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
@@ -24,7 +25,7 @@ vi.mock("@/db", () => ({
   get Tx() { return undefined },
 }))
 
-const { loadEquipmentParts, EQUIPMENT_PARTS_LIMIT } = await import("@/lib/services/mantencion/equipment-parts")
+const { loadEquipmentOpenNotes, loadEquipmentParts, EQUIPMENT_PARTS_LIMIT } = await import("@/lib/services/mantencion/equipment-parts")
 
 const NOW = "2026-11-27T10:00:00.000Z"
 const OT_ID = "ot-ep-1"
@@ -200,6 +201,25 @@ describe("notas del equipo: alcance de lectura", () => {
     const { notes } = await loadEquipmentParts(IDS.truckBio, viewer(IDS.mecCho, ["mant:records:view_all"], [], true))
     expect(notes).toBeNull()
     expect((await loadEquipmentParts(IDS.truckBio, plain))).toEqual({ notes: null, consumptions: null })
+  })
+})
+
+describe("notas abiertas (Resumen de la ficha)", () => {
+  it("deja fuera las cerradas y las rechazadas, con el mismo alcance que la lista completa", async () => {
+    const open = (await loadEquipmentParts(IDS.truckBio, jefe)).notes!.rows.map((note) => note.code)
+    const line = (id: string) => [{ id, description: "Filtro", quantity: 1 }]
+    await insertNote({ id: "n-cerrada", code: "NP-2026-9001", vehicleId: IDS.truckBio, workOrderId: OT_ID, status: "cerrada", createdAt: NOW, lines: line("l-cerrada") })
+    await insertNote({ id: "n-rechazada", code: "NP-2026-9002", vehicleId: IDS.truckBio, workOrderId: OT_ID, status: "rechazada", createdAt: NOW, lines: line("l-rechazada") })
+    try {
+      expect((await loadEquipmentOpenNotes(IDS.truckBio, jefe))!.rows.map((note) => note.code)).toEqual(open)
+      expect((await loadEquipmentOpenNotes(IDS.truckBio, supAra))!.rows).toEqual([])
+      expect(await loadEquipmentOpenNotes(IDS.truckBio, plain)).toBeNull()
+    } finally {
+      for (const id of ["n-cerrada", "n-rechazada"]) {
+        await testDb.delete(schema.mantPartsNoteItems).where(eq(schema.mantPartsNoteItems.noteId, id))
+        await testDb.delete(schema.mantPartsNotes).where(eq(schema.mantPartsNotes.id, id))
+      }
+    }
   })
 })
 
