@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -130,6 +131,7 @@ export function AlcotestWorkbench({
   /** Controles por mes (CHART-010), ya armado por la página. Va sobre «Controles recientes», que explica el vacío. */
   trend?: React.ReactNode
 }) {
+  useWorksiteFilterPresence(worksites.length > 1)
   const router = useRouter()
   const { navigateScope } = useUrlNavigation()
   const controlSlots = React.useMemo(() => slotRows.filter((row) => row.kind === "control"), [slotRows])

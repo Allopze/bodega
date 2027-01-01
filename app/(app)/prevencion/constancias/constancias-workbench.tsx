@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useSafeShellHeader } from "@/components/layout/header-context"
+import { useSafeShellHeader, useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -33,6 +33,7 @@ export function ConstanciasWorkbench({
    */
   registrableKeys?: readonly string[]
 }) {
+  useWorksiteFilterPresence()
   const registrable = React.useMemo(() => registrableKeys ? new Set(registrableKeys) : null, [registrableKeys])
   const { searchQuery } = useSafeShellHeader()
   const [status, setStatus] = React.useState("open")

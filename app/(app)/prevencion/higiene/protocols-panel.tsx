@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { ProgramSlotList, type ProgramSlotRow } from "@/components/prevention/program-slot-list"
@@ -79,6 +80,7 @@ export function ProtocolsPanel({
   today: string
   canAssess: boolean
 }) {
+  useWorksiteFilterPresence(worksites.length > 0)
   /* La faena viaja en la URL (`?faena=`) y no en un `useState`: el panel sólo
   * se pinta en la pestaña "protocols", así que cambiar de pestaña lo desmonta
    * y un estado local volvería a la primera faena. Hasta 2026-09-24 pasaba

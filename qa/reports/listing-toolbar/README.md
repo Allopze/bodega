@@ -104,6 +104,6 @@ Existían en `main` antes de la barra. Se corrigieron el 2027-01-01 en `fix/list
 | Baja | Facturación · Propuestas | No leía `?propuesta=` | Muestra esa propuesta, con su chip |
 | Baja | Flota, Conductores, catálogo de vehículos, `ControlFilters`, `FamilyFilters`, listas de Mantención | «Tu faena» convivía con el selector | Declaran `useWorksiteFilterPresence` |
 
-Queda el mismo aviso «Tu faena» junto al selector en otras listas que no estaban anotadas (CAPA, Incidentes, Inspecciones, Permisos, TI, Personas, Contenedores, entre otras).
+Después se declaró el mismo aviso en las demás listas con selector de faena (Prevención, TI, Personas, Contenedores, Inventario por faena, Integridad operacional y el historial anterior de Mantención). `listing-toolbar-usage.test.ts` lo exige y nombra las cuatro excepciones.
 
 El resto, menor, está en «Riesgos» y «Diferencias y pendientes» de cada inventario.

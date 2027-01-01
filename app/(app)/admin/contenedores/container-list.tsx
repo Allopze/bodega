@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { ArrowSquareOut, PencilSimple, Plus, Trash } from "@phosphor-icons/react"
@@ -83,6 +84,7 @@ export function ContainerList({ rows, worksites, canManage }: {
   worksites: WorksiteOption[]
   canManage: boolean
 }) {
+  useWorksiteFilterPresence()
   const { getFilter, setFilters, clearFilters } = useUrlFilters()
   const worksite = getFilter("faena") || "all"
   const status = getFilter("estado") || "all"

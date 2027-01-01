@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { navTransition } from "@/lib/navigation/transition-types"
@@ -167,6 +168,7 @@ function runAction(status: string): string {
 }
 
 export function InspectionRunList({ runs, summary, page, pageSize, overdueProgramCount, today, canExecute, canReview, templates, worksites, assignees, subjectsByWorksite, activities, trend }: Props) {
+  useWorksiteFilterPresence()
   // Filtros client-side en la URL (shareables + sobreviven refresh) vía useUrlFilters.
   const { getFilter, setFilters, clearFilters, isPending } = useUrlFilters()
   const status = getFilter("estado") || "all"

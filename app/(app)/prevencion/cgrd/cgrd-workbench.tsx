@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -116,6 +117,7 @@ export function CgrdWorkbench({
   canManageMeetings: boolean
   scheduledPanel?: React.ReactNode
 }) {
+  useWorksiteFilterPresence()
   const router = useRouter()
   const { navigateScope } = useUrlNavigation()
   const [constituteOpen, setConstituteOpen] = React.useState(false)

@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { ListingViews } from "@/components/ui/listing-views"
@@ -21,6 +22,7 @@ export function WarrantyFilters({
   counts: Record<string, number>
   worksites: { id: string; name: string }[]
 }) {
+  useWorksiteFilterPresence()
   const { setFilter } = useUrlFilters()
 
   const bands = [{ value: "" as WarrantyView, label: "Todas" }, ...WARRANTY_BANDS]

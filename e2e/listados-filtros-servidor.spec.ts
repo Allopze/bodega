@@ -133,3 +133,21 @@ test("Pendientes de facturar abre la propuesta pedida, con su chip para quitarla
   await page.getByRole("button", { name: "Eliminar filtro Propuesta" }).click()
   await expect.poll(() => params(page)).toEqual({})
 })
+
+test("«Tu faena» no convive con el selector de faena de la lista", async ({ page }) => {
+  test.slow()
+  const chip = page.getByRole("banner").getByText(/^Tu faena:/)
+  // Sin selector sí se ve: así se sabe que la sesión tiene faena y que abajo se oculta por el selector.
+  await page.goto("/admin/usuarios")
+  await expect(chip).toBeVisible()
+  for (const path of [
+    "/prevencion/capa", "/prevencion/incidentes", "/prevencion/inspecciones", "/prevencion/permisos",
+    "/prevencion/coordinacion", "/prevencion/constancias", "/prevencion/indicadores", "/prevencion/pdtp/obligaciones",
+    "/ti/tickets", "/ti/asignaciones", "/ti/garantias", "/ti/bajas", "/ti/mantenciones",
+    "/admin/contenedores", "/admin/inventario-faena",
+  ]) {
+    await page.goto(path)
+    await expect(page.getByRole("heading", { level: 1 }).first(), path).toBeVisible()
+    await expect(chip, path).toHaveCount(0)
+  }
+})

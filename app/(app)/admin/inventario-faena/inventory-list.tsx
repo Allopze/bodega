@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -179,6 +180,7 @@ export function InventoryList({ rows, points, worksites, canManage, canService, 
   canService: boolean
   today: string
 }) {
+  useWorksiteFilterPresence()
   const { getFilter, setFilters, clearFilters } = useUrlFilters()
   const worksite = getFilter("faena") || "all"
   const kind = getFilter("tipo") || "all"

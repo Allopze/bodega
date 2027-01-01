@@ -8,6 +8,7 @@
  * `aria-pressed`, no enlaces con `aria-current="page"`.
  */
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { ListingViews } from "@/components/ui/listing-views"
@@ -20,6 +21,7 @@ export function AssignmentFilters({ worksites, counts }: {
   worksites: { id: string; name: string }[]
   counts: { pendingAcceptance: number; overdueLoans: number }
 }) {
+  useWorksiteFilterPresence()
   const { getFilter, setFilters } = useUrlFilters()
 
   const onlyActive = getFilter("estado") === "vigentes"

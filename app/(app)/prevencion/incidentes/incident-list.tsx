@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import Link from "next/link"
 import { navTransition } from "@/lib/navigation/transition-types"
 import { DataTable } from "@/components/ui/data-table"
@@ -93,6 +94,7 @@ function NextActionCell({ incident }: { incident: Pick<IncidentListItem, "nextAc
 }
 
 export function IncidentList({ incidents, worksites, counts, statusCounts, canReport, indicatorContext, period }: Props) {
+  useWorksiteFilterPresence()
   const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()
   // Regla A5: el estado son las pestañas (`?status=`) y las tarjetas son condiciones que
   // cruzan los estados (`?quick=overdue|fatal`, que sigue en la URL para que el tablero

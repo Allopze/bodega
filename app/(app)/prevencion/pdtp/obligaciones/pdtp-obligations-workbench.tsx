@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Card } from "@/components/ui/card"
 import * as React from "react"
 import Link from "next/link"
@@ -78,6 +79,7 @@ export function PdtpObligationsWorkbench({
    */
   reportableObligationIds?: readonly string[]
 }) {
+  useWorksiteFilterPresence()
   const router = useRouter()
   const { setFilter, clearFilters } = useUrlFilters()
   const [createOpen, setCreateOpen] = React.useState(false)

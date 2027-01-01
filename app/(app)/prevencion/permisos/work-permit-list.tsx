@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { navTransition } from "@/lib/navigation/transition-types"
@@ -101,6 +102,7 @@ const COLUMNS = [
 const ATTENTION_VIEW = "atencion"
 
 export function WorkPermitList({ permits, canManage, canRequest, canSuspend = false, canActivate = false, types, worksites, workers, supervisors, currentUserId, ptsOptions = [] }: Props) {
+  useWorksiteFilterPresence()
   const router = useRouter()
   const [stopping, setStopping] = React.useState<PermitItem | null>(null)
   const { getFilter, setFilters, clearFilters: clearUrlFilters } = useUrlFilters()

@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { DatePicker } from "@/components/ui/date-picker"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
@@ -22,6 +23,7 @@ export const HISTORICAL_PENDING_OPTIONS: OptionSelectOption[] = [
  */
 export function HistoricalFilters({ worksiteName }: { worksiteName?: string }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters()
+  useWorksiteFilterPresence(Boolean(getFilter("faena")))
   const q = searchParams.get("q") ?? ""
   const pending = getFilter("vinculo")
   const vehicleId = getFilter("equipo")

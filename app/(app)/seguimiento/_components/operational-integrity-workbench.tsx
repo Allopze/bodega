@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import {useEffect, useState} from "react"
 import { useFormAction } from "@/lib/hooks/use-form-action"
 import Link from "next/link"
@@ -82,6 +83,7 @@ function metricHref(filters: OperationalIntegrityFilterState, patch: Partial<Rec
 }
 
 export function OperationalIntegrityWorkbench({ cases, canReconcile, filters, worksites = [] }: Props) {
+  useWorksiteFilterPresence()
   const { setFilter } = useUrlFilters()
   const [scanState, scanAction, scanPending] = useFormAction(scanOperationalIntegrityAction, { initialState: INITIAL_STATE })
 
