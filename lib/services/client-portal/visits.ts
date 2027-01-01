@@ -1,6 +1,7 @@
 import { and, eq, inArray, max, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { clientPortalUsers, clientPortalVisits, users } from "@/db/schema"
+import type { PortalSectionKey } from "@/lib/client-portal/blocks"
 import { todayInChile } from "@/lib/utils"
 
 /**
@@ -10,7 +11,7 @@ import { todayInChile } from "@/lib/utils"
 export interface PortalVisit {
   userId: string
   clientId: string
-  page: "equipos" | "equipo" | "informes" | "informe"
+  page: PortalSectionKey | "equipo" | "informe"
   /** Equipo o informe abierto; sólo en esas dos páginas. */
   targetId?: string
 }

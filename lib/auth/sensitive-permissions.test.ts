@@ -41,6 +41,7 @@ describe("isSensitiveGrant", () => {
 
   it("marca abrirle la plataforma a la gente de un mandante, no el resto del módulo", () => {
     expect(isSensitiveGrant({ name: "mandantes:manage_access", module: "mandantes" })).toBe(true)
+    expect(isSensitiveGrant({ name: "mandantes:configure", module: "mandantes" })).toBe(true)
     expect(isSensitiveGrant({ name: "mandantes:view", module: "mandantes" })).toBe(false)
   })
 
@@ -54,6 +55,6 @@ describe("isSensitiveGrant", () => {
     // Un permiso que "parece" de gobierno pero no está declarado NO se bloquea:
     // la lista se mantiene a mano justamente para que agregarlo sea deliberado.
     expect(isSensitiveGrant({ name: "prevention:override_algo_nuevo", module: "prevention" })).toBe(false)
-    expect(SENSITIVE_GRANT_PERMISSIONS.size).toBe(9)
+    expect(SENSITIVE_GRANT_PERMISSIONS.size).toBe(10)
   })
 })

@@ -85,7 +85,7 @@ Permisos, sidebar y seed RBAC se derivan automáticamente del registry.
 | `servicios` | 5 | Solicitudes de servicios |
 | `operations` | 1 | Cola operacional transversal |
 | `billing` | 13 | Facturación y cobranza (cuentas por cobrar) — ver [docs/facturacion/](docs/facturacion/README.md) |
-| `mandantes` | 3 | Lo que ve cada mandante en su portal (`/portal`), los informes que se le publican y quién entra — ver [docs/mandantes/](docs/mandantes/diseno.md) |
+| `mandantes` | 4 | Qué información ve cada mandante en su portal (`/portal`), los informes que se le publican y quién entra — ver [docs/mandantes/](docs/mandantes/diseno.md) |
 | `sst` | 5 | Evaluaciones SST |
 | `ppa` | 8 | Prevención de Peligros en el Área |
 | `feedback` | 4 | Soporte / feedback interno |
@@ -97,7 +97,7 @@ Permisos, sidebar y seed RBAC se derivan automáticamente del registry.
 | `rrhh` | 7 | Recursos Humanos: ficha, contratos, vacaciones, permisos, licencias y documentos, y su traslado desde Talana — ver [docs/rrhh/](docs/rrhh/contrato.md) |
 | `ti` | 10 | Módulo de TI |
 
-**Total: 332 permisos**, derivados automáticamente. Recalcular con:
+**Total: 333 permisos**, derivados automáticamente. Recalcular con:
 
 ```bash
 npx tsx -e "import { registry } from './modules/registry'; \
@@ -219,7 +219,7 @@ singleton Drizzle previene múltiples clientes en HMR de desarrollo.
 | `audit.ts` | `audit_log`, `status_history`, `attachments` |
 | `system-settings.ts` | `system_settings`, `notifications` |
 | `clients.ts` | Dominio comercial: `clients`, `client_contacts`, `contracts` |
-| `client-portal.ts` | Portal de mandantes: cuentas externas, informes publicados y qué abrió cada persona |
+| `client-portal.ts` | Portal de mandantes: cuentas externas, qué ve cada mandante, informes publicados y qué abrió cada persona |
 | `billing.ts` (12) | Facturación y cobranza: facturas normalizadas, ítems, referencias externas, vínculos operacionales, pagos, movimientos bancarios, gestiones de cobranza, propuestas, corridas de sincronización, eventos y candidatos a duplicado |
 | `cost-centers.ts`, `email-templates.ts`, `code-sequences.ts`, `rate-limits.ts` | Soporte transversal |
 
@@ -312,7 +312,7 @@ Fuente de verdad: `SYSTEM_ROLES` en `lib/auth/system-rbac.ts`.
 | `trabajador` | Faenas asignadas | Sólo lo suyo: vacaciones, permisos y documentos desde el teléfono (`/mi`) |
 | `tecnico_ti` | Todas | Técnico TI |
 
-**332 permisos granulares** derivados del registry (`modules/registry.ts` vía
+**333 permisos granulares** derivados del registry (`modules/registry.ts` vía
 `modules/permissions.ts`). La lista completa vive en el registry, no se mantiene a mano.
 
 Las personas de un mandante no tienen rol: su cuenta es externa por su fila en `client_portal_users` y nunca carga

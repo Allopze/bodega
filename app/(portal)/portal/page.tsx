@@ -4,26 +4,26 @@ import { loadClientEquipment } from "@/lib/services/client-portal/equipment"
 import { getFleetAdminSettings } from "@/lib/services/system-settings"
 import { formatDateTime } from "@/lib/utils"
 import { PortalScreen } from "./_components/portal-screen"
-import { requireClientPortal } from "./_components/portal-session"
+import { requirePortalSection } from "./_components/portal-session"
 
 export const metadata: Metadata = { title: "Equipos" }
 
 export default async function PortalEquipmentPage() {
-  const access = await requireClientPortal()
-  if (!access.closed) access.visited({ page: "equipos" })
-  const [items, { warningDays }] = access.closed
+  const access = await requirePortalSection("equipos")
+  const [items, { warningDays }] = access.blocks.length === 0
     ? [[], { warningDays: 0 }]
-    : await Promise.all([loadClientEquipment(access.scope), getFleetAdminSettings()])
+    : await Promise.all([loadClientEquipment(access.scope, { blocks: access.blocks }), getFleetAdminSettings()])
 
   return (
     <PortalScreen
       access={access}
-      section="/portal"
+      section="equipos"
       title="Equipos en tus contratos"
       description={`Al ${formatDateTime(new Date().toISOString())}`}
     >
       <EquipmentTable
         items={items}
+        blocks={access.blocks}
         warningDays={warningDays}
         hrefBase="/portal/equipos/"
         ownSearch

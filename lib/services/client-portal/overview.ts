@@ -2,10 +2,12 @@ import { and, eq, inArray, isNull, notInArray, or, gte, lte, count } from "drizz
 import { db } from "@/db"
 import { contractVehicleAssignments, fuelVehicles } from "@/db/schema"
 import { countEquipment, type EquipmentFilter } from "@/lib/client-portal/equipment-view"
+import type { PortalBlock } from "@/lib/client-portal/blocks"
 import { todayInChile } from "@/lib/utils"
 import { listPortalPeopleByClient, type PortalPerson } from "./access"
 import { loadClientEquipment } from "./equipment"
-import { latestReportByClient, reportTargets, type LatestReport, type ReportTarget } from "./reports"
+import { latestReportByClient, type LatestReport } from "./reports"
+import { configurableClients, loadPortalBlocks } from "./settings"
 import { listClientContracts, type ClientContract } from "./scope"
 
 /** Un mandante en la lista de Chome: qué está viendo hoy y quién entra. */
@@ -22,8 +24,10 @@ export interface ClientOverview {
   people: Array<Pick<PortalPerson, "userId" | "name" | "status" | "lastVisitAt">>
   /** El último informe publicado en esas faenas que sigue en su portal. */
   lastReport: LatestReport | null
-  /** A qué puede corresponder el próximo. */
-  reportTargets: ReportTarget[]
+  /** Qué se eligió mostrarle. */
+  blocks: PortalBlock[]
+  /** Quien mira alcanza todos sus contratos: puede elegirlo, si además tiene el permiso. */
+  reachesAll: boolean
 }
 
 /** Los mandantes con algún contrato en las faenas de quien mira. */
@@ -32,10 +36,12 @@ export async function listClientOverviews(worksites: string[] | "all"): Promise<
   const clientIds = [...new Set(contracts.map((contract) => contract.clientId))]
   if (clientIds.length === 0) return []
 
-  const [equipment, people, lastReports] = await Promise.all([
+  const [equipment, people, lastReports, blocks, configurable] = await Promise.all([
     loadClientEquipment({ clientIds, worksites }),
     listPortalPeopleByClient(clientIds),
     latestReportByClient(clientIds, worksites),
+    loadPortalBlocks(clientIds),
+    configurableClients(clientIds, worksites),
   ])
 
   return clientIds.map((id) => {
@@ -53,7 +59,8 @@ export async function listClientOverviews(worksites: string[] | "all"): Promise<
         .sort((a, b) => (b.lastVisitAt ?? "").localeCompare(a.lastVisitAt ?? ""))
         .map(({ userId, name, status, lastVisitAt }) => ({ userId, name, status, lastVisitAt })),
       lastReport: lastReports.get(id) ?? null,
-      reportTargets: reportTargets(own, worksites),
+      blocks: blocks.get(id)!,
+      reachesAll: configurable.has(id),
     }
   })
 }

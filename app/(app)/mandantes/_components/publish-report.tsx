@@ -16,7 +16,7 @@ import { toast } from "@/lib/toast"
 import { countOf } from "@/lib/utils"
 import { CLIENT_REPORT_MAX_MB } from "@/lib/validation/client-portal"
 import { publishReportAction } from "../actions"
-import { ClientField, type ClientChoice } from "./client-field"
+import type { ClientChoice } from "./client-field"
 
 export interface ReportClient extends ClientChoice {
   /** A qué faenas o contratos suyos puede corresponder el informe. */
@@ -25,61 +25,37 @@ export interface ReportClient extends ClientChoice {
   readers: number
 }
 
-interface PublishSheetProps {
-  clients: ReportClient[]
-  open: boolean
-  onClose: () => void
-  onCloseAutoFocus?: (event: Event) => void
-}
-
-export function PublishSheet({ clients, open, onClose, onCloseAutoFocus }: PublishSheetProps) {
-  return (
-    <Sheet open={open} onOpenChange={(next) => { if (!next) onClose() }}>
-      <SheetContent onCloseAutoFocus={onCloseAutoFocus}><PublishForm clients={clients} onClose={onClose} /></SheetContent>
-    </Sheet>
-  )
-}
-
 /** Botón de la cabecera, con su formulario. */
-export function PublishReport({ clients }: { clients: ReportClient[] }) {
+export function PublishReport({ client }: { client: ReportClient }) {
   const [open, setOpen] = React.useState(false)
   return (
     <>
       <Button onClick={() => setOpen(true)}>Subir informe</Button>
-      <PublishSheet clients={clients} open={open} onClose={() => setOpen(false)} />
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent><PublishForm client={client} onClose={() => setOpen(false)} /></SheetContent>
+      </Sheet>
     </>
   )
 }
 
 /** Lo primero que se pregunta quien sube uno: si lo ven, y si alguien les avisa. */
-function whoSeesIt(client: ReportClient | undefined): string {
-  if (!client) return "El mandante lo ve en su portal de inmediato. No le llega un correo."
+function whoSeesIt(client: ReportClient): string {
   if (client.readers === 0) return `Nadie de ${client.name} tiene acceso todavía: lo verán cuando lo tengan.`
   const one = client.readers === 1
   return `${countOf(client.readers, "persona")} de ${client.name} lo ${one ? "verá" : "verán"} en su portal de inmediato. No ${one ? "le" : "les"} llega un correo.`
 }
 
-const onlyTarget = (client: ReportClient | undefined) => (client?.targets.length === 1 ? client.targets[0]!.value : "")
-
-function PublishForm({ clients, onClose }: { clients: ReportClient[]; onClose: () => void }) {
-  const only = clients.length === 1 ? clients[0]! : undefined
-  const [client, setClient] = React.useState(only)
-  const [target, setTarget] = React.useState(onlyTarget(only))
+function PublishForm({ client, onClose }: { client: ReportClient; onClose: () => void }) {
+  const [target, setTarget] = React.useState(client.targets.length === 1 ? client.targets[0]!.value : "")
   const [tooBig, setTooBig] = React.useState(false)
   const { pending, message, fieldErrors, run } = useOperation()
-
-  function chooseClient(clientId: string) {
-    const next = clients.find((option) => option.id === clientId)
-    setClient(next)
-    setTarget(onlyTarget(next))
-  }
 
   // `onSubmit` y no `action`: al rechazarse, React vaciaría también el archivo elegido.
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (tooBig) return
     const data = new FormData(event.currentTarget)
-    data.set("clientId", client?.id ?? "")
+    data.set("clientId", client.id)
     run(() => publishReportAction(INITIAL_STATE, data), (result) => {
       toast.success(result.message ?? "Informe subido")
       onClose()
@@ -90,7 +66,7 @@ function PublishForm({ clients, onClose }: { clients: ReportClient[]; onClose: (
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
       <SheetHeader>
         <div>
-          <SheetTitle>{only ? `Subir un informe a ${only.name}` : "Subir un informe"}</SheetTitle>
+          <SheetTitle>Subir un informe a {client.name}</SheetTitle>
           <SheetDescription>{whoSeesIt(client)}</SheetDescription>
         </div>
         <SheetCloseButton />
@@ -98,14 +74,13 @@ function PublishForm({ clients, onClose }: { clients: ReportClient[]; onClose: (
       <SheetBody>
         <div className="flex flex-col gap-5">
           {message && <p role="alert" className="text-sm text-[var(--color-danger-ink)]">{message}</p>}
-          <ClientField clients={clients} value={client?.id ?? ""} onChange={chooseClient} error={fieldErrors.clientId?.[0]} />
           <Field label="Título" required error={fieldErrors.title?.[0]} helper="Es lo que lee el mandante. Incluye el período, por ejemplo «Informe semanal del 21 al 27 de diciembre».">
             <Input name="title" autoComplete="off" maxLength={160} />
           </Field>
-          <Field label="Corresponde a" required error={client && !target ? fieldErrors.target?.[0] : undefined}>
+          <Field label="Corresponde a" required error={!target ? fieldErrors.target?.[0] : undefined}>
             <OptionSelect
-              name="target" value={target} onValueChange={setTarget} options={client?.targets ?? []} disabled={!client}
-              placeholder={client ? "Elige la faena o el contrato" : "Elige antes el mandante"} aria-label="Corresponde a"
+              name="target" value={target} onValueChange={setTarget} options={client.targets}
+              placeholder="Elige la faena o el contrato" aria-label="Corresponde a"
             />
           </Field>
           <Field

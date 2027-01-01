@@ -8,6 +8,7 @@ import { nanoid } from "@/lib/id"
 import { createClientReportPath, resolveClientReportFile, resolveClientReportsDir } from "@/lib/storage/config"
 import { mkdirp, readBuffer, removeFile, writeBuffer } from "@/lib/storage/helpers"
 import { CLIENT_REPORT_MAX_MB, publishClientReportSchema } from "@/lib/validation/client-portal"
+import { getPortalBlocks } from "./settings"
 import { ClientPortalError, invalidFields, issuesByField, type MandantesActor } from "./actor"
 import { listClientContracts, openClientName, type ClientContract } from "./scope"
 import { openingsByReport, type ReportOpening } from "./visits"
@@ -174,6 +175,9 @@ export async function publishClientReport(
   const target = (await listReportTargets(clientId, actor.worksites)).find((option) => option.value === parsed.data.target)
   if (!target) throw invalidFields({ target: "Elige para qué faena o contrato es" })
   const clientName = await openClientName(clientId)
+  if (!(await getPortalBlocks(clientId)).includes("informes")) {
+    throw new ClientPortalError(`${clientName} no ve informes en su portal. Actívalos primero en Administración › Portal de mandantes.`)
+  }
 
   const id = nanoid()
   // En disco va el id y no el nombre del archivo: puede traer nombres de personas o repetirse.

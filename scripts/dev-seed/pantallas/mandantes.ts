@@ -1,9 +1,10 @@
 /**
- * Mandantes: gente que entra al portal, informes publicados y qué abrió cada uno. Los equipos salen solos de los
+ * Mandantes: qué ve cada uno, gente que entra al portal, informes publicados y qué abrió cada uno. Los equipos salen solos de los
  * contratos que siembra Facturación. `dev.mandante@portalchome.cl` abre `/portal` con la clave de las cuentas de prueba.
  */
 import { asc, eq } from "drizzle-orm"
 import { addDaysToPlainDate, formatDate, todayInChile } from "@/lib/utils"
+import { DEFAULT_PORTAL_BLOCKS, PORTAL_BLOCKS } from "../../../lib/client-portal/blocks"
 import * as schema from "../../../db/schema"
 import type { SeedContext, SeedResult } from "../shared"
 
@@ -64,7 +65,10 @@ export async function seedMandantes({ db, actor, apply }: SeedContext): Promise<
       { userId: user.id, clientId, page: "informe", targetId: report.id, day: addDaysToPlainDate(today, -4), views: 1, lastAt: at(addDaysToPlainDate(today, -4), "12:12") }
     )),
   ])
-  const total = people.length + reports.length + visits.length
+  // El primero ve todo; el segundo, lo de partida más el uso; el tercero queda sin definir.
+  const settings = [[...PORTAL_BLOCKS], [...DEFAULT_PORTAL_BLOCKS, "uso"]].slice(0, clientIds.length)
+    .map((blocks, client) => ({ clientId: clientIds[client]!, blocks, updatedByUserId: actor("dev-jefa") }))
+  const total = people.length + reports.length + visits.length + settings.length
   if (!apply) return { ...result, skipped: total, notes: ["Simulación"] }
 
   await db.transaction(async (tx) => {
@@ -77,6 +81,7 @@ export async function seedMandantes({ db, actor, apply }: SeedContext): Promise<
     }
     result.inserted += links.length
     result.inserted += (await tx.insert(schema.clientReports).values(reports).onConflictDoNothing().returning({ id: schema.clientReports.id })).length
+    result.inserted += (await tx.insert(schema.clientPortalSettings).values(settings).onConflictDoNothing().returning({ id: schema.clientPortalSettings.clientId })).length
     // Sólo de las cuentas sembradas aquí; en otra base el id podría no existir.
     const known = new Set((await tx.select({ id: schema.clientPortalUsers.userId }).from(schema.clientPortalUsers)).map((row) => row.id))
     const opened = visits.filter((visit) => known.has(visit.userId))

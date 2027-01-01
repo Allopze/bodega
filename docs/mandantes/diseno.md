@@ -1,7 +1,8 @@
 # Mandantes
 
-Módulo con dos lados. En `/mandantes`, la gente de Chome ve lo mismo que ve cada mandante, le sube informes e invita a su
-gente. En `/portal`, esa gente ve en vivo los equipos de sus contratos y abre sus informes.
+La plataforma le muestra a cada mandante, siempre al día, la información que Chome define. Se elige en Administración ›
+Portal de mandantes (`/admin/portal-mandantes`); en `/mandantes` se ve lo mismo que ve cada uno y se invita a su gente; en
+`/portal` entra esa gente. Subir un archivo queda como complemento.
 
 Un mandante es una fila de `clients`, el mismo catálogo de Facturación, y lo que ve sale de sus `contracts`. No hay otra
 lista de mandantes: `fuel_mandantes` (Combustibles) sigue siendo la agrupación para la cuadratura y ya apunta a `clients`.
@@ -14,7 +15,10 @@ Del usuario, 2026-12-30:
 2. Además de los informes, ve **equipos y mantención**. Seguridad, personal y retiros quedan fuera por ahora.
 3. Los equipos se ven **en vivo**, sin que nadie los publique, incluidos los detenidos y los documentos vencidos.
 4. Los informes que exigen los mandantes se especifican más adelante.
-5. Lo que hay que hacer en `/mandantes` se tiene que entender apenas se entra (2026-12-31).
+5. El centro no es subir informes: es mostrar lo que la plataforma ya sabe, según lo que uno defina (2027-01-01). Además de
+   equipos y mantención se pueden ofrecer disponibilidad, uso, seguridad y personal, lo que reemplaza el punto 2.
+6. Todo se configura desde Administración, y lo definen la jefatura y el administrador de contrato (2027-01-01).
+7. Lo que hay que hacer en `/mandantes` se tiene que entender apenas se entra (2026-12-31).
 
 De diseño, corregibles:
 
@@ -28,13 +32,40 @@ De diseño, corregibles:
 - Subir un informe no manda correo; el formulario lo dice. El único correo que sale es la invitación.
 - Un informe de «Todas sus faenas» sólo lo ve y lo publica quien alcanza todas las faenas.
 
+## Qué se le puede mostrar
+
+Los bloques viven en `lib/client-portal/blocks.ts`, con la frase que lee quien los enciende. Lo elegido por mandante está en
+`client_portal_settings`; sin fila rige `DEFAULT_PORTAL_BLOCKS`, que es lo que el portal mostraba antes: **un bloque nuevo
+nace apagado para todos**.
+
+| Bloque | De dónde sale | Alcance |
+|---|---|---|
+| Equipos, documentos, preventiva | `loadClientEquipment` | Equipos asignados hoy a sus contratos vigentes |
+| Disponibilidad | Historial de estado, con la fórmula de Control operacional | De cada equipo, los días en que estuvo asignado |
+| Uso | Lecturas de GPS, con la regla de fuente y saltos de los Indicadores de Flota | Lo mismo |
+| Accidentes y tasas | Indicadores de Prevención (art. 73) | Faena completa |
+| Capacitaciones, inspecciones | Sesiones cerradas e inspecciones ejecutadas del año | Faena completa |
+| Dotación, licencias, curso | Trabajadores activos, licencias y curso obligatorio | Faena completa |
+| Informes | `client_reports` | Los que se le suben |
+
+- **Un bloque apagado no se lee ni se envía.** El servicio deja fuera sus datos, la sección responde como inexistente y el
+  archivo de un informe da 404 aunque se conozca su dirección.
+- **Seguridad y personal son cantidades**: ningún nombre, RUT, folio ni relato.
+- **Una faena compartida no muestra cifras de seguridad ni de personal.** La plataforma las lleva por faena y no por contrato:
+  se mezclaría a la gente de dos mandantes. En las cifras de un año basta con que la hayan compartido ese año. Quien
+  configura lo ve antes de encenderlas; al mandante sólo se le dice que esa faena falta.
+- **Lo que no se sabe no es cero.** Un accidente sin clasificar deja la cifra «En revisión»; las tasas esperan las horas y la
+  dotación aprobadas de todos los meses terminados; un equipo sin GPS sale «Sin medición».
+- Lo elegido vale para todo el mandante, así que lo cambia quien alcanza todos sus contratos no cerrados. El administrador de
+  contrato con sólo una parte lo ve, sin poder cambiarlo. Cada cambio queda en la auditoría.
+
 ## La portada
 
 `/mandantes` contesta por cada mandante las tres preguntas del módulo, una por columna: qué ve en su portal, quién tiene
 acceso y cuál fue su último informe. Las cantidades sueltas de la primera versión no decían qué hacer.
 
-- **Lo que falta se resuelve en la celda donde falta.** El orden es el de resolverlo: asignar equipos, invitar, reenviar una
-  invitación vencida, subir el primer informe. Un paso no aparece mientras dependa de otro (`pendingPortalSteps`,
+- **Lo que falta se resuelve en la celda donde falta.** El orden es el de resolverlo: elegir qué ve, asignar equipos,
+  invitar, reenviar una invitación vencida. No tener informes no es una falta. Un paso no aparece mientras dependa de otro (`pendingPortalSteps`,
   `lib/client-portal/next-step.ts`).
 - Cada fila lleva a lo más un botón, el del primer paso que puede hacer quien mira (`portalStepsFor`). Lo que hace otra persona
   dice quién. Es la misma condición del filtro «Requiere tu atención» y del orden de la lista.
@@ -95,6 +126,7 @@ Al ofrecer personas en un selector usa `operatingAccount` (o `activeChomeAccount
 |---|---|
 | `mandantes:view` | Jefatura, subgerencia de operaciones y administrador de contrato |
 | `mandantes:publish` | Jefatura y administrador de contrato |
+| `mandantes:configure` | Jefatura y administrador de contrato. Sólo lo concede un administrador |
 | `mandantes:manage_access` | Jefatura. Exige además un rol global, y sólo lo concede un administrador |
 
 El administrador de contrato ve y publica sólo lo de sus faenas.
@@ -117,10 +149,11 @@ contenido, borrador). El portal ya muestra lo que esté publicado, sin cambios.
 
 ## Para encenderlo
 
-1. Cargar los contratos con su mandante y asignar los equipos, en Administración › Faenas. Sin asignación el portal sale
+1. Elegir qué ve cada mandante, en Administración › Portal de mandantes.
+2. Cargar los contratos con su mandante y asignar los equipos, en Administración › Faenas. Sin asignación el portal sale
    vacío. Una faena que no se divide en contratos necesita igual uno, con todos sus equipos.
-2. Confirmar el mandante de cada contrato: es lo que decide qué empresa ve esos equipos.
-3. Revisar en `/mandantes` qué vería cada uno: documentos vencidos, preventivas vencidas y equipos sin contrato.
-4. Invitar a la primera persona.
+3. Confirmar el mandante de cada contrato: es lo que decide qué empresa ve esos equipos.
+4. Revisar en `/mandantes` qué vería cada uno: documentos vencidos, preventivas vencidas y equipos sin contrato.
+5. Invitar a la primera persona.
 
 El interruptor del módulo apaga los dos lados; al mandante el portal le dice que no está disponible.

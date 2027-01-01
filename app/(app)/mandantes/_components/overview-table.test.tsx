@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>,
 }))
-vi.mock("../actions", () => ({ invitePersonAction: vi.fn(), publishReportAction: vi.fn(), resendInvitationAction: actions.resend }))
+vi.mock("../actions", () => ({ invitePersonAction: vi.fn(), resendInvitationAction: actions.resend }))
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); params.value = "" })
 
@@ -28,12 +28,13 @@ const client = (name: string, over: Partial<ClientOverview> = {}): ClientOvervie
   contracts: [{ id: `k-${name}`, name: "Residuos", worksiteId: "ws-1", worksiteName: "Cholguán" }],
   equipment: { ...NO_EQUIPMENT, todos: 3 }, people: [ANA],
   lastReport: { id: "r-1", title: "Informe de diciembre", publishedAt: "2026-12-28T12:00:00Z", openings: [] },
-  reportTargets: [{ value: "faena:ws-1", label: "Cholguán", worksiteId: "ws-1", contractId: null }],
+  blocks: ["equipos", "documentos", "mantencion", "informes"], reachesAll: true,
   ...over,
 })
 const EMPTY = { equipment: NO_EQUIPMENT, people: [], lastReport: null }
 const CLIENTS = [
   client("En orden"),
+  client("Sin definir", { ...EMPTY, blocks: [] }),
   client("Sin equipos", EMPTY),
   client("Sin faena", { ...EMPTY, contracts: [{ id: "k-t", name: "Transversal", worksiteId: null, worksiteName: null }] }),
   client("Sin gente", { people: [], lastReport: null }),
@@ -42,8 +43,8 @@ const CLIENTS = [
   client("Terminado", { ...EMPTY, contracts: [] }),
 ]
 
-const ADMIN: PortalPermissions = { contracts: true, assign: true, invite: true, publish: true }
-const NOBODY: PortalPermissions = { contracts: false, assign: false, invite: false, publish: false }
+const ADMIN: PortalPermissions = { contracts: true, assign: true, invite: true, configure: true }
+const NOBODY: PortalPermissions = { contracts: false, assign: false, invite: false, configure: false }
 function show(can: PortalPermissions, { clients = CLIENTS, scoped = false } = {}) {
   render(<OverviewTable clients={clients.map((item) => ({ ...item, steps: portalStepsFor(item, can) }))} scoped={scoped} actionable={Object.values(can).some(Boolean)} />)
   // La tarjeta del teléfono también está en el DOM.
@@ -59,13 +60,14 @@ describe("la portada de Mandantes", () => {
   it("cada fila lleva a lo más un botón: el de lo primero que falta y puede hacer quien mira", () => {
     const table = show(ADMIN)
     expect(steps(table).sort()).toEqual([
-      "Asignar equipos: Sin equipos", "Crear contrato en la faena: Sin faena", "Invitar al portal: Sin gente", "Reenviar invitación: Beto Lara", "Subir informe: Sin informes",
+      "Asignar equipos: Sin equipos", "Crear contrato en la faena: Sin faena", "Elegir qué ve: Sin definir", "Invitar al portal: Sin gente", "Reenviar invitación: Beto Lara",
     ])
     expect(table.getByRole("link", { name: "Asignar equipos: Sin equipos" }).getAttribute("href")).toBe("/admin/faenas/ws-1")
+    expect(table.getByRole("link", { name: "Elegir qué ve: Sin definir" }).getAttribute("href")).toBe("/admin/portal-mandantes?mandante=Sin definir")
   })
 
   it("lo que resuelve quien mira va primero, y lo terminado al final", () => {
-    expect(names(show(ADMIN))).toEqual(["Sin equipos", "Sin faena", "Sin gente", "Con invitación vencida", "Sin informes", "En orden", "Terminado"])
+    expect(names(show(ADMIN))).toEqual(["Sin definir", "Sin equipos", "Sin faena", "Sin gente", "Con invitación vencida", "En orden", "Sin informes", "Terminado"])
   })
 
   it("quien sólo consulta no ve el filtro ni botones, sino quién hace cada cosa", () => {
@@ -76,18 +78,30 @@ describe("la portada de Mandantes", () => {
     expect(row(table, "Sin faena").getByText("Lo corrige un administrador de la plataforma")).toBeTruthy()
     expect(row(table, "Sin gente").getByText("Los invita la jefatura")).toBeTruthy()
     expect(row(table, "Con invitación vencida").getByText("La reenvía la jefatura")).toBeTruthy()
-    expect(row(table, "Sin informes").getByText("Lo sube el administrador de contrato")).toBeTruthy()
+    expect(row(table, "Sin definir").getByText("Lo define la jefatura")).toBeTruthy()
+    // No tener informes no es una falta: el portal sirve con lo que la plataforma ya sabe.
+    expect(row(table, "Sin informes").getByText("Ninguno todavía")).toBeTruthy()
   })
 
-  it("al administrador de contrato una invitación vencida, que no es suya, no le esconde el informe que sí le toca", () => {
-    const table = show({ ...NOBODY, publish: true }, { clients: [client("Mixto", { people: [ANA, expired("Beto Lara")], lastReport: null })], scoped: true })
-    expect(steps(table)).toEqual(["Subir informe: Mixto"])
+  it("dice qué ve cada uno con el nombre de sus secciones, y de sus equipos sólo lo que de verdad ve", () => {
+    const expiredDocs = { ...NO_EQUIPMENT, todos: 3, documentos: 1 }
+    const table = show(ADMIN, { clients: [client("Con todo", { equipment: expiredDocs }), client("Con cifras", { equipment: expiredDocs, blocks: ["uso", "accidentes"] }), client("Sin equipo alguno", { blocks: ["dotacion"] })] })
+    expect(row(table, "Con todo").getByText("Equipos, Informes")).toBeTruthy()
+    expect(row(table, "Con todo").getByText("3 equipos, 1 con documentos vencidos")).toBeTruthy()
+    expect(row(table, "Con cifras").getByText("Disponibilidad y uso, Seguridad")).toBeTruthy()
+    expect(row(table, "Con cifras").getByText("3 equipos")).toBeTruthy()
+    expect(row(table, "Sin equipo alguno").queryByText(/equipos/)).toBeNull()
+  })
+
+  it("el administrador de contrato define lo que ve un mandante suyo", () => {
+    const table = show({ ...NOBODY, configure: true }, { scoped: true })
+    expect(steps(table)).toEqual(["Elegir qué ve: Sin definir"])
     expect(table.getByText("La reenvía la jefatura")).toBeTruthy()
     expect(screen.getByRole("link", { name: /^Requiere tu atención ?1$/ })).toBeTruthy()
   })
 
   it("a quien ve sólo sus faenas no le dice que el mandante no tiene nada: no lo sabe", () => {
-    const table = show({ ...NOBODY, publish: true }, { scoped: true })
+    const table = show({ ...NOBODY, configure: true }, { scoped: true })
     expect(row(table, "Sin equipos").getByText("Ningún equipo en tus faenas")).toBeTruthy()
     expect(row(table, "Sin informes").getByText("Ninguno en tus faenas")).toBeTruthy()
     expect(table.queryByText("Ninguno todavía")).toBeNull()
@@ -95,7 +109,7 @@ describe("la portada de Mandantes", () => {
 
   it("«Requiere tu atención» deja sólo las filas con botón", () => {
     params.value = "atencion=1"
-    expect(names(show(ADMIN))).toEqual(["Sin equipos", "Sin faena", "Sin gente", "Con invitación vencida", "Sin informes"])
+    expect(names(show(ADMIN))).toEqual(["Sin definir", "Sin equipos", "Sin faena", "Sin gente", "Con invitación vencida"])
   })
 
   it("no da por adentro a quien todavía no puede entrar", () => {

@@ -9,12 +9,12 @@ import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { ListingViews } from "@/components/ui/listing-views"
 import { TableCell, TableRow } from "@/components/ui/table"
+import { needsEquipment, sectionsFor } from "@/lib/client-portal/blocks"
 import { canEnter, type PortalStep, type ViewedPortalStep } from "@/lib/client-portal/next-step"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import type { ClientOverview } from "@/lib/services/client-portal/overview"
 import { cn, countOf, formatDate } from "@/lib/utils"
 import { InviteSheet } from "./invite-person"
-import { PublishSheet } from "./publish-report"
 import { useInvitation, type Invited } from "./use-invitation"
 import { useRowFocus } from "./use-row-focus"
 
@@ -29,7 +29,6 @@ interface CellProps {
   /** Quien mira ve sólo lo de sus faenas: un «ninguno» vale para ellas, no para todo el mandante. */
   scoped: boolean
   onInvite: (client: Row, trigger: HTMLElement) => void
-  onUpload: (client: Row, trigger: HTMLElement) => void
   onResend: (client: Row, person: Invited, trigger: HTMLElement) => void
   /** Persona a la que se le está reenviando la invitación. */
   sendingTo: string | null
@@ -37,7 +36,7 @@ interface CellProps {
 
 const COLUMNS: ColumnDef<Row>[] = [
   { key: "name", label: "Mandante", sortable: true, width: "w-[24%]" },
-  { key: "equipment", label: "Qué ve en su portal", sortable: true, sortValue: (row) => row.equipment.todos, width: "w-[25%]" },
+  { key: "equipment", label: "Qué ve en su portal", sortable: true, sortValue: (row) => row.blocks.length, width: "w-[25%]" },
   { key: "people", label: "Quién tiene acceso", sortable: true, sortValue: (row) => row.people[0]?.lastVisitAt, width: "w-[25%]" },
   { key: "lastReport", label: "Último informe", sortable: true, sortValue: (row) => row.lastReport?.publishedAt, width: "w-[26%]" },
 ]
@@ -103,17 +102,26 @@ function Identity({ client }: { client: Row }) {
 }
 
 function EquipmentCell({ client, scoped }: CellProps) {
-  const { equipment, contracts } = client
+  const { equipment, contracts, blocks } = client
+  const define = stepOf(client, "definir")
+  const sections = sectionsFor(blocks).map(({ label }) => label)
   const assign = stepOf(client, "equipos")
   const worksite = stepOf(client, "faena")
   const notes = [
-    equipment.documentos > 0 ? `${equipment.documentos} con documentos vencidos` : null,
-    equipment.taller > 0 ? `${equipment.taller} en taller` : null,
-    equipment.preventiva > 0 ? `${equipment.preventiva} con la mantención vencida` : null,
+    blocks.includes("documentos") && equipment.documentos > 0 ? `${equipment.documentos} con documentos vencidos` : null,
+    blocks.includes("equipos") && equipment.taller > 0 ? `${equipment.taller} en taller` : null,
+    blocks.includes("mantencion") && equipment.preventiva > 0 ? `${equipment.preventiva} con la mantención vencida` : null,
   ].filter(Boolean)
   return (
-    <Cell value={equipment.todos > 0 && countOf(equipment.todos, "equipo")} none={scoped ? "Ningún equipo en tus faenas" : "Ningún equipo"}>
-      {notes.length > 0 && <Note>{notes.join(", ")}</Note>}
+    <Cell value={sections.join(", ")} none="Nada todavía">
+      {needsEquipment(blocks) && contracts.length > 0 && (
+        <Note>{[equipment.todos > 0 ? countOf(equipment.todos, "equipo") : scoped ? "Ningún equipo en tus faenas" : "Ningún equipo", ...notes].join(", ")}</Note>
+      )}
+      {define && (
+        <Step step={define} otherwise="Lo define la jefatura">
+          <StepLink label="Elegir qué ve" of={client.name} href={`/admin/portal-mandantes?mandante=${client.id}`} />
+        </Step>
+      )}
       {contracts.length === 0 && <Note>No tiene un contrato vigente</Note>}
       {assign && (
         <Step step={assign} otherwise="Los asigna un administrador de la plataforma">
@@ -164,9 +172,8 @@ function PeopleCell({ client, onInvite, onResend, sendingTo }: CellProps) {
   )
 }
 
-function ReportCell({ client, scoped, onUpload }: CellProps) {
+function ReportCell({ client, scoped }: CellProps) {
   const { lastReport } = client
-  const missing = stepOf(client, "informe")
   const openings = lastReport?.openings ?? []
   const opened = openings.length === 0 ? "nadie lo ha abierto" : openings.length === 1 ? `lo abrió ${openings[0]!.name}` : `lo abrieron ${openings.length} personas`
   return (
@@ -175,11 +182,6 @@ function ReportCell({ client, scoped, onUpload }: CellProps) {
       none={scoped ? "Ninguno en tus faenas" : "Ninguno todavía"}
     >
       {lastReport && <Note>{formatDate(lastReport.publishedAt)}, {opened}</Note>}
-      {missing && (
-        <Step step={missing} otherwise="Lo sube el administrador de contrato">
-          <StepButton label="Subir informe" of={client.name} onPress={(trigger) => onUpload(client, trigger)} />
-        </Step>
-      )}
     </Cell>
   )
 }
@@ -197,13 +199,12 @@ export function OverviewTable({ clients, scoped, actionable }: { clients: Overvi
   const { invite, sendingTo, linkDialog } = useInvitation(recover)
   // El formulario que se abre desde una fila vive aquí: al resolverse, la fila cambia y se lo llevaría, con el enlace de la
   // invitación adentro. Por lo mismo guarda al mandante como estaba al abrirlo.
-  const [form, setForm] = React.useState<{ kind: "invitar" | "subir"; client: Row; open: boolean } | null>(null)
+  const [form, setForm] = React.useState<{ client: Row; open: boolean } | null>(null)
   const sheet = { open: form?.open ?? false, onClose: () => setForm((current) => current && { ...current, open: false }), onCloseAutoFocus: recover }
   const from = (client: Row, trigger: HTMLElement) => remember(trigger, `a[href="/mandantes/${client.id}"]`)
   const cell: Omit<CellProps, "client"> = {
     scoped,
-    onInvite: (client, trigger) => { from(client, trigger); setForm({ kind: "invitar", client, open: true }) },
-    onUpload: (client, trigger) => { from(client, trigger); setForm({ kind: "subir", client, open: true }) },
+    onInvite: (client, trigger) => { from(client, trigger); setForm({ client, open: true }) },
     onResend: (client, person, trigger) => { from(client, trigger); invite(person) },
     sendingTo,
   }
@@ -257,13 +258,7 @@ export function OverviewTable({ clients, scoped, actionable }: { clients: Overvi
           </div>
         )}
       />
-      {form?.kind === "invitar" && <InviteSheet key={form.client.id} clients={[form.client]} {...sheet} />}
-      {form?.kind === "subir" && (
-        <PublishSheet
-          key={form.client.id} {...sheet}
-          clients={[{ id: form.client.id, name: form.client.name, targets: form.client.reportTargets, readers: form.client.people.filter(canEnter).length }]}
-        />
-      )}
+      {form && <InviteSheet key={form.client.id} clients={[form.client]} {...sheet} />}
       {linkDialog}
     </div>
   )

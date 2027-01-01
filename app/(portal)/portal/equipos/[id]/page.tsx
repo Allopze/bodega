@@ -14,8 +14,9 @@ const LIST = { href: "/portal", label: "Todos los equipos" }
 
 export default async function PortalEquipmentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const [{ id }, access] = await Promise.all([params, requireClientPortal()])
-  if (access.closed) return <PortalScreen access={access} section="/portal" title="Equipo">{null}</PortalScreen>
-  const [item, { warningDays }] = await Promise.all([getClientEquipment(access.scope, id), getFleetAdminSettings()])
+  if (access.closed) return <PortalScreen access={access} section="equipos" title="Equipo">{null}</PortalScreen>
+  if (!access.blocks.includes("equipos")) notFound()
+  const [item, { warningDays }] = await Promise.all([getClientEquipment(access.scope, id, access.blocks), getFleetAdminSettings()])
   // De otro mandante, sin contrato o inexistente: la misma respuesta.
   if (!item) notFound()
   access.visited({ page: "equipo", targetId: item.id })
@@ -27,7 +28,7 @@ export default async function PortalEquipmentDetailPage({ params }: { params: Pr
   return (
     <PortalScreen
       access={access}
-      section="/portal"
+      section="equipos"
       back={LIST}
       title={item.code ?? item.plate ?? item.typeName}
       description={[item.typeName, item.plate, item.brandModel, item.year].filter(Boolean).join(" · ")}
@@ -43,15 +44,15 @@ export default async function PortalEquipmentDetailPage({ params }: { params: Pr
             ]} />
           </CardContent>
         </Card>
-        <Card as="section">
+        {access.blocks.includes("documentos") && <Card as="section">
           <CardHeader><CardTitle as="h2">Documentos</CardTitle></CardHeader>
           <CardContent>
             <Facts rows={item.documents.map((document) => [
               document.type, <DocumentStatus key={document.type} document={document} warningDays={warningDays} />,
             ])} />
           </CardContent>
-        </Card>
-        <Card as="section" className="lg:col-span-2">
+        </Card>}
+        {access.blocks.includes("mantencion") && <Card as="section" className="lg:col-span-2">
           <CardHeader><CardTitle as="h2">Mantención preventiva</CardTitle></CardHeader>
           <CardContent className="grid gap-6 lg:grid-cols-2">
             <Facts rows={[
@@ -71,7 +72,7 @@ export default async function PortalEquipmentDetailPage({ params }: { params: Pr
               )}
             </div>
           </CardContent>
-        </Card>
+        </Card>}
       </div>
     </PortalScreen>
   )
