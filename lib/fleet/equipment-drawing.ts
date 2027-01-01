@@ -2,7 +2,7 @@ import { MANT_EQUIPMENT_FEATURE_LABELS } from "@/lib/mantencion/features"
 import type { EquipmentSystem } from "@/lib/mantencion/equipment-systems"
 
 /**
- * El dibujo de un equipo en su ficha: una imagen del camión y, por cada parte (`EQUIPMENT_SYSTEMS`), la pieza sola en rojo, en ámbar y
+ * El dibujo de un equipo en su ficha: una imagen del camión o la máquina y, por cada parte (`EQUIPMENT_SYSTEMS`), la pieza sola en rojo, en ámbar y
  * con sus materiales, más la «ventana» por donde se ve a través de la carrocería. Las imágenes viven en `public/equipos/<key>/`; lo que
  * sigue es lo que hace falta para colocarlas, y viaja del servidor al navegador sólo para el equipo que se está mirando.
  *
@@ -13,12 +13,17 @@ export interface EquipmentDrawing {
   key: string
   /** Qué parte hay en cada punto, en filas comprimidas («<parte><repeticiones>.»): lo lee el puntero. */
   zones: { width: number; height: number; order: readonly EquipmentSystem[]; rle: string }
-  /** Dónde toca la guía de cada rótulo, y si el rótulo va arriba o abajo del camión. */
+  /** Dónde toca la guía de cada rótulo, y si el rótulo va arriba o abajo del equipo. */
   anchors: Record<EquipmentSystem, { x: number; y: number; side: "top" | "bottom" }>
-  /** La rueda delantera. El motor va detrás de ella, así que ahí no se abre su ventana. */
+  /** La rueda que pasa por delante del motor (la delantera de un camión, la trasera de un cargador): ahí no se abre su ventana. */
   frontWheel: { x: number; y: number; rx: number; ry: number } | null
-  /** Dónde va pintado el código del equipo: el centro del texto y su tamaño (en % del ancho). */
+  /** Dónde va pintado el código del equipo (la puerta de un camión, el letrero de una máquina): el centro del texto y su tamaño (en % del ancho). */
   code: { x: number; y: number; size: number } | null
+  /**
+   * Cuánto color conserva la pintura cuando hay una falla marcada; sin él, todo. Las máquinas son del amarillo con que se marca «puede
+   * seguir trabajando», y algún tractor, del rojo de «detenido»: si la pintura no se apaga un poco, la pieza con falla se pierde.
+   */
+  paint?: number
   /** Autoría del modelo 3D de la cabina, si es de un tercero: su licencia (CC BY 4.0) exige nombrarla donde se ve. */
   credit: { title: string; author: string; url: string } | null
 }
@@ -36,18 +41,20 @@ export function drawingImage(key: string, system?: EquipmentSystem, layer: Drawi
 /** Ancho y alto con que se muestra la miniatura; el archivo mide algo más del doble (176 × 76). */
 export const THUMBNAIL_SIZE = { width: 80, height: 35 } as const
 
-/** El camión recortado a su silueta, para las listas. */
+/** El equipo recortado a su silueta, para las listas. */
 export function drawingThumbnail(key: string): string {
   return `/equipos/${key}/mini.webp`
 }
 
-/** Rótulo de lo que lleva montado cada carrocería; el chasis solo no tiene. */
+/** Rótulo de lo que lleva montado; el chasis solo, y la máquina con su balde, no tienen. */
 const BODY_LABELS: Record<string, string | null> = {
   ampliroll: MANT_EQUIPMENT_FEATURE_LABELS.ampliroll,
   pluma: MANT_EQUIPMENT_FEATURE_LABELS.pluma,
   aljibe: MANT_EQUIPMENT_FEATURE_LABELS.aljibe,
   recolector: MANT_EQUIPMENT_FEATURE_LABELS.recolector,
   tracto: "Tractocamión",
+  garra: "Garra forestal",
+  ripper: "Ripper",
   chasis: null,
 }
 

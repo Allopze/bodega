@@ -49,6 +49,21 @@ describe("el camión que se toca", () => {
     expect(onSelect).toHaveBeenCalledWith("motor")
   })
 
+  it("en un equipo con orugas el rótulo dice «Orugas»", () => {
+    stage({ marks: marks([["neumaticos", "working"]]), tracked: true })
+    expect(screen.getByRole("button").textContent).toBe("Orugas")
+  })
+
+  it("si la pintura es del color de una falla, se apaga mientras haya una marcada", () => {
+    const filterOf = (image: HTMLElement) => image.querySelector("img")!.style.filter
+    const yellow = { ...DRAWING, paint: 0.72 }
+    expect(filterOf(stage({ drawing: yellow }).image)).toBe("saturate(0.72)")
+    cleanup()
+    expect(filterOf(stage({ drawing: yellow, marks: marks([]) }).image)).toBe("")
+    cleanup()
+    expect(filterOf(stage().image)).toBe("")
+  })
+
   it("como selector de un formulario no lleva rótulos", () => {
     stage({ labels: false })
     expect(screen.queryAllByRole("button")).toHaveLength(0)

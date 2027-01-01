@@ -599,18 +599,26 @@ es dato: cada mancha de color es una orden abierta.
   con sus materiales.
 - **La pieza se ve adentro.** La falla se abre como una ventana en la carrocería,
   con la chapa multiplicada encima y la rueda por delante. Al elegir una parte, el
-  resto del camión se apaga.
-- **El dibujo es del modelo real.** Cabina, ejes y carrocería salen de la marca,
-  el modelo, el año y las características de Mantención (`equipmentDrawingKey`).
-  Si no hay uno de ese modelo no se pone otro parecido: quedan los botones. Sin
-  carrocería registrada se ve el chasis solo.
+  resto del equipo se apaga.
+- **La pintura no le gana a la falla.** Las máquinas son del amarillo con que se
+  marca «puede seguir», y algún tractor, del rojo de «detenido». Por eso su dibujo
+  trae `paint`: con una falla marcada la pintura pierde color, la ventana se ve en
+  gris y la pieza lleva contorno blanco. Sin fallas se ve con su color real. Los
+  camiones (cabina blanca) no lo necesitan.
+- **El dibujo es del modelo real.** Cabina, ejes y carrocería de un camión, o la
+  máquina completa, salen de la marca, el modelo, el año y las características de
+  Mantención (`equipmentDrawingKey`). Si no hay uno de ese modelo no se pone otro
+  parecido: quedan los botones. Sin carrocería registrada se ve el chasis solo.
+  Una excavadora lleva garra si su código es «GR» (grúa) y balde si no.
+- **Orugas.** Con orugas, la parte `neumaticos` se llama «Orugas» en los botones,
+  los rótulos del dibujo, la orden, el impreso y el Excel (`isTrackedEquipment`).
 - **Sin movimiento de adorno**: sólo fundidos de `--duration-slow`; con
   `prefers-reduced-motion`, ninguno.
 - **Créditos**: cinco cabinas parten de modelos de terceros (CC BY 4.0) y su
   autoría se muestra bajo el dibujo (`credit`). No la quites.
-- **Miniatura en la lista de vehículos** (`EquipmentThumbnail`): el mismo camión
+- **Miniatura en la lista de vehículos** (`EquipmentThumbnail`): el mismo dibujo
   recortado, en una caja de ancho fijo para que los códigos queden alineados.
-  Muestra lo que la fila no dice (ampliroll, aljibe, pluma), y eso mismo va en su
+  Muestra lo que la fila no dice (ampliroll, aljibe, pluma, garra), y eso mismo va en su
   `alt`. Sin dibujo de su modelo lleva el ícono de su tipo (`EquipmentTypeIcon`).
   En la tabla no se ve en densidad compacta ni bajo 1440 px, donde la última
   columna quedaría fuera de la pantalla.
@@ -622,10 +630,10 @@ en Monitoreo; si el mapa no carga, la tarjeta queda con su texto. Toda la tarjet
 abre Monitoreo GPS con ese equipo ya señalado (`gpsMonitoringHref(id)`).
 
 Agregar un modelo: sus 26 imágenes WebP en `public/equipos/<clave>/`, sus medidas
-en `lib/fleet/drawings/<clave>.json`, su línea en `LOADERS` y, si la cabina es
-nueva, su regla en `CABS` (`lib/fleet/equipment-drawings.ts`). La prueba
-`equipment-drawings.test.ts` comprueba que estén todas y que cada rótulo apunte a
-su pieza.
+en `lib/fleet/drawings/<clave>.json`, su línea en `LOADERS` y su regla: en `CABS`
+si es una cabina de camión nueva, en `MACHINES` si es una máquina
+(`lib/fleet/equipment-drawings.ts`). La prueba `equipment-drawings.test.ts`
+comprueba que estén todas y que cada rótulo apunte a su pieza.
 
 ---
 

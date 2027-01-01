@@ -82,4 +82,12 @@ describe("getFleetOverviewPage · dibujo de cada equipo", () => {
 
     expect(rowOf(page.rows, IDS.machineBio)).toMatchObject({ typeSlug: "t-maquina", drawingKey: null })
   })
+
+  it("en una excavadora, el código dice si lleva garra", async () => {
+    await testDb.update(schema.fuelVehicles).set({ code: "GR-07", brand: "Caterpillar", model: "320 D", year: 2011 }).where(eq(schema.fuelVehicles.id, IDS.machineBio))
+    await testDb.delete(schema.mantEquipmentProfiles).where(eq(schema.mantEquipmentProfiles.vehicleId, IDS.machineBio))
+    const page = await getFleetOverviewPage(await sessionOf(IDS.jefe), {}, dates, { offset: 0, limit: 50 })
+
+    expect(rowOf(page.rows, IDS.machineBio)).toMatchObject({ drawingKey: "cat-320d-garra" })
+  })
 })

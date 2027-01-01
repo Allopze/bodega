@@ -133,6 +133,7 @@ export function VehicleOverview({
               <EquipmentStage
                 drawing={drawing}
                 code={code}
+                tracked={tracked}
                 alt={alt}
                 marks={marks}
                 active={active}

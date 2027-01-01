@@ -13,23 +13,25 @@ import { layoutLabels } from "./layout-labels"
 const PAINT_ORDER: readonly EquipmentSystem[] = ["transmision", "hidraulico", "electrico", "motor", "neumaticos", "frenos"]
 /**
  * Cuánta carrocería se ve por delante de cada pieza: bastante sobre la cabina blanca, poca sobre las ruedas y el chasis, que son
- * oscuros. Es lo que hace que la pieza se lea ADENTRO del camión y no pegada encima.
+ * oscuros. Es lo que hace que la pieza se lea ADENTRO del equipo y no pegada encima.
  */
 const BODY_OVER: Record<EquipmentSystem, number> = { motor: 0.45, transmision: 0.3, frenos: 0.2, neumaticos: 0.3, hidraulico: 0.22, electrico: 0.25 }
 const LAYER = "pointer-events-none absolute inset-0 size-full select-none"
 const FADE = "transition-opacity duration-(--duration-slow) ease-out motion-reduce:transition-none"
-/** Contorno blanco de la pieza cuando se mira sola: la separa del camión apagado. */
+/** Contorno blanco de la pieza cuando se mira sola (o sobre una pintura de su color): la separa del equipo. */
 const HALO = "drop-shadow(1.25px 0 0 #fff) drop-shadow(-1.25px 0 0 #fff) drop-shadow(0 1.25px 0 #fff) drop-shadow(0 -1.25px 0 #fff)"
 
 export interface EquipmentStageProps {
   drawing: EquipmentDrawing
-  /** Código del equipo: se escribe en la puerta, como está pintado en el camión. */
+  /** Código del equipo: se escribe donde está pintado, en la puerta del camión o en el letrero de la máquina. */
   code: string
+  /** Equipo con orugas: el rótulo dice «Orugas» en vez de «Neumáticos». */
+  tracked?: boolean
   /** Lo que se ve, para quien no ve el dibujo: equipo y fallas. */
   alt: string
   /** Partes con una falla y si detiene el equipo (o las elegidas, en un formulario). */
   marks: SystemMarks
-  /** La parte que se está mirando: el resto del camión se apaga. */
+  /** La parte que se está mirando: el resto del equipo se apaga. */
   active?: EquipmentSystem | null
   /** La parte que se resalta desde fuera (al pasar por su orden en la lista). */
   highlighted?: EquipmentSystem | null
@@ -45,7 +47,7 @@ export interface EquipmentStageProps {
 }
 
 /**
- * El camión como protagonista de la ficha (pedido del usuario, 2026-12-31): el dibujo del modelo real con las partes que fallan
+ * El equipo como protagonista de la ficha (pedido del usuario, 2026-12-31): el dibujo del modelo real con las partes que fallan
  * pintadas donde están. En reposo se ve completo; una parte marcada se abre como una ventana a través de la carrocería, y al elegirla el
  * resto se apaga.
  *
@@ -53,14 +55,14 @@ export interface EquipmentStageProps {
  * el lector de pantalla: por eso aquí adentro no hay botones (salvo los rótulos, que van fuera de la imagen).
  */
 export function EquipmentStage({
-  drawing, code, alt, marks, active = null, highlighted = null, onSelect, labels = true, labelDetail, hint, className,
+  drawing, code, tracked = false, alt, marks, active = null, highlighted = null, onSelect, labels = true, labelDetail, hint, className,
 }: EquipmentStageProps) {
   const root = React.useRef<HTMLDivElement>(null)
   const frame = React.useRef<HTMLDivElement>(null)
   const base = React.useRef<HTMLImageElement>(null)
   const cells = React.useMemo(() => expandZones(drawing.zones), [drawing.zones])
   const [hovered, setHovered] = React.useState<EquipmentSystem | null>(null)
-  // El camión aparece entero y recién después se abren las ventanas: así se entiende que lo pintado está adentro.
+  // El equipo aparece entero y recién después se abren las ventanas: así se entiende que lo pintado está adentro.
   const [opened, setOpened] = React.useState(false)
   // Una pieza queda montada desde que se vio la primera vez: sin eso, al soltarla desaparecería de golpe.
   const [seen, setSeen] = React.useState<ReadonlySet<EquipmentSystem>>(() => new Set())
@@ -99,6 +101,9 @@ export function EquipmentStage({
     return () => observer?.disconnect()
   }, [drawing.anchors, labels, labelKey, active])
 
+  // Sobre una pintura del color de la marca, la ventana se ve en gris y la pieza lleva contorno.
+  const competes = drawing.paint !== undefined
+  const grey = competes ? "grayscale(1)" : undefined
   const front = drawing.frontWheel
   const windowMask = (system: EquipmentSystem): React.CSSProperties => {
     const window = `url(${drawingImage(drawing.key, system, "window")})`
@@ -129,7 +134,7 @@ export function EquipmentStage({
           )}
         >
           <SystemMarkIcon mark={marks.get(system)} className="group-data-tight/row:size-3.5" />
-          {equipmentSystemLabel(system)}
+          {equipmentSystemLabel(system, { tracked })}
           {labelDetail && <span className="contents max-sm:hidden group-data-tight/row:hidden">{labelDetail(system)}</span>}
         </button>
       ))}
@@ -160,7 +165,7 @@ export function EquipmentStage({
           draggable={false}
           onLoad={() => setOpened(true)}
           className={cn(LAYER, "transition-[opacity,filter] duration-(--duration-slow) ease-out motion-reduce:transition-none")}
-          style={{ opacity: active ? 0.3 : 1, filter: active ? "saturate(.35)" : undefined }}
+          style={{ opacity: active ? 0.3 : 1, filter: active ? "saturate(.35)" : competes && marks.size > 0 ? `saturate(${drawing.paint})` : undefined }}
         />
         {drawn.map((system) => {
           const mark = marks.get(system)
@@ -169,11 +174,11 @@ export function EquipmentStage({
           const dimmed = highlighted !== null && marks.has(highlighted) && system !== highlighted
           return (
             <React.Fragment key={system}>
-              {/* La ventana: el camión apagado, la pieza y, encima, la carrocería multiplicada. La puerta y la rueda pasan por delante. */}
+              {/* La ventana: el equipo apagado, la pieza y, encima, la carrocería multiplicada. La puerta y la rueda pasan por delante. */}
               <span className={cn(LAYER, FADE, "isolate bg-[var(--color-surface-3)]")} style={{ ...windowMask(system), opacity: shown && !active ? (dimmed ? 0.35 : 1) : 0 }}>
-                <img src={drawingImage(drawing.key)} alt="" className={LAYER} style={{ opacity: 0.35 }} />
-                <img src={piece} alt="" className={LAYER} />
-                <img src={drawingImage(drawing.key)} alt="" className={LAYER} style={{ opacity: BODY_OVER[system], mixBlendMode: "multiply" }} />
+                <img src={drawingImage(drawing.key)} alt="" className={LAYER} style={{ opacity: 0.35, filter: grey }} />
+                <img src={piece} alt="" className={LAYER} style={{ filter: competes ? HALO : undefined }} />
+                <img src={drawingImage(drawing.key)} alt="" className={LAYER} style={{ opacity: BODY_OVER[system], mixBlendMode: "multiply", filter: grey }} />
               </span>
               {/* Mirada sola, la pieza se ve entera. */}
               <img src={piece} alt="" draggable={false} className={cn(LAYER, FADE)} style={{ opacity: shown && active ? 1 : 0, filter: HALO }} />
@@ -196,7 +201,7 @@ export function EquipmentStage({
             className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-[var(--radius-sm)] bg-[var(--color-text)] px-2 py-1 text-xs text-white"
             style={{ left: `${drawing.anchors[hovered].x}%`, top: `calc(${drawing.anchors[hovered].y - 9}% - 4px)` }}
           >
-            <span className="font-medium">{equipmentSystemLabel(hovered)}</span>{hint ? ` · ${typeof hint === "function" ? hint(hovered) : hint}` : ""}
+            <span className="font-medium">{equipmentSystemLabel(hovered, { tracked })}</span>{hint ? ` · ${typeof hint === "function" ? hint(hovered) : hint}` : ""}
           </span>
         )}
       </div>

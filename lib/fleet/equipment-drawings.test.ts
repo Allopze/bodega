@@ -46,9 +46,60 @@ describe("qué dibujo le toca a cada equipo", () => {
     expect(keyOf(brand, model, year, features)).toBe(key)
   })
 
-  it("no confunde otros equipos con un camión de la misma marca", () => {
-    for (const [brand, model] of [["Volvo", "L110"], ["Caterpillar", "320 D"], ["Toyota", "Hilux"], ["Mercedes", "1617"], ["John Deere", "165 JMFW"]] as const) {
-      expect(keyOf(brand, model, 2012)).toBeNull()
+  it.each([
+    // Toda la maquinaria, con el código, la marca, el modelo y el año con que está en la flota (2027-01).
+    ["CR-41", "Caterpillar", "950 H", 2012, "cat-950h"],
+    ["DLFZ-34", "Caterpillar", "950H", 2012, "cat-950h"],
+    ["CR-43", "Caterpillar", "950 GC", 2015, "cat-950gc"],
+    ["CR-46", "Caterpillar", "950GC", 2017, "cat-950gc"],
+    ["CR-23", "Caterpillar", "950G", 2003, "cat-950g"],
+    ["CR-30", "Caterpillar", "950 G", 2006, "cat-950g"],
+    ["CR-47", "Caterpillar", "930K", 2017, "cat-938k"],
+    ["CR-53", "Caterpillar", "938 K", 2018, "cat-938k"],
+    ["CR-32", "Caterpillar", "938 G", 2006, "cat-938g"],
+    ["CR-28", "Caterpillar", "930 G", 2006, "cat-930g"],
+    ["CR-35", "Case", "821 E", 2009, "case-821e"],
+    ["CR-50", "Volvo", "L110", 2019, "volvo-l110h"],
+    ["GR-10", "Caterpillar", "320 CG", 2022, "cat-320gc-garra"],
+    ["GR-04", "Caterpillar", "320 CL", null, "cat-320c-garra"],
+    ["GR-07", "Caterpillar", "320 D", 2011, "cat-320d-garra"],
+    ["GR-05", "Caterpillar", "320 DL", 2011, "cat-320d-garra"],
+    ["GR-06", "Caterpillar", "320 FM", 2011, "cat-320d-garra"],
+    ["GR-09", "Caterpillar", "M322D", 2015, "cat-m322d-garra"],
+    ["EO-07", "Caterpillar", "312", 2017, "cat-312d-balde"],
+    ["XX-7493", "Caterpillar", "312C", 2005, "cat-312c-balde"],
+    ["TO-38", "Caterpillar", "D6T", 2011, "cat-d6t"],
+    ["TO-33", "Caterpillar", "D6H", 1988, "cat-d6h-ripper"],
+    ["TO-34", "Caterpillar", "D6 H", 2004, "cat-d6h-ripper"],
+    ["TO-26", "Caterpillar", "D4-H E 214", 1993, "cat-d4h"],
+    ["TO-29", "Caterpillar", "D4HXL", null, "cat-d4h"],
+    ["TO-16", "Caterpillar", "D4 E PS", 1986, "cat-d4e"],
+    ["RR-06", "Caterpillar", "416F-2", 2017, "cat-416f2"],
+    ["RR-03", "Caterpillar", "416 D", 2007, "cat-416e"],
+    ["RR-04", "Caterpillar", "416 E", 2009, "cat-416e"],
+    ["CR-48", "Caterpillar", "236 D", 2017, "cat-236d"],
+    ["CR-18", "Caterpillar", "236", 2002, "cat-246b"],
+    ["CR-31", "Caterpillar", "246B", 2007, "cat-246b"],
+    ["TR-32", "John Deere", "165 JMFW", 2012, "jd-6165j"],
+    ["TR-33", "Massey Ferguson", "MF 7618", 2015, "mf-7618"],
+    ["TR-34", "Case", "PUMA 155", 2022, "case-puma-155"],
+  ])("%s, %s %s → %s", (code, brand, model, year, key) => {
+    expect(equipmentDrawingKey({ code, brand, model, year, features: [], typeSlug: "cargador" }, ALL)).toBe(key)
+  })
+
+  it("una excavadora lleva garra si es una «GR»; las demás, balde, y sin dibujo de esa herramienta no se muestra la otra", () => {
+    const subject = { brand: "Caterpillar", model: "320 D", year: 2011, features: [], typeSlug: "excavadora" }
+    expect(equipmentDrawingKey({ ...subject, code: "EO-09" }, ALL)).toBe("cat-320d-balde")
+    expect(equipmentDrawingKey(subject, ALL)).toBe("cat-320d-balde")
+    expect(equipmentDrawingKey({ ...subject, code: "EO-09" }, ["cat-320d-garra"])).toBeNull()
+  })
+
+  it("no pone el dibujo de un modelo parecido", () => {
+    for (const [brand, model, year] of [
+      ["Toyota", "Hilux", 2012], ["Mercedes", "1617", 2012], ["Caterpillar", "140K", 2019], ["Caterpillar", "D5B", 1986], ["Caterpillar", "320E", 2014],
+      ["Caterpillar", "312", null], ["Volvo", "L110", 2009], ["Case", "821F", 2014], ["Caterpillar", "", null],
+    ] as const) {
+      expect([model, equipmentDrawingKey({ brand, model, year, features: [], typeSlug: "camion" }, ALL)]).toEqual([model, null])
     }
     expect(equipmentDrawingKey({ brand: null, model: null, year: null, features: [], typeSlug: "camion" }, ALL)).toBeNull()
   })
@@ -76,12 +127,21 @@ describe("qué dibujo le toca a cada equipo", () => {
 
 describe("orugas o neumáticos", () => {
   it("manda la ficha de Mantención; sin ese dato, lo usual del tipo", () => {
-    expect(isTrackedEquipment({ typeSlug: "excavadora", features: [] })).toBe(true)
-    expect(isTrackedEquipment({ typeSlug: "excavadora", features: ["ruedas"] })).toBe(false)
-    expect(isTrackedEquipment({ typeSlug: "cargador", features: ["orugas"] })).toBe(true)
-    expect(isTrackedEquipment({ typeSlug: "camion", features: ["ampliroll"] })).toBe(false)
+    expect(isTrackedEquipment({ typeSlug: "excavadora", model: "320 D", features: [] })).toBe(true)
+    expect(isTrackedEquipment({ typeSlug: "bulldozer", model: null, features: [] })).toBe(true)
+    expect(isTrackedEquipment({ typeSlug: "excavadora", model: null, features: ["ruedas"] })).toBe(false)
+    expect(isTrackedEquipment({ typeSlug: "cargador", model: null, features: ["orugas"] })).toBe(true)
+    expect(isTrackedEquipment({ typeSlug: "camion", model: null, features: ["ampliroll"] })).toBe(false)
+  })
+
+  it("la M322D es una excavadora de ruedas, aunque su tipo sea el mismo de las de oruga", () => {
+    expect(isTrackedEquipment({ typeSlug: "excavadora", model: "M322D", features: [] })).toBe(false)
   })
 })
+
+/** Camiones por su carrocería; lo demás es maquinaria. */
+const TRUCK_KEYS = EQUIPMENT_DRAWING_KEYS.filter((key) => /-(ampliroll|pluma|aljibe|tracto|chasis)$/.test(key))
+const MACHINE_KEYS = EQUIPMENT_DRAWING_KEYS.filter((key) => !TRUCK_KEYS.includes(key))
 
 describe("las medidas de cada dibujo", () => {
   it.each(EQUIPMENT_DRAWING_KEYS)("%s: tiene las seis partes, y tocar una rueda da los neumáticos", async (key) => {
@@ -100,7 +160,7 @@ describe("las medidas de cada dibujo", () => {
     expect(systemAt(drawing.zones, cells, 1.2, 0.5)).toBeNull()
   })
 
-  it.each(EQUIPMENT_DRAWING_KEYS)("%s: los rótulos señalan la pieza principal, no un foco ni una manguera", async (key) => {
+  it.each(TRUCK_KEYS)("%s: los rótulos señalan la pieza principal, no un foco ni una manguera", async (key) => {
     const { anchors, frontWheel } = await loadEquipmentDrawing(key)
     const betweenAxles = (system: "electrico" | "hidraulico") => {
       const { x, y } = anchors[system]
@@ -112,6 +172,18 @@ describe("las medidas de cada dibujo", () => {
     else expect([anchors.hidraulico.side, betweenAxles("hidraulico")]).toEqual(["bottom", true])
   })
 
+  it.each(MACHINE_KEYS)("%s: la pintura se apaga con una falla, el letrero lleva el código y los rótulos no se amontonan", async (key) => {
+    const { anchors, code, paint } = await loadEquipmentDrawing(key)
+    expect(paint).toBeGreaterThan(0)
+    expect(paint).toBeLessThan(1)
+    expect(code).not.toBeNull()
+    for (const side of ["top", "bottom"] as const) {
+      const row = EQUIPMENT_SYSTEMS.map((system) => anchors[system]).filter((anchor) => anchor.side === side).map((anchor) => anchor.x).sort((a, b) => a - b)
+      expect(row.length).toBeGreaterThanOrEqual(2)
+      expect(Math.min(...row.slice(1).map((x, index) => x - row[index]!))).toBeGreaterThan(1)
+    }
+  })
+
   it.each(EQUIPMENT_DRAWING_KEYS)("%s: están todas sus imágenes", (key) => {
     const files = [drawingImage(key), drawingThumbnail(key), ...EQUIPMENT_SYSTEMS.flatMap((system) => (["window", "stopped", "working", "plain"] as const).map((layer) => drawingImage(key, system, layer)))]
     expect(files.filter((file) => !existsSync(path.join(process.cwd(), "public", file)))).toEqual([])
@@ -121,6 +193,9 @@ describe("las medidas de cada dibujo", () => {
     expect(drawingBody("scania-p-ampliroll")).toBe("Ampliroll")
     expect(drawingBody("man-tgs-2018-tracto")).toBe("Tractocamión")
     expect(drawingBody("mercedes-k-4x2-chasis")).toBeNull()
+    expect(drawingBody("cat-320d-garra")).toBe("Garra forestal")
+    expect(drawingBody("cat-312d-balde")).toBeNull()
+    expect(drawingBody("cat-950h")).toBeNull()
   })
 
   it("no quedan imágenes ni medidas sin registrar", () => {

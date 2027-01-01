@@ -620,6 +620,7 @@ export async function getFleetOverviewPage(
       typeSlug,
       // Misma precedencia de marca que la ficha: la de Mantención y, si no, la del padrón.
       drawingKey: equipmentDrawingKey({
+        code: row.code,
         brand: traits?.brand ?? (row.brand?.trim() || null),
         model: row.model?.trim() || null,
         year: row.year,

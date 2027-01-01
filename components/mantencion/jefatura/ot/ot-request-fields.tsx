@@ -332,7 +332,7 @@ export function AffectedSystemsField({
   const drawingKey = equipment?.drawingKey ?? null
   const drawing = useEquipmentDrawing(drawingKey)
   // La primera frase sólo tiene sentido si hay un camión que tocar.
-  const help = [drawingKey ? "Tócala en el camión." : null, "Pueden ser varias. Si no lo sabes, déjalo en blanco."].filter(Boolean).join(" ")
+  const help = [drawingKey ? "Tócala en el dibujo." : null, "Pueden ser varias. Si no lo sabes, déjalo en blanco."].filter(Boolean).join(" ")
   // Si la falla detiene el equipo, las partes se pintan detenidas; el color sigue la respuesta y cambia al contestarla.
   const mark: SystemMark = repair && canKeepWorking === false ? "stopped" : "working"
   const marks: SystemMarks = new Map(value.map((system) => [system, mark]))
@@ -351,6 +351,7 @@ export function AffectedSystemsField({
             <EquipmentStage
               drawing={drawing}
               code={equipment.code}
+              tracked={equipment.tracked}
               alt={value.length
                 ? `Partes elegidas: ${equipmentSystemsText(value, { tracked: equipment.tracked })}.`
                 : "Ninguna parte elegida."}

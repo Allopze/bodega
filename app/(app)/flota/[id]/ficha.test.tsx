@@ -350,12 +350,22 @@ describe("Resumen", () => {
 
   it("sin dibujo de su modelo quedan los botones, con «Orugas» en una máquina", async () => {
     const context = ctx(["flota", "mantencion"])
-    Object.assign(context.vehicle, { typeName: "Excavadora", typeSlug: "excavadora", brand: "Caterpillar", model: "320 D", features: [] })
+    Object.assign(context.vehicle, { typeName: "Excavadora", typeSlug: "excavadora", brand: "Caterpillar", model: "320E", features: [] })
     mocks.ctx.mockResolvedValue(context)
     render(await summaryPage())
     expect(truck().queryByRole("img")).toBeNull()
     expect(truck().getByRole("button", { name: "Orugas" })).toBeDefined()
     expect(truck().queryByRole("button", { name: "Neumáticos" })).toBeNull()
+  })
+
+  it("una máquina también se ve dibujada, y su rótulo dice «Orugas»", async () => {
+    const context = ctx(["flota", "mantencion"])
+    Object.assign(context.vehicle, { code: "GR-07", typeName: "Excavadora", typeSlug: "excavadora", brand: "Caterpillar", model: "320 D", year: 2011, features: [] })
+    mocks.ctx.mockResolvedValue(context)
+    render(await summaryPage())
+    expect(truck().getByRole("img").querySelector("img")?.getAttribute("src")).toBe("/equipos/cat-320d-garra/base.webp")
+    fireEvent.click(truck().getByRole("button", { name: "Orugas" }))
+    expect(truck().getAllByRole("button", { name: /^Orugas/ })).toHaveLength(2)
   })
 
   it("sin permiso de órdenes no habla de ellas: el camión se mira, sin fallas ni partes que tocar", async () => {
