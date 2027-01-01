@@ -3,11 +3,10 @@ import type { Session } from "next-auth"
 import { requireAnyPermission } from "@/lib/auth/can"
 import { auth } from "@/lib/auth/auth"
 import { withDepots } from "@/lib/auth/scope"
-import type { VehicleFichaArea } from "@/lib/routing/vehicle-ficha"
+import { VEHICLE_FICHA_AREA_ROUTES, type VehicleFichaArea } from "@/lib/routing/vehicle-ficha"
 import {
   loadVehicleFichaContext,
   VEHICLE_FICHA_AREA_PERMISSIONS,
-  VEHICLE_FICHA_AREA_ROUTES,
   type VehicleFichaContext,
 } from "@/lib/services/vehicle-ficha"
 

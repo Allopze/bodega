@@ -1,4 +1,5 @@
 import type { ActionType, ActionTypeOrUnknown, Specialty } from "@/lib/mantencion/action-type"
+import type { EquipmentSystem } from "@/lib/mantencion/equipment-systems"
 import type { PendingNoteLine } from "@/lib/mantencion/parts-notes-closure"
 import type { PartsWait } from "@/lib/mantencion/parts-wait"
 import type { MantUnit } from "@/lib/mantencion/types"
@@ -196,6 +197,12 @@ export interface WorkOrderDetail extends WorkOrderListRow {
   /** Lo que se muestra: el declarado o el que dicen las casillas; «sin_clasificar» = «No informado». */
   effectiveActionType: ActionTypeOrUnknown
   specialties: Specialty[]
+  /** Partes del equipo que afecta, en el orden del catálogo. Vacío = no se informó. */
+  affectedSystems: EquipmentSystem[]
+  /** El equipo usa orugas: su parte «neumáticos» se llama «Orugas». */
+  equipmentTracked: boolean
+  /** «¿Puede seguir trabajando?»: `false` = la falla deja el equipo detenido; null = no se preguntó o no es una reparación. */
+  canKeepWorking: boolean | null
   laborHours: number | null
   /** Faena donde se ejecutó, si no fue la del equipo (la de imputación es `worksiteId`). */
   executionWorksiteId: string | null

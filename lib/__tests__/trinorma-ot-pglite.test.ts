@@ -70,7 +70,7 @@ async function viewerOf(userId: string) {
 
 function createInput(overrides: Record<string, unknown> = {}) {
   return createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today,
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today,
     requesterName: "Ana Contrato", repairDescription: "Fuga de aceite en el motor", observations: null,
     annexItems: [], maintenanceItems: [], assignedToUserId: null, ...overrides,
   })
@@ -481,7 +481,7 @@ describe("ítems de un tipo de trabajo desmarcado (OT-5)", () => {
 
   it("el esquema descarta los ítems del tipo desmarcado antes de validar: un ítem corto oculto no da error", () => {
     const parsed = createWorkOrderSchema.parse({
-      clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
+      canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
       repairDescription: "Fuga de aceite", observations: null, annexItems: ["Cambiar pastillas"], maintenanceItems: ["ab"], assignedToUserId: null,
     })
     expect(parsed.maintenanceItems).toEqual([])

@@ -29,6 +29,19 @@ export type OtStatus = (typeof OT_STATUSES)[number]
 /** Abiertas = todo lo que no está cerrado ni anulado. */
 export const OT_OPEN_STATUSES = ["solicitada", "asignada", "en_ejecucion", "trabajo_terminado", "recepcionada"] as const satisfies readonly OtStatus[]
 
+/**
+ * Estados en que lo que falla sigue fallando. Desde «trabajo terminado» el equipo ya salió de taller y vuelve a operar: la orden sigue
+ * abierta (falta recibirlo), pero no se puede decir en presente que una falla lo detiene.
+ */
+const OT_UNREPAIRED_STATUSES: readonly OtStatus[] = ["solicitada", "asignada", "en_ejecucion"]
+export function isStillFailing(order: { repair: boolean; status: OtStatus }): boolean {
+  return order.repair && OT_UNREPAIRED_STATUSES.includes(order.status)
+}
+/** La falla deja hoy el equipo detenido. */
+export function isStoppingEquipment(order: { repair: boolean; status: OtStatus; canKeepWorking: boolean | null }): boolean {
+  return isStillFailing(order) && order.canKeepWorking === false
+}
+
 export const OT_STATUS_LABELS: Record<OtStatus, string> = {
   solicitada: "Por asignar",
   asignada: "Asignada",

@@ -1,3 +1,4 @@
+import { trackedVehicleIds } from "../../equipment-tracked"
 import { asc, eq, inArray } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
@@ -6,6 +7,7 @@ import {
   worksites,
 } from "@/db/schema"
 import { SPECIALTIES, isActionType, workOrderActionType, type Specialty } from "@/lib/mantencion/action-type"
+import { equipmentSystemsOf } from "@/lib/mantencion/equipment-systems"
 import { daysBetween } from "@/lib/mantencion/readings"
 import {
   type OtEventType, type OtItemDone, type OtItemKind, type OtItemOrigin, type OtStatus, type OtWorkshopKind,
@@ -158,6 +160,9 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
     actionType: isActionType(ot.actionType) ? ot.actionType : null,
     effectiveActionType: workOrderActionType(ot),
     specialties: specialtiesOf(ot.specialties),
+    affectedSystems: equipmentSystemsOf(ot.affectedSystems),
+    equipmentTracked: (await trackedVehicleIds([ot.vehicleId])).has(ot.vehicleId),
+    canKeepWorking: ot.canKeepWorking,
     laborHours: ot.laborHours,
     executionWorksiteId: ot.executionWorksiteId,
     executionWorksiteName: head.executionWorksiteName ?? null,

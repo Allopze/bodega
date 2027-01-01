@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test"
 import { login } from "./helpers"
+import { anularOtsEnContextoPropio } from "./mantencion-ot-helpers"
 
 /**
  * E2E: la ficha única del vehículo (crítica UI/UX de Control operacional, 2026-11-15, paso 4a).
@@ -16,6 +17,8 @@ import { login } from "./helpers"
  */
 
 const VEHICLE = "fuel-veh-e2e"
+/** Éste sí está en Mantención: admite órdenes. */
+const MAINTAINED = "fuel-veh-insp-e2e"
 
 const fichaTabs = (page: Page) => page.getByRole("navigation", { name: /^Ficha de / })
 
@@ -32,11 +35,12 @@ test.describe("Ficha única del vehículo", () => {
       await expect(tabs.getByRole("link", { name, exact: true })).toBeVisible()
     }
     await expect(tabs.getByRole("link", { name: "Resumen", exact: true })).toHaveAttribute("aria-current", "page")
-    const summary = page.getByRole("list", { name: "Resumen del equipo" })
-    await expect(summary.getByRole("heading")).toHaveText(["Equipo", "Mantención", "Combustible", "Documentos"])
-    await expect(summary.getByRole("link", { name: /Historial de estado/ })).toHaveAttribute("href", `/flota/${VEHICLE}/flota#historial-estado`)
-    await expect(summary.getByRole("link", { name: /Incorporar a Mantención/ })).toHaveAttribute("href", `/mantencion/equipos/incorporar?vehiculo=${VEHICLE}`)
-    await expect(summary.getByRole("link", { name: /^Documentos/ })).toHaveAttribute("href", `/flota/${VEHICLE}/flota#documentos`)
+    // El equipo y lo que tiene pendiente van primero (ficha con el camión, 2026-12-31); después, la preventiva y los documentos.
+    await expect(page.getByRole("region", { name: "El equipo" }).getByRole("group", { name: /^Partes de / }).getByRole("button")).toHaveCount(6)
+    await expect(page.getByRole("region", { name: "Órdenes de trabajo" }).getByRole("heading", { name: /^Órdenes abiertas/ })).toBeVisible()
+    await expect(page.getByRole("link", { name: "Historial de estado", exact: true })).toHaveAttribute("href", `/flota/${VEHICLE}/flota#historial-estado`)
+    await expect(page.getByRole("link", { name: /Incorporar a Mantención/ })).toHaveAttribute("href", `/mantencion/equipos/incorporar?vehiculo=${VEHICLE}`)
+    await expect(page.getByRole("region", { name: "Documentos" }).getByRole("link")).toHaveAttribute("href", `/flota/${VEHICLE}/flota#documentos`)
     // La ficha no tiene una lista que el buscador de la TopBar pueda filtrar.
     await expect(page.getByRole("searchbox", { name: "Filtrar en esta página" })).toHaveCount(0)
   })
@@ -76,9 +80,14 @@ test.describe("Ficha única del vehículo", () => {
   test("los accesos del resumen llevan el foco a la sección visible incluso al volver a la misma pestaña", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(`/flota/${VEHICLE}?periodo=2026-10`)
-    const summary = page.getByRole("list", { name: "Resumen del equipo" })
-    for (const name of [/^Documentos/, /Historial de estado/, /^Combustible/]) {
-      const link = summary.getByRole("link", { name })
+    const summary = page.getByRole("region", { name: "El equipo" })
+    const shortcuts = [
+      () => page.getByRole("region", { name: "Documentos" }).getByRole("link"),
+      () => page.getByRole("link", { name: "Historial de estado", exact: true }),
+      () => page.getByRole("link", { name: /^Combustible.+(Revisar|Ver) / }),
+    ]
+    for (const shortcut of shortcuts) {
+      const link = shortcut()
       const href = await link.getAttribute("href")
       expect(href).toMatch(/#(documentos|historial-estado|cargas|pendiente-title|rendimiento)$/)
       await link.click()
@@ -89,6 +98,45 @@ test.describe("Ficha única del vehículo", () => {
       await expect(summary).toBeVisible()
       await expect(page).toHaveURL(new RegExp(`/flota/${VEHICLE}\\?periodo=2026-10$`))
     }
+  })
+
+  test("una falla se pide desde su parte, se queda en la ficha y la parte queda marcada", async ({ page, browser }) => {
+    await page.goto(`/flota/${MAINTAINED}`)
+    const parts = page.getByRole("region", { name: "El equipo" }).getByRole("group", { name: /^Partes de / })
+    const orders = page.getByRole("region", { name: "Órdenes de trabajo" })
+    await parts.getByRole("button", { name: /^Hidráulico/ }).click()
+    await expect(orders.getByRole("heading", { name: "Hidráulico" })).toBeVisible()
+    await orders.getByRole("button", { name: /^Crear (otra orden|orden de hidráulica)$/ }).click()
+    const dialog = page.getByRole("dialog", { name: "Nueva orden de trabajo" })
+    await expect(dialog.getByRole("button", { name: "Hidráulico", exact: true })).toHaveAttribute("aria-pressed", "true")
+    const falla = `QA_ Pierde aceite el cilindro ${Date.now()}`
+    await dialog.getByRole("textbox", { name: /Reparación/ }).fill(falla)
+    await dialog.getByRole("radio", { name: "No, queda detenido" }).click()
+    await dialog.getByRole("button", { name: "Crear orden", exact: true }).click()
+    await expect(dialog).toBeHidden({ timeout: 30_000 })
+    await expect(page).toHaveURL(new RegExp(`/flota/${MAINTAINED}$`))
+    const row = orders.getByRole("button", { name: new RegExp(falla) })
+    await expect(row).toContainText("Equipo detenido")
+    await expect(parts.getByRole("button", { name: "Hidráulico con una falla que detiene el equipo" })).toBeVisible()
+
+    // Se anula para no dejarle una orden abierta al equipo que usan otras pruebas.
+    await row.click()
+    const link = orders.getByRole("link", { name: /^Abrir OT-/ }).first()
+    const folio = /OT-[A-Z]+-\d{4}/.exec(await link.innerText())![0]
+    const otId = (await link.getAttribute("href"))!.split("/").pop()!
+    await anularOtsEnContextoPropio(browser, test.info().project.use.baseURL ?? "http://localhost:3100", [{ folio, otId }], "QA_ Fin de la prueba de la ficha")
+  })
+
+  test("«Ir a…» encuentra el equipo por su código, escrito de cualquier forma, y abre su ficha", async ({ page }) => {
+    await page.goto(`/flota/${VEHICLE}`)
+    await fichaTabs(page).waitFor()
+    await page.keyboard.press("ControlOrMeta+k")
+    const search = page.getByRole("combobox", { name: "Buscar páginas" })
+    await search.fill("e2e insp 1")
+    await expect(page.getByRole("option").first()).toHaveAccessibleName(/^E2E-INSP-1 /)
+    await search.press("Enter")
+    await expect(page).toHaveURL(new RegExp(`/flota/${MAINTAINED}$`))
+    await expect(fichaTabs(page)).toBeVisible()
   })
 
   test("las pestañas son rutas: cada una se marca activa y ninguna ofrece el buscador de la shell", async ({ page }) => {

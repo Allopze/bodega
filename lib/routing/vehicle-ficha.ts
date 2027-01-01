@@ -20,6 +20,16 @@ export type VehicleFichaTab = (typeof VEHICLE_FICHA_TABS)[number]
 export type VehicleFichaArea = Exclude<VehicleFichaTab, "resumen">
 export const VEHICLE_FICHA_AREAS = ["flota", "mantencion", "combustible"] as const satisfies readonly VehicleFichaArea[]
 
+/**
+ * Sección del menú de cada área: la que miran los interruptores de módulo y la que va en
+ * `?desde=` cuando falta el permiso (el destino de vuelta de «Sin permiso»).
+ */
+export const VEHICLE_FICHA_AREA_ROUTES: Record<VehicleFichaArea, string> = {
+  flota: "/flota",
+  mantencion: "/mantencion/equipos",
+  combustible: "/combustibles/consumo",
+}
+
 export const VEHICLE_FICHA_TAB_LABELS: Record<VehicleFichaTab, string> = {
   resumen: "Resumen",
   flota: "Flota",

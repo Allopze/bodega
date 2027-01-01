@@ -6,7 +6,8 @@ import { formatDate, formatDateTime, formatQty } from "@/lib/utils"
 import { RecordStatusBadges } from "../shared/record-badges"
 import { SectionCard } from "../shared/section-card"
 import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, isActionType, type Specialty } from "@/lib/mantencion/action-type"
-import { RECORD_KIND_LABELS, actionTypeText, laborHoursText, otEventLabel, OT_STATE_META, specialtiesText } from "./ot-labels"
+import { equipmentSystemsOf, equipmentSystemsText } from "@/lib/mantencion/equipment-systems"
+import { RECORD_KIND_LABELS, actionTypeText, canKeepWorkingText, laborHoursText, otEventLabel, OT_STATE_META, specialtiesText } from "./ot-labels"
 import { sortEventsNewestFirst } from "./ot-format"
 
 const LINK = "text-sm font-medium text-[var(--color-primary-ink)] underline-offset-2 hover:underline focus-visible:underline"
@@ -48,30 +49,52 @@ function partsNoteLine(event: WorkOrderEventDetail, canOpenNotes: boolean): { te
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {})
 
 /**
- * Qué cambió en una corrección de clasificación, una línea por campo («Tipo de acción: Correctiva →
- * Preventiva»). El `changeSet` trae sólo los campos que cambiaron, con la faena también por nombre.
+ * Qué cambió en una corrección de clasificación o en «Editar orden», una línea por campo («Tipo de
+ * acción: Correctiva → Preventiva»). En la corrección el `changeSet` trae sólo los campos que cambiaron,
+ * con la faena también por nombre; en la edición viene la solicitud completa y se dice sólo lo que
+ * cambió. Las partes y la detención se dicen en palabras, como en la ficha.
  */
 export function classificationChanges(event: WorkOrderEventDetail): string[] {
   const set = event.changeSet
-  if (event.type !== "edited" || set?.scope !== "clasificacion") return []
+  if (event.type !== "edited" || !set) return []
+  const clasificacion = set.scope === "clasificacion"
   const before = record(set.before)
   const after = record(set.after)
   const lines: string[] = []
-  if ("actionType" in after) {
+  if (clasificacion && "actionType" in after) {
     const text = (value: unknown) => (isActionType(value) ? ACTION_TYPE_LABELS[value] : actionTypeText("sin_clasificar"))
     lines.push(`Tipo de acción: ${text(before.actionType)} → ${text(after.actionType)}`)
   }
-  if ("specialties" in after) {
+  if (clasificacion && "specialties" in after) {
     const text = (value: unknown) => specialtiesText(Array.isArray(value) ? (value.filter((item): item is Specialty => typeof item === "string" && item in SPECIALTY_LABELS)) : [])
     lines.push(`Especialidades: ${text(before.specialties)} → ${text(after.specialties)}`)
   }
-  if ("executionWorksiteId" in after) {
+  if (clasificacion && "executionWorksiteId" in after) {
     const text = (name: unknown, id: unknown) => (typeof name === "string" ? name : typeof id === "string" ? id : "La del equipo")
     lines.push(`Faena de ejecución: ${text(before.executionWorksiteName, before.executionWorksiteId)} → ${text(after.executionWorksiteName, after.executionWorksiteId)}`)
   }
-  if ("laborHours" in after) {
+  if (clasificacion && "laborHours" in after) {
     const hours = (value: unknown) => laborHoursText(typeof value === "number" ? value : null)
     lines.push(`Horas hombre: ${hours(before.laborHours)} → ${hours(after.laborHours)}`)
+  }
+  const systems = (value: unknown) => equipmentSystemsText(equipmentSystemsOf(
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [],
+  )) || "—"
+  // En «Editar orden» el `after` trae la solicitud entera: se compara con el `before` para no repetir lo que no cambió.
+  const changed = (key: "affectedSystems" | "canKeepWorking") => {
+    if (!(key in after)) return false
+    if (clasificacion) return true
+    const normalize = key === "affectedSystems"
+      ? (value: unknown) => systems(value)
+      : (value: unknown) => (typeof value === "boolean" ? String(value) : "null")
+    return normalize(before[key]) !== normalize(after[key])
+  }
+  if (changed("affectedSystems")) {
+    lines.push(`Parte que falla: ${systems(before.affectedSystems)} → ${systems(after.affectedSystems)}`)
+  }
+  if (changed("canKeepWorking")) {
+    const text = (value: unknown) => (typeof value === "boolean" ? canKeepWorkingText(value) : "—")
+    lines.push(`¿Puede seguir trabajando?: ${text(before.canKeepWorking)} → ${text(after.canKeepWorking)}`)
   }
   return lines
 }

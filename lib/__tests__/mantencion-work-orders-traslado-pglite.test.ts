@@ -90,7 +90,7 @@ async function row(id: string) {
 /** Una OT del equipo KA-135 (faena de imputación: Biodiversa) que sale de taller y queda «por recibir». */
 async function finishedInBio(): Promise<string> {
   const created = ok(await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today,
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today,
     requesterName: "Ana Contrato", repairDescription: "Fuga de aceite en el motor", observations: null,
     annexItems: ["Cambiar manguera de aire"], maintenanceItems: [], assignedToUserId: null,
   })))

@@ -90,7 +90,7 @@ async function send(userId: string, payload: Record<string, unknown>) {
 // La jefatura crea «por asignar» (la del administrador de contrato nace asignada al mecánico de su faena).
 async function newOt(overrides: Record<string, unknown> = {}, creator: string = IDS.jefe) {
   const result = await createWorkOrder(await actorOf(creator), createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today, requesterName: "Ana Contrato",
     repairDescription: "Fuga de aceite en el motor", observations: null, annexItems: ["Cambiar manguera de aire"], maintenanceItems: [],
     assignedToUserId: null, ...overrides,
   }))

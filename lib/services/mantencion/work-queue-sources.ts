@@ -204,19 +204,24 @@ export function projection(columns: {
 }
 
 export const NORMAL = sql`'normal'::text`
+/** La falla deja el equipo detenido: la OT va antes que las demás (2026-12-31). */
+const stoppedSql = sql`${mantWorkOrders.canKeepWorking} IS FALSE`
+const HIGH_IF_STOPPED = sql`CASE WHEN ${stoppedSql} THEN 'high'::text ELSE 'normal'::text END`
+/** Subtítulo de la OT cuando la falla deja el equipo detenido: lo antepone al tipo. */
+const stoppedKindSql = sql`CASE WHEN ${stoppedSql} THEN CONCAT('Equipo detenido · ', ${kindLabelSql}) ELSE ${kindLabelSql} END`
 export const NO_DATE = sql`NULL::text`
 export const NOT_BLOCKED = sql`false`
 
-/** 1. OT por asignar: `solicitada`. La faena es la de imputación o aquella donde hoy está el equipo. */
+/** 1. OT por asignar: `solicitada`. La faena es la de imputación o aquella donde hoy está el equipo; si la falla detiene el equipo, sube a `high`. */
 function assignBranch(resolution: OwnedResolution): SQL {
   const owned = coverageSql(resolution.worksites, (ids) => or(inArray(mantWorkOrders.worksiteId, ids), vehicleNowInWorksitesSql(ids))!)
   return sql`${projection({
     sourceType: "mant_work_order", sourceId: sql`${mantWorkOrders.id}`, actionKey: "assign", code: sql`${mantWorkOrders.folio}`,
     title: sql`CONCAT('Asignar mecánico a ', ${equipmentCodeSql})`,
-    subtitle: subtitleSql(kindLabelSql, noticeOf("assign", resolution)),
+    subtitle: subtitleSql(stoppedKindSql, noticeOf("assign", resolution)),
     worksiteId: sql`${mantWorkOrders.worksiteId}`, worksiteName: sql`${worksites.name}`,
     status: sql`${mantWorkOrders.status}`, statusLabel: label(OT_STATUS_LABELS.solicitada),
-    priority: NORMAL, blocked: NOT_BLOCKED, createdAt: sql`${mantWorkOrders.createdAt}::text`, sourceDueAt: NO_DATE,
+    priority: HIGH_IF_STOPPED, blocked: NOT_BLOCKED, createdAt: sql`${mantWorkOrders.createdAt}::text`, sourceDueAt: NO_DATE,
     href: otHref, ctaLabel: "Asignar mecánico",
   })}
     FROM ${mantWorkOrders}
@@ -250,15 +255,15 @@ function atEquipmentBranch(
     WHERE ${mantWorkOrders.status} = ${spec.status} AND ${owned}`
 }
 
-/** 4. Mi OT por ingresar: `asignada` a mí. Sin faena: el mecánico ejecuta OT de cualquier faena. */
+/** 4. Mi OT por ingresar: `asignada` a mí. Sin faena: el mecánico ejecuta OT de cualquier faena; si la falla detiene el equipo, sube a `high`. */
 function myStartBranch(userId: string): SQL {
   return sql`${projection({
     sourceType: "mant_work_order", sourceId: sql`${mantWorkOrders.id}`, actionKey: "start", code: sql`${mantWorkOrders.folio}`,
     title: sql`CONCAT('Ingresar ', ${equipmentCodeSql}, ' a taller')`,
-    subtitle: subtitleSql(kindLabelSql, null),
+    subtitle: subtitleSql(stoppedKindSql, null),
     worksiteId: sql`${mantWorkOrders.worksiteId}`, worksiteName: sql`${worksites.name}`,
     status: sql`${mantWorkOrders.status}`, statusLabel: label(OT_STATUS_LABELS.asignada),
-    priority: NORMAL, blocked: NOT_BLOCKED, createdAt: sql`COALESCE(${mantWorkOrders.assignedAt}, ${mantWorkOrders.createdAt})::text`, sourceDueAt: NO_DATE,
+    priority: HIGH_IF_STOPPED, blocked: NOT_BLOCKED, createdAt: sql`COALESCE(${mantWorkOrders.assignedAt}, ${mantWorkOrders.createdAt})::text`, sourceDueAt: NO_DATE,
     href: otHref, ctaLabel: "Ingresar a taller",
   })}
     FROM ${mantWorkOrders}
@@ -268,7 +273,8 @@ function myStartBranch(userId: string): SQL {
 
 /**
  * 5. Mi OT en taller: `en_ejecucion` a mí. Vence en la entrega estimada (obligatoria desde que entra a taller).
- * Devuelta por la recepción o por la conformidad sube a `high`; con repuestos pedidos que no llegan está bloqueada.
+ * Devuelta por la recepción o por la conformidad sube a `high`, y también cuando la falla deja el equipo detenido;
+ * con repuestos pedidos que no llegan está bloqueada.
  * El estado cambia de valor y de rótulo juntos, para que el filtro de estados no repita un mismo valor con dos textos.
  */
 function myWorkBranch(userId: string, canRegisterWork: boolean): SQL {
@@ -277,11 +283,11 @@ function myWorkBranch(userId: string, canRegisterWork: boolean): SQL {
   return sql`${projection({
     sourceType: "mant_work_order", sourceId: sql`${mantWorkOrders.id}`, actionKey: "work", code: sql`${mantWorkOrders.folio}`,
     title: sql`CONCAT('Trabajar en ', ${equipmentCodeSql})`,
-    subtitle: subtitleSql(kindLabelSql, null),
+    subtitle: subtitleSql(stoppedKindSql, null),
     worksiteId: sql`${mantWorkOrders.worksiteId}`, worksiteName: sql`${worksites.name}`,
     status: sql`CASE WHEN ${rejected} THEN 'devuelta_a_taller' WHEN ${waiting} THEN 'esperando_repuestos' ELSE ${mantWorkOrders.status} END`,
     statusLabel: sql`CASE WHEN ${rejected} THEN 'Devuelta a taller' WHEN ${waiting} THEN 'Esperando repuestos' ELSE ${label(OT_STATUS_LABELS.en_ejecucion)} END`,
-    priority: sql`CASE WHEN ${rejected} THEN 'high'::text ELSE 'normal'::text END`,
+    priority: sql`CASE WHEN ${rejected} OR ${stoppedSql} THEN 'high'::text ELSE 'normal'::text END`,
     blocked: waiting,
     createdAt: sql`COALESCE(${mantWorkOrders.startedAt}, ${mantWorkOrders.createdAt})::text`,
     sourceDueAt: sql`LEFT(${mantWorkOrders.estimatedDeliveryDate}, 10)`,

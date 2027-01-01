@@ -297,6 +297,10 @@ Estructura de la app autenticada (`components/layout/app-shell.tsx`):
   permitido. También la abre el botón «Ir a…» de la TopBar. Un folio con
   prefijo (`SOL-`, `OC-`, `OT-`, `MP-`, `MC-`, `NP-`) ofrece ir directo al
   registro; los de Mantención pasan por `/mantencion/ir`, que aplica el alcance.
+  El código o la patente de un equipo (`KA-140`, `ka140`, `140`) ofrece su ficha:
+  la paleta pide los equipos al abrirse (`/api/apps/equipos`) y sólo vienen los
+  que esa persona puede abrir. Lo escrito tiene que parecer un código, para que
+  «ca» de «cargas» no llene la lista de equipos CA-….
 - **Feature toggles**: `enabledModuleIds` oculta módulos deshabilitados en toda
   la navegación.
 
@@ -577,6 +581,59 @@ escritorio, porque en móvil el sheet ya es `inset-0`.
 - `components/__tests__/modal-alto-estable.test.ts` falla si un modal con
   pestañas o segmentos no lo usa; `e2e/modal-alto-estable.spec.ts` mide la caja
   real al recorrer las pestañas del vehículo.
+
+### El equipo dibujado (`components/fleet/equipment-stage`)
+
+El Resumen de la ficha abre con el dibujo del equipo y sus fallas puestas donde
+están (pedido del usuario, 2026-12-31: el camión es el protagonista y debe ser
+fiel al real). Es la única ilustración grande de la plataforma y se admite porque
+es dato: cada mancha de color es una orden abierta.
+
+- **Siempre con sus botones.** `EquipmentStage` es una imagen (`role="img"`, con
+  un texto que nombra las fallas) que además se toca; `SystemToggles` hace lo
+  mismo con teclado, lector de pantalla y dedo. Nunca el dibujo solo, ni un
+  control dentro de la imagen: los rótulos van fuera de ella.
+- **El color dice una sola cosa.** Rojo (octágono): la falla detiene el equipo.
+  Ámbar (triángulo): hay falla y puede seguir, o nadie lo respondió («Con
+  falla»). La forma lo repite sin el color. Una pieza sin falla que se toca se ve
+  con sus materiales.
+- **La pieza se ve adentro.** La falla se abre como una ventana en la carrocería,
+  con la chapa multiplicada encima y la rueda por delante. Al elegir una parte, el
+  resto del equipo se apaga.
+- **La pintura no le gana a la falla.** Las máquinas son del amarillo con que se
+  marca «puede seguir», y algún tractor, del rojo de «detenido». Por eso su dibujo
+  trae `paint`: con una falla marcada la pintura pierde color, la ventana se ve en
+  gris y la pieza lleva contorno blanco. Sin fallas se ve con su color real. Los
+  camiones (cabina blanca) no lo necesitan.
+- **El dibujo es del modelo real.** Cabina, ejes y carrocería de un camión, o la
+  máquina completa, salen de la marca, el modelo, el año y las características de
+  Mantención (`equipmentDrawingKey`). Si no hay uno de ese modelo no se pone otro
+  parecido: quedan los botones. Sin carrocería registrada se ve el chasis solo.
+  Una excavadora lleva garra si su código es «GR» (grúa) y balde si no.
+- **Orugas.** Con orugas, la parte `neumaticos` se llama «Orugas» en los botones,
+  los rótulos del dibujo, la orden, el impreso y el Excel (`isTrackedEquipment`).
+- **Sin movimiento de adorno**: sólo fundidos de `--duration-slow`; con
+  `prefers-reduced-motion`, ninguno.
+- **Créditos**: cinco cabinas parten de modelos de terceros (CC BY 4.0) y su
+  autoría se muestra bajo el dibujo (`credit`). No la quites.
+- **Miniatura en la lista de vehículos** (`EquipmentThumbnail`): el mismo dibujo
+  recortado, en una caja de ancho fijo para que los códigos queden alineados.
+  Muestra lo que la fila no dice (ampliroll, aljibe, pluma, garra), y eso mismo va en su
+  `alt`. Sin dibujo de su modelo lleva el ícono de su tipo (`EquipmentTypeIcon`).
+  En la tabla no se ve en densidad compacta ni bajo 1440 px (1536 px si está la
+  columna «Responsable»), donde la última columna quedaría fuera de la pantalla.
+
+La tarjeta «Última posición» lleva un mapa fijo (`LazyPositionMap`) para ubicarse
+de un vistazo. Se carga al acercarse a la ventana, porque MapLibre pesa unos
+300 kB; con un dato atrasado el punto queda hueco, como «Sin dato de encendido»
+en Monitoreo; si el mapa no carga, la tarjeta queda con su texto. Toda la tarjeta
+abre Monitoreo GPS con ese equipo ya señalado (`gpsMonitoringHref(id)`).
+
+Agregar un modelo: sus 26 imágenes WebP en `public/equipos/<clave>/`, sus medidas
+en `lib/fleet/drawings/<clave>.json`, su línea en `LOADERS` y su regla: en `CABS`
+si es una cabina de camión nueva, en `MACHINES` si es una máquina
+(`lib/fleet/equipment-drawings.ts`). La prueba `equipment-drawings.test.ts`
+comprueba que estén todas y que cada rótulo apunte a su pieza.
 
 ---
 

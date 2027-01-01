@@ -248,7 +248,7 @@ describe("baja y reactivación", () => {
   it("un equipo dado de baja no admite una OT nueva", async () => {
     await decommissionVehicle(ACTOR, { vehicleId: IDS.truckBio, reason: "Vendido a un tercero", effectiveOn: today }, SCOPE)
     const created = await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
-      clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today,
+      canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today,
       requesterName: "Ana Contrato", repairDescription: "Fuga de aceite en el motor", observations: null,
       annexItems: ["Cambiar manguera de aire"], maintenanceItems: [], assignedToUserId: null,
     }))

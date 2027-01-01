@@ -28,7 +28,9 @@ function props(overrides: Partial<Props> = {}): Props {
     request: {
       equipmentLabel: "KA-135 · RBYD-98", worksiteId: "ws-1", worksiteName: "Biodiversa", repair: true, maintenance: false, requestDate: "2026-10-30",
       requesterName: "Ana Pérez", repairDescription: "Pierde aceite por el cárter", observations: "Equipo crítico", actionType: "correctiva",
-      specialties: ["mecanica"], executionWorksiteId: null, annexItems: ["Cambiar pastillas de freno"], maintenanceItems: [],
+      specialties: ["mecanica"], executionWorksiteId: null, affectedSystems: [], canKeepWorking: null,
+      equipment: { code: "KA-135", drawingKey: null, tracked: false },
+      annexItems: ["Cambiar pastillas de freno"], maintenanceItems: [],
       laborHours: null, workPerformed: null, hasExit: false,
     },
     ...overrides,

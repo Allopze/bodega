@@ -5,6 +5,7 @@ import { isUniqueViolation } from "@/lib/action-error"
 import { recordAudit } from "@/lib/audit"
 import { nanoid } from "@/lib/id"
 import { ACTION_TYPES, ACTION_TYPE_LABELS, SPECIALTIES, isActionType, type ActionType, type Specialty } from "@/lib/mantencion/action-type"
+import { equipmentSystemsOf, isEquipmentSystem, type EquipmentSystem } from "@/lib/mantencion/equipment-systems"
 import { getOperationalSettings } from "@/lib/services/system-settings"
 import { isVehicleDecommissioned } from "@/lib/services/fleet-decommission"
 import { OT_ITEM_MAX_PER_KIND, OT_PERMISSIONS, type OtItemKind, type OtStatus } from "@/lib/mantencion/work-order-states"
@@ -47,6 +48,14 @@ interface NewOrder {
   actionType: ActionType | null
   specialties: Specialty[] | null
   executionWorksiteId: string | null
+  affectedSystems: EquipmentSystem[] | null
+  canKeepWorking: boolean | null
+}
+
+/** Dónde falla el equipo y si la falla lo deja detenido (ver `mant_work_orders.affected_systems` y `can_keep_working`). */
+export interface FailureFacts {
+  affectedSystems: EquipmentSystem[] | null
+  canKeepWorking: boolean | null
 }
 
 export interface Classification {
@@ -104,6 +113,16 @@ export async function checkClassification(
   return { actionType, specialties: specialties.length ? specialties : null, executionWorksiteId }
 }
 
+/**
+ * Las partes que fallan, sin repetir y en el orden del catálogo, y la respuesta a «¿Puede seguir trabajando?», que sólo existe en una
+ * reparación. Una lista vacía se guarda como «no se informó»: no hay diferencia entre no saber y no marcar ninguna.
+ */
+export function checkFailure(input: { repair: boolean; affectedSystems?: readonly string[] | null; canKeepWorking?: boolean | null }): FailureFacts {
+  if ((input.affectedSystems ?? []).some((value) => !isEquipmentSystem(value))) refuse("Una de las partes del equipo no es válida.", "invalid", "affectedSystems")
+  const systems = equipmentSystemsOf(input.affectedSystems)
+  return { affectedSystems: systems.length ? systems : null, canKeepWorking: input.repair ? input.canKeepWorking ?? null : null }
+}
+
 export function itemRows(workOrderId: string, userId: string, items: ItemTexts) {
   const rows = (kind: OtItemKind, texts: string[]) => texts.map((description, index) => ({
     id: nanoid(), workOrderId, kind, origin: "solicitud" as const, description, sortOrder: index, createdByUserId: userId,
@@ -152,6 +171,8 @@ async function insertLocked(tx: Tx, order: NewOrder, actor: Pick<WorkOrderActor,
     actionType: order.actionType,
     specialties: order.specialties,
     executionWorksiteId: order.executionWorksiteId,
+    affectedSystems: order.affectedSystems,
+    canKeepWorking: order.canKeepWorking,
     // Trinorma (2026-12): toda OT nueva nace con las reglas de cierre (ver closure.ts).
     closureRulesVersion: CLOSURE_RULES_VERSION,
   }).returning()
@@ -165,6 +186,7 @@ async function insertLocked(tx: Tx, order: NewOrder, actor: Pick<WorkOrderActor,
       changeSet: {
         equipment: vehicle.code, repair: order.repair, maintenance: order.maintenance, items: items.length, inspectionFindingId: order.inspectionFindingId,
         actionType: order.actionType, specialties: order.specialties, executionWorksiteId: order.executionWorksiteId,
+        affectedSystems: order.affectedSystems, canKeepWorking: order.canKeepWorking,
       },
     },
     ...(assigned ? [{
@@ -183,6 +205,7 @@ async function insertLocked(tx: Tx, order: NewOrder, actor: Pick<WorkOrderActor,
       vehicleId: vehicle.vehicleId, equipment: vehicle.code, repair: order.repair, maintenance: order.maintenance,
       assignedToUserId: assigned, inspectionFindingId: order.inspectionFindingId, items: items.length,
       actionType: order.actionType, specialties: order.specialties, executionWorksiteId: order.executionWorksiteId,
+      affectedSystems: order.affectedSystems, canKeepWorking: order.canKeepWorking,
     },
   }, tx)
   return row
@@ -219,6 +242,9 @@ export async function createWorkOrderWithClient(
       actionType: "correctiva",
       specialties: null,
       executionWorksiteId: null,
+      // Ni el hallazgo ni el aviso del mecánico preguntan la parte ni si puede seguir: quien edita la orden lo completa.
+      affectedSystems: null,
+      canKeepWorking: null,
     }, actor)
     return { id: row.id, folio: row.folio, worksiteId: row.worksiteId }
   } catch (error) {
@@ -345,6 +371,7 @@ export async function createWorkOrder(actor: WorkOrderActor, input: CreateWorkOr
         clientRequestId: input.clientRequestId,
         assignedToUserId,
         ...classification,
+        ...checkFailure(input),
       }, actor, vehicle)
       return { created }
     })

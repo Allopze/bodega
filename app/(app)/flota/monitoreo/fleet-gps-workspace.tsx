@@ -32,7 +32,7 @@ type Alert = {
 
 type TabKey = "live" | "alerts" | "settings"
 
-export function FleetGpsWorkspace({ positions, alerts, adminStatus, wialonStatus, gpsDevices, excludedDevices, linkableVehicles, blockedAlertsCount = 0, sourceRows = [], onwayStale = false, emptyState }: {
+export function FleetGpsWorkspace({ positions, alerts, adminStatus, wialonStatus, gpsDevices, excludedDevices, linkableVehicles, blockedAlertsCount = 0, sourceRows = [], onwayStale = false, emptyState, initialVehicleId = null }: {
   positions: FleetGpsPosition[]
   alerts: Alert[]
   adminStatus: React.ComponentProps<typeof OnwayControls>["status"] | null
@@ -50,6 +50,8 @@ export function FleetGpsWorkspace({ positions, alerts, adminStatus, wialonStatus
   onwayStale?: boolean
   /** Lo que se ve en «En vivo» cuando ningún vehículo tiene posición. */
   emptyState?: React.ReactNode
+  /** Equipo pedido por la URL: el mapa y la lista parten en su posición. */
+  initialVehicleId?: string | null
 }) {
   const hasAlerts = alerts.length > 0
   const hasBlocked = blockedAlertsCount > 0
@@ -62,7 +64,15 @@ export function FleetGpsWorkspace({ positions, alerts, adminStatus, wialonStatus
   // detiene sólo al salir de Monitoreo GPS (este componente no vive en otra página).
   const live = useGpsLiveRefresh()
   // El vehículo elegido lo comparten el mapa y la lista lateral (pantallas anchas).
-  const [selectedId, setSelectedId] = React.useState<string | null>(null)
+  const [selectedId, setSelectedId] = React.useState<string | null>(() =>
+    initialVehicleId ? positions.find((position) => position.vehicleId === initialVehicleId)?.id ?? null : null
+  )
+  const mapBox = React.useRef<HTMLDivElement>(null)
+  const startedWithSelection = React.useRef(selectedId !== null)
+  // Si la visita llegó pidiendo un equipo, el mapa queda a la vista al abrir.
+  React.useEffect(() => {
+    if (startedWithSelection.current) mapBox.current?.scrollIntoView({ block: "start" })
+  }, [])
   return (
     <div className="space-y-3">
       <FleetGpsSourcesPanel
@@ -91,7 +101,9 @@ export function FleetGpsWorkspace({ positions, alerts, adminStatus, wialonStatus
               {/* Desde `xl` la lista de vehículos va al lado del mapa, con su mismo alto: abajo de él quedaba
                   bajo el pliegue (crítica 2026-11-15). La tabla completa sigue debajo para el detalle. */}
               <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-3">
-                <FleetGpsMap positions={positions} selectedId={selectedId} onSelectedChange={setSelectedId} />
+                <div ref={mapBox} className="min-w-0 scroll-mt-4">
+                  <FleetGpsMap positions={positions} selectedId={selectedId} onSelectedChange={setSelectedId} />
+                </div>
                 <div className="relative hidden xl:block">
                   <div className="absolute inset-0">
                     <FleetGpsSideList positions={positions} selectedId={selectedId} onSelect={setSelectedId} />

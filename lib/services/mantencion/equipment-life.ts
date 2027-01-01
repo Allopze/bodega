@@ -282,52 +282,10 @@ export interface LifeWorkOrders {
  * y tras un traslado la ficha y la lista mostraban conjuntos distintos (OT-14). `null` sin ningún permiso de OT: la
  * sección no se dibuja.
  */
-function workOrderScopeWhere(viewer: MantViewer): SQL | null {
+export function workOrderScopeWhere(viewer: MantViewer): SQL | null {
   const otPermissions = Object.values(OT_PERMISSIONS) as string[]
   if (!viewer.permissions.some((permission) => otPermissions.includes(permission))) return null
   return workOrderVisibilitySql(workOrderVisibility(viewer))
-}
-
-/**
- * Las OT abiertas del equipo para el «Resumen» de la ficha: cuántas hay y la más reciente, con
- * sus días en taller. Mismo alcance que la hoja de vida; `null` sin permiso de OT (la línea no
- * las menciona, en vez de decir «sin órdenes abiertas» a quien no puede verlas).
- */
-export async function loadOpenWorkOrdersSummary(vehicleId: string, viewer: MantViewer): Promise<{
-  count: number
-  latest: { id: string; folio: string; status: OtStatus; daysInWorkshop: number | null } | null
-} | null> {
-  const scope = workOrderScopeWhere(viewer)
-  if (scope === null) return null
-  const where = and(
-    eq(mantWorkOrders.vehicleId, vehicleId),
-    inArray(mantWorkOrders.status, [...OT_OPEN_STATUSES]),
-    scope,
-  )
-  const [[latest], [count]] = await Promise.all([
-    db.select({
-      id: mantWorkOrders.id, folio: mantWorkOrders.folio, status: mantWorkOrders.status,
-      workshopEntryAt: mantWorkOrders.workshopEntryAt, workshopExitAt: mantWorkOrders.workshopExitAt,
-    })
-      .from(mantWorkOrders)
-      .where(where)
-      .orderBy(desc(mantWorkOrders.createdAt), asc(mantWorkOrders.id))
-      .limit(1),
-    db.select({ total: sql<number>`count(*)::int` }).from(mantWorkOrders).where(where),
-  ])
-  const events = latest ? await loadWorkshopEvents([latest.id]) : new Map()
-  const today = todayInChile()
-  return {
-    count: count?.total ?? 0,
-    latest: latest
-      ? {
-          id: latest.id,
-          folio: latest.folio,
-          status: latest.status as OtStatus,
-          daysInWorkshop: workshopDays(workshopSpells(events.get(latest.id) ?? [], latest), today),
-        }
-      : null,
-  }
 }
 
 /**

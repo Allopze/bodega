@@ -4,7 +4,7 @@ import { getOperationalSettings } from "@/lib/services/system-settings"
 import type { EditWorkOrderInput } from "@/lib/mantencion/work-order-schemas"
 import { canEditRequest } from "../access"
 import { accessFactsOf, applyChange, runLocked, type LockedResult, type OtRow } from "../core"
-import { checkClassification, checkRequestFields, itemRows, normalizeItems } from "../create"
+import { checkClassification, checkFailure, checkRequestFields, itemRows, normalizeItems } from "../create"
 import type { WorkOrderActor } from "../types"
 import { assertAct } from "./common"
 
@@ -15,6 +15,7 @@ function summarize(ot: OtRow) {
     repair: ot.repair, maintenance: ot.maintenance, requestDate: ot.requestDate, requesterName: ot.requesterName,
     repairDescription: ot.repairDescription, observations: ot.observations,
     actionType: ot.actionType, specialties: ot.specialties, executionWorksiteId: ot.executionWorksiteId,
+    affectedSystems: ot.affectedSystems, canKeepWorking: ot.canKeepWorking,
   }
 }
 
@@ -36,8 +37,14 @@ export async function editWorkOrderRequest(actor: WorkOrderActor, input: EditWor
     })
     // Los ítems de un tipo desmarcado no se guardan (OT-5): sólo cuentan los de REPARACIÓN (anexos) y MANTENCIÓN.
     const items = normalizeItems(input.repair ? input.annexItems : [], input.maintenance ? input.maintenanceItems : [])
+    const failure = checkFailure({
+      repair: input.repair,
+      affectedSystems: input.affectedSystems === undefined ? ctx.ot.affectedSystems : input.affectedSystems,
+      canKeepWorking: input.canKeepWorking === undefined ? ctx.ot.canKeepWorking : input.canKeepWorking,
+    })
     const patch = {
       ...classification,
+      ...failure,
       repair: input.repair,
       maintenance: input.maintenance,
       requestDate: input.requestDate,

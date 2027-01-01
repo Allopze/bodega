@@ -11,7 +11,7 @@ import {
 const base = {
   clientRequestId: "7b0c8e2e-3b6d-4b53-9e0a-0d1b2c3d4e5f", vehicleId: "v-1", repair: true, maintenance: false,
   requesterName: "Ana Contrato", repairDescription: "Fuga de aceite en el motor", observations: null,
-  annexItems: [], maintenanceItems: [], assignedToUserId: null,
+  annexItems: [], maintenanceItems: [], assignedToUserId: null, canKeepWorking: true,
 }
 
 describe("fechas de los esquemas de la OT", () => {
@@ -124,5 +124,39 @@ describe("parseWorkOrderQuery", () => {
   it("lee cerradaDesde/cerradaHasta y descarta los mal formados", () => {
     expect(parseWorkOrderQuery({ cerradaDesde: "2026-11-01", cerradaHasta: "2026-11-15" })).toMatchObject({ closedFrom: "2026-11-01", closedTo: "2026-11-15" })
     expect(parseWorkOrderQuery({ cerradaDesde: "2026-02-31", cerradaHasta: "x" })).toMatchObject({ closedFrom: undefined, closedTo: undefined })
+  })
+})
+
+describe("qué parte falla y si el equipo puede seguir (2026-12-31)", () => {
+  const withDate = { ...base, requestDate: "2026-11-02" }
+  const withoutAnswer = { ...withDate, canKeepWorking: undefined }
+
+  it("pedir una reparación exige decir si el equipo puede seguir trabajando, y lo dice en ese campo", () => {
+    for (const canKeepWorking of [undefined, null]) {
+      const parsed = createWorkOrderSchema.safeParse({ ...withDate, canKeepWorking })
+      expect(parsed.success).toBe(false)
+      expect(parsed.error?.flatten().fieldErrors).toMatchObject({ canKeepWorking: ["Indica si el equipo puede seguir trabajando."] })
+    }
+    expect(createWorkOrderSchema.parse({ ...withDate, canKeepWorking: false }).canKeepWorking).toBe(false)
+  })
+
+  it("una mantención no lo pregunta: la respuesta que quedó de una reparación desmarcada no viaja", () => {
+    const maintenance = { ...withoutAnswer, repair: false, maintenance: true, repairDescription: null, maintenanceItems: ["Cambio de aceite"] }
+    expect(createWorkOrderSchema.parse(maintenance).canKeepWorking).toBeNull()
+    expect(createWorkOrderSchema.parse({ ...maintenance, canKeepWorking: false }).canKeepWorking).toBeNull()
+  })
+
+  it("las partes son opcionales, admiten varias y sólo las del catálogo", () => {
+    expect(createWorkOrderSchema.parse(withDate).affectedSystems).toBeUndefined()
+    expect(createWorkOrderSchema.parse({ ...withDate, affectedSystems: ["frenos", "motor"] }).affectedSystems).toEqual(["frenos", "motor"])
+    expect(createWorkOrderSchema.safeParse({ ...withDate, affectedSystems: ["carrocería"] }).success).toBe(false)
+  })
+
+  it("editar una orden anterior, que no tiene la respuesta, no se bloquea por eso", () => {
+    const edit = { ...withoutAnswer, workOrderId: "ot-1", expectedVersion: 2 }
+    const parsed = editWorkOrderSchema.parse(edit)
+    // Sin mandarlo queda `undefined` («conserva lo guardado»), que no es lo mismo que `null` («bórralo»).
+    expect(parsed.canKeepWorking).toBeUndefined()
+    expect(parsed.affectedSystems).toBeUndefined()
   })
 })

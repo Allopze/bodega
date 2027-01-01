@@ -11,6 +11,8 @@ import {
   fuelVehicleOperationalIntervals,
   fuelProviderTransactions,
   fuelVehicles,
+  mantBrands,
+  mantEquipmentProfiles,
   mantWorkOrders,
 } from "@/db/schema"
 import { nanoid } from "@/lib/id"
@@ -20,6 +22,7 @@ import { can } from "@/lib/auth/can"
 import { accountableProviderTransactionsWhere, providerLoadCountSql } from "@/lib/combustibles/load-status"
 import { providerTxKeptAmountSql, providerTxKeptQuantitySql, providerTxKeptWhereSql, operationPerformanceTaintedByPersonalUseSql } from "@/lib/combustibles/personal-use-fuel-sql"
 import { isPersonalUseDay } from "@/lib/fleet/personal-use"
+import { equipmentDrawingKey } from "@/lib/fleet/equipment-drawings"
 import { loadPersonalUseIndex } from "@/lib/services/fleet-personal-use"
 import { OPEN_ANOMALY_CASE_STATUSES } from "@/lib/combustibles/anomaly-labels"
 import { acceptedMeterResetSql } from "@/lib/combustibles/meter-reset-sql"
@@ -122,6 +125,20 @@ async function loadOwnerNames(vehicles: ReadonlyArray<{ ownerId: string | null }
   if (ids.length === 0) return new Map()
   const rows = await db.select({ id: fleetOwners.id, name: fleetOwners.name }).from(fleetOwners).where(inArray(fleetOwners.id, ids))
   return new Map(rows.map((row) => [row.id, row.name]))
+}
+
+/** Marca de Mantención y características por equipo: con ellas se elige su dibujo, igual que en la ficha. */
+async function loadMaintenanceTraits(vehicleIds: readonly string[]): Promise<Map<string, { brand: string | null; features: readonly string[] }>> {
+  if (vehicleIds.length === 0) return new Map()
+  const rows = await db.select({
+    vehicleId: mantEquipmentProfiles.vehicleId,
+    brand: mantBrands.name,
+    features: mantEquipmentProfiles.features,
+  })
+    .from(mantEquipmentProfiles)
+    .leftJoin(mantBrands, eq(mantBrands.id, mantEquipmentProfiles.brandId))
+    .where(inArray(mantEquipmentProfiles.vehicleId, [...vehicleIds]))
+  return new Map(rows.map((row) => [row.vehicleId, { brand: row.brand ?? null, features: row.features ?? [] }]))
 }
 
 type FleetOverviewVehicle = Awaited<ReturnType<typeof loadFleetVehicles>>[number]
@@ -605,7 +622,7 @@ export async function getFleetOverviewPage(
   const sortDir = pagination.sort?.dir ?? "asc"
   const matching = valueOf ? [...filtered].sort((a, b) => compareForSort(valueOf(a), valueOf(b), sortDir)) : filtered
   const pageIds = matching.slice(offset, offset + limit).map((vehicle) => vehicle.id)
-  const [pageRows, fuelSummaryRows, providerGapMonths] = await Promise.all([
+  const [pageRows, fuelSummaryRows, providerGapMonths, maintenanceTraits] = await Promise.all([
     getFleetOverview(session, worksiteId, pageIds, {
       workOrders: true,
       // La página ya tiene los vehículos y documentos del índice: no se
@@ -620,14 +637,34 @@ export async function getFleetOverviewPage(
       .innerJoin(fuelVehicles, eq(fuelProviderTransactions.vehicleId, fuelVehicles.id))
       .where(fuelWhere) : Promise.resolve([]),
     getFleetProviderGapMonths(session, worksiteId),
+    // Última del grupo: las pruebas que simulan las consultas las esperan en este orden.
+    loadMaintenanceTraits(pageIds),
   ])
   // `getFleetOverview` devuelve los equipos en su propio orden: la página va en el pedido.
   const position = new Map(pageIds.map((id, i) => [id, i]))
   const rows = [...pageRows].sort((a, b) => position.get(a.id)! - position.get(b.id)!)
   const fuelSummary = fuelSummaryRows[0]
   const totalFuelAmount = canViewFuel && canViewCosts ? Number(fuelSummary?.totalAmount ?? 0) : null
+  const typeSlugByVehicle = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle.equipmentType?.slug ?? null]))
+  const rowsWithDrawing = rows.map((row) => {
+    const typeSlug = typeSlugByVehicle.get(row.id) ?? null
+    const traits = maintenanceTraits.get(row.id)
+    return {
+      ...row,
+      typeSlug,
+      // Misma precedencia de marca que la ficha: la de Mantención y, si no, la del padrón.
+      drawingKey: equipmentDrawingKey({
+        code: row.code,
+        brand: traits?.brand ?? (row.brand?.trim() || null),
+        model: row.model?.trim() || null,
+        year: row.year,
+        typeSlug: typeSlug ?? "",
+        features: traits?.features ?? [],
+      }),
+    }
+  })
   return {
-    rows,
+    rows: rowsWithDrawing,
     total: matching.length,
     limit,
     offset,

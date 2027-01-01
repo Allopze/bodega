@@ -60,6 +60,49 @@ describe("columna lateral", () => {
     expect(history.getByText("Orden editada")).toBeTruthy()
   })
 
+  it("la bitácora dice la parte y la detención en palabras, con antes → después, en la corrección y en «Editar orden»", () => {
+    const detail = otDetail({
+      events: [
+        ...otDetail().events,
+        {
+          id: "e5", type: "edited", fromStatus: null, toStatus: null, reason: "Se informó en taller", actorName: "Alexis Soto", createdAt: "2026-11-04T10:00:00.000Z",
+          changeSet: {
+            scope: "clasificacion", reason: "Se informó en taller",
+            before: { affectedSystems: [], canKeepWorking: null },
+            after: { affectedSystems: ["motor", "frenos"], canKeepWorking: false },
+          },
+        },
+        {
+          id: "e6", type: "edited", fromStatus: null, toStatus: null, reason: null, actorName: "Ana Pérez", createdAt: "2026-11-03T13:00:00.000Z",
+          changeSet: {
+            before: { affectedSystems: null, canKeepWorking: true },
+            after: { affectedSystems: ["electrico"], canKeepWorking: false, repair: true },
+          },
+        },
+        {
+          id: "e7", type: "edited", fromStatus: null, toStatus: null, reason: "Se corrigieron observaciones", actorName: "Ana Pérez", createdAt: "2026-11-03T12:00:00.000Z",
+          changeSet: {
+            before: { affectedSystems: ["motor"], canKeepWorking: true },
+            after: { affectedSystems: ["motor"], canKeepWorking: true },
+          },
+        },
+      ],
+    })
+    render(<OtAside detail={detail} />)
+    const history = within(screen.getByRole("list", { name: "Movimientos de la orden de trabajo" }))
+    const correction = history.getByText("Tipo de acción corregido").closest("li")!
+    expect(correction.textContent).toContain("Parte que falla: — → Motor y Frenos")
+    expect(correction.textContent).toContain("¿Puede seguir trabajando?: — → No, queda detenido")
+    const edited = history.getAllByText("Orden editada").map((label) => label.closest("li")!)
+    const withChanges = edited.find((item) => item.textContent?.includes("Eléctrico"))!
+    expect(withChanges.textContent).toContain("Parte que falla: — → Eléctrico")
+    expect(withChanges.textContent).toContain("¿Puede seguir trabajando?: Sí, sigue trabajando → No, queda detenido")
+    // «Editar orden» trae la solicitud completa: lo que no cambió no se repite.
+    const untouched = edited.find((item) => item.textContent?.includes("Se corrigieron observaciones"))!
+    expect(untouched.textContent).not.toContain("Parte que falla")
+    expect(untouched.textContent).not.toContain("¿Puede seguir trabajando?")
+  })
+
   it("el detalle no dibuja costo de la OT (decisión 2026-11-17)", () => {
     render(<OtAside detail={otDetail()} />)
     expect(screen.queryByText(/Mano de obra|Costo/)).toBeNull()

@@ -102,7 +102,7 @@ async function newOt(options: { vehicleId?: string; mechanic?: string } = {}): P
   const mechanic = options.mechanic ?? IDS.mecBio
   const vehicleId = options.vehicleId ?? IDS.truckBio
   const input = createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId, repair: true, maintenance: false, requestDate: today,
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId, repair: true, maintenance: false, requestDate: today,
     requesterName: "Alexis Morales", repairDescription: "Fuga de aceite en el motor", observations: null,
     annexItems: ["Cambiar manguera de aire"], maintenanceItems: [], assignedToUserId: null,
   })

@@ -82,6 +82,7 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
       workOrderId: "ot-1", expectedVersion: 4, repair: true, maintenance: false, requestDate: "2026-10-30", requesterName: "Ana Pérez",
       repairDescription: "Pierde aceite por el cárter", observations: "Urgente", annexItems: ["Cambiar pastillas de freno"], maintenanceItems: [],
       actionType: "correctiva", specialties: ["mecanica"], executionWorksiteId: null,
+      affectedSystems: [], canKeepWorking: null,
     })
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(toastSuccess).toHaveBeenCalledWith("Orden actualizada")
@@ -232,6 +233,35 @@ describe("OtActions: «Editar orden» y «Corregir tipo de acción» (una sola p
     fireEvent.change(dialog.getByRole("textbox", { name: /Motivo de la corrección/ }), { target: { value: "Se digitó 8 en vez de 2,5" } })
     fireEvent.click(dialog.getByRole("button", { name: "Guardar corrección" }))
     await waitFor(() => expect(actions.reclassifyWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({ laborHours: 2.5, reason: "Se digitó 8 en vez de 2,5" })))
+  })
+
+  it("«Corregir tipo de acción»: la parte que falla y la respuesta de «¿Puede seguir trabajando?» viajan en la acción", async () => {
+    actions.reclassifyWorkOrderAction.mockResolvedValue({ ok: true, data: { version: 5, status: "en_ejecucion" } })
+    render(<OtActions {...props({ allowedTransitions: ["finish"], canReclassify: true })} />)
+    chooseFromMenu("Corregir tipo de acción")
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.getByText("¿Qué parte falla?")).toBeTruthy()
+    expect(dialog.getByText("Pueden ser varias. Si no lo sabes, déjalo en blanco.")).toBeTruthy()
+    const motor = dialog.getByRole("button", { name: /^Motor/ })
+    fireEvent.click(motor)
+    expect(motor.getAttribute("aria-pressed")).toBe("true")
+    fireEvent.click(dialog.getByRole("radio", { name: "No, queda detenido" }))
+    fireEvent.change(dialog.getByRole("textbox", { name: /Motivo de la corrección/ }), { target: { value: "Faltaba la parte y la detención" } })
+    fireEvent.click(dialog.getByRole("button", { name: "Guardar corrección" }))
+    await waitFor(() => expect(actions.reclassifyWorkOrderAction).toHaveBeenCalledWith(expect.objectContaining({
+      workOrderId: "ot-1", expectedVersion: 4, affectedSystems: ["motor"], canKeepWorking: false, reason: "Faltaba la parte y la detención",
+    })))
+  })
+
+  it("«Corregir tipo de acción» en una OT de sólo mantención no pregunta si puede seguir trabajando", async () => {
+    render(<OtActions {...props({
+      allowedTransitions: ["finish"], canReclassify: true,
+      request: { ...props().request, repair: false, maintenance: true, canKeepWorking: null },
+    })} />)
+    chooseFromMenu("Corregir tipo de acción")
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.getByText("¿En qué parte se trabaja?")).toBeTruthy()
+    expect(dialog.queryByText(/¿Puede seguir trabajando\?/)).toBeNull()
   })
 
   it("«Corregir tipo de acción»: un conflicto de versión queda en el diálogo y se reenvía con la versión original", async () => {

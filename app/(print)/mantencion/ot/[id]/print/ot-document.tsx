@@ -1,7 +1,8 @@
 import {
-  OT_STAGE_LABELS, OT_STATE_META, actionTypeText, daysInWorkshopDetailText, equipmentText, laborHoursText, nextStepText, specialtiesText,
+  OT_STAGE_LABELS, OT_STATE_META, actionTypeText, canKeepWorkingText, daysInWorkshopDetailText, equipmentText, laborHoursText, nextStepText, specialtiesText,
 } from "@/components/mantencion/jefatura/ot/ot-labels"
 import { formatTimeOnly, scheduleText } from "@/components/mantencion/jefatura/ot/ot-format"
+import { equipmentSystemsText } from "@/lib/mantencion/equipment-systems"
 import { formatNumber, plural } from "@/lib/mantencion/format"
 import { daysBetween } from "@/lib/mantencion/readings"
 import type { OtItemKind } from "@/lib/mantencion/work-order-states"
@@ -64,6 +65,15 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
           {detail.requestedByName !== detail.requesterName && <Item label="Creada por" value={detail.requestedByName} />}
           <Item label="Tipo de acción" value={actionTypeText(detail.effectiveActionType)} />
           <Item label="Especialidades" value={specialtiesText(detail.specialties)} />
+          {detail.affectedSystems.length > 0 && (
+            <Item
+              label={detail.repair ? "Parte que falla" : "Parte del equipo"}
+              value={equipmentSystemsText(detail.affectedSystems, { tracked: detail.equipmentTracked })}
+            />
+          )}
+          {detail.canKeepWorking !== null && (
+            <Item label="¿Puede seguir trabajando?" value={canKeepWorkingText(detail.canKeepWorking)} />
+          )}
           {detail.schedule && <Item label="Pauta y servicio" value={scheduleText(detail) ?? "—"} />}
           <Item label="Faena que paga la orden" value={detail.worksiteName} />
           {detail.executionWorksiteName && <Item label="Faena de ejecución" value={detail.executionWorksiteName} />}

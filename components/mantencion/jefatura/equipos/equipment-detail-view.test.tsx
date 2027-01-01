@@ -129,7 +129,7 @@ describe("ficha del equipo: «Repuestos y servicios comprados»", () => {
 
 describe("ficha del equipo: crear una orden de trabajo y el enlace a Flota", () => {
   const newOrder = {
-    equipment: [{ id: "veh-1", code: "KA-107", plate: "DCHR-67", typeName: "Camión", worksiteId: "ws-1", worksiteName: "Santa Fe", unit: "km" as const }],
+    equipment: [{ id: "veh-1", code: "KA-107", plate: "DCHR-67", typeName: "Camión", worksiteId: "ws-1", worksiteName: "Santa Fe", unit: "km" as const, drawingKey: null, tracked: false }],
     mechanics: null,
     worksiteMechanics: [{ id: "m-1", name: "Javier Roa", worksiteId: "ws-1" }],
     today: "2026-11-13",

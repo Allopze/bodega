@@ -4,6 +4,8 @@ import "maplibre-gl/dist/maplibre-gl.css"
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import type { GeoJSONSource, Map as MapLibreMap, Popup } from "maplibre-gl"
+import { foldAttributionIfNarrow } from "@/lib/maps/attribution"
+import { MAP_LOCALE_ES } from "@/lib/maps/map-locale"
 import { maplibreWorkerUrl, resolveMapStyleUrl } from "@/lib/maps/map-style"
 import type { FleetGpsPosition } from "@/lib/services/fleet-gps"
 import { GpsMapResizeHandle, useGpsMapHeight } from "./fleet-gps-map-size"
@@ -73,25 +75,17 @@ function resolveToken(token: string): string | null {
  */
 const THEME_FALLBACK = "rgb(100, 116, 139)"
 
-/** Textos propios de MapLibre (títulos y nombres accesibles de los controles). */
-const MAP_LOCALE_ES = {
-  "Map.Title": "Mapa",
-  "NavigationControl.ZoomIn": "Acercar",
-  "NavigationControl.ZoomOut": "Alejar",
-  "NavigationControl.ResetBearing": "Arrastra para rotar el mapa; haz clic para volver al norte",
-  "AttributionControl.ToggleAttribution": "Mostrar u ocultar la atribución",
-  "Popup.Close": "Cerrar",
-  "CooperativeGesturesHandler.WindowsHelpText": "Usa Ctrl + rueda para acercar o alejar el mapa",
-  "CooperativeGesturesHandler.MacHelpText": "Usa ⌘ + rueda para acercar o alejar el mapa",
-  "CooperativeGesturesHandler.MobileHelpText": "Usa dos dedos para mover el mapa",
-}
-
 /**
  * El número de cada grupo necesita una fuente que el estilo sirva: sin
  * `text-font`, MapLibre pide «Open Sans Regular», OpenFreeMap responde 404 y la
  * consola se llena de avisos. Liberty trae Noto Sans.
  */
 const CLUSTER_COUNT_FONT = ["Noto Sans Bold"]
+
+/** El globo se abre bajo el punto: con el punto más arriba del centro cabe entero en el mapa. */
+function roomForPopup(map: MapLibreMap): [number, number] {
+  return [0, -Math.min(130, map.getContainer().clientHeight / 2 - 56)]
+}
 
 const SOURCE_ID = "fleet-gps"
 const CLUSTER_LAYER = "fleet-gps-clusters"
@@ -137,6 +131,8 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
   const [popupNode, setPopupNode] = useState<HTMLDivElement | null>(null)
   const [internalId, setInternalId] = useState<string | null>(null)
   const selectedId = controlledId !== undefined ? controlledId : internalId
+  // El equipo con que abrió el mapa desde la URL: al cargar se parte en él en vez de encuadrar la flota.
+  const initialSelectedRef = useRef(selectedId)
   // Los handlers del mapa se registran una sola vez: llaman a la función vigente por esta ref.
   // `fromMapRef` recuerda lo elegido en el mapa, que ya está a la vista y no hay que encuadrar.
   const selectRef = useRef<(id: string | null) => void>(() => {})
@@ -208,6 +204,7 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
           clearTimeout(timeout)
           if (disposed) return
           setError(null)
+          foldAttributionIfNarrow(nextMap)
           if (crossing) {
             const { center, path } = crossing
             if (path.length > 1) {
@@ -262,11 +259,20 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
             nextMap.on("mouseleave", layer, () => { nextMap.getCanvas().style.cursor = "" })
           }
 
-          const bounds = new maplibregl.LngLatBounds()
-          for (const position of initial) bounds.extend([position.longitude, position.latitude])
-          const onlyPosition = initial[0]
-          if (onlyPosition && initial.length === 1) nextMap.jumpTo({ center: [onlyPosition.longitude, onlyPosition.latitude], zoom: 13 })
-          else nextMap.fitBounds(bounds, { padding: 42, maxZoom: 13, animate: false })
+          // Si la visita pidió un equipo en la URL, el mapa parte en él y ya señalado;
+          // encuadrar toda la flota para volar después sobraba.
+          const initialSelected = initialSelectedRef.current
+          const focused = initialSelected ? initial.find((position) => position.id === initialSelected) : undefined
+          if (initialSelected && focused) {
+            easedRef.current = initialSelected
+            nextMap.easeTo({ center: [focused.longitude, focused.latitude], zoom: 13, offset: roomForPopup(nextMap), duration: 0 })
+          } else {
+            const bounds = new maplibregl.LngLatBounds()
+            for (const position of initial) bounds.extend([position.longitude, position.latitude])
+            const onlyPosition = initial[0]
+            if (onlyPosition && initial.length === 1) nextMap.jumpTo({ center: [onlyPosition.longitude, onlyPosition.latitude], zoom: 13 })
+            else nextMap.fitBounds(bounds, { padding: 42, maxZoom: 13, animate: false })
+          }
           setLoaded(true)
         })
       } catch {
@@ -322,7 +328,7 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
     if (fromMapRef.current === selectedId || easedRef.current === selectedId) return
     easedRef.current = selectedId
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    map.easeTo({ center: [selectedLng, selectedLat], zoom: Math.max(map.getZoom(), 13), duration: reduceMotion ? 0 : 600 })
+    map.easeTo({ center: [selectedLng, selectedLat], zoom: Math.max(map.getZoom(), 13), offset: roomForPopup(map), duration: reduceMotion ? 0 : 600 })
   }, [selectedId, selectedLng, selectedLat, loaded])
 
   if (!style) return <p role="status" className="rounded-xl border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3 text-sm text-[var(--color-warning-ink)]">{MAP_NOT_CONFIGURED}</p>

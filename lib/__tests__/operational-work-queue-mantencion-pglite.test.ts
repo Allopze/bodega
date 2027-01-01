@@ -856,3 +856,22 @@ describe("el observado con respuesta vuelve a quien revisa (MEC-AV-2)", () => {
     }
   })
 })
+
+describe("OT con la falla que detiene el equipo (2026-12-31)", () => {
+  it("la fila de asignar y la del mecánico suben a prioridad alta y lo dicen en el subtítulo", async () => {
+    const ids = [OT("sol-bio"), OT("asig-bio"), OT("taller-bio")]
+    await testDb.update(schema.mantWorkOrders).set({ canKeepWorking: false }).where(inArray(schema.mantWorkOrders.id, ids))
+    try {
+      const assignRow = mantencion((await queueOf(IDS.adminBio)).items)
+        .find((item) => item.sourceType === "mant_work_order" && item.actionKey === "assign" && item.sourceId === OT("sol-bio"))
+      expect(assignRow).toMatchObject({ priority: "high", subtitle: "Equipo detenido · Reparación" })
+      const mine = mantencion((await queueOf(IDS.mecBio)).items)
+      expect(mine.find((item) => item.actionKey === "start" && item.sourceId === OT("asig-bio")))
+        .toMatchObject({ priority: "high", subtitle: "Equipo detenido · Reparación" })
+      expect(mine.find((item) => item.actionKey === "work" && item.sourceId === OT("taller-bio")))
+        .toMatchObject({ priority: "high", subtitle: "Equipo detenido · Reparación" })
+    } finally {
+      await testDb.update(schema.mantWorkOrders).set({ canKeepWorking: null }).where(inArray(schema.mantWorkOrders.id, ids))
+    }
+  })
+})

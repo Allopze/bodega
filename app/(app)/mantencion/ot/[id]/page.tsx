@@ -190,6 +190,10 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
               actionType: detail.actionType,
               specialties: detail.specialties,
               executionWorksiteId: detail.executionWorksiteId,
+              affectedSystems: detail.affectedSystems,
+              canKeepWorking: detail.canKeepWorking,
+              // En «Editar orden» no se muestra el dibujo del equipo, sólo los botones de las partes.
+              equipment: { code: detail.equipmentCode, drawingKey: null, tracked: detail.equipmentTracked },
               annexItems: requestItems("anexo"),
               maintenanceItems: requestItems("mantencion"),
               laborHours: detail.laborHours,

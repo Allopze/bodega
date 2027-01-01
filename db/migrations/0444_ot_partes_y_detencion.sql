@@ -1,0 +1,4 @@
+ALTER TABLE "mant_work_orders" ADD COLUMN "affected_systems" text[];--> statement-breakpoint
+ALTER TABLE "mant_work_orders" ADD COLUMN "can_keep_working" boolean;--> statement-breakpoint
+ALTER TABLE "mant_work_orders" ADD CONSTRAINT "mant_work_orders_affected_systems_valid" CHECK ("mant_work_orders"."affected_systems" IS NULL OR (cardinality("mant_work_orders"."affected_systems") > 0 AND "mant_work_orders"."affected_systems" <@ ARRAY['motor', 'transmision', 'frenos', 'neumaticos', 'hidraulico', 'electrico']::text[]));--> statement-breakpoint
+ALTER TABLE "mant_work_orders" ADD CONSTRAINT "mant_work_orders_can_keep_working_valid" CHECK ("mant_work_orders"."can_keep_working" IS NULL OR "mant_work_orders"."repair");

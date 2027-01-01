@@ -78,6 +78,33 @@ describe("clasificación Trinorma en el detalle", () => {
 })
 
 describe("secciones del detalle, en el orden del talonario", () => {
+  it("cabecera: la parte que falla y si el equipo puede seguir trabajando; sin datos no se dibujan", () => {
+    const { rerender } = render(<OtHeaderSection detail={otDetail()} />)
+    expect(screen.queryByText("Parte que falla")).toBeNull()
+    expect(screen.queryByText("¿Puede seguir trabajando?")).toBeNull()
+    rerender(<OtHeaderSection detail={otDetail({ repair: true, affectedSystems: ["motor", "frenos"], canKeepWorking: false })} />)
+    expect(screen.getByText("Parte que falla").nextElementSibling?.textContent).toBe("Motor y Frenos")
+    expect(screen.getByText("¿Puede seguir trabajando?").nextElementSibling?.textContent).toBe("No, queda detenido")
+    // Una excavadora no tiene neumáticos.
+    rerender(<OtHeaderSection detail={otDetail({ repair: true, affectedSystems: ["neumaticos"], equipmentTracked: true })} />)
+    expect(screen.getByText("Parte que falla").nextElementSibling?.textContent).toBe("Orugas")
+    rerender(<OtHeaderSection detail={otDetail({ repair: false, maintenance: true, affectedSystems: ["hidraulico"], canKeepWorking: null })} />)
+    expect(screen.getByText("Parte del equipo").nextElementSibling?.textContent).toBe("Hidráulico")
+    expect(screen.queryByText("¿Puede seguir trabajando?")).toBeNull()
+  })
+
+  it("la reparación marca «Equipo detenido» sólo cuando la falla no deja seguir trabajando", () => {
+    const { rerender } = render(<OtRepairSection detail={otDetail({ canKeepWorking: false })} />)
+    expect(screen.getByText("Equipo detenido")).toBeTruthy()
+    // Terminado el trabajo, el equipo salió de taller: la falla ya no lo detiene.
+    rerender(<OtRepairSection detail={otDetail({ canKeepWorking: false, status: "trabajo_terminado" })} />)
+    expect(screen.queryByText("Equipo detenido")).toBeNull()
+    rerender(<OtRepairSection detail={otDetail({ canKeepWorking: true })} />)
+    expect(screen.queryByText("Equipo detenido")).toBeNull()
+    rerender(<OtRepairSection detail={otDetail({ canKeepWorking: null })} />)
+    expect(screen.queryByText("Equipo detenido")).toBeNull()
+  })
+
   it("cabecera: qué pide en texto, fecha, solicitante y mecánico; folio, equipo y faena ya van en el título", () => {
     const { rerender } = render(<OtHeaderSection detail={otDetail({ repair: true, maintenance: false })} />)
     // Las casillas de papel parecían controles: ahora es un dato de texto (crítica 2026-12-01, P2).

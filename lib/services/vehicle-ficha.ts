@@ -5,7 +5,7 @@ import { db } from "@/db"
 import { contractVehicleAssignments, contracts, fleetOwners, fuelEquipmentTypes, fuelVehicles, mantBrands, mantEquipmentProfiles, worksites } from "@/db/schema"
 import { can, canAny } from "@/lib/auth/can"
 import { canAccessWorksiteOrDepot } from "@/lib/auth/scope"
-import { VEHICLE_FICHA_AREAS, type VehicleFichaArea, type VehicleFichaTab } from "@/lib/routing/vehicle-ficha"
+import { VEHICLE_FICHA_AREAS, VEHICLE_FICHA_AREA_ROUTES, type VehicleFichaArea, type VehicleFichaTab } from "@/lib/routing/vehicle-ficha"
 import { listVehicleAssignmentHistory, type VehicleAssignmentRow } from "@/lib/services/contracts/assignments"
 import { equipmentScope, isWorksiteInScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { getNavigationToggleState, routeIsEnabled } from "@/lib/services/module-toggles"
@@ -30,16 +30,6 @@ export const VEHICLE_FICHA_AREA_PERMISSIONS: Record<VehicleFichaArea, readonly P
   combustible: ["combustibles:view"],
 }
 
-/**
- * Sección del menú de cada área: la que miran los interruptores de módulo y la que va en
- * `?desde=` cuando falta el permiso (el destino de vuelta de «Sin permiso»).
- */
-export const VEHICLE_FICHA_AREA_ROUTES: Record<VehicleFichaArea, string> = {
-  flota: "/flota",
-  mantencion: "/mantencion/equipos",
-  combustible: "/combustibles/consumo",
-}
-
 export const VEHICLE_FICHA_PERMISSIONS: readonly Permission[] = VEHICLE_FICHA_AREAS.flatMap((area) => VEHICLE_FICHA_AREA_PERMISSIONS[area])
 
 export interface VehicleFichaVehicle {
@@ -49,6 +39,11 @@ export interface VehicleFichaVehicle {
   /** Equipo sin patente (el perfil de Mantención lo marca; la patente guardada es un relleno). */
   noPlate: boolean
   typeName: string
+  typeSlug: string
+  /** Características de su ficha de Mantención (ampliroll, orugas…); vacío si no está en el plan. */
+  features: readonly string[]
+  model: string | null
+  year: number | null
   /**
    * Marca: la de la lista cerrada de Mantención si está en ella y, si no, el texto del padrón.
    * Antes cada pestaña leía la suya y un mismo camión decía «Volvo» en una y «VOLVO FH» en otra.
@@ -79,6 +74,8 @@ export interface VehicleFichaContext {
   areas: VehicleFichaArea[]
   /** Pestañas a dibujar: «Resumen» más las áreas cuando son dos o más; con una sola, sólo esa. */
   tabs: VehicleFichaTab[]
+  /** La última posición se muestra con las mismas reglas que Monitoreo GPS: su permiso es el de Flota, pero el submódulo se apaga aparte. */
+  showsPosition: boolean
   /**
    * «Editar vehículo» en la cabecera: el padrón (`admin:fleet_vehicles`) con la faena del vehículo
    * en su alcance, lo mismo que exige guardar. Es el único lugar donde se edita la identidad
@@ -102,6 +99,10 @@ const loadFichaVehicle = cache(async (vehicleId: string): Promise<(VehicleFichaV
     code: fuelVehicles.code,
     plate: fuelVehicles.plate,
     typeName: fuelEquipmentTypes.name,
+    typeSlug: fuelEquipmentTypes.slug,
+    features: mantEquipmentProfiles.features,
+    model: fuelVehicles.model,
+    year: fuelVehicles.year,
     fleetBrand: fuelVehicles.brand,
     ownerName: fleetOwners.name,
     locationPendingConfirmation: fuelVehicles.locationPendingConfirmation,
@@ -129,9 +130,11 @@ const loadFichaVehicle = cache(async (vehicleId: string): Promise<(VehicleFichaV
     .where(eq(fuelVehicles.id, vehicleId))
     .limit(1)
   if (!row) return null
-  const { profileVehicleId, noPlate, code, fleetBrand, maintenanceBrand, contractName, ...vehicle } = row
+  const { profileVehicleId, noPlate, code, fleetBrand, maintenanceBrand, contractName, features, model, ...vehicle } = row
   return {
     ...vehicle,
+    features: features ?? [],
+    model: model?.trim() || null,
     contractName: contractName ?? null,
     code: code?.trim() || null,
     brand: maintenanceBrand ?? (fleetBrand?.trim() || null),
@@ -144,6 +147,12 @@ const loadFichaVehicle = cache(async (vehicleId: string): Promise<(VehicleFichaV
 export function areaCoversWorksite(session: Session, area: VehicleFichaArea, worksiteId: string): boolean {
   if (area === "mantencion") return isWorksiteInScope(equipmentScope(viewerFromSession(session)), worksiteId)
   return canAccessWorksiteOrDepot(session, worksiteId)
+}
+
+/** Áreas con permiso y módulo encendido, sin mirar la faena. */
+export function permittedFichaAreas(session: Session, toggles: Awaited<ReturnType<typeof getNavigationToggleState>>): VehicleFichaArea[] {
+  return VEHICLE_FICHA_AREAS.filter((area) =>
+    canAny(session, ...VEHICLE_FICHA_AREA_PERMISSIONS[area]) && routeIsEnabled(VEHICLE_FICHA_AREA_ROUTES[area], toggles))
 }
 
 /** Las pestañas que se dibujan para un conjunto de áreas visibles. */
@@ -159,8 +168,7 @@ export async function loadVehicleFichaContext(session: Session, vehicleId: strin
   const [row, toggles] = await Promise.all([loadFichaVehicle(vehicleId), getNavigationToggleState()])
   if (!row) return null
   const { hasProfile, ...vehicle } = row
-  const permittedAreas = VEHICLE_FICHA_AREAS.filter((area) =>
-    canAny(session, ...VEHICLE_FICHA_AREA_PERMISSIONS[area]) && routeIsEnabled(VEHICLE_FICHA_AREA_ROUTES[area], toggles))
+  const permittedAreas = permittedFichaAreas(session, toggles)
   const areas = permittedAreas.filter((area) => areaCoversWorksite(session, area, vehicle.worksiteId))
   return {
     vehicle,
@@ -169,6 +177,7 @@ export async function loadVehicleFichaContext(session: Session, vehicleId: strin
     permittedAreas,
     areas,
     tabs: fichaTabsFor(areas),
+    showsPosition: areas.includes("flota") && routeIsEnabled("/flota/monitoreo", toggles),
     canEditVehicle: can(session, "admin:fleet_vehicles") && canAccessWorksiteOrDepot(session, vehicle.worksiteId),
     canDecommission: vehicle.operationalStatus !== "baja" && can(session, "flota:decommission") && canAccessWorksiteOrDepot(session, vehicle.worksiteId),
     canReactivate: vehicle.operationalStatus === "baja" && can(session, "flota:reactivate") && canAccessWorksiteOrDepot(session, vehicle.worksiteId),

@@ -61,7 +61,7 @@ function ok<T>(result: { ok: true; value: T } | { ok: false; message: string }):
 /** Una OT «por asignar» del equipo dado, pedida por la jefatura. */
 async function pending(vehicleId: string, overrides: Record<string, unknown> = {}): Promise<string> {
   return ok(await createWorkOrder(await actorOf(IDS.jefe), createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId, repair: true, maintenance: false, requestDate: today,
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId, repair: true, maintenance: false, requestDate: today,
     requesterName: "Ana Contrato", repairDescription: "Fuga de aceite en el motor", observations: null,
     annexItems: [], maintenanceItems: [], assignedToUserId: null, ...overrides,
   }))).id

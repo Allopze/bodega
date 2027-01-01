@@ -7,18 +7,20 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { ResponsiveDataListCard, ResponsiveDataListField } from "@/components/ui/responsive-data-list"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRoot, TableRow } from "@/components/ui/table"
 import { MetaBadge, StateBadge } from "@/components/states/state-badge"
+import { equipmentSystemsText } from "@/lib/mantencion/equipment-systems"
 import { formatNumber, formatReading } from "@/lib/mantencion/format"
 import { closureBlockerItems, closureBlockerLine } from "@/lib/mantencion/parts-notes-closure"
-import { OT_ITEM_KIND_LABELS, type OtItemKind } from "@/lib/mantencion/work-order-states"
+import { isStoppingEquipment, OT_ITEM_KIND_LABELS, type OtItemKind } from "@/lib/mantencion/work-order-states"
 import { workshopSummary } from "@/lib/mantencion/workshops"
 import type { WorkOrderDetail, WorkOrderItemDetail, WorkOrderPartsRequest } from "@/lib/services/mantencion/work-orders/types"
 import { SparePartIdentity, SparePartName, SparePartReference, sparePartIdentity } from "@/components/mantencion/spare-part-reference"
 import type { WorkOrderPartsOverview } from "@/lib/services/mantencion/parts/types"
+import { NotePriorityFlag } from "@/components/mantencion/jefatura/notas-pedido/note-status-badge"
 import { OtConsumptions, OtPartsOverview } from "../notas-pedido/ot-parts-overview"
 import { SectionCard } from "../shared/section-card"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
 import {
-  OT_STAGE_LABELS, OT_STATE_META, actionTypeText, daysInWorkshopDetailText, laborHoursText, nextStepText, otEventLabel, specialtiesText, workOrderTypeText,
+  OT_STAGE_LABELS, OT_STATE_META, actionTypeText, canKeepWorkingText, daysInWorkshopDetailText, laborHoursText, nextStepText, otEventLabel, specialtiesText, workOrderTypeText,
 } from "./ot-labels"
 import { PhoneFoldCard } from "./ot-phone-fold-card"
 import { scheduleText, sortEventsNewestFirst } from "./ot-format"
@@ -154,6 +156,16 @@ export function OtHeaderSection({ detail, equipmentHref = null }: { detail: Work
         <DetailItem layout="stacked" label="Pide" value={workOrderTypeText(detail)} />
         <DetailItem layout="stacked" label="Tipo de acción" value={actionTypeText(detail.effectiveActionType)} />
         {detail.specialties.length > 0 && <DetailItem layout="stacked" label="Especialidades" value={specialtiesText(detail.specialties)} />}
+        {detail.affectedSystems.length > 0 && (
+          <DetailItem
+            layout="stacked"
+            label={detail.repair ? "Parte que falla" : "Parte del equipo"}
+            value={equipmentSystemsText(detail.affectedSystems, { tracked: detail.equipmentTracked })}
+          />
+        )}
+        {detail.canKeepWorking !== null && (
+          <DetailItem layout="stacked" label="¿Puede seguir trabajando?" value={canKeepWorkingText(detail.canKeepWorking)} />
+        )}
         <DetailItem layout="stacked" label="Fecha de la orden" value={formatDate(detail.requestDate)} mono />
         <DetailItem layout="stacked" label="Solicitante" value={detail.requesterName} />
         {/* SIM-OT-2: «Creada por» sólo si no es quien la pidió, como en el impreso. */}
@@ -209,6 +221,7 @@ export function OtRepairSection({ detail }: { detail: WorkOrderDetail }) {
   return (
     <SectionCard title="Reparación">
       <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">{detail.repairDescription || "Sin descripción."}</p>
+      {isStoppingEquipment(detail) && <p className="mt-2"><NotePriorityFlag kind="detenido" /></p>}
     </SectionCard>
   )
 }

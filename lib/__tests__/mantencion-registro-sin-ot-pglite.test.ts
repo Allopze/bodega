@@ -70,7 +70,7 @@ async function actorOf(userId: string) {
 
 function createInput(overrides: Record<string, unknown> = {}) {
   return createWorkOrderSchema.parse({
-    clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today,
+    canKeepWorking: true, clientRequestId: crypto.randomUUID(), vehicleId: IDS.truckBio, repair: true, maintenance: false, requestDate: today,
     requesterName: "Ana Contrato", repairDescription: "Fuga de aceite en el motor", observations: null,
     annexItems: [], maintenanceItems: [], assignedToUserId: null, ...overrides,
   })

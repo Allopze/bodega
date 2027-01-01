@@ -146,6 +146,7 @@ describe("EquipmentTable", () => {
 describe("EquipmentTable: la OT desde la fila (crítica de UI 2026-12-01, P1)", () => {
   const option = (index: number) => ({
     id: `v${index}`, code: `KA-${String(index).padStart(3, "0")}`, plate: `PL-${index}`, typeName: "Camión", worksiteId: "w1", worksiteName: "Arauco", unit: "km" as const,
+    drawingKey: null, tracked: false,
   })
   const orderActions: EquipmentOrderActions = {
     // KA-004 no está entre los equipos que admiten una OT (inactivo o fuera del alcance de quien crea).
