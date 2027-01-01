@@ -100,6 +100,18 @@ describe("las medidas de cada dibujo", () => {
     expect(systemAt(drawing.zones, cells, 1.2, 0.5)).toBeNull()
   })
 
+  it.each(EQUIPMENT_DRAWING_KEYS)("%s: los rótulos señalan la pieza principal, no un foco ni una manguera", async (key) => {
+    const { anchors, frontWheel } = await loadEquipmentDrawing(key)
+    const betweenAxles = (system: "electrico" | "hidraulico") => {
+      const { x, y } = anchors[system]
+      return frontWheel !== null && x > frontWheel.x + frontWheel.rx && x < anchors.frenos.x && y > 50
+    }
+    expect(betweenAxles("electrico")).toBe(true) // la caja de baterías
+    // Con ampliroll o pluma, el brazo; sin ellos, el estanque de aceite.
+    if (/-(ampliroll|pluma)$/.test(key)) expect(anchors.hidraulico.side).toBe("top")
+    else expect([anchors.hidraulico.side, betweenAxles("hidraulico")]).toEqual(["bottom", true])
+  })
+
   it.each(EQUIPMENT_DRAWING_KEYS)("%s: están todas sus imágenes", (key) => {
     const files = [drawingImage(key), ...EQUIPMENT_SYSTEMS.flatMap((system) => (["window", "stopped", "working", "plain"] as const).map((layer) => drawingImage(key, system, layer)))]
     expect(files.filter((file) => !existsSync(path.join(process.cwd(), "public", file)))).toEqual([])
