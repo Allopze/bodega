@@ -69,7 +69,7 @@ describe("las partes como botones", () => {
     render(<SystemToggles label="Partes de GR-07" pressed={new Set(["frenos"])} onToggle={onToggle} marks={marks([["motor", "stopped"]])} tracked />)
     expect(screen.getByRole("group", { name: "Partes de GR-07" })).toBeDefined()
     expect(screen.getByRole("button", { name: "Frenos" }).getAttribute("aria-pressed")).toBe("true")
-    expect(screen.getByRole("button", { name: "Motor, con una falla que detiene el equipo" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Motor con una falla que detiene el equipo" })).toBeDefined()
     fireEvent.click(screen.getByRole("button", { name: "Orugas" }))
     expect(onToggle).toHaveBeenCalledWith("neumaticos")
   })

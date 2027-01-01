@@ -1,6 +1,8 @@
+import { existsSync, readdirSync } from "node:fs"
+import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { EQUIPMENT_SYSTEMS } from "@/lib/mantencion/equipment-systems"
-import { expandZones, systemAt, type EquipmentDrawing } from "./equipment-drawing"
+import { drawingImage, expandZones, systemAt, type EquipmentDrawing } from "./equipment-drawing"
 import { EQUIPMENT_DRAWING_KEYS, equipmentDrawingKey, isTrackedEquipment, loadEquipmentDrawing } from "./equipment-drawings"
 
 /** Todas las combinaciones que la regla puede pedir: aquí se prueba la regla, no qué dibujos hay. */
@@ -36,6 +38,10 @@ describe("qué dibujo le toca a cada equipo", () => {
     ["Volkswagen", "Constellation 31280", 2017, ["ampliroll"], "vw-constellation-ampliroll"],
     ["Volvo", "VM", 2018, ["ampliroll"], "volvo-vm-ampliroll"],
     ["Chevrolet", "NPR 816 AMT", 2021, [], "chevrolet-npr-null"],
+    ["Freightliner", "MB-80", 1995, ["recolector"], "freightliner-fl80-recolector"],
+    ["Freightliner", "FL-80", 1995, [], "freightliner-fl80-null"],
+    ["Freightliner", "CL-120", 2014, ["tracto"], "freightliner-columbia-tracto"],
+    ["Iveco", "MLC-160 E 23 RSU", 2005, ["ampliroll"], "iveco-eurocargo-ampliroll"],
   ])("%s %s %i %j → %s", (brand, model, year, features, key) => {
     expect(keyOf(brand, model, year, features)).toBe(key)
   })
@@ -86,5 +92,16 @@ describe("las medidas de cada dibujo", () => {
     }
     expect(systemAt(drawing.zones, cells, 0.001, 0.001)).toBeNull()
     expect(systemAt(drawing.zones, cells, 1.2, 0.5)).toBeNull()
+  })
+
+  it.each(EQUIPMENT_DRAWING_KEYS)("%s: están todas sus imágenes", (key) => {
+    const files = [drawingImage(key), ...EQUIPMENT_SYSTEMS.flatMap((system) => (["window", "stopped", "working", "plain"] as const).map((layer) => drawingImage(key, system, layer)))]
+    expect(files.filter((file) => !existsSync(path.join(process.cwd(), "public", file)))).toEqual([])
+  })
+
+  it("no quedan imágenes ni medidas sin registrar", () => {
+    const registered = [...EQUIPMENT_DRAWING_KEYS].sort()
+    expect(readdirSync(path.join(process.cwd(), "public/equipos")).filter((name) => !name.startsWith(".")).sort()).toEqual(registered)
+    expect(readdirSync(path.join(process.cwd(), "lib/fleet/drawings")).map((name) => name.replace(/\.json$/, "")).sort()).toEqual(registered)
   })
 })

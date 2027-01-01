@@ -126,7 +126,6 @@ export function EquipmentStage({
             "group-data-tight/row:gap-0.5 group-data-tight/row:px-1.5 group-data-tight/row:text-xs",
             side === "top" ? "top-3" : "bottom-3",
             system === active || system === look ? "border-[var(--color-text)]" : "border-[var(--color-border-control)] hover:border-[var(--color-text)]",
-            active && system !== active && "data-placed:opacity-55",
           )}
         >
           <SystemMarkIcon mark={marks.get(system)} className="group-data-tight/row:size-3.5" />

@@ -45,7 +45,7 @@ export function SystemToggles({ label, pressed, onToggle, marks = NO_MARKS, trac
             >
               <SystemMarkIcon mark={mark} />
               {equipmentSystemLabel(system, { tracked })}
-              {mark && <span className="sr-only">{mark === "stopped" ? ", con una falla que detiene el equipo" : ", con una falla"}</span>}
+              {mark && <>{" "}<span className="sr-only">{mark === "stopped" ? "con una falla que detiene el equipo" : "con una falla"}</span></>}
             </button>
           )
         })}

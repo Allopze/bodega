@@ -199,7 +199,7 @@ describe("Resumen", () => {
     expect(truck().getByText("Puede seguir trabajando")).toBeDefined()
     const parts = within(truck().getByRole("group", { name: "Partes de KA-115" })).getAllByRole("button")
     expect(parts.map((part) => part.textContent)).toEqual([
-      "Motor, con una falla que detiene el equipo", "Transmisión", "Frenos, con una falla", "Neumáticos", "Hidráulico", "Eléctrico",
+      "Motor con una falla que detiene el equipo", "Transmisión", "Frenos con una falla", "Neumáticos", "Hidráulico", "Eléctrico",
     ])
 
     expect(orders().getByRole("heading", { level: 2 }).textContent).toBe("Órdenes abiertas2")
@@ -295,6 +295,16 @@ describe("Resumen", () => {
     expect(truck().getByText("Con falla")).toBeDefined()
     expect(truck().queryByText("Puede seguir trabajando")).toBeNull()
     expect(orders().queryByText("Repuestos pedidos")).toBeNull()
+  })
+
+  it("con el GPS atrasado dice el lugar y que el dato es viejo, no si el motor está encendido", async () => {
+    mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion"]))
+    mocks.position.mockResolvedValue({ place: null, reportedAt: "2026-11-15T12:00:00.000Z", stale: true, ignition: true, speedKph: 40 })
+    render(await summaryPage())
+    const position = screen.getByRole("link", { name: /^Última posición/ })
+    expect(position.textContent).toContain("Sin una localidad cerca")
+    expect(position.textContent).toContain("dato atrasado")
+    expect(position.textContent).not.toMatch(/motor|km\/h/)
   })
 
   it("sin dibujo de su modelo quedan los botones, con «Orugas» en una máquina", async () => {

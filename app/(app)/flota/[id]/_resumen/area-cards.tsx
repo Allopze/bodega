@@ -83,10 +83,10 @@ function FuelLine({ summary, period }: { summary: FichaFuelSummary; period: Reso
   )
 }
 
-/** Última posición del GPS. Un dato viejo se dice: el equipo puede estar en otra parte. */
+/** Última posición del GPS. Un dato viejo se dice, y entonces sólo el lugar: del motor y la velocidad de hace horas no se puede hablar en presente. */
 export function PositionCard({ position }: { position: FichaPositionSummary }) {
   const speed = Math.round(position.speedKph)
-  const engine = position.ignition === null ? null : position.ignition ? "motor encendido" : "motor apagado"
+  const engine = position.stale || position.ignition === null ? null : position.ignition ? "motor encendido" : "motor apagado"
   const movement = !position.stale && speed > 0 ? `a ${speed} km/h` : null
   return (
     <SummaryCard title="Última posición" icon={<MapPin />} href="/flota/monitoreo" action="Ver en el mapa">

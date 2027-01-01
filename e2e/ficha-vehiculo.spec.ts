@@ -117,7 +117,7 @@ test.describe("Ficha única del vehículo", () => {
     await expect(page).toHaveURL(new RegExp(`/flota/${MAINTAINED}$`))
     const row = orders.getByRole("button", { name: new RegExp(falla) })
     await expect(row).toContainText("Equipo detenido")
-    await expect(parts.getByRole("button", { name: "Hidráulico, con una falla que detiene el equipo" })).toBeVisible()
+    await expect(parts.getByRole("button", { name: "Hidráulico con una falla que detiene el equipo" })).toBeVisible()
 
     // Se anula para no dejarle una orden abierta al equipo que usan otras pruebas.
     await row.click()
