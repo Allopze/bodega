@@ -78,6 +78,11 @@ export function VehicleOverview({
   const levels = new Set(marks.values())
   const back = returnToWork(orders, today)
   const ordersOf = (system: EquipmentSystem) => orders.filter((order) => order.systems.includes(system))
+  // Una parte sin marca puede tener igual una orden abierta: una mantención, o una reparación terminada que espera recepción.
+  const openOrdersOf = (system: EquipmentSystem) => {
+    const count = ordersOf(system).length
+    return count === 0 ? "sin órdenes abiertas" : countOf(count, "orden abierta", "órdenes abiertas")
+  }
   const create = (next: Partial<Preset>) => {
     setPreset({ repair: true, maintenance: false, ...next })
     setCreating(true)
@@ -87,7 +92,8 @@ export function VehicleOverview({
 
   const showTruck = (when: (box: DOMRect) => boolean) => {
     const box = truck.current?.getBoundingClientRect()
-    if (box && when(box)) truck.current?.scrollIntoView({ block: "start", behavior: "smooth" })
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    if (box && when(box)) truck.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" })
   }
   const select = (system: EquipmentSystem | null) => {
     setActive(system)
@@ -133,7 +139,7 @@ export function VehicleOverview({
                 highlighted={highlighted}
                 onSelect={known ? select : undefined}
                 labels={known !== null}
-                hint="sin órdenes abiertas"
+                hint={openOrdersOf}
                 labelDetail={(system) => {
                   const [order] = ordersOf(system)
                   return order ? <MetaBadge meta={OT_STATE_META[order.status]} size="sm" /> : <span className="text-xs font-normal text-[var(--color-text-muted)]">sin órdenes</span>
@@ -176,7 +182,7 @@ export function VehicleOverview({
         <div className="contents lg:flex lg:flex-col lg:gap-5">
           {work && (
             <Card as="section" variant="floating" aria-label="Órdenes de trabajo" className="order-2 p-5">
-              <p role="status" className="sr-only">{active ? `${equipmentSystemLabel(active, { tracked })}: ${ordersOf(active).length === 0 ? "sin órdenes abiertas" : countOf(ordersOf(active).length, "orden abierta", "órdenes abiertas")}` : ""}</p>
+              <p role="status" className="sr-only">{active ? `${equipmentSystemLabel(active, { tracked })}: ${openOrdersOf(active)}` : ""}</p>
               <div ref={panel}>
                 {work === "failed" && <><h2 className="mb-1 text-h3 text-[var(--color-text)]">Órdenes abiertas</h2><Unavailable /></>}
                 {known && (active

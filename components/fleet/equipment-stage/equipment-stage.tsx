@@ -39,8 +39,8 @@ export interface EquipmentStageProps {
   labels?: boolean
   /** Lo que acompaña al nombre en el rótulo (el estado de la orden). */
   labelDetail?: (system: EquipmentSystem) => React.ReactNode
-  /** Texto al pasar por una parte sin marca. */
-  hint?: string
+  /** Texto al pasar por una parte sin marca: el mismo para todas o según la parte. */
+  hint?: string | ((system: EquipmentSystem) => string)
   className?: string
 }
 
@@ -196,7 +196,7 @@ export function EquipmentStage({
             className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-[var(--radius-sm)] bg-[var(--color-text)] px-2 py-1 text-xs text-white"
             style={{ left: `${drawing.anchors[hovered].x}%`, top: `calc(${drawing.anchors[hovered].y - 9}% - 4px)` }}
           >
-            <span className="font-medium">{equipmentSystemLabel(hovered)}</span>{hint ? ` · ${hint}` : ""}
+            <span className="font-medium">{equipmentSystemLabel(hovered)}</span>{hint ? ` · ${typeof hint === "function" ? hint(hovered) : hint}` : ""}
           </span>
         )}
       </div>
