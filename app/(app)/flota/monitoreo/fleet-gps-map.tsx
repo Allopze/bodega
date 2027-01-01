@@ -4,6 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css"
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import type { GeoJSONSource, Map as MapLibreMap, Popup } from "maplibre-gl"
+import { foldAttributionIfNarrow } from "@/lib/maps/attribution"
 import { MAP_LOCALE_ES } from "@/lib/maps/map-locale"
 import { maplibreWorkerUrl, resolveMapStyleUrl } from "@/lib/maps/map-style"
 import type { FleetGpsPosition } from "@/lib/services/fleet-gps"
@@ -80,6 +81,11 @@ const THEME_FALLBACK = "rgb(100, 116, 139)"
  * consola se llena de avisos. Liberty trae Noto Sans.
  */
 const CLUSTER_COUNT_FONT = ["Noto Sans Bold"]
+
+/** El globo se abre bajo el punto: con el punto más arriba del centro cabe entero en el mapa. */
+function roomForPopup(map: MapLibreMap): [number, number] {
+  return [0, -Math.min(130, map.getContainer().clientHeight / 2 - 56)]
+}
 
 const SOURCE_ID = "fleet-gps"
 const CLUSTER_LAYER = "fleet-gps-clusters"
@@ -198,6 +204,7 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
           clearTimeout(timeout)
           if (disposed) return
           setError(null)
+          foldAttributionIfNarrow(nextMap)
           if (crossing) {
             const { center, path } = crossing
             if (path.length > 1) {
@@ -258,7 +265,7 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
           const focused = initialSelected ? initial.find((position) => position.id === initialSelected) : undefined
           if (initialSelected && focused) {
             easedRef.current = initialSelected
-            nextMap.jumpTo({ center: [focused.longitude, focused.latitude], zoom: 13 })
+            nextMap.easeTo({ center: [focused.longitude, focused.latitude], zoom: 13, offset: roomForPopup(nextMap), duration: 0 })
           } else {
             const bounds = new maplibregl.LngLatBounds()
             for (const position of initial) bounds.extend([position.longitude, position.latitude])
@@ -321,7 +328,7 @@ export function FleetGpsMap({ positions, selectedId: controlledId, onSelectedCha
     if (fromMapRef.current === selectedId || easedRef.current === selectedId) return
     easedRef.current = selectedId
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    map.easeTo({ center: [selectedLng, selectedLat], zoom: Math.max(map.getZoom(), 13), duration: reduceMotion ? 0 : 600 })
+    map.easeTo({ center: [selectedLng, selectedLat], zoom: Math.max(map.getZoom(), 13), offset: roomForPopup(map), duration: reduceMotion ? 0 : 600 })
   }, [selectedId, selectedLng, selectedLat, loaded])
 
   if (!style) return <p role="status" className="rounded-xl border border-[var(--color-warning-line)] bg-[var(--color-warning-tint)] p-3 text-sm text-[var(--color-warning-ink)]">{MAP_NOT_CONFIGURED}</p>

@@ -3,6 +3,7 @@
 import "maplibre-gl/dist/maplibre-gl.css"
 import { useEffect, useRef } from "react"
 import type { Map as MapLibreMap } from "maplibre-gl"
+import { foldAttributionIfNarrow } from "@/lib/maps/attribution"
 import { MAP_LOCALE_ES } from "@/lib/maps/map-locale"
 import { maplibreWorkerUrl, resolveMapStyleUrl } from "@/lib/maps/map-style"
 import { cn } from "@/lib/utils"
@@ -87,11 +88,7 @@ export function PositionMap({ latitude, longitude, ignition, label, onFail }: {
           const canvas = nextMap.getCanvas()
           canvas.setAttribute("role", "img")
           canvas.setAttribute("aria-label", labelRef.current)
-          // En un mapa de menos de 500 px la guía de OpenStreetMap permite la
-          // atribución plegada en su botón «i» mientras quede a un toque.
-          const attribution = nextMap.getContainer().querySelector(".maplibregl-ctrl-attrib")
-          attribution?.removeAttribute("open")
-          attribution?.classList.remove("maplibregl-compact-show")
+          foldAttributionIfNarrow(nextMap)
         })
       } catch {
         if (!disposed) onFailRef.current()
