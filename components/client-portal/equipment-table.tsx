@@ -22,13 +22,14 @@ const EXPIRED_STATE_ORDER = { vencida: 0, proxima: 1, al_dia: 2, sin_informacion
  * Los equipos de un mandante. Es la misma tabla en su portal y en la pantalla de Chome: lo único que cambia es a dónde
  * lleva cada equipo (`hrefBase`) y de dónde sale la búsqueda (`ownSearch`: el portal no tiene barra superior).
  */
-export function EquipmentTable({ items, warningDays, hrefBase, ownSearch = false, emptyDescription }: {
+export function EquipmentTable({ items, warningDays, hrefBase, ownSearch = false, emptyDescription, emptyAction }: {
   items: PortalEquipment[]
   warningDays: number
   /** Ruta a la que se agrega el id; sin ella, el equipo no es un enlace. */
   hrefBase?: string
   ownSearch?: boolean
   emptyDescription: string
+  emptyAction?: React.ReactNode
 }) {
   const { searchParams, setFilter } = useUrlFilters()
   const contracts = [...new Map(items.map((item) => [
@@ -59,7 +60,10 @@ export function EquipmentTable({ items, warningDays, hrefBase, ownSearch = false
 
   if (items.length === 0) {
     return (
-      <DataTable caption="Equipos" columns={columns} rows={[]} searchKeys={[]} renderRow={() => null} emptyTitle="Todavía no hay equipos" emptyDescription={emptyDescription} />
+      <DataTable
+        caption="Equipos" columns={columns} rows={[]} searchKeys={[]} renderRow={() => null}
+        emptyTitle="Todavía no hay equipos" emptyDescription={emptyDescription} emptyAction={emptyAction}
+      />
     )
   }
 

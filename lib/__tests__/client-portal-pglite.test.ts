@@ -85,6 +85,8 @@ afterAll(async () => {
   await pg.close()
 })
 
+const publish = (by: typeof GLOBAL, clientId: string, target: string, title = "Informe semanal", file: typeof PDF | null = PDF) =>
+  reports.publishClientReport(by, { clientId, target, title }, file)
 const ids = (items: Array<{ id: string }>) => items.map((item) => item.id).sort()
 
 describe("equipos en vivo", () => {
@@ -187,7 +189,7 @@ describe("cuentas de un mandante", () => {
 
   it("un correo que ya tiene cuenta no se invita, y dice por qué", async () => {
     await expect(invite()).rejects.toThrow("Esa persona ya está en la lista")
-    await expect(invite({ clientId: ARA })).rejects.toThrow("ya tiene acceso como persona de Biodiversa S.A.")
+    await expect(invite({ clientId: ARA })).rejects.toThrow("ya es de alguien de Biodiversa S.A.")
     await expect(invite({ email: `${IDS.jefe}@chome.test` })).rejects.toThrow("ya tiene una cuenta en la plataforma")
     expect(await testDb.select().from(schema.clientPortalUsers)).toHaveLength(1)
   })
@@ -229,15 +231,18 @@ describe("cuentas de un mandante", () => {
   it("si se la invitó al mandante equivocado, se le quita el acceso y se la invita al correcto", async () => {
     const email = "vencida@correo.test"
     const userId = await userIdOf(email)
-    await expect(invite({ clientId: ARA, email })).rejects.toThrow("Biodiversa S.A.: quítaselo allá primero")
+    await expect(invite({ clientId: ARA, email })).rejects.toThrow("Biodiversa S.A.: quítale el acceso allá primero")
+    await recordPortalVisit({ userId: (await access.listPortalPeople(BIO)).find((person) => person.email === email)!.userId, clientId: BIO, page: "equipos" })
     await access.revokePortalAccess(GLOBAL, userId)
     await expect(invite({ email })).rejects.toThrow("sin acceso. Devuélveselo ahí")
 
     await access.invitePortalPerson(GLOBAL, { clientId: ARA, name: "Zulema Traspasada", email, jobTitle: "Administradora" })
-    expect(await access.listPortalPeople(ARA)).toEqual([expect.objectContaining({ userId, jobTitle: "Administradora", status: "invitada" })])
+    // Lo que visitó como persona del otro mandante no cuenta como visita a éste.
+    expect(await access.listPortalPeople(ARA)).toEqual([expect.objectContaining({ userId, jobTitle: "Administradora", status: "invitada", lastVisitAt: null })])
     expect((await access.listPortalPeople(BIO)).map((person) => person.userId)).not.toContain(userId)
     expect((await getUserRbacById(userId, true))?.clientId).toBe(ARA)
     await access.revokePortalAccess(GLOBAL, userId)
+    await testDb.delete(schema.clientPortalVisits)
   })
 
   it("ningún enlace devuelve un acceso quitado, tampoco uno que se reenvió mientras se lo quitaban", async () => {
@@ -271,8 +276,6 @@ describe("cuentas de un mandante", () => {
 })
 
 describe("informes", () => {
-  const publish = (by: typeof GLOBAL, clientId: string, target: string, title = "Informe semanal", file: typeof PDF | null = PDF) =>
-    reports.publishClientReport(by, { clientId, target, title }, file)
   const adminBio = actor([IDS.wsBio], IDS.adminBio)
 
   it("ofrece la faena, y sus contratos sólo donde hay más de uno; «todas», a quien las ve todas", async () => {
@@ -359,12 +362,37 @@ describe("la lista de Chome", () => {
   it("resume lo que cada mandante está viendo, dentro de las faenas de quien mira", async () => {
     const all = await listClientOverviews("all")
     expect(all.map((client) => client.name)).toEqual(["Biodiversa S.A.", "Maderas Arauco S.A."])
-    expect(all[0]).toMatchObject({ equipment: { todos: 2, taller: 1, documentos: 1 }, people: 1, reports: 0, lastVisitAt: expect.any(String) })
+    // Su único informe se retiró: ya no lo tiene.
+    expect(all[0]).toMatchObject({
+      equipment: { todos: 2, taller: 1, documentos: 1 }, lastReport: null,
+      people: [{ name: "Paula Planificadora", lastVisitAt: expect.any(String) }], reportTargets: [{ value: `faena:${IDS.wsBio}` }],
+    })
     // El contrato suspendido no cuenta como vigente.
-    expect(all[1]).toMatchObject({ equipment: { todos: 1 }, people: 0, reports: 1, contracts: [{ name: "Máquinas" }, { name: "Residuos" }] })
-    expect((await listClientOverviews([IDS.wsCho])).map((client) => client.id)).toEqual([ARA])
+    expect(all[1]).toMatchObject({
+      equipment: { todos: 1 }, people: [], lastReport: { title: "Certificado de tasas", openings: [] }, contracts: [{ name: "Máquinas" }, { name: "Residuos" }],
+    })
+    // Quien ve una sola faena no ve el informe de todas, ni puede subir uno.
+    const [scoped, ...others] = await listClientOverviews([IDS.wsCho])
+    expect(others).toEqual([])
+    expect(scoped).toMatchObject({ id: ARA, lastReport: null })
+    expect(scoped!.reportTargets.map((target) => target.value)).not.toContain("todas")
     expect(await listClientOverviews([])).toEqual([])
     expect(await findClient(ARA, [IDS.wsBio])).toBeNull()
+  })
+
+  it("de cada mandante, sólo su gente con acceso y su último informe", async () => {
+    const { userId } = (await access.listPortalPeople(BIO))[0]!
+    await publish(GLOBAL, BIO, `faena:${IDS.wsBio}`, "Informe anterior")
+    const { id } = await publish(GLOBAL, BIO, `faena:${IDS.wsBio}`, "Informe nuevo")
+    await testDb.update(schema.clientReports).set({ publishedAt: `${daysAgo(-1)}T12:00:00Z` }).where(eq(schema.clientReports.id, id))
+    await recordPortalVisit({ userId, clientId: BIO, page: "informe", targetId: id })
+    const overview = async () => (await listClientOverviews("all")).find((client) => client.id === BIO)!
+    expect((await overview()).lastReport).toEqual({ id, title: "Informe nuevo", publishedAt: expect.any(String), openings: [{ name: "Paula Planificadora", lastAt: expect.any(String) }] })
+
+    await access.revokePortalAccess(GLOBAL, userId)
+    expect((await overview()).people).toEqual([])
+    await access.restorePortalAccess(GLOBAL, userId)
+    expect((await overview()).people).toEqual([expect.objectContaining({ userId })])
   })
 
   it("dice cuántos equipos de la faena no ve el mandante porque nadie los asignó", async () => {

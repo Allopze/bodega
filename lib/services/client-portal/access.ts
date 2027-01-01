@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { db, type Tx } from "@/db"
 import { clientPortalUsers, clients, userInvitations, users } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
@@ -46,29 +46,36 @@ function requireGlobal(actor: MandantesActor) {
 }
 
 export async function listPortalPeople(clientId: string): Promise<PortalPerson[]> {
+  return (await listPortalPeopleByClient([clientId])).get(clientId) ?? []
+}
+
+/** Las personas de cada mandante, por nombre. El que no tiene ninguna no está en el mapa. */
+export async function listPortalPeopleByClient(clientIds: string[]): Promise<Map<string, PortalPerson[]>> {
   const rows = await db.select({
-    userId: users.id, name: users.name, email: users.email, isActive: users.isActive,
+    clientId: clientPortalUsers.clientId, userId: users.id, name: users.name, email: users.email, isActive: users.isActive,
     hashedPassword: users.hashedPassword, jobTitle: clientPortalUsers.jobTitle,
   })
     .from(clientPortalUsers)
     .innerJoin(users, eq(users.id, clientPortalUsers.userId))
-    .where(eq(clientPortalUsers.clientId, clientId))
+    .where(inArray(clientPortalUsers.clientId, clientIds))
     .orderBy(asc(users.name))
   const [visits, invitations] = await Promise.all([
     lastVisitByUser(rows.map((row) => row.userId)),
     db.selectDistinctOn([userInvitations.email]).from(userInvitations)
       .innerJoin(users, eq(users.email, userInvitations.email))
-      .innerJoin(clientPortalUsers, and(eq(clientPortalUsers.userId, users.id), eq(clientPortalUsers.clientId, clientId)))
+      .innerJoin(clientPortalUsers, and(eq(clientPortalUsers.userId, users.id), inArray(clientPortalUsers.clientId, clientIds)))
       .orderBy(userInvitations.email, desc(userInvitations.createdAt)),
   ])
   const invitationByEmail = new Map(invitations.map((row) => [row.user_invitations.email, row.user_invitations]))
-  return rows.map(({ isActive, hashedPassword, ...person }) => {
+  const byClient = new Map<string, PortalPerson[]>()
+  for (const { clientId, isActive, hashedPassword, ...person } of rows) {
     const invitation = invitationByEmail.get(person.email)
     const status: PortalPersonStatus = !isActive ? "sin_acceso"
       : !isPasswordSetupPending(hashedPassword) ? "activa"
       : invitation && getInvitationStatus(invitation) === "pending" ? "invitada" : "vencida"
-    return { ...person, status, lastVisitAt: visits.get(person.userId) ?? null }
-  })
+    byClient.set(clientId, [...(byClient.get(clientId) ?? []), { ...person, status, lastVisitAt: visits.get(person.userId) ?? null }])
+  }
+  return byClient
 }
 
 function sendInvitation(actor: MandantesActor, person: { email: string; name: string }, portalOf: string): Promise<CreatedUserInvitation> {
@@ -131,7 +138,7 @@ async function accountToMove(tx: Tx, { email, clientId }: { email: string; clien
   if (account.clientId === clientId) {
     throw invalidFields({ email: account.isActive ? "Esa persona ya está en la lista" : "Esa persona ya está en la lista, sin acceso. Devuélveselo ahí" })
   }
-  if (account.isActive) throw invalidFields({ email: `Ese correo ya tiene acceso como persona de ${account.clientName}: quítaselo allá primero` })
+  if (account.isActive) throw invalidFields({ email: `Ese correo ya es de alguien de ${account.clientName}: quítale el acceso allá primero` })
   return account
 }
 

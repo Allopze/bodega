@@ -7,11 +7,18 @@ import { addDaysToPlainDate, formatDate, todayInChile } from "@/lib/utils"
 import * as schema from "../../../db/schema"
 import type { SeedContext, SeedResult } from "../shared"
 
-/** La primera persona de cada mandante entra; la segunda todavía no crea su clave y la tercera ya no tiene acceso. */
+/** Las de cada mandante: la primera entra; la segunda todavía no crea su clave y la tercera ya no tiene acceso. */
 const PEOPLE = [
-  { name: "Paula Riquelme", jobTitle: "Administradora de contrato" },
-  { name: "Cristóbal Vega", jobTitle: "Planificador de transporte" },
-  { name: "Marcela Oñate", jobTitle: "Prevencionista de riesgos" },
+  [
+    { name: "Paula Riquelme", jobTitle: "Administradora de contrato" },
+    { name: "Cristóbal Vega", jobTitle: "Planificador de transporte" },
+    { name: "Marcela Oñate", jobTitle: "Prevencionista de riesgos" },
+  ],
+  [
+    { name: "Rodrigo Sepúlveda", jobTitle: "Jefe de logística" },
+    { name: "Daniela Fuentealba", jobTitle: "Administradora de contrato" },
+  ],
+  [{ name: "Ignacio Cerda", jobTitle: "Superintendente de planta" }],
 ] as const
 
 const at = (day: string, time: string) => `${day}T${time}:00.000Z`
@@ -25,7 +32,7 @@ export async function seedMandantes({ db, actor, apply }: SeedContext): Promise<
   const [model] = await db.select({ hash: schema.users.hashedPassword }).from(schema.users).where(eq(schema.users.id, actor("dev-mecanico")))
   if (clientIds.length === 0 || !model) return { ...result, notes: ["Sin contratos vigentes: corre antes «facturacion»."] }
 
-  const people = clientIds.flatMap((clientId, client) => PEOPLE.slice(0, 3 - client).map((person, order) => {
+  const people = clientIds.flatMap((clientId, client) => PEOPLE[client]!.map((person, order) => {
     const first = client === 0 && order === 0
     return {
       clientId, jobTitle: person.jobTitle, enters: order === 0,

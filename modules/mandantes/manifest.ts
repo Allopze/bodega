@@ -19,8 +19,8 @@ export const mandantesModule = {
   ] as const,
 
   permissionMeta: {
-    "mandantes:view":          { id: "p-mdt-view",    description: "Ver los mandantes de sus faenas, lo que ven en su portal y los informes publicados" },
-    "mandantes:publish":       { id: "p-mdt-publish", description: "Publicar informes a los mandantes de sus faenas y retirarlos" },
+    "mandantes:view":          { id: "p-mdt-view",    description: "Ver los mandantes de sus faenas, lo que ven en su portal y sus informes" },
+    "mandantes:publish":       { id: "p-mdt-publish", description: "Subir informes al portal de los mandantes de sus faenas y retirarlos" },
     "mandantes:manage_access": { id: "p-mdt-access",  description: "Invitar a personas de un mandante al portal y quitarles el acceso" },
   },
 

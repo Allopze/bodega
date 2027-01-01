@@ -1,7 +1,7 @@
 # Mandantes
 
-Módulo con dos lados. En `/mandantes`, la gente de Chome ve lo mismo que ve cada mandante, le publica informes e invita a
-su gente. En `/portal`, esa gente ve en vivo los equipos de sus contratos y abre sus informes.
+Módulo con dos lados. En `/mandantes`, la gente de Chome ve lo mismo que ve cada mandante, le sube informes e invita a su
+gente. En `/portal`, esa gente ve en vivo los equipos de sus contratos y abre sus informes.
 
 Un mandante es una fila de `clients`, el mismo catálogo de Facturación, y lo que ve sale de sus `contracts`. No hay otra
 lista de mandantes: `fuel_mandantes` (Combustibles) sigue siendo la agrupación para la cuadratura y ya apunta a `clients`.
@@ -14,6 +14,7 @@ Del usuario, 2026-12-30:
 2. Además de los informes, ve **equipos y mantención**. Seguridad, personal y retiros quedan fuera por ahora.
 3. Los equipos se ven **en vivo**, sin que nadie los publique, incluidos los detenidos y los documentos vencidos.
 4. Los informes que exigen los mandantes se especifican más adelante.
+5. Lo que hay que hacer en `/mandantes` se tiene que entender apenas se entra (2026-12-31).
 
 De diseño, corregibles:
 
@@ -24,8 +25,28 @@ De diseño, corregibles:
 - Un mandante inactivo en Facturación tiene el portal cerrado: su gente entra y no ve ni descarga nada, y Chome no puede
   publicarle ni dar acceso hasta activarlo.
 - Mientras sólo se suban archivos ya terminados, publicar es crear: no hay borradores. Retirar conserva el archivo.
-- Publicar no manda correo. El único correo que sale es la invitación.
+- Subir un informe no manda correo; el formulario lo dice. El único correo que sale es la invitación.
 - Un informe de «Todas sus faenas» sólo lo ve y lo publica quien alcanza todas las faenas.
+
+## La portada
+
+`/mandantes` contesta por cada mandante las tres preguntas del módulo, una por columna: qué ve en su portal, quién tiene
+acceso y cuál fue su último informe. Las cantidades sueltas de la primera versión no decían qué hacer.
+
+- **Lo que falta se resuelve en la celda donde falta.** El orden es el de resolverlo: asignar equipos, invitar, reenviar una
+  invitación vencida, subir el primer informe. Un paso no aparece mientras dependa de otro (`pendingPortalSteps`,
+  `lib/client-portal/next-step.ts`).
+- Cada fila lleva a lo más un botón, el del primer paso que puede hacer quien mira (`portalStepsFor`). Lo que hace otra persona
+  dice quién. Es la misma condición del filtro «Requiere tu atención» y del orden de la lista.
+- Un administrador de contrato ve sólo lo de sus faenas, y la pantalla lo dice: «ninguno» no es «ninguno en todo el mandante».
+- Un contrato sin faena no sirve para el portal, porque los equipos se asignan por faena: la fila manda a crearlo en la faena.
+- El ámbar queda para lo que se resuelve ahí. Los documentos vencidos y los equipos en taller van en gris: es lo que el
+  mandante está viendo, y se arregla en Flota y Mantención.
+- «Quién tiene acceso» nombra a quien ya puede entrar. A quien no ha creado su contraseña lo nombra por lo que le falta.
+- Sin ningún contrato, la portada son los tres pasos para abrir el primer portal, según dónde pueda crear contratos quien
+  mira: Faenas (administrador) o Facturación (jefatura, que no puede asignar equipos).
+- Las ventanas que se abren desde una fila viven en la tabla: al resolverse, la fila cambia y se las llevaría, con el enlace de
+  la invitación adentro.
 
 ## Qué ve un mandante de un equipo
 

@@ -1,10 +1,11 @@
-import { and, eq, inArray, isNull, notInArray, or, gte, lte, count, max } from "drizzle-orm"
+import { and, eq, inArray, isNull, notInArray, or, gte, lte, count } from "drizzle-orm"
 import { db } from "@/db"
-import { clientPortalUsers, clientPortalVisits, clientReports, contractVehicleAssignments, fuelVehicles, users } from "@/db/schema"
-import { worksiteScopeSqlFor } from "@/lib/auth/scope"
+import { contractVehicleAssignments, fuelVehicles } from "@/db/schema"
 import { countEquipment, type EquipmentFilter } from "@/lib/client-portal/equipment-view"
 import { todayInChile } from "@/lib/utils"
+import { listPortalPeopleByClient, type PortalPerson } from "./access"
 import { loadClientEquipment } from "./equipment"
+import { latestReportByClient, reportTargets, type LatestReport, type ReportTarget } from "./reports"
 import { listClientContracts, type ClientContract } from "./scope"
 
 /** Un mandante en la lista de Chome: qué está viendo hoy y quién entra. */
@@ -17,11 +18,12 @@ export interface ClientOverview {
   /** Contratos vigentes en las faenas de quien mira. */
   contracts: Array<Pick<ClientContract, "id" | "name" | "worksiteId" | "worksiteName">>
   equipment: Record<EquipmentFilter, number>
-  /** Personas con acceso, hayan creado o no su clave. */
-  people: number
-  lastVisitAt: string | null
-  /** Informes publicados en esas faenas. */
-  reports: number
+  /** Personas con acceso, hayan creado o no su clave: primero la que entró hace menos. */
+  people: Array<Pick<PortalPerson, "userId" | "name" | "status" | "lastVisitAt">>
+  /** El último informe publicado en esas faenas que sigue en su portal. */
+  lastReport: LatestReport | null
+  /** A qué puede corresponder el próximo. */
+  reportTargets: ReportTarget[]
 }
 
 /** Los mandantes con algún contrato en las faenas de quien mira. */
@@ -30,20 +32,11 @@ export async function listClientOverviews(worksites: string[] | "all"): Promise<
   const clientIds = [...new Set(contracts.map((contract) => contract.clientId))]
   if (clientIds.length === 0) return []
 
-  const [equipment, peopleRows, visitRows, reportRows] = await Promise.all([
+  const [equipment, people, lastReports] = await Promise.all([
     loadClientEquipment({ clientIds, worksites }),
-    db.select({ clientId: clientPortalUsers.clientId, total: count() }).from(clientPortalUsers)
-      .innerJoin(users, and(eq(users.id, clientPortalUsers.userId), eq(users.isActive, true)))
-      .where(inArray(clientPortalUsers.clientId, clientIds)).groupBy(clientPortalUsers.clientId),
-    db.select({ clientId: clientPortalVisits.clientId, lastAt: max(clientPortalVisits.lastAt) }).from(clientPortalVisits)
-      .where(inArray(clientPortalVisits.clientId, clientIds)).groupBy(clientPortalVisits.clientId),
-    db.select({ clientId: clientReports.clientId, total: count() }).from(clientReports)
-      .where(and(inArray(clientReports.clientId, clientIds), isNull(clientReports.withdrawnAt), worksiteScopeSqlFor(worksites, clientReports.worksiteId)))
-      .groupBy(clientReports.clientId),
+    listPortalPeopleByClient(clientIds),
+    latestReportByClient(clientIds, worksites),
   ])
-  const people = new Map(peopleRows.map((row) => [row.clientId, row.total]))
-  const visits = new Map(visitRows.map((row) => [row.clientId, row.lastAt]))
-  const reports = new Map(reportRows.map((row) => [row.clientId, row.total]))
 
   return clientIds.map((id) => {
     const own = contracts.filter((contract) => contract.clientId === id)
@@ -55,9 +48,12 @@ export async function listClientOverviews(worksites: string[] | "all"): Promise<
       contracts: own.filter((contract) => contract.isCurrent)
         .map(({ id: contractId, name, worksiteId, worksiteName }) => ({ id: contractId, name, worksiteId, worksiteName })),
       equipment: countEquipment(equipment.filter((item) => item.clientId === id)),
-      people: people.get(id) ?? 0,
-      lastVisitAt: visits.get(id) ?? null,
-      reports: reports.get(id) ?? 0,
+      people: (people.get(id) ?? [])
+        .filter((person) => person.status !== "sin_acceso")
+        .sort((a, b) => (b.lastVisitAt ?? "").localeCompare(a.lastVisitAt ?? ""))
+        .map(({ userId, name, status, lastVisitAt }) => ({ userId, name, status, lastVisitAt })),
+      lastReport: lastReports.get(id) ?? null,
+      reportTargets: reportTargets(own, worksites),
     }
   })
 }

@@ -5,8 +5,8 @@ import { AXE_DISABLED_RULES, AXE_TAGS } from "./accessibility-targets"
 import { esperarAReactAlNavegar, expectPageTitle, login, textoVisible } from "./helpers"
 
 /**
- * Mandantes de punta a punta: Chome publica un informe e invita a una persona del mandante; ella crea su cuenta, ve sus
- * equipos y abre el informe, y no puede salir del portal; Chome ve que lo abrió y le quita el acceso.
+ * Mandantes de punta a punta: desde la portada, Chome sube un informe e invita a una persona del mandante; ella crea su
+ * cuenta, ve sus equipos y abre el informe, y no puede salir del portal; Chome ve que lo abrió y le quita el acceso.
  *
  * Siembra propia (dos mandantes, para probar que uno no ve lo del otro). `RUN` permite repetirla sobre la misma base.
  */
@@ -68,34 +68,51 @@ async function onScreen(browser: Browser, options: BrowserContextOptions, run: (
   }
 }
 
-test("Chome ve lo mismo que el mandante, le publica un informe e invita a su gente", async ({ page }) => {
+/** La fila del mandante en la portada, también con una ventana abierta encima (el resto de la página sale del árbol accesible). */
+const overviewRow = (page: Page) => page.getByRole("table", { name: "Mandantes", includeHidden: true }).locator("tbody tr", { hasText: MINE.name })
+
+test("desde la portada, Chome le sube un informe e invita a su gente", async ({ page }) => {
   await login(page)
   await page.goto("/mandantes")
-  await page.getByRole("link", { name: MINE.name, exact: true }).click()
-  await expectPageTitle(page, MINE.name)
-  await expect(page.getByRole("table", { name: "Equipos" }).getByRole("link", { name: new RegExp(MINE.code) })).toBeVisible()
-  await expect(textoVisible(page, OTHER.code)).toHaveCount(0)
+  await expect(overviewRow(page)).toContainText("1 equipo")
+  await expect(overviewRow(page)).toContainText("Nadie todavía")
   await expectAccessible(page)
 
-  await page.getByRole("button", { name: "Publicar informe", exact: true }).first().click()
-  const publish = page.getByRole("dialog", { name: `Publicar un informe a ${MINE.name}` })
-  await publish.getByRole("button", { name: "Publicar", exact: true }).click()
+  // Desde la cabecera pregunta para qué mandante es.
+  await page.getByRole("banner").getByRole("button", { name: "Subir informe", exact: true }).click()
+  const publish = page.getByRole("dialog", { name: "Subir un informe" })
+  await publish.getByRole("button", { name: "Subir informe", exact: true }).click()
+  await expect(publish.getByRole("alert").filter({ hasText: "Elige el mandante" })).toBeVisible()
   await expect(publish.getByText("El título necesita al menos 3 caracteres")).toBeVisible()
   await expect(publish.getByText("Elige el archivo del informe")).toBeVisible()
+  await publish.getByRole("combobox", { name: "Mandante" }).click()
+  await page.getByRole("option", { name: MINE.name, exact: true }).click()
   await publish.getByLabel("Título").fill(REPORT)
   // Un guion largo en el nombre rompía la cabecera de la descarga.
   await publish.locator("input[type=file]").setInputFiles({ name: "Informe – semana 1.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") })
-  await publish.getByRole("button", { name: "Publicar", exact: true }).click()
+  await publish.getByRole("button", { name: "Subir informe", exact: true }).click()
   await expect(publish).toBeHidden()
+  await expect(overviewRow(page)).toContainText(REPORT)
 
-  await page.getByRole("button", { name: "Invitar persona", exact: true }).first().click()
+  // Desde su fila ya se sabe para quién es.
+  await page.getByRole("button", { name: `Invitar al portal: ${MINE.name}`, exact: true }).click()
   const invite = page.getByRole("dialog", { name: `Invitar a alguien de ${MINE.name}` })
   await invite.getByLabel("Nombre").fill(PERSON.name)
   await invite.getByLabel("Correo").fill(PERSON.email)
   await invite.getByRole("button", { name: "Enviar invitación", exact: true }).click()
-  // El ambiente de pruebas no manda correos: la pantalla entrega el enlace.
+  // El ambiente de pruebas no manda correos: la pantalla entrega el enlace. La fila se actualiza detrás y no se lo lleva.
+  await expect(overviewRow(page)).toContainText(`${PERSON.name} todavía no crea su contraseña`)
   await expect(invite.getByText("El correo no salió")).toBeVisible()
   invitation.url = (await invite.locator("code").innerText()).trim()
+  await invite.getByRole("button", { name: "Listo", exact: true }).click()
+  await expect(invite).toBeHidden()
+
+  // Su ficha: lo mismo que verá el mandante.
+  await page.getByRole("table", { name: "Mandantes" }).getByRole("link", { name: MINE.name, exact: true }).click()
+  await expectPageTitle(page, MINE.name)
+  await expect(page.getByRole("table", { name: "Equipos" }).getByRole("link", { name: new RegExp(MINE.code) })).toBeVisible()
+  await expect(textoVisible(page, OTHER.code)).toHaveCount(0)
+  await expectAccessible(page)
 })
 
 test("la persona crea su cuenta en el teléfono, ve sólo lo suyo y no puede salir del portal", async ({ browser }) => {
@@ -147,6 +164,8 @@ test("Chome ve quién lo abrió, y al quitarle el acceso la persona queda fuera"
     await expect(portal).toHaveURL(/\/portal$/)
 
     await login(page)
+    await page.goto("/mandantes")
+    await expect(overviewRow(page)).toContainText(`lo abrió ${PERSON.name}`)
     await page.goto(`/mandantes/${MINE.clientId}?vista=informes`)
     await expect(page.getByRole("row", { name: new RegExp(REPORT) })).toContainText(PERSON.name)
 
