@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { useState } from "react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
@@ -42,6 +43,7 @@ export function MaterialEnvironmentalDashboard({
   year: number
   currentYear: number
 }) {
+  useWorksiteFilterPresence()
   const router = useRouter()
   const [selectedWorksiteId, setSelectedWorksiteId] = useState<string>(
     eventData.find((item) => item.worksiteId === "total")?.worksiteId ?? eventData[0]?.worksiteId ?? "",

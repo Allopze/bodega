@@ -6,7 +6,10 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { EmptyState } from "@/components/ui/empty-state"
+import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { ListingToolbar } from "@/components/ui/listing-toolbar"
+import { ServerPagination } from "@/components/ui/server-pagination"
+import { buildPaginationHref } from "@/lib/pagination"
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { DocumentGrid, type GridDocument, type GridFolder } from "@/components/prevention/document-grid"
 import { ViewModeToggle } from "@/components/prevention/view-mode-toggle"
@@ -82,7 +85,10 @@ export function DocumentacionView(props: Props) {
   // —no botones— para que funcionen desde el primer pintado.
   const activeExpiry = parseExpiryFilter(props.searchParams.vence)
   const onlyUnclassified = props.searchParams.sin_tipo === "1"
-  const unclassifiedCount = documents.filter((document) => !document.typeId).length
+  const unclassifiedCount = props.unclassifiedCount
+  /** Esta misma lista con otros criterios, desde la primera página. */
+  const hrefWith = (patch: Partial<Props["searchParams"]>, page = 1) =>
+    buildPaginationHref("/prevencion/documentacion", { ...props.searchParams, ...patch }, page)
   const attentionItems: Array<{ text: string; href?: string }> = [
     counters?.pendingReview ? { text: `${counters.pendingReview} por revisar` } : null,
     counters?.observed ? { text: `${counters.observed} observados` } : null,
@@ -110,14 +116,17 @@ export function DocumentacionView(props: Props) {
             {unclassifiedCount} {pluralize(unclassifiedCount, "documento", "documentos")} sin clasificar en esta lista: sin tipo documental no acreditan nada del programa ni de la carpeta.
           </span>
           <Link
-            href={onlyUnclassified ? "/prevencion/documentacion" : "/prevencion/documentacion?sin_tipo=1"}
+            href={hrefWith({ sin_tipo: onlyUnclassified ? undefined : "1" })}
             className="underline underline-offset-2 hover:text-(--color-text)"
           >
             {onlyUnclassified ? "Quitar filtro «Sin clasificar»" : "Ver sólo los sin clasificar"}
           </Link>
         </div>
       )}
-      <ListingToolbar actions={<ViewModeToggle userId={userId} value={f.viewMode} onChange={f.setViewMode} />}>
+      <ListingToolbar
+        search={<FilterSearchInput placeholder="Buscar documento o carpeta…" ariaLabel="Buscar documento o carpeta" />}
+        actions={<ViewModeToggle userId={userId} value={f.viewMode} onChange={f.setViewMode} />}
+      >
         {activeExpiry && (
           // Filtro activo, removible y explicado: sin esto la lista aparece
           // recortada sin decir por qué ni cómo volver. No es un chip de la barra: la salida es un enlace.
@@ -125,7 +134,7 @@ export function DocumentacionView(props: Props) {
             <span className="inline-flex h-8 items-center gap-1 rounded-full bg-signal-tint px-2.5 font-medium text-signal-ink">
               {EXPIRY_FILTER_LABELS[activeExpiry]}
             </span>
-            <Link href="/prevencion/documentacion" className="text-(--color-text-muted) underline underline-offset-2 hover:text-(--color-text)">
+            <Link href={hrefWith({ vence: undefined })} className="text-(--color-text-muted) underline underline-offset-2 hover:text-(--color-text)">
               Quitar filtro de vencimiento
             </Link>
           </div>
@@ -262,6 +271,8 @@ export function DocumentacionView(props: Props) {
           )}
         </div>
       )}
+
+      <ServerPagination pagination={props.pagination} hrefForPage={(page) => hrefWith({}, page)} />
 
       <MoveDocumentDialog
         open={Boolean(f.moveDocumentId)}

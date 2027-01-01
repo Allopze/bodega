@@ -111,10 +111,10 @@ describe("DashboardResumenBody", () => {
   })
 
   it("nombra la faena elegida en el estado vacío", () => {
-    renderResumen({ scope: { ...scope, worksiteId: "ws-1", worksiteName: "Faena Norte" }, pendientesHref: "/pendientes?worksiteId=ws-1" })
+    renderResumen({ scope: { ...scope, worksiteId: "ws-1", worksiteName: "Faena Norte" }, pendientesHref: "/pendientes?faena=ws-1" })
 
     expect(screen.getByText("Nada urgente hoy en Faena Norte")).toBeDefined()
-    expect(screen.getByRole("link", { name: "Ver mis pendientes" })).toHaveAttribute("href", "/pendientes?worksiteId=ws-1")
+    expect(screen.getByRole("link", { name: "Ver mis pendientes" })).toHaveAttribute("href", "/pendientes?faena=ws-1")
   })
 
   it("Hoy es lo primero del DOM: va antes que los indicadores", () => {

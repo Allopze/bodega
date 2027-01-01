@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { navTransition } from "@/lib/navigation/transition-types"
-import { useSafeShellHeader } from "@/components/layout/header-context"
+import { useSafeShellHeader, useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { MetaBadge } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -61,6 +61,7 @@ interface Props {
 }
 
 export function CapaList({ actions, worksites, counts, statusCounts, pagination }: Props) {
+  useWorksiteFilterPresence()
   const { searchQuery } = useSafeShellHeader()
   // Regla A5: el estado son las pestañas (`?status=`) y las tarjetas son condiciones que
   // cruzan los estados (`?vista=overdue|immediate_stop|unreconciled`, que sigue en la URL

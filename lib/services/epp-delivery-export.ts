@@ -13,6 +13,7 @@ import {
   purchaseRequestItems, purchaseRequests,
 } from "@/db/schema"
 import { isGlobalRole, visibleWorksiteIds } from "@/lib/auth/scope"
+import { deliveryHistorySearchSql } from "@/lib/services/epp-delivery-search"
 import { buildXlsxBuffer } from "@/lib/reports/export"
 import type { Session } from "next-auth"
 import { formatDate, todayInChile} from "@/lib/utils"
@@ -25,6 +26,8 @@ export const NO_CERTIFICATION_CELL = "Sin certificación registrada"
 
 export interface EppDeliveryExportFilters {
   worksiteId?: string
+  /** La búsqueda del historial (`?q=`): el mismo predicado de la pantalla. */
+  q?: string
 }
 
 /**
@@ -80,6 +83,7 @@ export async function getEppDeliveryExport(
       isNotNull(deliveries.workerId),
       worksiteScope,
       worksiteFilter,
+      deliveryHistorySearchSql(filters.q ?? ""),
     ))
     .orderBy(desc(deliveries.deliveredAt), asc(deliveries.code))
     .limit(maxRows + 1)

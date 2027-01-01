@@ -33,13 +33,13 @@ export interface TodayItem {
  *
  * Sin esto, salir del dashboard con una faena elegida aterrizaba en
  * `/pendientes` sin filtro: el conteo del atajo y la lista de destino hablaban
- * de poblaciones distintas. `/pendientes` lee `worksiteId` de la URL
- * (`parseOperationalQueueFilters`), así que el filtro sobrevive al salto.
+ * de poblaciones distintas. `/pendientes` lee `faena` de la URL,
+ * como el resto de la plataforma, así que el filtro sobrevive al salto.
  */
 export function pendientesHref(scope: DashboardScope, params: Record<string, string> = {}) {
   const search = new URLSearchParams(params)
   const worksiteId = scopedWorksiteId(scope)
-  if (worksiteId) search.set("worksiteId", worksiteId)
+  if (worksiteId) search.set("faena", worksiteId)
   const query = search.toString()
   return query ? `/pendientes?${query}` : "/pendientes"
 }

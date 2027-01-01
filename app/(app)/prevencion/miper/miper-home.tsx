@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { RiskShareBar, RiskShareLegend } from "@/components/charts/risk-share-bar"
-import { useSafeShellHeader } from "@/components/layout/header-context"
+import { useSafeShellHeader, useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { MetaBadge, metaFor, type StateMetaInput } from "@/components/states/state-badge"
 import { Button } from "@/components/ui/button"
 import { CreateChoiceButton } from "@/components/ui/create-choice-button"
@@ -225,6 +225,7 @@ export function MiperHome({ rows, creationWorksites, currentYear, permissions }:
   const pathname = usePathname()
   const { searchParams, navigate } = useUrlNavigation()
   const params = parsePortfolioParams(searchParams)
+  useWorksiteFilterPresence(Boolean(params.faena))
   const visible = filterPortfolioRows(rows, params)
   const summary = portfolioSummary(rows)
   const filtered = hasPortfolioFilters(params)

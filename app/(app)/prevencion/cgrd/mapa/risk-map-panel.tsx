@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -103,6 +104,7 @@ export function RiskMapHeaderActions({ worksites, layoutWorksiteIds, canEdit }: 
 }
 
 export function RiskMapPanel({ worksites, layouts, entriesByWorksite, miperByWorksite, canEdit }: Props) {
+  useWorksiteFilterPresence(worksites.length > 0)
   const { searchParams, updateParams } = useUrlFilters()
   const [worksiteId, setWorksiteId] = React.useState(() => resolveRiskMapWorksiteId(worksites, searchParams.get("mapWorksite")))
   const layout = layouts.find((item) => item.worksiteId === worksiteId)

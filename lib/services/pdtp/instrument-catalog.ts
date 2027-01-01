@@ -47,6 +47,7 @@ import {
   type PdtpInstrumentStatus,
   type PdtpInstrumentSummary,
 } from "./instrument-links-contract"
+import { getPdtpOperationalYears } from "./operational-years"
 
 type Client = DB | Tx
 
@@ -133,10 +134,17 @@ function hasPermission(access: PdtpInstrumentAccess, permission: string): boolea
 
 /* ── Capacitación: cursos del catálogo ─────────────────────────────────── */
 
-/** Versiones de catálogo del año actual y del siguiente (un curso creado para 2027 se ve desde diciembre). */
-function trainingCatalogVersionsInUse(): string[] {
+/**
+ * Versiones de catálogo entre las que se busca: el año actual, el siguiente (un
+ * curso creado para 2027 se ve desde diciembre) y los años que el programa sigue
+ * operando. En enero Capacitación crea los cursos en el año operativo, que puede
+ * seguir siendo el anterior: sin él, el curso recién creado no aparecía aquí.
+ */
+async function trainingCatalogVersionsInUse(): Promise<string[]> {
   const year = codeYear()
-  const versions = [year, year + 1].filter(isTrainingCatalogYear).map(trainingCatalogVersionForYear)
+  const { primary, closing } = await getPdtpOperationalYears()
+  const years = new Set([year, year + 1, primary, ...(closing === null ? [] : [closing])])
+  const versions = [...years].filter(isTrainingCatalogYear).map(trainingCatalogVersionForYear)
   if (versions.length > 0) return versions
   // Sin catálogo registrado para estos años: el más reciente que exista.
   const last = TRAINING_CATALOG_VERSIONS[TRAINING_CATALOG_VERSIONS.length - 1]
@@ -176,7 +184,7 @@ function toRawTrainingItem(row: {
 const trainingAdapter: InstrumentAdapter = {
   sourceType: "capacitacion_ocurrencia",
   async search(client, { query, limit, offset, access }) {
-    const versions = trainingCatalogVersionsInUse()
+    const versions = await trainingCatalogVersionsInUse()
     if (versions.length === 0) return []
     const pattern = query.trim() ? likePattern(query) : null
     const rows = await client.select({

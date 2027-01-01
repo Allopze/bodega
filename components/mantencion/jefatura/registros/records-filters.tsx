@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
@@ -53,6 +54,7 @@ export function RecordsFilters({ options, allWorksitesLabel = "Todas las faenas"
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters()
   const filters = parseRecordFilters(Object.fromEntries(searchParams.entries()))
   const showWorksite = options.worksites.length > 1
+  useWorksiteFilterPresence(showWorksite)
 
   const worksiteOptions: OptionSelectOption[] = options.worksites.map((item) => ({ value: item.id, label: item.name }))
   const labelOf = (list: OptionSelectOption[], value: string | undefined) => String(list.find((item) => item.value === value)?.label ?? value ?? "")

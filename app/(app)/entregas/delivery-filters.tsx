@@ -23,7 +23,7 @@ interface DeliveryFiltersProps {
  * BOD-01 (auditoría 2026-10-05): la búsqueda de texto ya NO viene del TopBar.
  * Ese input filtraba sólo las 25 filas de la página actual y "Eduardo" (página
  * 3) daba "Sin entregas". `/entregas` está en `ROUTES_WITH_OWN_SEARCH` y la
- * búsqueda es `?q=`, resuelta en SQL por `history-search.ts`.
+ * búsqueda es `?q=`, resuelta en SQL por `epp-delivery-search.ts`.
  */
 export function DeliveryFilters({ worksites, faena, q = "" }: DeliveryFiltersProps) {
   useWorksiteFilterPresence()

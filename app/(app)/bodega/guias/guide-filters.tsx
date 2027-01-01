@@ -48,7 +48,10 @@ const STATUS_OPTIONS = Object.entries(DISPATCH_GUIDE_STATE_META).map(([value, me
  */
 export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFiltersProps) {
   useWorksiteFilterPresence()
-  const { setFilter, clearFilters } = useUrlFilters()
+  const { setFilter, setFilters, clearFilters } = useUrlFilters()
+
+  // Un tramo de antigüedad fija el estado en «Por confirmar»: elegir un estado lo suelta, o el cambio no se vería.
+  const setStatus = (value: string) => setFilters({ estado: value || ALL_STATUSES, antiguedad: null })
 
   // `inBar`: búsqueda, estado, faena y las dos fechas se leen en su control de la barra y no se repiten bajo ella.
   // `antiguedad` la elige el gráfico y no tiene control: su chip se queda.
@@ -101,7 +104,7 @@ export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFi
         />
       }
       activeChips={activeChips}
-      onRemoveChip={(key) => setFilter(key, key === "estado" ? ALL_STATUSES : "")}
+      onRemoveChip={(key) => (key === "estado" ? setStatus("") : setFilter(key, ""))}
       onClearAll={() => clearFilters()}
       hasActiveFilters={activeChips.length > 0}
     >
@@ -113,7 +116,7 @@ export function GuideFilters({ worksites, ownWorksiteId = "", current }: GuideFi
         value={current.estado ?? ""}
         // "Todos" viaja explícito: sin el centinela, borrar el parámetro
         // devolvería al valor por defecto y no habría cómo ver todo.
-        onValueChange={(value) => setFilter("estado", value || ALL_STATUSES)}
+        onValueChange={setStatus}
       />
       <OptionSelect
         aria-label="Filtrar por faena de destino"

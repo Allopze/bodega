@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 
@@ -11,6 +12,7 @@ export function ApprovalsScopeBar({ program, worksite }: {
   program: { id: string; title: string } | null
   worksite: { id: string; name: string } | null
 }) {
+  useWorksiteFilterPresence(Boolean(worksite))
   const { setFilter } = useUrlFilters()
   if (!program && !worksite) return null
   return (

@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Field } from "@/components/ui/field"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Input } from "@/components/ui/input"
@@ -61,6 +62,7 @@ function SearchInput({ current }: { current: string }) {
 }
 
 export function FleetFilters({ operationalStatuses, responsibleUsers, worksites, current, warningDays }: FleetFiltersProps) {
+  useWorksiteFilterPresence()
   const { setFilter, clearFilters } = useUrlFilters()
 
   // `inBar`: búsqueda, faena, estado y vencimiento se leen en su control de la barra y no se repiten bajo ella.
@@ -104,7 +106,7 @@ export function FleetFilters({ operationalStatuses, responsibleUsers, worksites,
     <ListingToolbar
       activeChips={activeChips}
       onRemoveChip={(key) => setFilter(key, "")}
-      onClearAll={() => clearFilters()}
+      onClearAll={() => clearFilters(["orden", "dir"])}
       hasActiveFilters={activeChips.length > 0}
       activeCount={(current.responsable ? 1 : 0) + (current.ubicacion === LOCATION_PENDING_FILTER ? 1 : 0)}
       overflowTitle="Más filtros de vehículos"

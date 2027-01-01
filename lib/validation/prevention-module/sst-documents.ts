@@ -122,6 +122,8 @@ export const sstDocumentSearchSchema = z.object({
   responsibleUserId: z.string().optional().or(z.literal("")),
   expiresBefore: z.string().optional().or(z.literal("")),
   expiresAfter:  z.string().optional().or(z.literal("")),
+  /** Sólo los que no tienen tipo documental. */
+  unclassified:  z.boolean().optional(),
   page:          z.coerce.number().int().min(1).default(1),
   pageSize:      z.coerce.number().int().min(1).max(200).default(25),
 })

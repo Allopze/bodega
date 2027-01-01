@@ -204,9 +204,10 @@ export function ActivityReadinessWorkbench({
           />
         }
         activeChips={activeChips}
-        hasActiveFilters={hasFilters}
+        hasActiveFilters={activeChips.length > 0}
         onRemoveChip={(key) => setFilter(key, null)}
-        onClearAll={() => clearFilters()}
+        // La pestaña, la vista y el orden no son filtros: sin conservarlos, limpiar sacaba de «Problemas».
+        onClearAll={() => clearFilters(["pestana", "vista", "orden"])}
       >
         {worksiteOptions.length > 0 && (
           <Select value={worksite || "_all"} onValueChange={(value) => setFilter("faena", value)}>
@@ -249,7 +250,7 @@ export function ActivityReadinessWorkbench({
             : "Prueba con otra vista o quita los filtros."}
           tone={rows.length === 0 ? "success" : "neutral"}
           action={rows.length > 0 && hasFilters
-            ? <button type="button" className="text-sm underline" onClick={() => clearFilters()}>Limpiar filtros</button>
+            ? <button type="button" className="text-sm underline" onClick={() => clearFilters(["pestana", "orden"])}>Limpiar filtros</button>
             : undefined}
         />
       ) : (

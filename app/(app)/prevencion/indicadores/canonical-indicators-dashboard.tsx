@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -57,6 +58,7 @@ export function CanonicalIndicatorsDashboard({ view, currentYear, canManage, can
   /** Quienes pueden aprobar (permiso de cierre), sin quien mira. */
   approverNames?: string[]
 }) {
+  useWorksiteFilterPresence()
   const router = useRouter()
   const [selectedWorksiteId, setSelectedWorksiteId] = useState(view.groups.find((item) => item.worksiteId === "total")?.worksiteId ?? view.groups[0]?.worksiteId ?? "")
   const [editingMonth, setEditingMonth] = useState<number | null>(null)

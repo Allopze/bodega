@@ -13,6 +13,8 @@ export interface ExportFilters {
   status?:    string
   /** Free-text query (matched against code). */
   q?:         string
+  /** Solicitudes: urgencia exacta, la misma de `?urgencia=`. */
+  urgency?:   string
   /** Compras: sólo OC que ya deberían tener factura y no la tienen. */
   invoicePending?: boolean
 }

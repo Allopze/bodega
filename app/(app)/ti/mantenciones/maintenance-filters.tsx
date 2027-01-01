@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -21,6 +22,7 @@ export function MaintenanceFilters({
   current: { tipo: string; faena: string; desde: string; hasta: string }
   worksites: { id: string; name: string }[]
 }) {
+  useWorksiteFilterPresence()
   const { setFilter, clearFilters } = useUrlFilters()
 
   // Los cuatro filtros tienen su control a la vista (tipo, faena y las dos fechas): ningún chip se repite bajo la barra

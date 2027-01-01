@@ -20,6 +20,16 @@ const ELSEWHERE = new Map<string, string>([
   ["app/(app)/mandantes/[clientId]/page.tsx", "secciones de la ficha, no vistas de una lista"],
 ])
 
+const WORKSITE_SELECTOR = /aria-label="(Faena|Filtrar (programaciones )?por faena)[^"]*"|<Field label="Faena"[^>]* htmlFor="[^"]*faena"/
+
+/** Barras cuya faena no es el alcance de la página. */
+const NOT_PAGE_SCOPE = new Map<string, string>([
+  ["components/prevention/pdtp-scheduled-activity-panel.tsx", "panel secundario al pie de otros listados"],
+  ["components/prevention/pdtp-links/activity-picker.tsx", "selector dentro de un diálogo"],
+  ["components/mantencion/jefatura/pautas/assign-equipment-dialog.tsx", "selector dentro de un diálogo"],
+  ["app/(app)/prevencion/pdtp/[programId]/editar/tabs/revision-tab.tsx", "vista previa dentro del editor del programa"],
+])
+
 const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "app", "components"], { encoding: "utf8" })
   .split("\n")
   .filter((file) => file.endsWith(".tsx") && !file.includes(".test.") && existsSync(file))
@@ -34,7 +44,18 @@ describe("ListingToolbar", () => {
   })
 
   it("las excepciones siguen existiendo", () => {
-    expect([...ELSEWHERE.keys()].filter((file) => !files.includes(file))).toEqual([])
+    expect([...ELSEWHERE.keys(), ...NOT_PAGE_SCOPE.keys()].filter((file) => !files.includes(file))).toEqual([])
+  })
+
+  // Sin el aviso, «Tu faena: Oficina Central» queda al lado de un filtro puesto en otra faena y parece que la
+  // pantalla no cambió.
+  it("la barra con selector de faena oculta «Tu faena» del TopBar", () => {
+    const silent = files.filter((file) => {
+      const source = readFileSync(file, "utf8")
+      return source.includes("<ListingToolbar") && WORKSITE_SELECTOR.test(source)
+        && !source.includes("useWorksiteFilterPresence(") && !NOT_PAGE_SCOPE.has(file)
+    })
+    expect(silent).toEqual([])
   })
 
   // `space-y-*` separa con margen, y una clase `mb-0` se lo gana: la barra quedaba pegada a lo que sigue. Sin `mb-0`

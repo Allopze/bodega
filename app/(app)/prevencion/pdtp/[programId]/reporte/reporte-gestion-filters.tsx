@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Field } from "@/components/ui/field"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -33,6 +34,7 @@ export function ReporteGestionFilters({
   activityOptions: Array<{ value: number; label: string }>
   current: Filters
 }) {
+  useWorksiteFilterPresence(worksites.length > 1)
   const { navigateScope } = useUrlNavigation()
   const { faena, actividad, responsable, estado, desde, hasta } = current
 

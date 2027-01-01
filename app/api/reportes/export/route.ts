@@ -42,6 +42,7 @@ export async function GET(req: NextRequest) {
   const vehiculo = req.nextUrl.searchParams.get("vehiculo")
   const status = req.nextUrl.searchParams.get("status")
   const q = req.nextUrl.searchParams.get("q")
+  const urgencia = req.nextUrl.searchParams.get("urgencia")
   if (from) filters.fromDate = from
   if (to) filters.toDate = to
   if (faena) filters.worksiteId = faena
@@ -49,6 +50,7 @@ export async function GET(req: NextRequest) {
   if (vehiculo) filters.vehicleId = vehiculo
   if (status) filters.status = status
   if (q) filters.q = q
+  if (urgencia) filters.urgency = urgencia
   if (req.nextUrl.searchParams.get("factura") === "pendiente") filters.invoicePending = true
 
   try {

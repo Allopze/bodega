@@ -17,7 +17,6 @@ import { FUEL_PATHS } from "@/lib/combustibles/routes"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
 import { BitacoraColumnsMenu, BitacoraTable, rowKey, useBitacoraColumns, type EnrichedRow } from "./bitacora-table"
 import { CargasExportButton } from "./export-button"
-import type { TaeExportFilters } from "../tae/actions"
 import { CargasFilters, type CargasFilterLookups } from "./cargas-filters"
 
 function selectionFrom(keys: ReadonlySet<string>): Array<{ source: FuelLogSource; id: string }> {
@@ -42,8 +41,8 @@ export function CargasWorkbench({
   rows,
   pagination,
   exportFilters,
-  taeFilters,
   canExport,
+  canTaeExport,
   canRegister,
   addDataOptions,
   lookups,
@@ -59,8 +58,8 @@ export function CargasWorkbench({
   rows: EnrichedRow[]
   pagination: { totalItems: number; from: number; to: number }
   exportFilters: FuelLogFilters
-  taeFilters?: TaeExportFilters
   canExport: boolean
+  canTaeExport?: boolean
   canRegister: boolean
   addDataOptions: FuelAddDataOption[]
   lookups: CargasFilterLookups
@@ -97,7 +96,7 @@ export function CargasWorkbench({
   const header = (
     <FuelHeaderActions period={period}>
       <AddFuelDataButton options={addDataOptions} />
-      <CargasExportButton filters={exportFilters} selection={selection} canExport={canExport} taeFilters={taeFilters} />
+      <CargasExportButton filters={exportFilters} selection={selection} canExport={canExport} canTaeExport={canTaeExport} />
       {canRegister && <Button asChild size="sm"><Link href={FUEL_PATHS.registrar}>Registrar carga</Link></Button>}
     </FuelHeaderActions>
   )

@@ -33,7 +33,7 @@ import { eppDeliveryDetails } from "@/lib/prevention/epp"
 import type { DeliveryStockProductOption } from "./delivery-form.types"
 import { DeliveryFormSheet } from "./delivery-form-sheet"
 import { DeliveryFilters } from "./delivery-filters"
-import { deliveryHistorySearchSql, readDeliverySearch } from "./history-search"
+import { deliveryHistorySearchSql, readDeliverySearch } from "@/lib/services/epp-delivery-search"
 import { getProductAttributesByIds } from "@/lib/services/product-sizes"
 import { getDeliverableEppItems } from "@/lib/services/epp-pending-delivery"
 import { listStockCoverableRequestItems } from "@/lib/services/stock-cover-candidates"
@@ -108,6 +108,8 @@ export default async function Page({
   })
 
   const pageHref = (page: number) => buildPaginationHref("/entregas", sp, page)
+  const exportQuery = new URLSearchParams({ ...(faena ? { faena } : {}), ...(q ? { q } : {}) }).toString()
+  const exportHref = `/api/entregas/export${exportQuery ? `?${exportQuery}` : ""}`
 
   const [allWorkers, stockRows, deliverableAll, coverableAll, historyRows] = await Promise.all([
     db
@@ -408,7 +410,7 @@ export default async function Page({
                 defaultOpen={openFormRequested || Boolean(initialTarget)}
               />
             )}
-            <ExportLink href={faena ? `/api/entregas/export?faena=${encodeURIComponent(faena)}` : "/api/entregas/export"} />
+            <ExportLink href={exportHref} />
           </div>
         }
       />

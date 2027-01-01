@@ -161,6 +161,7 @@ export default async function SolicitudesPage({
   // vacío incluso sin filtro de estado.
   if (listParams.estados.length > 0) exportParams.set("status", exportStatusesFor(listParams.estados).join(","))
   if (listParams.faena) exportParams.set("faena", listParams.faena)
+  if (listParams.urgencia) exportParams.set("urgencia", listParams.urgencia)
   // REQ-003: el período se perdía en el camino a Excel, así que el archivo
   // traía todo el histórico aunque la pantalla mostrara un mes.
   if (listParams.desde) exportParams.set("from", listParams.desde)

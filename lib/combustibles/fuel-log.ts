@@ -234,6 +234,23 @@ function taeConditions(session: Session, filters: FuelLogFilters, searchPattern:
   ]
 }
 
+/**
+ * Los registros en terreno que trae la lista de Cargas con estos filtros, como condición para otra consulta sobre
+ * `fuel_tae_submissions`. Lo usa la exportación del formulario, que necesita otras columnas pero las mismas filas.
+ */
+export function taeSubmissionsFilterSql(session: Session, filters: FuelLogFilters): SQL {
+  return inArray(
+    fuelTaeSubmissions.id,
+    db.select({ id: fuelTaeSubmissions.id })
+      .from(fuelTaeSubmissions)
+      .leftJoin(fuelEquipmentLoads, eq(fuelEquipmentLoads.taeSubmissionId, fuelTaeSubmissions.id))
+      .leftJoin(fuelTaeLoadingPoints, eq(fuelTaeSubmissions.loadingPointId, fuelTaeLoadingPoints.id))
+      .leftJoin(fuelVehicles, eq(fuelTaeSubmissions.vehicleId, fuelVehicles.id))
+      .leftJoin(fuelEquipmentTypes, eq(fuelVehicles.equipmentTypeId, fuelEquipmentTypes.id))
+      .where(and(...taeConditions(session, filters, searchPatternOf(filters)))),
+  )
+}
+
 function buildTaeBranch(session: Session, filters: FuelLogFilters, searchPattern: string | null, ids?: string[], forceEmpty = false) {
   const personal = canViewFuelPersonalData(session)
   return db

@@ -19,7 +19,7 @@ import { resolveFuelPeriodForPage } from "@/lib/combustibles/period/server"
 import { monthlyGranularityNote } from "@/lib/combustibles/period/adapters"
 import { FUEL_PATHS, fuelInboxHref, withFuelContext } from "@/lib/combustibles/routes"
 import { FUEL_CARRY_PARAMS, cuadraturaNavItems } from "@/lib/combustibles/section-nav"
-import { getTaeCopecReconciliation, summarizeCardFieldCoverage, type TaeCopecFilters } from "@/lib/combustibles/tae-copec-reconciliation"
+import { filterTaeCopecRows, getTaeCopecReconciliation, summarizeCardFieldCoverage, type TaeCopecFilters } from "@/lib/combustibles/tae-copec-reconciliation"
 import { resolvePagination } from "@/lib/pagination"
 import { ControlFilters } from "../../_shared/control-filters"
 import { loadCuadraturaContext } from "../_components/context"
@@ -37,8 +37,6 @@ type SearchParams = Record<string, string | string[] | undefined>
 const PATH = FUEL_PATHS.cuadraturaTarjetaTerreno
 const PAGE_SIZE = 50
 
-const matches = (term: string, ...values: Array<string | null>) => values.some((value) => value?.toLocaleLowerCase("es-CL").includes(term))
-
 export default async function CuadraturaTarjetaTerrenoPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   let session
   try { session = await requirePermission("combustibles:tae_view", PATH) } catch { redirect("/forbidden") }
@@ -50,7 +48,7 @@ export default async function CuadraturaTarjetaTerrenoPage({ searchParams }: { s
   const ctxParams = periodContext(period, filters.worksiteId)
   const filterParam = firstParam(sp, "cobertura")
   const coverageFilter = (filterParam && filterParam in COVERAGE_BY_FILTER ? filterParam : null) as CoverageFilter | null
-  const term = (firstParam(sp, "q") ?? "").toLocaleLowerCase("es-CL")
+  const rowFilters = { q: firstParam(sp, "q"), coverage: coverageFilter ? COVERAGE_BY_FILTER[coverageFilter] : undefined }
   const ctx = await loadCuadraturaContext(session)
   const canExport = can(session, "combustibles:tae_export")
 
@@ -58,8 +56,7 @@ export default async function CuadraturaTarjetaTerrenoPage({ searchParams }: { s
   const result = await track(getTaeCopecReconciliation(session, filters), null, "cobertura de la tarjeta")
   const data = result.data
   const coverage = summarizeCardFieldCoverage(data?.rows ?? [])
-  const searched = (data?.rows ?? []).filter((row) => !term || matches(term, row.equipment, row.plate, row.worksiteName))
-  const visible = coverageFilter ? searched.filter((row) => row.coverage === COVERAGE_BY_FILTER[coverageFilter]) : searched
+  const visible = filterTaeCopecRows(data?.rows ?? [], rowFilters)
   const pagination = resolvePagination({ pageParam: firstParam(sp, "pagina"), totalItems: visible.length, pageSize: PAGE_SIZE })
   const pageRows = visible.slice(pagination.offset, pagination.offset + PAGE_SIZE)
   const granularityNote = monthlyGranularityNote(period)
@@ -73,7 +70,7 @@ export default async function CuadraturaTarjetaTerrenoPage({ searchParams }: { s
         title="Tarjeta y terreno"
         description="Cuánto de lo que informa la tarjeta quedó registrado en terreno"
         breadcrumb={<FuelBreadcrumbs items={[{ label: "Cuadratura", href: FUEL_PATHS.cuadratura }, { label: "Tarjeta y terreno" }]} />}
-        actions={<FuelHeaderActions period={period}>{canExport ? <TaeCopecExportButton filters={filters} /> : null}</FuelHeaderActions>}
+        actions={<FuelHeaderActions period={period}>{canExport ? <TaeCopecExportButton filters={{ ...filters, ...rowFilters }} /> : null}</FuelHeaderActions>}
       />
       <SectionNav items={cuadraturaNavItems(session)} activeKey="tarjeta-y-terreno" ariaLabel="Vistas de cuadratura" carryParams={FUEL_CARRY_PARAMS} />
       <DegradedDataBanner degraded={degraded} total={total()} />

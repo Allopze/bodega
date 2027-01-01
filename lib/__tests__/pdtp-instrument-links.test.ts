@@ -854,6 +854,25 @@ describe("búsqueda de actividades y de instrumentos", () => {
     await expect(catalog.searchPdtpInstruments({ connectorKey: "no-existe" }, access)).rejects.toThrow()
   })
 
+  it.each([
+    ["2026 sigue operativo", [[2026, "active"], [2027, "draft"]]],
+    ["2027 ya opera y 2026 está en cierre", [[2026, "active"], [2027, "active"]]],
+  ] as const)("en enero encuentra los cursos del catálogo anterior: %s", async (_name, programs) => {
+    await inMemoryDb.delete(schema.pdtpActivityExecutionConfigs)
+    await inMemoryDb.delete(schema.pdtpActivities)
+    await inMemoryDb.delete(schema.pdtpProgramWorksites)
+    await inMemoryDb.delete(schema.pdtpPrograms)
+    for (const [year, status] of programs) await seedProgram(`pdtp-enero-${year}`, { year, version: 1, status, memberIds: [WS_A] })
+    await seedCourse("course-enero", "CUR-900", { title: "Curso de enero", catalogVersion: "programa-capacitacion-2026-v1" })
+    vi.useFakeTimers({ now: new Date("2027-01-10T15:00:00Z"), toFake: ["Date"] })
+    try {
+      const page = await catalog.searchPdtpInstruments({ connectorKey: "training", query: "Curso de enero" }, { scope: "all", permissions: [] })
+      expect(page.items).toMatchObject([{ code: "CUR-900", versionLabel: "Catálogo 2026" }])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("describe instrumentos en lote y omite los que ya no existen", async () => {
     const described = await catalog.describePdtpInstruments([ref(COURSE_A), ref(COURSE_B), ref("fantasma")])
     expect([...described.keys()].sort()).toEqual([contract.pdtpInstrumentKey(ref(COURSE_A)), contract.pdtpInstrumentKey(ref(COURSE_B))].sort())

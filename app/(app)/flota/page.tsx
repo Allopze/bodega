@@ -20,6 +20,7 @@ import { isRouteOperational } from "@/lib/services/module-toggles"
 import { FleetFilters } from "./fleet-filters"
 import { FleetTable } from "./fleet-table"
 import { FleetExportButton } from "./fleet-export-button"
+import { parseFleetSort } from "@/lib/fleet-overview-filters"
 import { fleetProviderGapSubject } from "./fleet-provider-gap"
 
 export const metadata: Metadata = { title: "Vehículos" }
@@ -69,9 +70,11 @@ export default async function FlotaPage({
     worksiteId: filterFaena,
     q,
   }
+  const sort = parseFleetSort(sp.orden, sp.dir)
   const initialPageData = await getFleetOverviewPage(session, filters, { today, warningWindowEnd }, {
     offset: (requestedPage - 1) * FLEET_PAGE_SIZE,
     limit: FLEET_PAGE_SIZE,
+    sort,
   })
   const pagination = resolvePagination({ pageParam: sp.page, totalItems: initialPageData.total, pageSize: FLEET_PAGE_SIZE })
   const pageData = pagination.offset === initialPageData.offset
@@ -79,6 +82,7 @@ export default async function FlotaPage({
     : await getFleetOverviewPage(session, filters, { today, warningWindowEnd }, {
         offset: pagination.offset,
         limit: pagination.limit,
+        sort,
       })
   const pageHref = (page: number) => buildPaginationHref("/flota", sp, page)
 
@@ -171,7 +175,7 @@ export default async function FlotaPage({
             warningDays={warningDays}
           />
         )}
-        vehicles={pageData.rows} hasAnyVehicle={pageData.index.length > 0} canViewCosts={canViewCosts} canViewFuel={canViewFuel} today={today} warningDays={warningDays}
+        sort={sort} vehicles={pageData.rows} hasAnyVehicle={pageData.index.length > 0} canViewCosts={canViewCosts} canViewFuel={canViewFuel} today={today} warningDays={warningDays}
       />
       <ServerPagination pagination={pagination} hrefForPage={pageHref} />
     </PageContainer>

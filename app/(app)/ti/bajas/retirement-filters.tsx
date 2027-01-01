@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useUrlFilters } from "@/lib/hooks/use-url-filters"
@@ -15,6 +16,7 @@ export function RetirementFilters({
   current: { motivo: string; faena: string }
   worksites: { id: string; name: string }[]
 }) {
+  useWorksiteFilterPresence()
   const { setFilter, clearFilters } = useUrlFilters()
 
   // Motivo y faena tienen su select a la vista: sus chips no se repiten bajo la barra (`inBar`), pero siguen contando

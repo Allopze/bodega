@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import { useSearchParams } from "next/navigation"
 import { Combobox } from "@/components/ui/combobox"
@@ -36,6 +37,7 @@ const UNIT_LABELS: Record<string, string> = { km_per_liter: "km/L (odómetro)", 
  * cabecera y «Quitar filtros» no lo toca.
  */
 export function FamilyFilters({ worksites, mandantes, media, vehicles, allWorksitesLabel = ALL_WORKSITES_LABEL }: FamilyFiltersProps) {
+  useWorksiteFilterPresence()
   const searchParams = useSearchParams()
   // `cargas` es la página del detalle de cargas: cambiar un filtro la vuelve a la primera.
   const { setFilter, setFilters, isPending } = useUrlFilters({ pageKey: "pagina", resetPageKeys: ["cargas"] })

@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import { ClipboardText } from "@phosphor-icons/react"
 import { MetaBadge } from "@/components/states/state-badge"
@@ -76,6 +77,7 @@ export function InspectionProgramsPanel({
   /** Reemplaza la explicación del estado vacío cuando lo que falta es otra cosa (p. ej. una plantilla aprobada). */
   emptyDescription?: string
 }) {
+  useWorksiteFilterPresence()
   // I-16: filtros en la URL, mismo patrón que la bandeja. La búsqueda la escribe
   // `FilterSearchInput` (con rebote, y se vacía sola si la URL cambia por fuera).
   const { getFilter, setFilters, isPending } = useUrlFilters()

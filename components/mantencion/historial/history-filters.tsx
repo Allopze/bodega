@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
@@ -75,6 +76,7 @@ export function HistoryFilters({ worksites, ownWorkshops = [], state, typeCounts
   allWorksitesLabel: string
 }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters()
+  useWorksiteFilterPresence()
   const q = searchParams.get("q") ?? ""
   const worksiteId = getFilter("faena")
   const vehicleId = getFilter("equipo")

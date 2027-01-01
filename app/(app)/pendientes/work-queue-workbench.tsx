@@ -67,6 +67,9 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
     setFilters(Object.fromEntries(Object.entries(next).map(([key, value]) => [key, value === "all" ? null : value])))
   }
 
+  /** De quién son los pendientes y en qué orden van no son filtros: «Limpiar filtros» los conserva. */
+  const clearCriteria = () => clearFilters(["vista", "sort"])
+
   function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     search.onBlur()
@@ -197,7 +200,7 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
         activeCount={advancedFilterCount}
         hasActiveFilters={activeFilters > 0}
         onRemoveChip={(key) => update({ [key]: null })}
-        onClearAll={clearFilters}
+        onClearAll={clearCriteria}
         overflowFilters={
           <>
             <Field label="Módulo" htmlFor="pendientes-modulo">
@@ -253,7 +256,7 @@ export function WorkQueueWorkbench({ result }: WorkQueueWorkbenchProps) {
         activeView === "mine" && activeFilters === 0 && result.summary.otherCount > 0 ? (
         <EmptyState compact title="No tienes pendientes propios" description={`Hay ${result.summary.otherCount} asignados a otras personas del equipo.`} action={<Button type="button" size="sm" onClick={() => update({ vista: "equipo" })}>Ver los del equipo</Button>} />
       ) : (
-        <EmptyState compact title="No hay pendientes con estos filtros" description="Cambia o limpia los filtros para revisar otras acciones disponibles." action={activeFilters > 0 ? <Button type="button" size="sm" onClick={() => clearFilters()}>Limpiar filtros</Button> : undefined} />
+        <EmptyState compact title="No hay pendientes con estos filtros" description="Cambia o limpia los filtros para revisar otras acciones disponibles." action={activeFilters > 0 ? <Button type="button" size="sm" onClick={clearCriteria}>Limpiar filtros</Button> : undefined} />
       )
       ) : (
         <>
