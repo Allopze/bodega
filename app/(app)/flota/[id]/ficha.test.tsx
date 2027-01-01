@@ -34,6 +34,11 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, refresh: mocks.refresh, replace: vi.fn() }),
 }))
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }))
+vi.mock("@/components/fleet/lazy-position-map", () => ({
+  LazyPositionMap: ({ label, ignition }: { label: string; ignition: boolean | null }) => (
+    <div data-testid="mapa" data-ignition={ignition === null ? "null" : String(ignition)}>{label}</div>
+  ),
+}))
 vi.mock("@/lib/auth/auth", () => ({ auth: async () => mocks.session }))
 vi.mock("@/lib/auth/can", () => ({ can: mocks.can, requireAnyPermission: (...args: unknown[]) => mocks.requireAny(...args) }))
 vi.mock("@/lib/services/vehicle-ficha", () => ({
@@ -127,7 +132,7 @@ beforeEach(() => {
     progress: { from: 400_000, current: 409_859, currentDate: "2026-11-14", next: 410_000 },
   })
   mocks.work.mockResolvedValue({ orders: [STOPPED, WORKING], works: [], notes: [NOTE] })
-  mocks.position.mockResolvedValue({ place: "A 3 km al sur de Lota, Coronel", reportedAt: "2026-11-15T12:00:00.000Z", stale: false, ignition: true, speedKph: 62.4 })
+  mocks.position.mockResolvedValue({ place: "A 3 km al sur de Lota, Coronel", reportedAt: "2026-11-15T12:00:00.000Z", stale: false, ignition: true, speedKph: 62.4, latitude: -37.1, longitude: -73.15 })
   mocks.newOrder.mockResolvedValue(null)
   mocks.fuel.mockResolvedValue({
     vehicle: { unit: "km_per_liter" },
@@ -226,9 +231,12 @@ describe("Resumen", () => {
     expect(fuel.textContent).toContain("2,4 km/L en noviembre de 2026, bajo su rango normal (2,6 a 3,1)")
     expect(fuel.textContent).toContain("2 por decidir · 3 casos en seguimiento")
     expect(fuel.textContent).toContain("Rinde peor que lo normal")
-    const position = screen.getByRole("link", { name: /^Última posición/ })
-    expect(position).toHaveAttribute("href", "/flota/monitoreo")
-    expect(position.textContent).toContain("A 3 km al sur de Lota, Coronel · motor encendido · a 62 km/h")
+    const position = screen.getByRole("link", { name: "Ver en el mapa" })
+    expect(position).toHaveAttribute("href", "/flota/monitoreo?equipo=veh-1")
+    const positionCard = position.closest("article")
+    expect(positionCard?.textContent).toContain("Última posición")
+    expect(positionCard?.textContent).toContain("A 3 km al sur de Lota, Coronel · motor encendido · a 62 km/h")
+    expect(screen.getByTestId("mapa").textContent).toBe("Mapa: A 3 km al sur de Lota, Coronel")
   })
 
   it("tocar una parte muestra lo suyo y vuelve a la lista; sin permiso de crear no ofrece una orden", async () => {
@@ -331,12 +339,14 @@ describe("Resumen", () => {
 
   it("con el GPS atrasado dice el lugar y que el dato es viejo, no si el motor está encendido", async () => {
     mocks.ctx.mockResolvedValue(ctx(["flota", "mantencion"]))
-    mocks.position.mockResolvedValue({ place: null, reportedAt: "2026-11-15T12:00:00.000Z", stale: true, ignition: true, speedKph: 40 })
+    mocks.position.mockResolvedValue({ place: null, reportedAt: "2026-11-15T12:00:00.000Z", stale: true, ignition: true, speedKph: 40, latitude: -37.1, longitude: -73.15 })
     render(await summaryPage())
-    const position = screen.getByRole("link", { name: /^Última posición/ })
-    expect(position.textContent).toContain("Sin una localidad cerca")
-    expect(position.textContent).toContain("dato atrasado")
-    expect(position.textContent).not.toMatch(/motor|km\/h/)
+    const positionCard = screen.getByRole("link", { name: "Ver en el mapa" }).closest("article")
+    expect(positionCard?.textContent).toContain("Sin una localidad cerca")
+    expect(positionCard?.textContent).toContain("dato atrasado")
+    expect(positionCard?.textContent).not.toMatch(/motor|km\/h/)
+    expect(screen.getByTestId("mapa").textContent).toBe("Mapa: Sin una localidad cerca")
+    expect(screen.getByTestId("mapa").getAttribute("data-ignition")).toBe("null")
   })
 
   it("sin dibujo de su modelo quedan los botones, con «Orugas» en una máquina", async () => {

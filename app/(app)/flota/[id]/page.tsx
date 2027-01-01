@@ -106,7 +106,7 @@ export default async function VehicleSummaryPage({ params, searchParams }: { par
         documents={documents && <DocumentsCard summary={documents.ok ? documents.value : null} href={`${flotaHref}#documentos`} canManage={can(session, "flota:manage_documents")} />}
         others={[
           fuel && fuelPeriod ? <FuelCard key="combustible" href={withSearchParams(vehicleFichaHref(id, "combustible"), sp)} summary={fuel.ok ? fuel.value : null} period={fuelPeriod} /> : null,
-          position?.ok && position.value ? <PositionCard key="posicion" position={position.value} /> : null,
+          position?.ok && position.value ? <PositionCard key="posicion" position={position.value} vehicleId={id} /> : null,
         ].filter((card) => card !== null)}
       />
     </PageContainer>

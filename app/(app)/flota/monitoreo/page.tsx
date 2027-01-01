@@ -10,6 +10,7 @@ import { requirePermission } from "@/lib/auth/can"
 import { readOnwayAdminStatus } from "@/lib/integrations/onway/onway-settings"
 import { readWialonAdminStatus } from "@/lib/integrations/wialon/wialon-settings"
 import { getFleetGpsAlerts, getFleetGpsMonitoring, isGpsCaptureStale, listExcludedGpsDevices, listGpsDevicesForLinking, listLinkableVehicles } from "@/lib/services/fleet-gps"
+import { GPS_VEHICLE_PARAM } from "@/lib/routing/gps-monitoring"
 import { formatDateTime } from "@/lib/utils"
 import { buildSourceStatusRow } from "./fleet-gps-source-status"
 import { FleetGpsWorkspace } from "./fleet-gps-workspace"
@@ -17,7 +18,11 @@ import { GpsRefreshButton } from "./gps-refresh-button"
 
 export const metadata: Metadata = { title: "Monitoreo GPS" }
 
-export default async function FleetGpsMonitoringPage() {
+export default async function FleetGpsMonitoringPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // El equipo llega en la URL desde la ficha; si viene repetido, el primero.
+  const sp = await searchParams
+  const requestedVehicle = sp[GPS_VEHICLE_PARAM]
+  const initialVehicleId = (Array.isArray(requestedVehicle) ? requestedVehicle[0] : requestedVehicle) || null
   let session
   try { session = await requirePermission("flota:view") }
   catch { redirect("/forbidden") }
@@ -95,6 +100,7 @@ export default async function FleetGpsMonitoringPage() {
           blockedAlertsCount={blockedAlerts}
           sourceRows={sourceRows}
           onwayStale={onwayIsStale}
+          initialVehicleId={initialVehicleId}
           emptyState={(
             <div className="rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)]">
               <EmptyState
