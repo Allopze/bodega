@@ -68,7 +68,7 @@ export function OtDocument({ detail, linkedWork, logoSrc }: { detail: WorkOrderD
           {detail.affectedSystems.length > 0 && (
             <Item
               label={detail.repair ? "Parte que falla" : "Parte del equipo"}
-              value={equipmentSystemsText(detail.affectedSystems)}
+              value={equipmentSystemsText(detail.affectedSystems, { tracked: detail.equipmentTracked })}
             />
           )}
           {detail.canKeepWorking !== null && (

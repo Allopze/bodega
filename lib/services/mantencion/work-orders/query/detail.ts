@@ -1,3 +1,4 @@
+import { trackedVehicleIds } from "../../equipment-tracked"
 import { asc, eq, inArray } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db"
@@ -160,6 +161,7 @@ export async function loadWorkOrderDetail(viewer: MantViewer, id: string): Promi
     effectiveActionType: workOrderActionType(ot),
     specialties: specialtiesOf(ot.specialties),
     affectedSystems: equipmentSystemsOf(ot.affectedSystems),
+    equipmentTracked: (await trackedVehicleIds([ot.vehicleId])).has(ot.vehicleId),
     canKeepWorking: ot.canKeepWorking,
     laborHours: ot.laborHours,
     executionWorksiteId: ot.executionWorksiteId,

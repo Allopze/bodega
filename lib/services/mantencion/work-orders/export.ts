@@ -15,6 +15,7 @@ import type { ReportCell, ReportData, ReportSheet } from "@/lib/reports/export-m
 import { equipmentSystemsOf, equipmentSystemsText } from "@/lib/mantencion/equipment-systems"
 import { todayInChile } from "@/lib/utils"
 import { viewerFromSession } from "../access"
+import { trackedVehicleIds } from "../equipment-tracked"
 import { ACTION_TYPE_LABELS, SPECIALTY_LABELS, workOrderActionType } from "@/lib/mantencion/action-type"
 // Los rótulos de evento salen de la misma tabla que la ficha de la OT (OT4-9): una sola fuente para las dos.
 import { otEventLabel } from "@/components/mantencion/jefatura/ot/ot-labels"
@@ -78,6 +79,7 @@ export async function exportWorkOrders(input: {
   ])
   // Días en taller por tramos (OT-2): un rechazo no cuenta el tiempo que el equipo estuvo operando.
   const spellEvents = await loadWorkshopEvents(ids)
+  const tracked = await trackedVehicleIds(kept.map((row) => row.ot.vehicleId))
   // Las filas de repuestos salen en el mismo orden de OT que la hoja principal.
   const otOrder = new Map(ids.map((id, index) => [id, index]))
   partsRows.sort((a, b) => (otOrder.get(a.workOrderId) ?? 0) - (otOrder.get(b.workOrderId) ?? 0) || a.name.localeCompare(b.name, "es"))
@@ -139,7 +141,7 @@ export async function exportWorkOrders(input: {
     ot.diagnosis ?? "",
     ot.scheduleInterval ?? "",
     ot.deviationReason ?? "",
-    equipmentSystemsText(equipmentSystemsOf(ot.affectedSystems)),
+    equipmentSystemsText(equipmentSystemsOf(ot.affectedSystems), { tracked: tracked.has(ot.vehicleId) }),
     ot.canKeepWorking === null ? "" : yesNo(ot.canKeepWorking),
   ])
   const otHeaders = [

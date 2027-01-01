@@ -160,7 +160,7 @@ export function OtHeaderSection({ detail, equipmentHref = null }: { detail: Work
           <DetailItem
             layout="stacked"
             label={detail.repair ? "Parte que falla" : "Parte del equipo"}
-            value={equipmentSystemsText(detail.affectedSystems)}
+            value={equipmentSystemsText(detail.affectedSystems, { tracked: detail.equipmentTracked })}
           />
         )}
         {detail.canKeepWorking !== null && (

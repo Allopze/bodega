@@ -85,6 +85,9 @@ describe("secciones del detalle, en el orden del talonario", () => {
     rerender(<OtHeaderSection detail={otDetail({ repair: true, affectedSystems: ["motor", "frenos"], canKeepWorking: false })} />)
     expect(screen.getByText("Parte que falla").nextElementSibling?.textContent).toBe("Motor y Frenos")
     expect(screen.getByText("¿Puede seguir trabajando?").nextElementSibling?.textContent).toBe("No, queda detenido")
+    // Una excavadora no tiene neumáticos.
+    rerender(<OtHeaderSection detail={otDetail({ repair: true, affectedSystems: ["neumaticos"], equipmentTracked: true })} />)
+    expect(screen.getByText("Parte que falla").nextElementSibling?.textContent).toBe("Orugas")
     rerender(<OtHeaderSection detail={otDetail({ repair: false, maintenance: true, affectedSystems: ["hidraulico"], canKeepWorking: null })} />)
     expect(screen.getByText("Parte del equipo").nextElementSibling?.textContent).toBe("Hidráulico")
     expect(screen.queryByText("¿Puede seguir trabajando?")).toBeNull()

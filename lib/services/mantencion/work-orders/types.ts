@@ -199,6 +199,8 @@ export interface WorkOrderDetail extends WorkOrderListRow {
   specialties: Specialty[]
   /** Partes del equipo que afecta, en el orden del catálogo. Vacío = no se informó. */
   affectedSystems: EquipmentSystem[]
+  /** El equipo usa orugas: su parte «neumáticos» se llama «Orugas». */
+  equipmentTracked: boolean
   /** «¿Puede seguir trabajando?»: `false` = la falla deja el equipo detenido; null = no se preguntó o no es una reparación. */
   canKeepWorking: boolean | null
   laborHours: number | null
