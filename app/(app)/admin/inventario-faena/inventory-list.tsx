@@ -219,7 +219,7 @@ export function InventoryList({ rows, points, worksites, canManage, canService, 
   const expiring = rows.filter(isExpiringSoon).length
   // Una sola barra para las dos pestañas; cada una la pinta sobre su tabla, que es la que le da densidad.
   const toolbar = (
-    <ListingToolbar activeChips={chips} onRemoveChip={(key) => setFilters({ [key]: null })} onClearAll={() => clearFilters()} hasActiveFilters={chips.length > 0}>
+    <ListingToolbar activeChips={chips} onRemoveChip={(key) => setFilters({ [key]: null })} onClearAll={() => clearFilters(["vista"])} hasActiveFilters={chips.length > 0}>
       <Select value={worksite} onValueChange={(value) => setFilters({ faena: value === "all" ? null : value })}>
         <SelectTrigger className="w-56" aria-label="Faena"><SelectValue placeholder="Faena" /></SelectTrigger>
         <SelectContent><SelectItem value="all">Todas las faenas</SelectItem>{worksites.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>

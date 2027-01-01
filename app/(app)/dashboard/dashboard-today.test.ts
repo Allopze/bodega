@@ -123,7 +123,7 @@ describe("enlace único a Mis pendientes", () => {
 
   it("conserva la faena del alcance", () => {
     expect(pendientesHref(scope("all"))).toBe("/pendientes")
-    expect(pendientesHref(scope("ws-sur"))).toBe("/pendientes?worksiteId=ws-sur")
-    expect(pendientesHref(scope("ws-sur"), { quick: "overdue" })).toBe("/pendientes?quick=overdue&worksiteId=ws-sur")
+    expect(pendientesHref(scope("ws-sur"))).toBe("/pendientes?faena=ws-sur")
+    expect(pendientesHref(scope("ws-sur"), { quick: "overdue" })).toBe("/pendientes?quick=overdue&faena=ws-sur")
   })
 })

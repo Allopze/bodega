@@ -88,8 +88,8 @@ describe("TopBar", () => {
     expect(source).not.toMatch(/session\.user\.permissions\?\.[\s\S]*?&&\s*\(\s*<>/)
   })
 
-  it("keeps the generic header search on Documentación because its loaded list consumes the shared query", async () => {
-    pathname = "/prevencion/documentacion"
+  it("keeps the generic header search where the loaded list consumes the shared query (Emergencias, Cobertura PDTP)", async () => {
+    pathname = "/prevencion/pdtp/cobertura"
 
     render(
       <ShellHeaderProvider>
@@ -146,7 +146,7 @@ describe("TopBar", () => {
     })
 
     it("no se confunde con el filtro de la página: otro rótulo, otro control", async () => {
-      pathname = "/prevencion/documentacion"
+      pathname = "/prevencion/emergencias"
       renderTopBar()
       const filtro = await screen.findByRole("searchbox", { name: "Filtrar en esta página" })
       const boton = screen.getByRole("button", { name: "Ir a…" })

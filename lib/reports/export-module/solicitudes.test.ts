@@ -40,11 +40,12 @@ async function seedRequest(options: {
   status: string
   createdAt?: string
   productName?: string
+  urgency?: string
 }) {
   const id = nanoid()
   await testDb.insert(schema.purchaseRequests).values({
     id, code: options.code, worksiteId: WS, requesterId: USER,
-    requestType: "epp", urgency: "normal", status: options.status,
+    requestType: "epp", urgency: options.urgency ?? "normal", status: options.status,
     createdAt: options.createdAt ?? "2026-08-15T12:00:00.000Z",
     updatedAt: options.createdAt ?? "2026-08-15T12:00:00.000Z",
   })
@@ -115,6 +116,12 @@ describe("REQ-003 — el Excel reproduce el recorte de la pantalla", () => {
     await seedRequest({ code: "SOL-AGO", status: "approved", createdAt: "2026-08-10T12:00:00.000Z" })
 
     expect(await codes({ fromDate: "2026-08-01", toDate: "2026-08-31" })).toEqual(["SOL-AGO"])
+  })
+
+  it("respeta la urgencia que la pantalla estaba mostrando", async () => {
+    await seedRequest({ code: "SOL-URG", status: "approved", urgency: "critical" })
+    await seedRequest({ code: "SOL-NOR", status: "approved" })
+    expect(await codes({ urgency: "critical" })).toEqual(["SOL-URG"])
   })
 
   it("busca por nombre de producto, no sólo por código", async () => {

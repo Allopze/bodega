@@ -29,7 +29,7 @@ vi.mock("@/lib/auth/can", async () => {
 
 await migratePGlite(pg, path.resolve(process.cwd(), "db/migrations"))
 
-const { getFuelLogRows, getFuelLogTotal, getFuelLogRowsBySelection, operationPerformanceUnitCode } = await import("@/lib/combustibles/fuel-log")
+const { taeSubmissionsFilterSql, getFuelLogRows, getFuelLogTotal, getFuelLogRowsBySelection, operationPerformanceUnitCode } = await import("@/lib/combustibles/fuel-log")
 const { getTaeGroupedTotals } = await import("@/lib/combustibles/tae-dashboard")
 const { loadTerrenoDetail, loadPlanillaDetail, loadFacturaDetail, loadHistory } = await import("@/lib/combustibles/fuel-log-detail")
 
@@ -81,6 +81,38 @@ describe("bitácora: datos personales y unidad de rendimiento (PostgreSQL)", () 
       { id: opKm, batchId, worksiteId, plate: "OPKM11", fecha: "2026-06-02", liters: 50, operador: "Pedro Operador", supervisor: "Marta Jefa", rendimiento: 3.1, tipoRendimiento: "km_lt" },
       { id: opHr, batchId, worksiteId, plate: "OPHR22", fecha: "2026-06-03", liters: 30, operador: "Rosa Operadora", supervisor: "Marta Jefa", rendimiento: 12, tipoRendimiento: "lt_hr" },
     ])
+  })
+
+  describe("exportación del formulario: las mismas filas que la lista de Cargas", () => {
+    const exported = async (who: Session, filters: Parameters<typeof taeSubmissionsFilterSql>[1]) =>
+      (await inMemoryDb.query.fuelTaeSubmissions.findMany({ where: taeSubmissionsFilterSql(who, filters), columns: { id: true } })).map((row) => row.id)
+
+    it.each([
+      ["sin filtros", {}, 1],
+      ["equipo", { vehicleId }, 1],
+      ["otro equipo", { vehicleId: "otro" }, 0],
+      ["tipo de equipo", { equipmentTypeId }, 1],
+      ["marca que no tiene", { brand: "Volvo" }, 0],
+      ["con observaciones", { hasNotes: true }, 0],
+      ["proveedor (no existe en terreno)", { supplierId: "prov" }, 0],
+      ["sólo con casos abiertos", { hasAnomaly: true }, 0],
+      ["estado que sólo existe en facturas", { stateSlug: "borrador" as const }, 0],
+      ["sello incompleto", { sealIncomplete: true }, 1],
+      ["búsqueda", { q: "CC-1" }, 1],
+    ])("%s", async (_name, filters, expected) => {
+      const ids = await exported(withPersonal(), filters)
+      const list = (await getFuelLogRows(withPersonal(), filters, PAGE)).filter((row) => row.source === "tae_pwa").map((row) => row.id)
+      expect(ids).toEqual(list)
+      expect(ids).toHaveLength(expected)
+    })
+
+    it("sin view_personal no sirve para sondear nombres, y otra faena no exporta nada", async () => {
+      expect(await exported(withPersonal(), { q: "Conductora" })).toEqual([taeId])
+      expect(await exported(withoutPersonal(), { q: "Conductora" })).toEqual([])
+      const outsider = session(["combustibles:tae_export"])
+      Object.assign(outsider.user, { isGlobal: false, roles: [], worksiteIds: ["otra"] })
+      expect(await exported(outsider, {})).toEqual([])
+    })
   })
 
   describe("D-10: enmascarado en el resultado de la consulta", () => {

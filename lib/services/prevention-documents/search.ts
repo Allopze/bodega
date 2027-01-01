@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, isNull, like, lte, ne, or, sql, type SQL, isNotNull } from "drizzle-orm"
+import { and, count, desc, eq, exists, gte, ilike, inArray, isNull, lte, ne, or, sql, type SQL, isNotNull } from "drizzle-orm"
 import { db } from "@/db"
 import {
   sstDocuments,
@@ -7,9 +7,11 @@ import {
   sstDocumentAudit,
   sstDocumentAcknowledgments,
   sstDocumentDistributionTargets,
+  worksites,
 } from "@/db/schema"
 import { sstDocumentSearchSchema } from "@/lib/validation/prevention"
 import type { SstDocumentSearchInput } from "@/lib/validation/prevention"
+import { escapeLikePattern } from "@/lib/utils"
 import { type WorksiteScope } from "@/lib/auth/scope"
 import {
   type SstDocumentStatus,
@@ -81,8 +83,16 @@ export async function searchDocuments(input: SstDocumentSearchInput, scope: Work
   conditions.push(inArray(sstDocuments.confidentiality, allowedDocumentConfidentialities(permissions)))
 
   if (data.q) {
-    const q = `%${data.q.replace(/[%_]/g, (m) => `\\${m}`)}%`
-    conditions.push(or(like(sstDocuments.title, q), like(sstDocuments.internalCode, q), like(sstDocuments.description, q)))
+    const q = `%${escapeLikePattern(data.q)}%`
+    conditions.push(or(
+      ilike(sstDocuments.title, q),
+      ilike(sstDocuments.internalCode, q),
+      ilike(sstDocuments.description, q),
+      exists(db.select({ one: sql`1` }).from(sstDocumentVersions)
+        .where(and(eq(sstDocumentVersions.id, sstDocuments.currentVersionId), ilike(sstDocumentVersions.fileName, q)))),
+      exists(db.select({ one: sql`1` }).from(worksites)
+        .where(and(eq(worksites.id, sstDocuments.worksiteId), ilike(worksites.name, q)))),
+    ))
   }
   if (data.folderId !== undefined) {
     if (data.folderId) conditions.push(eq(sstDocuments.folderId, data.folderId))
@@ -98,6 +108,7 @@ export async function searchDocuments(input: SstDocumentSearchInput, scope: Work
   if (data.responsibleUserId) conditions.push(eq(sstDocuments.responsibleUserId, data.responsibleUserId))
   if (data.expiresBefore) conditions.push(lte(sstDocuments.expiresAt, data.expiresBefore))
   if (data.expiresAfter) conditions.push(gte(sstDocuments.expiresAt, data.expiresAfter))
+  if (data.unclassified) conditions.push(isNull(sstDocuments.typeId))
 
   if (scope.mode === "some") {
     conditions.push(or(inArray(sstDocuments.worksiteId, scope.ids), isNull(sstDocuments.worksiteId)))
@@ -107,7 +118,7 @@ export async function searchDocuments(input: SstDocumentSearchInput, scope: Work
   const offset = (data.page - 1) * data.pageSize
 
   const [rows, totalRow] = await Promise.all([
-    db.select().from(sstDocuments).where(where).orderBy(desc(sstDocuments.updatedAt)).limit(data.pageSize).offset(offset),
+    db.select().from(sstDocuments).where(where).orderBy(desc(sstDocuments.updatedAt), desc(sstDocuments.id)).limit(data.pageSize).offset(offset),
     db.select({ count: sql<number>`count(*)::int` }).from(sstDocuments).where(where),
   ])
 

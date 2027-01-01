@@ -124,7 +124,7 @@ describe("buildOperationalMetrics — ranuras", () => {
     })
 
     expect(withWorksite.find((m) => m.key === "receipts")?.href)
-      .toBe("/pendientes?module=recepciones&worksiteId=ws-sur")
+      .toBe("/pendientes?module=recepciones&faena=ws-sur")
   })
 
   // §3.3: cada cifra debe tener un destino que pueda acotar lo que cuenta. La
@@ -224,7 +224,7 @@ describe("buildOperationalAlerts — sin repetir tiles", () => {
       shownAsTile: new Set<string>(),
     })
 
-    expect(alert?.href).toBe("/pendientes?quick=critical&worksiteId=ws-sur")
+    expect(alert?.href).toBe("/pendientes?quick=critical&faena=ws-sur")
   })
 
   it("ya no emite la alerta de stock crítico", () => {

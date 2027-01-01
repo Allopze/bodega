@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
-import { useSafeShellHeader } from "@/components/layout/header-context"
+import { useSafeShellHeader, useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Button } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -189,6 +189,7 @@ export function FleetIncorporationPanel({ candidates, brands, schedules, today, 
     () => [...new Map(candidates.map((item) => [item.worksiteId, item.worksiteName])).entries()].map(([value, label]) => ({ value, label })),
     [candidates],
   )
+  useWorksiteFilterPresence(worksites.length > 1)
   const visible = React.useMemo(() => {
     const needle = nameKey(searchQuery)
     return candidates.filter((item) =>

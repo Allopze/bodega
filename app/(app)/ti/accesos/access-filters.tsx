@@ -73,7 +73,8 @@ export function AccessFilters({
       }
       activeChips={chips}
       onRemoveChip={(key) => setFilter(key, null)}
-      onClearAll={() => clearFilters()}
+      // La vista, la revisión de inactivos y «Mostrar todos» son modos de la matriz, no filtros de esta barra.
+      onClearAll={() => clearFilters(["vista", "revision", "todos"])}
       hasActiveFilters={Boolean(search)}
     >
       <Select value={worksite || ALL} onValueChange={(v) => setFilter("faena", v)}>

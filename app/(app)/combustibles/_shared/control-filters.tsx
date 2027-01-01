@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import { useSearchParams } from "next/navigation"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
@@ -58,6 +59,7 @@ export function ControlFilters({
   overflowTitle,
   overflowDescription,
 }: ControlFiltersProps) {
+  useWorksiteFilterPresence()
   const searchParams = useSearchParams()
   // `cargas` es la página del detalle de cargas en las vistas de rendimiento:
   // cambiar la faena o el mandante la vuelve a la primera.

@@ -2,9 +2,9 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { useSafeShellHeader } from "@/components/layout/header-context"
 import { usePersistedViewMode } from "@/components/prevention/view-mode-toggle"
 import { buildFolderOptionLabels } from "@/lib/services/prevention-documents/labels"
+import { buildPaginationHref } from "@/lib/pagination"
 import { toast } from "@/lib/toast"
 import type { DocumentRow, FolderRow, MenuState } from "./documentacion-view.types"
 import { DRAG_MIME } from "./documentacion-view.types"
@@ -62,7 +62,6 @@ export function useDocumentacionView(
   userId: string,
 ) {
   const router = useRouter()
-  const { searchQuery } = useSafeShellHeader()
 
   const [pending, startTransition] = React.useTransition()
   const [moveDocumentId, setMoveDocumentId] = React.useState<string | null>(null)
@@ -292,36 +291,23 @@ export function useDocumentacionView(
   }, [router])
 
   const folderHref = React.useCallback((folderId: string | null) => {
-    const params = new URLSearchParams()
-    const activeSearch = searchQuery.trim() || searchParams.q || ""
-    if (activeSearch) params.set("q", activeSearch)
-    if (folderId) params.set("folder", folderId)
-    const query = params.toString()
-    return `/prevencion/documentacion${query ? `?${query}` : ""}`
-  }, [searchParams.q, searchQuery])
+    // Entrar a una carpeta es ir a otro lugar: no arrastra la búsqueda que la encontró, que la mostraría vacía.
+    return buildPaginationHref("/prevencion/documentacion", { folder: folderId || undefined }, 1)
+  }, [])
 
-  // ── Filtering ────────────────────────────────────────────────────────────
+  // ── Filtrado ─────────────────────────────────────────────────────────────
+  // Lo hace el servidor (`page.tsx`): la lista está paginada y filtrar aquí sólo alcanzaría a la página en pantalla.
+  const isFiltering = Boolean(searchParams.q || searchParams.vence || searchParams.sin_tipo)
+  const hasContent = folders.length > 0 || documents.length > 0
 
-  const normalizedSearch = searchQuery.trim().toLowerCase()
-  const filteredFolders = React.useMemo(() => {
-    if (!normalizedSearch) return folders
-    return folders.filter((folder) => [folder.name, folder.worksiteName].some((value) => value?.toLowerCase().includes(normalizedSearch)))
-  }, [folders, normalizedSearch])
-  const onlyUnclassified = searchParams.sin_tipo === "1"
-  const filteredDocuments = React.useMemo(() => {
-    const base = onlyUnclassified ? documents.filter((document) => !document.typeId) : documents
-    if (!normalizedSearch) return base
-    return base.filter((document) => [
-      document.title,
-      document.internalCode,
-      document.fileName,
-      document.worksiteName,
-      document.responsibleName,
-      document.uploaderName,
-    ].some((value) => value?.toLowerCase().includes(normalizedSearch)))
-  }, [documents, normalizedSearch, onlyUnclassified])
-  const isFiltering = Boolean(searchParams.q || normalizedSearch)
-  const hasContent = filteredFolders.length > 0 || filteredDocuments.length > 0
+  // Una acción en lote sólo alcanza lo que se ve: con otras filas (página, búsqueda, carpeta) la selección se suelta.
+  const signature = [...folders, ...documents].map((row) => row.id).join("|")
+  const [lastSignature, setLastSignature] = React.useState(signature)
+  if (lastSignature !== signature) {
+    setLastSignature(signature)
+    setSelectedFolders(new Set())
+    setSelectedDocuments(new Set())
+  }
 
   // ── Drag handlers ────────────────────────────────────────────────────────
 
@@ -353,7 +339,7 @@ export function useDocumentacionView(
     dialogFolder, folderAction, folderActionName, folderActionParentId,
     selectedFolders, selectedDocuments, bulkMoveOpen, dragOverFolderId,
     viewMode, selectedCount, folderOptionLabels, bulkDownloadHref,
-    filteredFolders, filteredDocuments, isFiltering, hasContent,
+    filteredFolders: folders, filteredDocuments: documents, isFiltering, hasContent,
     // Setters
     setMoveDocumentId, setMoveFolderId, setMenu, setViewerDocId,
     setDialogFolder, setFolderAction, setFolderActionName, setFolderActionParentId,

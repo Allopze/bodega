@@ -124,6 +124,22 @@ describe("Flota: gasto de 12 meses y recorrido", () => {
     expect(after.summary.totalLiters).toBeCloseTo(50 + keptB() / 1000 + 20, 6)
   })
 
+  it("ordena toda la lista antes de cortar la página, y el gasto sólo con permiso de verlo", async () => {
+    const dates = { today: TODAY, warningWindowEnd: TODAY }
+    const page = (offset: number, sort: Parameters<typeof getFleetOverviewPage>[3]["sort"], who = session) =>
+      getFleetOverviewPage(who, {}, dates, { offset, limit: 1, sort }).then((result) => result.rows[0]?.id)
+    const bySpend = { key: "totalFuelAmount", dir: "desc" } as const
+    expect([await page(0, bySpend), await page(1, bySpend), await page(2, bySpend)]).toEqual([IDS.vB, IDS.vA, IDS.vC])
+    expect(await page(0, { key: "totalFuelAmount", dir: "asc" })).toBe(IDS.vC)
+
+    const asc = await getFleetOverviewPage(session, {}, dates, { offset: 0, limit: 50, sort: { key: "plate", dir: "asc" } })
+    const desc = await getFleetOverviewPage(session, {}, dates, { offset: 0, limit: 50, sort: { key: "plate", dir: "desc" } })
+    expect(desc.rows.map((row) => row.plate)).toEqual(asc.rows.map((row) => row.plate).reverse())
+
+    const noCosts = { ...session, user: { ...session.user, permissions: ["flota:view", "combustibles:view"] } } as Session
+    expect(await page(0, bySpend, noCosts)).toBe(await page(0, undefined, noCosts))
+  })
+
   it("quitar el período devuelve las cifras de siempre", async () => {
     await markAll()
     await testDb.delete(schema.fuelVehiclePersonalUsePeriods)

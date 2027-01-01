@@ -4,12 +4,12 @@ import { safeActionMessage } from "@/lib/action-error"
 
 import { z } from "zod"
 import { xlsxToBase64 } from "@/lib/reports/export-module/excel-builder"
-import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm"
+import { and, desc, eq, isNull, sql } from "drizzle-orm"
 import { isNetworkError } from "@/lib/network-error"
 import { db } from "@/db"
-import { fuelStorageLocations, fuelTaeEvidence, fuelTaeLoadingPoints, fuelTaePublicLinks, fuelTaeSubmissions, fuelVehicles } from "@/db/schema"
+import { fuelStorageLocations, fuelTaeLoadingPoints, fuelTaePublicLinks, fuelTaeSubmissions, fuelVehicles } from "@/db/schema"
 import { can, guardPermission, requirePermission } from "@/lib/auth/can"
-import { canAccessWorksite, worksiteScopeSql } from "@/lib/auth/scope"
+import { canAccessWorksite } from "@/lib/auth/scope"
 import { createTaePublicLink, revokeTaePublicLink, reviewTaeSubmission } from "@/lib/services/fuel-tae"
 import { detectTaeAnomaliesInTx } from "@/lib/services/fuel-tae/anomalies"
 import { reevaluateSealChainOfNextLoad } from "@/lib/services/fuel-tae/review"
@@ -24,12 +24,12 @@ import { logger } from "@/lib/logger"
 import { isValidReason, REASON_MAX_LENGTH, REASON_MIN_LENGTH, reasonSchema } from "@/lib/validation/reason-thresholds"
 import { nanoid } from "@/lib/id"
 import { addExportMetadataSheet } from "@/lib/reports/export-metadata"
-import { resolveExportFilterNames } from "@/lib/combustibles/export-filter-names"
 import { taeStatusLabel, taeMeterSourceLabel } from "@/lib/combustibles/labels"
 import { formatDateTime, todayInChile} from "@/lib/utils"
 import { FUEL_PATHS } from "@/lib/combustibles/routes"
-import { taeSourcesForOrigins } from "@/lib/combustibles/fuel-log"
-import type { FuelLoadOriginSlug } from "@/lib/combustibles/fuel-log-shared"
+import { describeFuelLogFilters, taeSubmissionsFilterSql } from "@/lib/combustibles/fuel-log"
+import { sanitizeFuelLogFilters } from "@/lib/combustibles/fuel-log-params"
+import type { FuelLogFilters } from "@/lib/combustibles/fuel-log-shared"
 import { revalidateFuel } from "@/lib/combustibles/revalidate"
 
 const MAX_TAE_EXPORT_ROWS = 10_000
@@ -377,37 +377,16 @@ export async function updateTaeMeterReadingAction(input: {
   return { ok: true, message: nextStatus === "observed" && submission.status === "validated" ? "Lectura actualizada; la carga volvió a observada" : "Lectura actualizada" }
 }
 
-export type TaeExportFilters = { q?: string; from?: string; to?: string; worksiteId?: string; loadingPointId?: string; status?: string; seal?: string; evidence?: string; origins?: FuelLoadOriginSlug[] }
-
-export async function exportTaeSubmissionsXlsxAction(filters: TaeExportFilters = {}) {
+/** Exporta los registros en terreno que muestra la lista de Cargas, con las columnas del formulario y sus mismos filtros. */
+export async function exportTaeSubmissionsXlsxAction(rawFilters: FuelLogFilters = {}) {
   let session
   try { session = await requirePermission("combustibles:tae_export", FUEL_PATHS.cargas) }
   catch { return { ok: false as const, message: "Sin permisos" } }
   // P-01: nombres de conductor y supervisor solo con `view_personal`. Sin él ni
-  // se exportan ni se pueden sondear buscando por nombre en `q`.
+  // se exportan ni se pueden sondear buscando por nombre (lo resuelve la condición compartida).
   const canSeePersonal = can(session, "combustibles:view_personal")
-  const status = ["submitted", "observed", "validated", "voided"].includes(filters.status ?? "") ? filters.status : undefined
-  const q = filters.q?.trim().slice(0, 120)
-  const where = and(
-    worksiteScopeSql(session, fuelTaeSubmissions.worksiteId),
-    filters.worksiteId ? eq(fuelTaeSubmissions.worksiteId, filters.worksiteId) : undefined,
-    filters.loadingPointId ? eq(fuelTaeSubmissions.loadingPointId, filters.loadingPointId) : undefined,
-    status ? eq(fuelTaeSubmissions.status, status) : undefined,
-    // 6.5: el Excel debe respetar «Cómo llegó». Las filas TAE sólo pertenecen a
-    // los orígenes de terreno; si el filtro no incluye ninguno, no se exporta
-    // ninguna (la lista tampoco las muestra).
-    filters.origins?.length ? inArray(fuelTaeSubmissions.source, taeSourcesForOrigins(filters.origins)) : undefined,
-    filters.seal === "missing" ? sql`(${fuelTaeSubmissions.removedSealNumber} is null or btrim(${fuelTaeSubmissions.removedSealNumber}) = '' or ${fuelTaeSubmissions.installedSealNumber} is null or btrim(${fuelTaeSubmissions.installedSealNumber}) = '')` : undefined,
-    // Una carga registrada después (fecha pasada) tiene las fotos opcionales: «sin fotos» no es un defecto en ella.
-    filters.evidence === "missing" ? sql`(${fuelTaeSubmissions.loadedAtSource} <> 'backdated' and (select count(distinct ${fuelTaeEvidence.kind}) from ${fuelTaeEvidence} where ${fuelTaeEvidence.submissionId} = ${fuelTaeSubmissions.id}) < 4)` : undefined,
-    /^\d{4}-\d{2}-\d{2}$/.test(filters.from ?? "") ? sql`(${fuelTaeSubmissions.loadedAt} at time zone 'America/Santiago')::date >= ${filters.from}::date` : undefined,
-    /^\d{4}-\d{2}-\d{2}$/.test(filters.to ?? "") ? sql`(${fuelTaeSubmissions.loadedAt} at time zone 'America/Santiago')::date <= ${filters.to}::date` : undefined,
-    q ? or(
-      ilike(fuelTaeSubmissions.equipmentCodeSnapshot, `%${q}%`),
-      ilike(fuelTaeSubmissions.plateSnapshot, `%${q}%`),
-      ...(canSeePersonal ? [ilike(fuelTaeSubmissions.supervisorNameSnapshot, `%${q}%`), ilike(fuelTaeSubmissions.driverNameSnapshot, `%${q}%`)] : []),
-    ) : undefined,
-  )
+  const filters = sanitizeFuelLogFilters(rawFilters)
+  const where = taeSubmissionsFilterSql(session, filters)
   const rows = await db.query.fuelTaeSubmissions.findMany({
     where,
     with: { worksite: { columns: { name: true } }, loadingPoint: { columns: { name: true } } },
@@ -462,17 +441,8 @@ export async function exportTaeSubmissionsXlsxAction(filters: TaeExportFilters =
   }
   ws.getColumn("liters").numFmt = "#,##0.000"
   ws.views = [{ state: "frozen", ySplit: 1 }]
-  const names = await resolveExportFilterNames({ worksiteId: filters.worksiteId, loadingPointId: filters.loadingPointId })
   await addExportMetadataSheet(wb, session, {
-    filters: {
-      Búsqueda: q || undefined,
-      Faena: filters.worksiteId ? (names.worksiteId ?? filters.worksiteId) : undefined,
-      "Punto de carga": filters.loadingPointId ? (names.loadingPointId ?? filters.loadingPointId) : undefined,
-      Estado: status ? taeStatusLabel(status) : undefined,
-      "Cómo llegó": filters.origins?.length ? filters.origins.join(", ") : undefined,
-      Sello: filters.seal === "missing" ? "Sello incompleto" : undefined,
-      Fotos: filters.evidence === "missing" ? "Le faltan fotos" : undefined,
-    },
+    filters: await describeFuelLogFilters(filters),
     rowCount: exportRows.length,
     from: filters.from,
     to: filters.to,

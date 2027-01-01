@@ -62,13 +62,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   /*
    * "Mi trabajo" ya no es una vista: duplicaba `/pendientes` y se comportaba
    * distinto (INI-07). Los enlaces guardados a `?vista=trabajo` caen en la cola
-   * de verdad, con la faena si venía una. El alcance (`faena`) de Inicio se
-   * llama `worksiteId` allá; `/pendientes` lo valida contra el rol, así que un
-   * id ajeno no amplía nada.
+   * de verdad, con la faena si venía una. `/pendientes` la valida
+   * contra el rol, así que un id ajeno no amplía nada.
    */
   if (firstParam(params.vista) === LEGACY_WORK_VIEW) {
     const faena = firstParam(params.faena)
-    redirect(faena && faena !== ALL_WORKSITES ? `/pendientes?worksiteId=${encodeURIComponent(faena)}` : "/pendientes")
+    redirect(faena && faena !== ALL_WORKSITES ? `/pendientes?faena=${encodeURIComponent(faena)}` : "/pendientes")
   }
 
   // El resto de los permisos se resuelve dentro de cada vista, que es la que

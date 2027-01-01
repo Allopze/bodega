@@ -28,6 +28,17 @@ export interface FleetOverviewFilters {
   q?: string
 }
 
+/** Columnas por las que se ordena la lista completa (`?orden=` y `?dir=`), no sólo la página. */
+const FLEET_SORT_KEYS = ["plate", "worksiteName", "operationalStatus", "ownerName", "responsibleName", "nextExpiryDate", "totalFuelAmount", "openWorkOrders"] as const
+export type FleetSortKey = (typeof FLEET_SORT_KEYS)[number]
+export interface FleetSort { key: FleetSortKey; dir: "asc" | "desc" }
+
+/** El orden pedido en la dirección; una columna desconocida se ignora. */
+export function parseFleetSort(orden: unknown, dir: unknown): FleetSort | undefined {
+  const key = FLEET_SORT_KEYS.find((item) => item === orden)
+  return key ? { key, dir: dir === "desc" ? "desc" : "asc" } : undefined
+}
+
 export function filterFleetOverviewRows<T extends {
   plate: string
   /** Opcional: quien conoce al equipo por su código interno (KA-63) lo busca así. */

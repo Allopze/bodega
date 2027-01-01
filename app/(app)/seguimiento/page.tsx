@@ -131,7 +131,7 @@ export default async function TrazabilidadPage({ searchParams }: PageProps) {
    * reconstruye la URL con todos los filtros vigentes; "Documento" conserva sólo
    * la faena y el código que se esté mirando.
    */
-  const FILTER_KEYS = ["faena", "estado", "categoria", "solicitante", "proveedor", "desde", "hasta", "pendientes"] as const
+  const FILTER_KEYS = ["faena", "estado", "categoria", "solicitante", "proveedor", "desde", "hasta", "pendientes", "oc_pendiente", "q"] as const
   /**
    * `estado` existe en seguimiento y en integridad con vocabularios distintos
    * (`en_curso` frente a `open`). Sólo la faena cruza hacia y desde la pestaña
@@ -167,7 +167,8 @@ export default async function TrazabilidadPage({ searchParams }: PageProps) {
       consolidatedData.filters.solicitante ||
       consolidatedData.filters.desde ||
       consolidatedData.filters.hasta ||
-      consolidatedData.filters.pendientes),
+      consolidatedData.filters.pendientes ||
+      consolidatedData.filters.ocPendiente),
   )
 
   // Filtros que acotan lo que cuenta la distribución por estado (todos menos el

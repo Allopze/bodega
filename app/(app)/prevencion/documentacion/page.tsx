@@ -18,6 +18,8 @@ import { db } from "@/db"
 import { pdtpActivityDocumentRequirements, sstDocumentDistributionTargets, sstDocumentFolders, sstDocumentVersions, worksites } from "@/db/schema"
 import { PageHeader, Breadcrumbs } from "@/components/ui/page-header"
 import { PageContainer } from "@/components/ui/page-container"
+import { resolvePagination } from "@/lib/pagination"
+import { matchesQuery } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { DocumentacionHeaderActions } from "./documentacion-header-actions"
 import { DocumentacionView } from "./documentacion-view"
@@ -57,30 +59,37 @@ export default async function DocumentacionPage({
   // faltaba que la pantalla lo aceptara desde la URL.
   const expiryFilter = parseExpiryFilter(params.vence)
   const activeFolderId = params.folder || null
-  const page = Math.max(1, Number(params.page) || 1)
   const pageSize = 50
-  const hasSearch = Boolean(params.q)
+  const q = (params.q ?? "").trim().slice(0, 160)
+  const hasSearch = Boolean(q)
   const documentFolderId = activeFolderId ?? (hasSearch ? undefined : null)
 
-  const [folders, folderOptions, breadcrumbs, counters, searchResult] = await Promise.all([
-    hasSearch && !activeFolderId
-      ? Promise.resolve([])
-      : listDocumentFolders({ parentId: activeFolderId, scope }),
+  const onlyUnclassified = params.sin_tipo === "1"
+  const documentQuery = {
+    q,
+    // Un filtro por vencimiento recorre toda la documentación: acotarlo a la
+    // carpeta abierta devolvería menos de lo que el indicador promete.
+    folderId: expiryFilter ? undefined : documentFolderId,
+    ...expiryFilterInput(expiryFilter),
+  }
+  const searchPage = (page: number) =>
+    searchDocuments({ ...documentQuery, unclassified: onlyUnclassified, page, pageSize }, scope, session.user.permissions)
+  const requestedPage = /^\d{1,6}$/.test(params.page ?? "") ? Math.max(1, Number(params.page)) : 1
+
+  const [folders, folderOptions, breadcrumbs, counters, requestedResult, unclassified] = await Promise.all([
+    listDocumentFolders({ parentId: activeFolderId, scope }),
     listFolderOptions(scope),
     // Un enlace guardado a una carpeta hoy archivada no debe botar la página:
     // se degrada al breadcrumb de la raíz.
     getFolderBreadcrumbItems(activeFolderId, scope).catch(() => getFolderBreadcrumbItems(null, scope)),
     getDashboardCounters(scope, session.user.permissions),
-    searchDocuments({
-      q: params.q ?? "",
-      // Un filtro por vencimiento recorre toda la documentación: acotarlo a la
-      // carpeta abierta devolvería menos de lo que el indicador promete.
-      folderId: expiryFilter ? undefined : documentFolderId,
-      page,
-      pageSize,
-      ...expiryFilterInput(expiryFilter),
-    }, scope, session.user.permissions),
+    searchPage(requestedPage),
+    // Cuántos de toda la lista no tienen tipo, no sólo de la página en pantalla.
+    searchDocuments({ ...documentQuery, unclassified: true, page: 1, pageSize: 1 }, scope, session.user.permissions),
   ])
+  // Una página que ya no existe (se archivó o se filtró) muestra la última, no una lista vacía.
+  const pagination = resolvePagination({ pageParam: params.page, totalItems: requestedResult.total, pageSize })
+  const searchResult = pagination.page === requestedPage ? requestedResult : await searchPage(pagination.page)
 
   // Las carpetas se hidratan acá; los documentos (faena, versión, acuses) se
   // hidratan más abajo, cuando ya están cargados los tipos documentales.
@@ -88,10 +97,12 @@ export default async function DocumentacionPage({
   const folderWorksiteRows = folderWorksiteIds.length
     ? await db.select({ id: worksites.id, name: worksites.name }).from(worksites).where(inArray(worksites.id, folderWorksiteIds))
     : []
-  const foldersWithRefs = folders.map((f) => ({
-    ...f,
-    worksiteName: f.worksiteId ? folderWorksiteRows.find((row) => row.id === f.worksiteId)?.name ?? null : null,
-  }))
+  const foldersWithRefs = folders
+    .map((f) => ({
+      ...f,
+      worksiteName: f.worksiteId ? folderWorksiteRows.find((row) => row.id === f.worksiteId)?.name ?? null : null,
+    }))
+    .filter((f) => matchesQuery(q, [f.name, f.worksiteName]))
 
   const canManage = can(session, "prevention:docs:manage")
   const canArchive = can(session, "prevention:docs:archive")
@@ -239,7 +250,8 @@ export default async function DocumentacionPage({
         breadcrumbs={breadcrumbs}
         currentFolderId={activeFolderId}
         searchParams={params}
-        total={searchResult.total}
+        pagination={pagination}
+        unclassifiedCount={unclassified.total}
         canManage={canManage}
         canArchive={canArchive}
         userId={session.user.id}

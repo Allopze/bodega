@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { DocumentacionView } from "./documentacion-view"
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/prevencion/documentacion",
+  useSearchParams: () => new URLSearchParams(),
 }))
 
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -95,7 +97,32 @@ const DOCUMENT = {
   updatedAt: "2026-07-02T00:00:00.000Z",
 }
 
+/** Una sola página y nada sin clasificar: lo que no importa a cada caso. */
+const LIST = { pagination: { page: 1, totalItems: 1, totalPages: 1, offset: 0, limit: 50, from: 1, to: 1 }, unclassifiedCount: 0 }
+
 describe("DocumentacionView", () => {
+  it("pagina conservando los criterios y cuenta los sin clasificar de toda la lista", () => {
+    render(
+      <DocumentacionView
+        counters={counters}
+        documents={[DOCUMENT]}
+        folders={[]}
+        folderOptions={[]}
+        searchParams={{ q: "arnés", folder: "sdf-1", page: "2" }}
+        pagination={{ page: 2, totalItems: 120, totalPages: 3, offset: 50, limit: 50, from: 51, to: 100 }}
+        unclassifiedCount={7}
+        canManage
+        canArchive
+        userId="test-user"
+      />,
+    )
+    const next = new URL(screen.getByRole("link", { name: "Página siguiente" }).getAttribute("href")!, "http://x")
+    expect(Object.fromEntries(next.searchParams)).toEqual({ q: "arnés", folder: "sdf-1", page: "3" })
+    expect(screen.getByText(/7 documentos sin clasificar en esta lista/)).toBeInTheDocument()
+    const only = new URL(screen.getByRole("link", { name: "Ver sólo los sin clasificar" }).getAttribute("href")!, "http://x")
+    expect(Object.fromEntries(only.searchParams)).toEqual({ q: "arnés", folder: "sdf-1", sin_tipo: "1" })
+  })
+
   it("renders the document library with a view-mode toggle and the columns a fiscalizador asks for (GOB-12), without state filters", () => {
     render(
       <DocumentacionView
@@ -106,7 +133,7 @@ describe("DocumentacionView", () => {
         folderOptions={[]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={2}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -142,7 +169,8 @@ describe("DocumentacionView", () => {
         folderOptions={[]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={2}
+        {...LIST}
+        unclassifiedCount={1}
         canManage
         canArchive
         userId="test-user"
@@ -163,7 +191,7 @@ describe("DocumentacionView", () => {
         folderOptions={[]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={1}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -195,7 +223,7 @@ describe("DocumentacionView", () => {
         folderOptions={[]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={3}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -223,7 +251,7 @@ describe("DocumentacionView", () => {
         folderOptions={[]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={2}
+        {...LIST}
         canManage={false}
         canArchive={false}
         userId="test-user"
@@ -250,7 +278,7 @@ describe("DocumentacionView", () => {
         folderOptions={[]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={1}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -283,7 +311,7 @@ describe("DocumentacionView", () => {
         folderOptions={[{ id: "sdf-2", parentId: null, name: "Procedimientos" }]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={0}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -319,7 +347,7 @@ describe("DocumentacionView", () => {
         ]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={0}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -354,7 +382,7 @@ describe("DocumentacionView", () => {
         folders={[FOLDER]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={0}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -385,7 +413,7 @@ describe("DocumentacionView", () => {
         folderOptions={[{ id: "sdf-1", parentId: null, name: "Protocolos MINSAL" }]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={0}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -410,7 +438,7 @@ describe("DocumentacionView", () => {
         folders={[FOLDER]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={1}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -457,7 +485,7 @@ describe("DocumentacionView", () => {
         folderOptions={[{ id: "sdf-2", parentId: null, name: "Procedimientos" }]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={2}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"
@@ -496,7 +524,7 @@ describe("DocumentacionView", () => {
         folders={[{ ...FOLDER, id: "sdf-archived", name: "Carpeta archivada", archivedAt: "2026-07-02T00:00:00.000Z" }]}
         breadcrumbs={[{ label: "Prevención", href: "/prevencion" }, { label: "Documentación" }]}
         searchParams={{}}
-        total={0}
+        {...LIST}
         canManage
         canArchive
         userId="test-user"

@@ -75,10 +75,12 @@ const OWN_SEARCH_PATTERNS = [
   // La ayuda de Mantención son guías, no una lista: no hay nada que filtrar.
   /^\/mantencion\/ayuda$/,
   /^\/prevencion\/miper\/(?!factores(?:\/|$)|controles(?:\/|$))[^/]+$/,
-  // PDTP: de todo el módulo, sólo Acciones y el «Centro de vinculaciones» de un programa tienen una tabla
-  // que lee el input de la shell. En las demás no filtraba nada y le quitaba el ancho al título
+  // PDTP: de todo el módulo, sólo Acciones, Cobertura y el «Centro de vinculaciones» de un programa tienen una
+  // lista que lee el input de la shell. En las demás no filtraba nada y le quitaba el ancho al título
   // (F127, F135, F136). Una página nueva con `DataTable` tiene que sumarse a esta excepción.
-  /^\/prevencion\/pdtp(?!\/acciones$|\/[^/]+\/habilitacion$)(\/|$)/,
+  /^\/prevencion\/pdtp(?!\/acciones$|\/cobertura$|\/[^/]+\/habilitacion$)(\/|$)/,
+  // Registro documental: pagina en el servidor, así que busca con su propio `?q=`.
+  /^\/prevencion\/documentacion$/,
   // Portadas sin una colección filtrable: el índice de módulos y los indicadores
   // de facturación son enlaces o métricas, no listas.
   /^\/prevencion$/,

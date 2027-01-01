@@ -374,6 +374,29 @@ describe("searchDocuments — archivados fuera de la lista principal", () => {
   })
 })
 
+describe("searchDocuments — la lista pagina y busca en el servidor", () => {
+  it("la búsqueda no distingue mayúsculas, trata % como texto y encuentra lo que está en otra página", async () => {
+    const { searchDocuments } = await import("@/lib/services/prevention-documents-library")
+    const target = await createTestDocument({ title: "Plan de Izaje al 100%" })
+    await createTestDocument({ title: "Otro documento" })
+    const ids = async (q: string) => (await searchDocuments({ q, page: 1, pageSize: 1 }, SCOPE_WS1, [])).rows.map((row) => row.id)
+    expect(await ids("plan de izaje")).toEqual([target.id])
+    expect(await ids("100%")).toEqual([target.id])
+    expect(await ids("%izaje%")).toEqual([])
+  })
+
+  it("busca por la faena, y `unclassified` deja sólo los que no tienen tipo", async () => {
+    const { searchDocuments } = await import("@/lib/services/prevention-documents-library")
+    const doc = await createTestDocument({ title: "Sin tipo" })
+    const [worksite] = await inMemoryDb.select({ name: schema.worksites.name }).from(schema.worksites).where(eq(schema.worksites.id, doc.worksiteId!))
+    expect((await searchDocuments({ q: worksite!.name, page: 1, pageSize: 50 }, SCOPE_WS1, [])).rows.map((row) => row.id)).toContain(doc.id)
+    const all = await searchDocuments({ page: 1, pageSize: 50 }, SCOPE_WS1, [])
+    const untyped = await searchDocuments({ unclassified: true, page: 1, pageSize: 50 }, SCOPE_WS1, [])
+    expect(untyped.rows.map((row) => row.id)).toEqual(all.rows.filter((row) => !row.typeId).map((row) => row.id))
+    expect(untyped.total).toBeGreaterThan(0)
+  })
+})
+
 /*
  * FX-A (A5): restaurar dejaba `borrador` aunque `currentVersionId` siguiera
  * apuntando a una versión vigente (el archivado no toca las vigentes). Eso es

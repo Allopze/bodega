@@ -92,6 +92,7 @@ export default async function EquipmentPage({ searchParams }: { searchParams: Pr
   if (filters.inWorkshop) filterLabels.situacion = "En taller"
   if (filters.dueWithinDays !== undefined) filterLabels.preventiva = dueWithinLabel(filters.dueWithinDays)
   if (filters.telematicsAlert) filterLabels["telemetría"] = "Cat con alerta"
+  if (filters.attention) filterLabels["vista"] = "Requiere tu atención"
   if (filters.q) filterLabels["búsqueda"] = filters.q
 
   const canManage = can(session, "mant:equipment:manage")

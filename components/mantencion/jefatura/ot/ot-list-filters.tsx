@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { OptionSelect, type OptionSelectOption } from "@/components/ui/option-select"
@@ -47,6 +48,7 @@ export function OtListFilters({ options, equipment, allWorksitesLabel = ALL_WORK
 }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters({ pageKey: "pagina" })
   const showWorksite = options.worksites.length > 1
+  useWorksiteFilterPresence(showWorksite)
 
   const worksiteOptions: OptionSelectOption[] = options.worksites.map((item) => ({ value: item.id, label: item.name }))
   const mechanicOptions: OptionSelectOption[] = options.mechanics.map((item) => ({ value: item.id, label: item.name }))

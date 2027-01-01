@@ -545,9 +545,9 @@ export function ActivitiesTab({
         }
         activeChips={chips}
         activeCount={secondaryCount}
-        hasActiveFilters={hasFilters}
+        hasActiveFilters={chips.length > 0}
         onRemoveChip={(key) => setFilter(key, null)}
-        onClearAll={() => clearFilters()}
+        onClearAll={() => clearFilters(["pestana", "atencion"])}
         overflowTitle="Filtros de actividades"
         overflowFilters={connectorOptions.length > 1 || responsibleOptions.length > 1 ? (
           <>
@@ -644,7 +644,7 @@ export function ActivitiesTab({
         emptyDescription={attention
           ? "Todas las actividades tienen su instrumento vinculado o están esperando a alguien más."
           : allRows.length === 0 ? "Carga el catálogo en el editor del programa para poder vincular instrumentos." : "Prueba con otro filtro o quítalos."}
-        emptyAction={hasFilters ? <Button type="button" variant="secondary" size="sm" onClick={() => clearFilters()}>Limpiar filtros</Button> : undefined}
+        emptyAction={hasFilters ? <Button type="button" variant="secondary" size="sm" onClick={() => clearFilters(["pestana"])}>Limpiar filtros</Button> : undefined}
       />
 
       {/* Panel de la actividad: estado, instrumentos y qué hacer con cada uno. */}

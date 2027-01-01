@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import { DataTable } from "@/components/ui/data-table"
 import { useCatalogSheet } from "@/components/admin/use-catalog-sheet"
@@ -73,6 +74,7 @@ export function VehicleCatalogTable({ vehicles, worksites, users, equipmentTypes
 
   // Filtros estructurados de la página (A2): faena y tipo. El texto sigue en la barra superior.
   const [worksiteFilter, setWorksiteFilter] = React.useState(ALL)
+  useWorksiteFilterPresence()
   const [typeFilter, setTypeFilter] = React.useState(ALL)
   const worksiteOptions = React.useMemo(() => distinctOptions(vehicles.flatMap((v) => v.worksiteId && v.worksiteName ? [{ id: v.worksiteId, name: v.worksiteName }] : [])), [vehicles])
   const typeOptions = React.useMemo(() => distinctOptions(vehicles.map((v) => ({ id: v.equipmentTypeId, name: v.equipmentTypeName }))), [vehicles])
