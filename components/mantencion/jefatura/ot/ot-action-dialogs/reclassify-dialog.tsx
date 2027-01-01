@@ -8,9 +8,12 @@ import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { OptionSelect } from "@/components/ui/option-select"
 import { Textarea } from "@/components/ui/textarea"
+import type { EquipmentDrawingKey } from "@/lib/fleet/equipment-drawings"
 import {
   ACTION_TYPES, ACTION_TYPE_LABELS, SPECIALTIES, SPECIALTY_LABELS, type ActionType, type Specialty,
 } from "@/lib/mantencion/action-type"
+import { equipmentSystemsOf, type EquipmentSystem } from "@/lib/mantencion/equipment-systems"
+import { AffectedSystemsField, CanKeepWorkingField } from "../ot-request-fields"
 import { isValidReason, REASON_MIN_LENGTH } from "@/lib/validation/reason-thresholds"
 import { type DialogProps, useOtAction } from "./use-ot-action"
 import { ErrorLine, Footer } from "./parts"
@@ -19,8 +22,9 @@ import { parseLaborHours, laborHoursInRange, laborHoursMessage } from "./ot-labo
 // ── Corregir la clasificación ────────────────────────────────────────────────
 
 /**
- * Lo guardado que el diálogo precarga: tipo de acción, especialidades, faena de ejecución y horas hombre; y, desde
- * Trinorma 2026-12, el diagnóstico y el trabajo realizado, que el cierre de una correctiva exige.
+ * Lo guardado que el diálogo precarga: tipo de acción, especialidades, faena de ejecución, partes del equipo y si
+ * puede seguir trabajando, y horas hombre; y, desde Trinorma 2026-12, el diagnóstico y el trabajo realizado, que el
+ * cierre de una correctiva exige.
  */
 export interface OtClassificationSnapshot {
   actionType: ActionType | null
@@ -31,6 +35,12 @@ export interface OtClassificationSnapshot {
   hasExit: boolean
   diagnosis?: string | null
   workPerformed?: string | null
+  /** Con reparación se pregunta qué parte falla y si puede seguir trabajando; sin ella, sólo en qué parte se trabaja. */
+  repair: boolean
+  affectedSystems: EquipmentSystem[]
+  canKeepWorking: boolean | null
+  /** El equipo de la OT, para señalar la falla en su dibujo. */
+  equipment: { code: string; drawingKey: EquipmentDrawingKey | null; tracked: boolean }
 }
 
 /**
@@ -53,6 +63,8 @@ export function ReclassifyDialog({
   const [laborHours, setLaborHours] = React.useState(classification.laborHours != null ? String(classification.laborHours) : "")
   const [diagnosis, setDiagnosis] = React.useState(classification.diagnosis ?? "")
   const [workPerformed, setWorkPerformed] = React.useState(classification.workPerformed ?? "")
+  const [affectedSystems, setAffectedSystems] = React.useState<EquipmentSystem[]>(() => equipmentSystemsOf(classification.affectedSystems))
+  const [canKeepWorking, setCanKeepWorking] = React.useState<boolean | null>(classification.canKeepWorking)
   const [reason, setReason] = React.useState("")
   const [hoursError, setHoursError] = React.useState<string | undefined>()
   const [expectedVersion] = React.useState(base.expectedVersion)
@@ -61,12 +73,16 @@ export function ReclassifyDialog({
   const toggleSpecialty = (specialty: Specialty, checked: boolean) => setSpecialties((current) => SPECIALTIES.filter((value) => (value === specialty ? checked : current.includes(value))))
   // OT-8: mismo parser que el diálogo de salida («1.250» son 1250 horas, «1,5» son 1,5).
   const hours = parseLaborHours(laborHours)
+  const systemsChanged = JSON.stringify(equipmentSystemsOf(affectedSystems)) !== JSON.stringify(equipmentSystemsOf(classification.affectedSystems))
+  // Sin reparación no hay pregunta: ignorar la respuesta también evita un cambio que no existe.
+  const keepChanged = classification.repair && canKeepWorking !== classification.canKeepWorking
   const changed = (actionType || null) !== classification.actionType
     || JSON.stringify(specialties) !== JSON.stringify(classification.specialties)
     || (executionWorksiteId || null) !== classification.executionWorksiteId
     || (classification.hasExit && hours !== classification.laborHours)
     || (diagnosis.trim() || null) !== (classification.diagnosis ?? null)
     || (workPerformed.trim() || null) !== (classification.workPerformed ?? null)
+    || systemsChanged || keepChanged
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -85,6 +101,9 @@ export function ReclassifyDialog({
       ...(classification.hasExit ? { laborHours: hours === "invalid" ? null : hours } : {}),
       diagnosis: diagnosis.trim() || null,
       workPerformed: workPerformed.trim() || null,
+      // Sólo viajan si cambiaron: lo que no llega el servidor lo conserva.
+      ...(systemsChanged ? { affectedSystems } : {}),
+      ...(keepChanged ? { canKeepWorking } : {}),
       reason: reason.trim(),
     }), "Tipo de acción corregido")
   }
@@ -100,6 +119,20 @@ export function ReclassifyDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
+            <AffectedSystemsField
+              value={affectedSystems}
+              onChange={setAffectedSystems}
+              repair={classification.repair}
+              canKeepWorking={canKeepWorking}
+              equipment={classification.equipment}
+            />
+            {classification.repair && (
+              <CanKeepWorkingField
+                value={canKeepWorking}
+                onChange={setCanKeepWorking}
+                required={false}
+              />
+            )}
             <Field label="Tipo de acción" htmlFor="ot-reclass-tipo" required={actionTypeRequired}>
               <OptionSelect
                 id="ot-reclass-tipo"

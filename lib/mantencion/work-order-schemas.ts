@@ -118,14 +118,15 @@ export const editWorkOrderSchema = z.preprocess(dropHiddenItems, z.object({
 export type EditWorkOrderInput = z.infer<typeof editWorkOrderSchema>
 
 /**
- * «Corregir tipo de acción»: tipo de acción, especialidades, faena de ejecución y —si la OT ya pasó
- * por la salida de taller— horas hombre, con motivo. Un campo que no llega (`undefined`) se conserva;
- * `null` lo borra.
+ * «Corregir tipo de acción»: tipo de acción, especialidades, faena de ejecución, partes del equipo y
+ * si puede seguir trabajando, y —si la OT ya pasó por la salida de taller— horas hombre, con motivo.
+ * Un campo que no llega (`undefined`) se conserva; `null` o una lista vacía lo borra.
  */
 export const reclassifyWorkOrderSchema = z.object({
   workOrderId: id,
   expectedVersion,
   ...classificationFields,
+  ...failureFields,
   laborHours: laborHours.nullable().optional(),
   /** Trinorma (2026-12): lo que el cierre exige a una correctiva. Un campo que no llega se conserva. */
   diagnosis: z.string().trim().max(4000).nullable().optional(),

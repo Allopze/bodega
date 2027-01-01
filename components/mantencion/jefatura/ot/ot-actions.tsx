@@ -354,6 +354,10 @@ export function OtActions(props: OtActionsProps) {
             hasExit: props.request.hasExit,
             diagnosis: props.request.diagnosis,
             workPerformed: props.request.workPerformed,
+            repair: props.request.repair,
+            affectedSystems: props.request.affectedSystems,
+            canKeepWorking: props.request.canKeepWorking,
+            equipment: props.request.equipment,
           }}
           executionWorksites={(props.executionWorksites ?? []).filter((worksite) => worksite.id !== props.request.worksiteId)}
           actionTypeRequired={props.actionTypeRequired}
