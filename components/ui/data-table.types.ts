@@ -111,6 +111,11 @@ export interface DataTableProps<T> {
    * la página cargada y contradiría el orden del servidor.
    */
   disableSort?: boolean
+  /**
+   * Orden resuelto en el servidor, para listas que también paginan ahí: la tabla pinta `rows` tal cual, marca la columna
+   * y avisa del clic. Sin esto sólo ordenaría las filas de la página en pantalla.
+   */
+  serverSort?: { key: string | null; dir: SortDir; onChange: (key: string | null, dir: SortDir) => void }
   /** When true, adds a "Columnas" dropdown menu allowing users to toggle column visibility */
   enableColumnToggle?: boolean
   /**

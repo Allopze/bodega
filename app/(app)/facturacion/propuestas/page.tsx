@@ -34,7 +34,7 @@ export const metadata: Metadata = { title: "Propuestas de facturación" }
 export default async function ProposalsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ estado?: string; cliente?: string; periodo?: string }>
+  searchParams: Promise<{ propuesta?: string; estado?: string; cliente?: string; periodo?: string }>
 }) {
   const session = await auth()
   if (!session) redirect("/login")
@@ -49,6 +49,7 @@ export default async function ProposalsPage({
 
   const [proposals, clients, contracts, worksiteRows, costCenterRows, invoiceOptions] = await Promise.all([
     listProposals(session, {
+      id: filters.propuesta,
       status: filters.estado,
       clientId: filters.cliente,
       period: filters.periodo,
@@ -80,6 +81,8 @@ export default async function ProposalsPage({
     ? worksiteRows.filter((worksite) => scope.ids.includes(worksite.id))
     : worksiteRows
 
+  const filtered = Boolean(filters.propuesta || filters.estado || filters.cliente || filters.periodo)
+
   return (
     <PageContainer>
       <PageHeader
@@ -105,9 +108,10 @@ export default async function ProposalsPage({
         }
       />
 
-      {/* Estos tres criterios sólo llegan por la dirección: el chip dice que la lista está recortada y permite quitarlos. */}
+      {/* Estos criterios sólo llegan por la dirección: el chip dice que la lista está recortada y permite quitarlos. */}
       <UrlFilterChips
         chips={[
+          ...(filters.propuesta ? [{ key: "propuesta", label: "Propuesta", value: filters.propuesta, displayValue: proposals[0]?.code ?? "No encontrada" }] : []),
           ...(filters.estado ? [{ key: "estado", label: "Estado", value: filters.estado, displayValue: isProposalStatus(filters.estado) ? proposalStatusLabel(filters.estado).label : filters.estado }] : []),
           ...(filters.cliente ? [{ key: "cliente", label: "Cliente", value: filters.cliente, displayValue: clients.find((client) => client.id === filters.cliente)?.name ?? proposals[0]?.clientName ?? "Otro cliente" }] : []),
           ...(filters.periodo ? [{ key: "periodo", label: "Período", value: filters.periodo, displayValue: formatPeriod(filters.periodo) }] : []),
@@ -117,8 +121,8 @@ export default async function ProposalsPage({
       {proposals.length === 0 ? (
         <EmptyState
           icon={<FolderOpen size={28} />}
-          title="Todavía no hay propuestas"
-          description="Una propuesta reúne lo que corresponde cobrar de un período antes de que exista la factura. Empieza desde Pendientes de facturar, que muestra los períodos de contrato sin cobrar."
+          title={filtered ? "Sin propuestas con estos filtros" : "Todavía no hay propuestas"}
+          description={filtered ? "Quita algún filtro para ver las demás." : "Una propuesta reúne lo que corresponde cobrar de un período antes de que exista la factura. Empieza desde Pendientes de facturar, que muestra los períodos de contrato sin cobrar."}
         />
       ) : (
         <section className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)]">

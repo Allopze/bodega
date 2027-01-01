@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Field } from "@/components/ui/field"
 import { ListingToolbar } from "@/components/ui/listing-toolbar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -18,6 +19,7 @@ export function CarpetaControls({ worksites, worksiteId, mandante }: {
   worksiteId: string
   mandante: string | null
 }) {
+  useWorksiteFilterPresence()
   const { setFilter } = useUrlFilters()
 
   return (

@@ -81,25 +81,29 @@ Los 10 tipos de exportación del menú de Reportes no se descargaron: su menú, 
 - En el teléfono no se ofrece «Columnas» donde la lista son tarjetas.
 - Los estados vacíos de Integraciones, Apps de TI y CPHS perdieron su «Ver todas»: la salida es el chip.
 
-## Defectos previos encontrados, sin corregir
+## Defectos previos encontrados
 
-Existían en `main` y quedan fuera del encargo. Están leídos en el código, no reproducidos uno a uno.
+Existían en `main` antes de la barra. Se corrigieron el 2027-01-01 en `fix/listados-defectos-previos`; los recorridos están en `e2e/listados-filtros-servidor.spec.ts`. Dos anotaciones eran inexactas al revisarlas: Taxonomía SST y Equipos.
 
-| Severidad | Dónde | Qué pasa | Corrección |
+| Severidad | Dónde | Qué pasaba | Cómo quedó |
 |---|---|---|---|
-| Media | `app/(app)/dashboard/dashboard-today.ts:42`, `dashboard/page.tsx:71` | Envían `?worksiteId=` a Pendientes, que lee `faena`: se pierde la faena | Usar `faena` (y su prueba, que fija el error) |
-| Media | `lib/reports/export-module/solicitudes.ts:23` | El Excel de Solicitudes ignora `urgencia` | Sumar el criterio al exportador |
-| Media | `app/api/entregas/export/route.ts:19` | El Excel de Entregas ignora la búsqueda | Pasar `q` |
-| Media | `app/(app)/combustibles/cuadratura/tarjeta-y-terreno/page.tsx:51`, `combustibles/cargas/page.tsx` | Exportan sin búsqueda, cobertura, equipo ni avanzados | Pasar los mismos filtros |
-| Media | `app/(app)/mantencion/equipos/page.tsx:86` | El Excel no respeta «Requiere tu atención» | Declarar el filtro |
-| Media | `app/(app)/bodega/guias/page.tsx:59` | Con `?antiguedad=` puesto, cambiar el estado no hace nada | Soltar `antiguedad` al elegir estado |
-| Media | `app/(app)/prevencion/documentacion/page.tsx:76` | Trae 50 documentos y no pagina | Paginar |
-| Media | `app/(app)/flota/fleet-table.tsx:126` | Ordena sólo las 25 filas de la página | Ordenar en el servidor |
-| Baja | `components/layout/top-bar.tsx:81` | Oculta el buscador en Cobertura PDTP y Taxonomía SST, que lo necesitan | Sacar esas rutas o darles búsqueda propia |
-| Baja | `app/(app)/prevencion/emergencias/emergency-list.tsx:215` | En Planes el buscador no filtra y el vacío pide usarlo | Quitar `disableInternalSearch` |
-| Baja | `pendientes`, `admin/inventario-faena`, `pdtp/[programId]/habilitacion`, `ti/accesos` | «Limpiar filtros» también borra la vista o el modo | Conservar esas claves |
-| Baja | `app/(app)/seguimiento/page.tsx:161` | `oc_pendiente` se pierde al cambiar de pestaña | Sumarlo a `FILTER_KEYS` |
-| Baja | `facturacion/pendientes/page.tsx:207` | Envía `?propuesta=`, que Propuestas no lee | Leerlo o quitarlo |
-| Baja | Flota, Conductores, `ControlFilters`, `FamilyFilters`, listas de Mantención | «Tu faena» convive con el selector de faena | Llamar a `useWorksiteFilterPresence` |
+| Media | Inicio → Pendientes | El enlace perdía la faena | Envía `faena` |
+| Media | Excel de Solicitudes | Ignoraba `urgencia` | La aplica |
+| Media | Excel de Entregas | Ignoraba la búsqueda | Usa el predicado del historial |
+| Media | Excel de Tarjeta y terreno | Ignoraba búsqueda y cobertura | Comparte `filterTaeCopecRows` con la pantalla |
+| Media | Excel de Cargas | Con `tae_export` y sin `export` ignoraba equipo y avanzados (con `export` ya estaba bien) | Usa las condiciones de la lista (`taeSubmissionsFilterSql`) |
+| Media | Excel de Equipos | Las filas ya salían recortadas; su hoja de datos no declaraba «Requiere tu atención» | Lo declara |
+| Media | Guías de despacho | Con `antiguedad` puesta, cambiar el estado no hacía nada | Elegir un estado suelta la antigüedad |
+| Media | Registro documental | 50 documentos y sin paginar | Pagina; busca y filtra «sin clasificar» en el servidor, con buscador propio |
+| Media | Flota | Ordenaba sólo las 25 filas de la página | `?orden=` y `?dir=` en el servidor (`serverSort` de `DataTable`) |
+| Baja | Cobertura PDTP | El TopBar ocultaba el buscador que la lista lee | Lo muestra |
+| — | Taxonomía SST | No era un defecto: cada tabla trae su buscador | Sin cambios |
+| Baja | Emergencias · Planes | El buscador no filtraba | Filtra por código, plan y faena |
+| Baja | Pendientes, Inventario por faena, Habilitación, Accesos | «Limpiar filtros» borraba la vista o el modo | Los conserva |
+| Baja | Seguimiento | `oc_pendiente` (y la búsqueda) se perdían al cambiar de pestaña | Viajan |
+| Baja | Facturación · Propuestas | No leía `?propuesta=` | Muestra esa propuesta, con su chip |
+| Baja | Flota, Conductores, catálogo de vehículos, `ControlFilters`, `FamilyFilters`, listas de Mantención | «Tu faena» convivía con el selector | Declaran `useWorksiteFilterPresence` |
+
+Después se declaró el mismo aviso en las demás listas con selector de faena (Prevención, TI, Personas, Contenedores, Inventario por faena, Integridad operacional y el historial anterior de Mantención). `listing-toolbar-usage.test.ts` lo exige y nombra las cuatro excepciones.
 
 El resto, menor, está en «Riesgos» y «Diferencias y pendientes» de cada inventario.

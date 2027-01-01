@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Field } from "@/components/ui/field"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
@@ -49,6 +50,7 @@ export function TicketFilters({
   /** «Todos · Requiere tu atención»: un eje distinto del estado, así que va con los criterios. */
   attention?: React.ReactNode
 }) {
+  useWorksiteFilterPresence(worksites.length > 1)
   const { getFilter: get, setFilter, clearFilters } = useUrlFilters({ pageKey: "pagina" })
   const q = get("q")
   const assignee = canManage ? get("asignado") : ""

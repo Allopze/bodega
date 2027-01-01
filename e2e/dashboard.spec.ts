@@ -87,7 +87,7 @@ test.describe("Dashboard operacional", () => {
     await expect(page).toHaveURL(/\/pendientes$/)
 
     await page.goto("/dashboard?vista=trabajo&faena=ws-que-no-existe")
-    await expect(page).toHaveURL(/\/pendientes\?worksiteId=ws-que-no-existe/)
+    await expect(page).toHaveURL(/\/pendientes\?faena=ws-que-no-existe/)
   })
 
   test("Inicio no ofrece el filtro de la shell: ya no hay una lista que filtrar", async ({ page }) => {

@@ -64,6 +64,30 @@ describe("DataTable", () => {
     expect(screen.getByText("María García")).toBeDefined()
   })
 
+  it("con `serverSort` no reordena la página: marca la columna y avisa el orden que sigue", () => {
+    const onChange = vi.fn()
+    const table = (key: string | null, dir: "asc" | "desc" | null) => withProvider(
+      <DataTable
+        caption="Usuarios de prueba"
+        columns={COLUMNS}
+        rows={[...ROWS].reverse()}
+        searchKeys={["name"]}
+        serverSort={{ key, dir, onChange }}
+        renderRow={(row) => <TableRow key={row.id}><TableCell>{row.name}</TableCell></TableRow>}
+      />,
+    )
+    const { rerender } = render(table("name", "asc"))
+    expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["María García", "Juan Pérez", "Ana López"])
+    expect(screen.getByRole("columnheader", { name: /Nombre/ })).toHaveAttribute("aria-sort", "ascending")
+    fireEvent.click(screen.getByRole("button", { name: /Ordenar por Nombre/ }))
+    expect(onChange).toHaveBeenLastCalledWith("name", "desc")
+    rerender(table("name", "desc"))
+    fireEvent.click(screen.getByRole("button", { name: /Ordenar por Nombre/ }))
+    expect(onChange).toHaveBeenLastCalledWith(null, null)
+    fireEvent.click(screen.getByRole("button", { name: /Ordenar por Email/ }))
+    expect(onChange).toHaveBeenLastCalledWith("email", "asc")
+  })
+
   it("keeps showing real rows if the dataset shrinks while on a later page (UIUX-009)", () => {
     const renderRow = (row: (typeof ROWS)[number]) => (
       <TableRow key={row.id}>

@@ -212,10 +212,9 @@ export function EmergencyList({ plans, drills, worksites, canManage, plansPagina
         <>
         <DataTable
           caption="Planes de emergencia"
-          disableInternalSearch
           columns={PLAN_COLUMNS}
           rows={planRows}
-          searchKeys={[]}
+          searchKeys={["code", "title", "worksiteName"]}
           pageSize={Infinity}
           emptyTitle={plans.length === 0 ? "Aún no hay planes de emergencia" : "Ningún plan coincide con la búsqueda"}
           emptyDescription={plans.length === 0

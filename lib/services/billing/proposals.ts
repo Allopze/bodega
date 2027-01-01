@@ -64,12 +64,13 @@ export interface ProposalListRow {
 
 export async function listProposals(
   session: Session | null,
-  filters: { status?: string; clientId?: string; period?: string } = {},
+  filters: { id?: string; status?: string; clientId?: string; period?: string } = {},
 ): Promise<ProposalListRow[]> {
   const scope = resolveWorksiteScope(session)
   if (scope.mode === "none") return []
 
   const conditions = []
+  if (filters.id) conditions.push(eq(billingProposals.id, filters.id))
   if (filters.status) conditions.push(eq(billingProposals.status, filters.status as ProposalStatus))
   if (filters.clientId) conditions.push(eq(billingProposals.clientId, filters.clientId))
   if (filters.period) conditions.push(eq(billingProposals.servicePeriod, filters.period))

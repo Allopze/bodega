@@ -20,6 +20,9 @@ vi.mock("@/lib/audit", () => ({ recordAudit: (...a: unknown[]) => mockRecordAudi
 vi.mock("@/lib/services/fuel-tae", () => ({ createTaePublicLink: vi.fn(), revokeTaePublicLink: vi.fn(), reviewTaeSubmission: (...a: unknown[]) => mockReviewTae(...a) }))
 vi.mock("@/lib/combustibles/control/projection", () => ({ projectTaeSubmissions: vi.fn() }))
 
+// Qué filas entran lo prueba `lib/__tests__/fuel-log-personal.test.ts` contra PostgreSQL; aquí importan las columnas.
+vi.mock("@/lib/combustibles/fuel-log", () => ({ taeSubmissionsFilterSql: () => undefined, describeFuelLogFilters: async () => ({}) }))
+
 const { exportTaeSubmissionsXlsxAction, reviewTaeSubmissionAction } = await import("./actions")
 
 const row = {

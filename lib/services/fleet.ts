@@ -27,7 +27,8 @@ import { getFuelProviderCoverageGaps } from "@/lib/combustibles/coverage-notice-
 import { maxMeterRatePerDayOf, meterSeriesAdvance, meterSeriesCoversPeriod, type MeterSeriesPoint } from "@/lib/combustibles/meter-series"
 import { fuelOperationOccurredAtSql } from "@/lib/combustibles/fuel-log"
 import { expiringDocuments, fleetDocumentMetadataSchema, resolveNextExpiryDate } from "@/lib/validation/fleet-documents"
-import { filterFleetOverviewRows, type FleetOverviewFilters } from "@/lib/fleet-overview-filters"
+import { filterFleetOverviewRows, type FleetOverviewFilters, type FleetSort } from "@/lib/fleet-overview-filters"
+import { compareForSort } from "@/lib/table-sort"
 import { isValidReason, reasonRequiredMessage } from "@/lib/validation/reason-thresholds"
 import { addMonths, chileDayStartInstant, todayInChile } from "@/lib/utils"
 import {
@@ -507,7 +508,7 @@ export async function getFleetOverviewPage(
   session: Session,
   filters: FleetOverviewFilters,
   dates: { today: string; warningWindowEnd: string },
-  pagination: { offset: number; limit: number },
+  pagination: { offset: number; limit: number; sort?: FleetSort },
   worksiteId?: string,
 ) {
   const canViewFuel = can(session, "combustibles:view")
@@ -559,37 +560,70 @@ export async function getFleetOverviewPage(
       insuranceExpiresAt: vehicle.insuranceExpiresAt,
     }, currentDocumentsByVehicle.get(vehicle.id) ?? []),
   }))
-  const matching = filterFleetOverviewRows(index, filters, dates)
+  const filtered = filterFleetOverviewRows(index, filters, dates)
   const limit = Math.max(1, pagination.limit)
   const offset = Math.max(0, pagination.offset)
-  const matchingIds = matching.map((vehicle) => vehicle.id)
-  const pageIds = matching.slice(offset, offset + limit).map((vehicle) => vehicle.id)
+  const matchingIds = filtered.map((vehicle) => vehicle.id)
   const since = fleetOverviewSince()
-  const [rows, fuelSummaryRows, providerGapMonths] = await Promise.all([
+  // Mismo origen y misma regla que el detalle por vehículo de `getFleetOverview` (libro del proveedor, C-9).
+  const fuelWhere = and(
+    accountableProviderTransactionsWhere(),
+    // Uso personal: mismo criterio que el detalle por equipo de `getFleetOverview`.
+    providerTxKeptWhereSql(),
+    sql`left(${fuelProviderTransactions.occurredAt}, 10) >= ${since}`,
+    // Mismo criterio: el total de la página sigue al equipo.
+    worksiteScopeSql(session, fuelVehicles.worksiteId, worksiteId),
+    inArray(fuelProviderTransactions.vehicleId, matchingIds),
+  )
+  // El orden va antes de cortar la página. El gasto y las OT no están en el índice: se suman sólo si se ordena por ellos,
+  // y sin el permiso de verlos no se ordena (el orden mismo los dejaría deducir).
+  const sortBy = async (): Promise<((vehicle: (typeof filtered)[number]) => string | number | null | undefined) | null> => {
+    const key = pagination.sort?.key
+    if (!key || filtered.length === 0) return null
+    if (key === "totalFuelAmount") {
+      if (!canViewFuel || !canViewCosts) return null
+      const totals = await db.select({
+        vehicleId: fuelProviderTransactions.vehicleId,
+        total: sql<number>`SUM(${providerTxKeptAmountSql()})`,
+      })
+        .from(fuelProviderTransactions)
+        .innerJoin(fuelVehicles, eq(fuelProviderTransactions.vehicleId, fuelVehicles.id))
+        .where(fuelWhere)
+        .groupBy(fuelProviderTransactions.vehicleId)
+      const byVehicle = new Map(totals.map((row) => [row.vehicleId, Number(row.total ?? 0)]))
+      return (vehicle) => byVehicle.get(vehicle.id)
+    }
+    if (key === "openWorkOrders") {
+      const scope = workOrderMetricsScope(session)
+      if (!scope) return null
+      const metrics = await getVehicleWorkOrderMetrics(scope, { worksiteId, vehicleIds: matchingIds })
+      return (vehicle) => metrics.get(vehicle.id)?.openCount ?? 0
+    }
+    return (vehicle) => vehicle[key]
+  }
+  const valueOf = await sortBy()
+  const sortDir = pagination.sort?.dir ?? "asc"
+  const matching = valueOf ? [...filtered].sort((a, b) => compareForSort(valueOf(a), valueOf(b), sortDir)) : filtered
+  const pageIds = matching.slice(offset, offset + limit).map((vehicle) => vehicle.id)
+  const [pageRows, fuelSummaryRows, providerGapMonths] = await Promise.all([
     getFleetOverview(session, worksiteId, pageIds, {
       workOrders: true,
       // La página ya tiene los vehículos y documentos del índice: no se
       // vuelven a consultar para las 25 filas que va a mostrar.
       preloaded: { vehicles, documentsByVehicle: currentDocumentsByVehicle },
     }),
-    // Mismo origen y misma regla que el detalle por vehículo de arriba (libro del proveedor, C-9).
     canViewFuel && matchingIds.length > 0 ? db.select({
       totalAmount: canViewCosts ? sql<number>`COALESCE(SUM(${providerTxKeptAmountSql()}), 0)` : sql<null>`null`,
       totalLiters: sql<number>`COALESCE(SUM(${providerTxKeptQuantitySql()}), 0)`,
     })
       .from(fuelProviderTransactions)
       .innerJoin(fuelVehicles, eq(fuelProviderTransactions.vehicleId, fuelVehicles.id))
-      .where(and(
-        accountableProviderTransactionsWhere(),
-        // Uso personal: mismo criterio que el detalle por equipo de `getFleetOverview`.
-        providerTxKeptWhereSql(),
-        sql`left(${fuelProviderTransactions.occurredAt}, 10) >= ${since}`,
-        // Mismo criterio: el total de la página sigue al equipo.
-        worksiteScopeSql(session, fuelVehicles.worksiteId, worksiteId),
-        inArray(fuelProviderTransactions.vehicleId, matchingIds),
-      )) : Promise.resolve([]),
+      .where(fuelWhere) : Promise.resolve([]),
     getFleetProviderGapMonths(session, worksiteId),
   ])
+  // `getFleetOverview` devuelve los equipos en su propio orden: la página va en el pedido.
+  const position = new Map(pageIds.map((id, i) => [id, i]))
+  const rows = [...pageRows].sort((a, b) => position.get(a.id)! - position.get(b.id)!)
   const fuelSummary = fuelSummaryRows[0]
   const totalFuelAmount = canViewFuel && canViewCosts ? Number(fuelSummary?.totalAmount ?? 0) : null
   return {

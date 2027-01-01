@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth/auth"
 import { can } from "@/lib/auth/can"
 import { getEppDeliveryExport } from "@/lib/services/epp-delivery-export"
+import { readDeliverySearch } from "@/lib/services/epp-delivery-search"
 import { logger } from "@/lib/logger"
 import { encodeContentDisposition } from "@/lib/utils"
 
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
   try {
     const { buffer, filename, truncated } = await getEppDeliveryExport(
       session,
-      { worksiteId },
+      { worksiteId, q: readDeliverySearch(req.nextUrl.searchParams.get("q") ?? undefined) },
       MAX_EXPORT_ROWS,
     )
 

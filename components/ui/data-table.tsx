@@ -15,59 +15,11 @@ import { cn, matchesQuery } from "@/lib/utils"
 import { useSafeShellHeader } from "@/components/layout/header-context"
 import { useUrlNavigation } from "@/lib/hooks/use-url-navigation"
 import { clearHighlightParam, markHighlighted, readHighlightId } from "@/lib/navigation/highlight-param"
+import { compareForSort } from "@/lib/table-sort"
 import { isSortableColumn } from "./data-table.types"
 import type { ColumnDef, DataTableProps, SortDir, SortValue } from "./data-table.types"
 
 export type { ColumnDef, DataTableProps, SortValue } from "./data-table.types"
-
-/* ── Orden por columna ────────────────────────────────────────────────────────
- * El valor de una columna puede ser texto, número, booleano, `Date` o una fecha
- * ISO. Compararlos como texto deja «10» antes de «9» y las fechas al revés; y un
- * comparador que devuelve `undefined` para dos filas deja el orden en manos del
- * motor, que entonces no es reproducible.
- */
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ].*)?$/
-
-/**
- * Comparación natural: los dígitos dentro del texto valen como número, así que
- * «TR-9» va antes que «TR-10» (con `numeric: false` iba después). Sin
- * distinguir mayúsculas ni tildes, como el resto del orden en español.
- */
-const NATURAL_ORDER = new Intl.Collator("es", { numeric: true, sensitivity: "base" })
-
-/** Dos valores con dato: números, fechas y booleanos por valor; el resto como texto natural. */
-function compareSortValues(a: Exclude<SortValue, null | undefined>, b: Exclude<SortValue, null | undefined>): number {
-  const at = toComparable(a)
-  const bt = toComparable(b)
-  if (typeof at === "number" && typeof bt === "number") return at - bt
-  return NATURAL_ORDER.compare(String(at), String(bt))
-}
-
-/**
- * Orden de dos filas en la dirección pedida. Las celdas sin dato van siempre al
- * final, en ascendente y en descendente: antes encabezaban el ascendente y quien
- * ordenaba por fecha veía primero una pantalla de «—».
- */
-function compareForSort(a: SortValue, b: SortValue, dir: "asc" | "desc"): number {
-  if (a == null || b == null) {
-    if (a == null && b == null) return 0
-    return a == null ? 1 : -1
-  }
-  const cmp = compareSortValues(a, b)
-  return dir === "asc" ? cmp : -cmp
-}
-
-/** Número, marca de tiempo para fechas y booleanos; el resto se compara como texto. */
-function toComparable(value: Exclude<SortValue, null | undefined>): number | string {
-  if (value instanceof Date) return value.getTime()
-  if (typeof value === "boolean") return value ? 1 : 0
-  if (typeof value === "number") return Number.isNaN(value) ? 0 : value
-  if (ISO_DATE.test(value)) {
-    const time = Date.parse(value)
-    if (!Number.isNaN(time)) return time
-  }
-  return value
-}
 
 /** Cómo leer el valor de orden de una columna: `accessor`, `sortValue` o el campo `key` de la fila. */
 function sortValueOf<T>(column: ColumnDef<T>): (row: T) => SortValue {
@@ -117,6 +69,7 @@ const DataTableInner = <T extends object>({
   loading = false,
   disableInternalSearch = false,
   disableSort = false,
+  serverSort,
   enableColumnToggle = false,
   hideDensityToggle = false,
   stickyFirstColumn = false,
@@ -240,12 +193,15 @@ const DataTableInner = <T extends object>({
     ? ""
     : search !== undefined ? search : searchQuery
   const hasExplicitSearch = !disableInternalSearch && search !== undefined
-  const [sortKey, setSortKey] = React.useState<string | null>(() => !disableSort && viewKey ? searchParams.get(`${viewKey}_sort`) : null)
-  const [sortDir, setSortDir] = React.useState<SortDir>(() => {
+  const [ownSortKey, setSortKey] = React.useState<string | null>(() => !disableSort && viewKey ? searchParams.get(`${viewKey}_sort`) : null)
+  const [ownSortDir, setSortDir] = React.useState<SortDir>(() => {
     if (disableSort || !viewKey) return null
     const d = searchParams.get(`${viewKey}_dir`)
     return d === "asc" || d === "desc" ? d : null
   })
+  // Con `serverSort` el orden es del llamador: la tabla sólo lo muestra y avisa del clic.
+  const sortKey = serverSort ? serverSort.key : ownSortKey
+  const sortDir = serverSort ? serverSort.dir : ownSortDir
   const [page,
   setPage]    = React.useState(1)
   const [seenResetKey, setSeenResetKey] = React.useState(pageResetKey)
@@ -274,12 +230,12 @@ const DataTableInner = <T extends object>({
   // valores nulos ya no se comparan entre sí como `-1`/`1`, que era lo que
   // barajaba las filas al ordenar por una columna vacía.
   const sorted = React.useMemo(() => {
-    if (disableSort || !activeSortKey || !sortDir) return filtered
+    if (disableSort || serverSort || !activeSortKey || !sortDir) return filtered
     const column = columns.find((col) => col.key === activeSortKey)
     if (!column) return filtered
     const valueOf = sortValueOf(column)
     return [...filtered].sort((a, b) => compareForSort(valueOf(a), valueOf(b), sortDir))
-  }, [filtered, activeSortKey, sortDir, columns, disableSort])
+  }, [filtered, activeSortKey, sortDir, columns, disableSort, serverSort])
   // ── Paginate ─────────────────────────────────────────────────────────────────
   const totalFiltered = sorted.length
   // Sólo se ofrece donde cambia algo: en una tabla de 3 filas es adorno.
@@ -396,17 +352,16 @@ const DataTableInner = <T extends object>({
     : { title: emptyTitle, description: emptyDescription, action: emptyAction }
   // ── Sort toggle ──────────────────────────────────────────────────────────────
   const toggleSort = React.useCallback((key: string) => {
-    if (sortKey !== key) {
-      setSortKey(key)
-      setSortDir("asc")
-    } else if (sortDir === "asc") {
-      setSortDir("desc")
-    } else {
-      setSortKey(null)
-      setSortDir(null)
+    const nextDir: SortDir = sortKey !== key ? "asc" : sortDir === "asc" ? "desc" : null
+    const nextKey = nextDir ? key : null
+    if (serverSort) {
+      serverSort.onChange(nextKey, nextDir)
+      return
     }
+    setSortKey(nextKey)
+    setSortDir(nextDir)
     setPage(1)
-  }, [sortKey, sortDir])
+  }, [sortKey, sortDir, serverSort])
   return (
     <div className={cn("flex flex-col", className)}>
       {toolbar && <TableControlsContext.Provider value={tableControls}>{toolbar}</TableControlsContext.Provider>}

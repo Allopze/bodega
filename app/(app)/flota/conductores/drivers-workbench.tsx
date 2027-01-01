@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { Info, Plus } from "@phosphor-icons/react"
@@ -100,6 +101,7 @@ export function DriversWorkbench({
 
   const [estado, setEstado] = useUrlParamState<DriverEstado>(estadoParam, defaultEstado)
   const [faena, setFaena] = useUrlParamState<string | null>(faenaParam, null)
+  useWorksiteFilterPresence(worksites.length > 1 || Boolean(faena))
   // El fundido es de quien cambia de vista, no de la carga de la página (que ya tiene el suyo).
   const [animateList, setAnimateList] = React.useState(false)
 

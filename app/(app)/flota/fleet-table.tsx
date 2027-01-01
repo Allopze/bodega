@@ -15,6 +15,8 @@ import type { getFleetOverview } from "@/lib/services/fleet"
 import { fleetExpirySubject } from "./fleet-expiry-subject"
 import { FleetMeterReading } from "./fleet-meter-reading"
 import { Button } from "@/components/ui/button"
+import { useUrlFilters } from "@/lib/hooks/use-url-filters"
+import type { FleetSort } from "@/lib/fleet-overview-filters"
 import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 
 /**
@@ -89,9 +91,11 @@ function NextExpiry({ vehicle, today, warningDays }: { vehicle: VehicleRow; toda
   )
 }
 
-export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, canViewFuel, today, warningDays }: {
+export function FleetTable({ toolbar, sort, vehicles, hasAnyVehicle, canViewCosts, canViewFuel, today, warningDays }: {
   /** La barra de filtros de la lista (`FleetFilters`): la tabla le entrega la densidad. */
   toolbar?: React.ReactNode
+  /** El orden que aplicó el servidor a toda la lista. */
+  sort?: FleetSort
   vehicles: VehicleRow[]
   hasAnyVehicle: boolean
   canViewCosts: boolean
@@ -100,13 +104,14 @@ export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, can
   today: string
   warningDays: number
 }) {
+  const { setFilters } = useUrlFilters()
   // `openWorkOrders` es null sin `mant:ot:view_*`: sin la capacidad no hay columna, no un 0 engañoso.
   const showWorkOrders = vehicles.some((v) => v.openWorkOrders != null)
   const showMeterReading = canViewFuel && vehicles.some((v) => v.lastOdometerReading != null || v.lastHourMeterReading != null)
   // Una columna entera de «—» no dice nada: «Responsable» aparece cuando algún vehículo lo tiene (crítica 2026-11-15).
-  const showResponsible = vehicles.some((v) => v.responsibleName != null)
+  const showResponsible = sort?.key === "responsibleName" || vehicles.some((v) => v.responsibleName != null)
   // Igual que «Responsable»: sin ningún propietario informado la columna sería una fila de «—».
-  const showOwner = vehicles.some((v) => v.ownerName != null)
+  const showOwner = sort?.key === "ownerName" || vehicles.some((v) => v.ownerName != null)
   const showFuel = canViewCosts && canViewFuel
 
   const columns = React.useMemo(() => [
@@ -132,6 +137,7 @@ export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, can
       rows={vehicles}
       searchKeys={["code", "plate", "brand", "model", "worksiteName", "responsibleName", "ownerName"]}
       disableInternalSearch
+      serverSort={{ key: sort?.key ?? null, dir: sort?.dir ?? null, onChange: (key, dir) => setFilters({ orden: key, dir: dir === "desc" ? dir : null }) }}
       tableClassName="min-w-[760px]"
       pageSize={25}
       emptyTitle={hasAnyVehicle ? "Sin coincidencias" : "Sin vehículos visibles"}

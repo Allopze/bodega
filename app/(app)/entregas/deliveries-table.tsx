@@ -126,7 +126,7 @@ export function DeliveriesTable({ deliveries, canViewTraceability = false, canVo
       columns={COLUMNS}
       rows={deliveries}
       // BOD-01: la página ya viene filtrada y paginada del servidor
-      // (`delivery-filters.tsx` + `history-search.ts`). Sin esto el input de la
+      // (`delivery-filters.tsx` + `epp-delivery-search.ts`). Sin esto el input de la
       // shell volvía a filtrar en memoria sólo estas filas.
       searchKeys={["code", "workerName", "sourceWorksiteName", "worksiteName", "itemSummary"]}
       disableInternalSearch

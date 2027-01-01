@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { useState } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
@@ -56,6 +57,7 @@ function useUrlToggle(urlValue: boolean) {
  */
 export function EquipmentFilters({ options, canViewGps = true, attentionCount = 0, allWorksitesLabel = ALL_WORKSITES_LABEL }: { options: EquipmentFilterOptions; canViewGps?: boolean; /** Equipos vencidos o próximos del alcance: el contador del control «Requiere tu atención». */ attentionCount?: number; /** Rótulo de «todas» del selector de faena según el alcance (`allWorksitesLabel`); sin él, el global. */ allWorksitesLabel?: string }) {
   const { searchParams, setFilter, setFilters, getFilter } = useUrlFilters()
+  useWorksiteFilterPresence()
   const filters = parseEquipmentListFilters(Object.fromEntries(searchParams.entries()))
   const [includeRetired, setIncludeRetired] = useUrlToggle(filters.includeRetired)
   const [inWorkshop, setInWorkshop] = useUrlToggle(filters.inWorkshop === true)

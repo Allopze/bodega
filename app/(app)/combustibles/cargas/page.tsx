@@ -26,7 +26,6 @@ import { CargasAttentionStrip } from "./attention-strip"
 import { CargasWorkbench } from "./cargas-workbench"
 import type { CargasFilterOption } from "./cargas-filters"
 import type { EnrichedRow } from "./bitacora-table"
-import type { TaeExportFilters } from "../tae/actions"
 
 export const metadata: Metadata = { title: "Cargas" }
 
@@ -125,21 +124,6 @@ export default async function CargasPage({ searchParams }: { searchParams: Promi
     || countActiveAdvancedFilters(sp, canViewPersonal) > 0 || sp.punto,
   )
 
-  // Quien sólo tiene `tae_export` (no `export`) exporta los registros en terreno con las columnas del formulario.
-  const taeFilters: TaeExportFilters | undefined = !canExport && canTaeExport
-    ? {
-        q: filters.q,
-        from: filters.from,
-        to: filters.to,
-        worksiteId: filters.worksiteId,
-        loadingPointId: filters.loadingPointId,
-        status: filters.stateSlug === "por-validar" ? "submitted" : filters.stateSlug === "con-observacion" ? "observed" : filters.stateSlug === "validada" ? "validated" : filters.stateSlug === "anulada" ? "voided" : undefined,
-        seal: filters.sealIncomplete ? "missing" : undefined,
-        evidence: filters.photosIncomplete ? "missing" : undefined,
-        origins: filters.origins,
-      }
-    : undefined
-
   const hrefForPage = (target: number) => buildPaginationHref(FUEL_PATHS.cargas, { ...sp, page: undefined }, target, "pagina")
 
   return (
@@ -149,8 +133,8 @@ export default async function CargasPage({ searchParams }: { searchParams: Promi
         rows={enriched}
         pagination={{ totalItems: pagination.totalItems, from: pagination.from, to: pagination.to }}
         exportFilters={filters}
-        taeFilters={taeFilters}
         canExport={canExport}
+        canTaeExport={canTaeExport}
         canRegister={canRegister}
         addDataOptions={fuelAddDataOptions(session)}
         lookups={{

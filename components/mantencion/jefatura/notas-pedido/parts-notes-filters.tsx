@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import { Field } from "@/components/ui/field"
 import { FilterSearchInput } from "@/components/ui/filter-search-input"
 import { ListingToolbar, type ActiveFilterChip } from "@/components/ui/listing-toolbar"
@@ -43,6 +44,7 @@ export function PartsNotesFilters({ worksites, allWorksitesLabel, tab = "por_rev
   // Sólo lo que la pestaña puede usar: el estado de otra pestaña y la antigüedad fuera de las abiertas no se ofrecen (UI-NP-3).
   const filters = filtersForTab(parsePartsNoteFilters(Object.fromEntries(searchParams.entries())), tab)
   const showWorksite = worksites.length > 1
+  useWorksiteFilterPresence(showWorksite)
   const onConciliation = tab === "por_conciliar"
 
   const worksiteId = getFilter("faena")

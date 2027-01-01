@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import Link from "next/link"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
 import { Field } from "@/components/ui/field"
@@ -47,6 +48,7 @@ export function PeopleList({ people, view, counts, faena, contrato, worksites }:
   contrato: string
   worksites: { id: string; name: string }[]
 }) {
+  useWorksiteFilterPresence()
   const { setFilter, setFilters } = useUrlFilters()
   const showGaps = view === "por-completar"
   const rows: Row[] = people.map((person) => ({ ...person, rutSearch: rutSearchText(person.rut) }))

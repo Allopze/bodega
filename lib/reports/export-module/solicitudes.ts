@@ -3,7 +3,7 @@ import { and, count, desc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { purchaseRequests, purchaseRequestItems, worksites } from "@/db/schema"
 import { can } from "@/lib/auth/can"
-import { statusSql } from "@/lib/adquisiciones/list-query"
+import { eqFilter, statusSql } from "@/lib/adquisiciones/list-query"
 import { parseEstadosParam, solicitudesSearchSql } from "@/lib/adquisiciones/solicitudes-filter"
 import { formatDate } from "@/lib/utils"
 import { REQUEST_TYPE_LABELS, URGENCY_LABELS, requestStatusLabel } from "./labels"
@@ -27,6 +27,7 @@ export async function solicitudesList(session: Session | null, filters: ExportFi
      */
     statusSql(purchaseRequests.status, parseEstadosParam(filters.status)),
     filters.worksiteId ? eq(purchaseRequests.worksiteId, filters.worksiteId) : undefined,
+    eqFilter(purchaseRequests.urgency, filters.urgency ?? ""),
     // Y la búsqueda mira el nombre del producto además del código, como la
     // pantalla: es el mismo predicado, no una copia parecida.
     solicitudesSearchSql(filters.q ?? ""),

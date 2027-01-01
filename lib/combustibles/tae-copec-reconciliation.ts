@@ -49,6 +49,18 @@ export interface TaeCopecReconciliation {
 
 export interface TaeCopecFilters { from?: string; to?: string; worksiteId?: string }
 
+/** Lo que recorta la lista después de cruzar los canales: la búsqueda y dónde aparece el equipo. */
+export interface TaeCopecRowFilters { q?: string; coverage?: TaeCopecReconciliationRow["coverage"] }
+
+/** Las filas que muestra la pantalla; el Excel usa la misma función para no traer otras. */
+export function filterTaeCopecRows(rows: TaeCopecReconciliationRow[], { q, coverage }: TaeCopecRowFilters): TaeCopecReconciliationRow[] {
+  const term = (q ?? "").trim().toLocaleLowerCase("es-CL")
+  return rows.filter((row) =>
+    (!coverage || row.coverage === coverage)
+    && (!term || [row.equipment, row.plate, row.worksiteName].some((value) => value?.toLocaleLowerCase("es-CL").includes(term))),
+  )
+}
+
 function key(row: Pick<TaeCopecChannelRow, "month" | "worksiteId" | "vehicleId">) {
   return `${row.month}:${row.worksiteId}:${row.vehicleId}`
 }

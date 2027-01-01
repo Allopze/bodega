@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { MetaBadge, type StateMetaInput } from "@/components/states/state-badge"
@@ -138,6 +139,7 @@ function FollowupFilters({ worksites, filter, setFilter, clearFilters }: {
   setFilter: ReturnType<typeof useUrlFilters>["setFilter"]
   clearFilters: ReturnType<typeof useUrlFilters>["clearFilters"]
 }) {
+  useWorksiteFilterPresence()
 
   // Quitar un filtro es borrar su parámetro; el buscador se resincroniza solo con la URL.
   // Los cuatro filtros tienen su control a la vista y ningún chip se repite bajo la barra (`inBar`); sólo una faena

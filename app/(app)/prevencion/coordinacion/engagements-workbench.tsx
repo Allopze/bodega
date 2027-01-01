@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorksiteFilterPresence } from "@/components/layout/header-context"
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -70,6 +71,7 @@ interface Props {
 }
 
 export function EngagementsWorkbench({ engagements, worksites, responsibles, canManage, today }: Props) {
+  useWorksiteFilterPresence()
   const [kind, setKind] = React.useState("all")
   const [worksiteId, setWorksiteId] = React.useState("all")
   const [createOpen, setCreateOpen] = React.useState(false)

@@ -1,6 +1,7 @@
 /**
  * Types for the SST Document Library view.
  */
+import type { PaginationState } from "@/lib/pagination"
 
 export interface DocumentRow {
   id: string
@@ -69,7 +70,9 @@ export interface Props {
   breadcrumbs?: BreadcrumbItem[]
   currentFolderId?: string | null
   searchParams: { q?: string; folder?: string; page?: string; vence?: string; sin_tipo?: string }
-  total: number
+  pagination: PaginationState
+  /** Documentos sin tipo de toda la lista, no sólo de la página. */
+  unclassifiedCount: number
   canManage: boolean
   canArchive: boolean
   userId: string

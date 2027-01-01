@@ -2,7 +2,6 @@
 
 import { ExportButton } from "@/components/ui/export-button"
 import { TaeExportButton } from "../tae/tae-export-button"
-import type { TaeExportFilters } from "../tae/actions"
 import { exportFuelLogAction, exportFuelLogSelectionAction } from "./actions"
 import type { FuelLogFilters, FuelLogSource } from "@/lib/combustibles/fuel-log"
 
@@ -17,19 +16,18 @@ export function CargasExportButton({
   filters,
   selection,
   canExport,
-  taeFilters,
+  canTaeExport = false,
 }: {
   filters: FuelLogFilters
   selection: Array<{ source: FuelLogSource; id: string }>
   canExport: boolean
-  /** Sólo cuando la sesión tiene `tae_export` y no `export`. */
-  taeFilters?: TaeExportFilters
+  canTaeExport?: boolean
 }) {
   if (canExport && selection.length > 0) {
     const label = `Exportar (${selection.length} ${selection.length === 1 ? "seleccionada" : "seleccionadas"})`
     return <ExportButton action={() => exportFuelLogSelectionAction(selection)} label={label} ariaLabel={`${label} a Excel`} />
   }
   if (canExport) return <ExportButton action={() => exportFuelLogAction(filters)} />
-  if (taeFilters) return <TaeExportButton filters={taeFilters} ariaLabel="Exportar Excel de los registros en terreno" />
+  if (canTaeExport) return <TaeExportButton filters={filters} ariaLabel="Exportar Excel de los registros en terreno" />
   return null
 }
