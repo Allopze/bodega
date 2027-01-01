@@ -182,10 +182,12 @@ export function FleetTable({ toolbar, sort, vehicles, hasAnyVehicle, canViewCost
           <TableRow key={vehicle.id}>
             <TableCell>
               <span className="flex items-center gap-2.5">
-                {/* No es un enlace: el enlace es el de `VehicleIdentity`. Se oculta en compacto, que es para ver más filas, y bajo
-                    1440 px, donde obligaría a desplazar la tabla de lado. */}
+                {/* No es un enlace: el enlace es el de `VehicleIdentity`. Se oculta en compacto, que es para ver más filas, y donde
+                    obligaría a desplazar la tabla de lado: bajo 1440 px, o bajo 1536 px si además está «Responsable». */}
                 <EquipmentThumbnail drawingKey={vehicle.drawingKey} typeSlug={vehicle.typeSlug}
-                  className="hidden min-[1440px]:inline-flex min-[1440px]:in-data-[density=compact]:hidden" />
+                  className={showResponsible
+                    ? "hidden min-[1536px]:inline-flex min-[1536px]:in-data-[density=compact]:hidden"
+                    : "hidden min-[1440px]:inline-flex min-[1440px]:in-data-[density=compact]:hidden"} />
                 {/* El enlace es real (clic medio, «abrir en pestaña»); antes la fila entera era un `role="link"`. */}
                 <VehicleIdentity code={vehicle.code} plate={vehicle.plate} type={vehicle.type} href={vehicleFichaHref(vehicle.id)} />
               </span>

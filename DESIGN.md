@@ -620,8 +620,8 @@ es dato: cada mancha de color es una orden abierta.
   recortado, en una caja de ancho fijo para que los códigos queden alineados.
   Muestra lo que la fila no dice (ampliroll, aljibe, pluma, garra), y eso mismo va en su
   `alt`. Sin dibujo de su modelo lleva el ícono de su tipo (`EquipmentTypeIcon`).
-  En la tabla no se ve en densidad compacta ni bajo 1440 px, donde la última
-  columna quedaría fuera de la pantalla.
+  En la tabla no se ve en densidad compacta ni bajo 1440 px (1536 px si está la
+  columna «Responsable»), donde la última columna quedaría fuera de la pantalla.
 
 La tarjeta «Última posición» lleva un mapa fijo (`LazyPositionMap`) para ubicarse
 de un vistazo. Se carga al acercarse a la ventana, porque MapLibre pesa unos
