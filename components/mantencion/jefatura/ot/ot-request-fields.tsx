@@ -218,7 +218,14 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
 
   return (
     <>
-      <AffectedSystemsField values={values} setValues={setValues} fieldError={fieldError} equipment={equipment} />
+      <AffectedSystemsField
+        value={values.affectedSystems}
+        repair={values.repair}
+        canKeepWorking={values.canKeepWorking}
+        equipment={equipment}
+        error={fieldError("affectedSystems")}
+        onChange={(affectedSystems) => setValues((current) => ({ ...current, affectedSystems }))}
+      />
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1.5 text-sm font-medium text-[var(--color-text)]">¿Qué se pide? <span aria-hidden className="text-[var(--color-danger)]">*</span></legend>
@@ -253,7 +260,12 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
       )}
 
       {values.repair && (
-        <CanKeepWorkingField values={values} setValues={setValues} fieldError={fieldError} editing={editing} />
+        <CanKeepWorkingField
+          value={values.canKeepWorking}
+          required={!editing}
+          error={fieldError("canKeepWorking")}
+          onChange={(canKeepWorking) => setValues((current) => ({ ...current, canKeepWorking }))}
+        />
       )}
 
       {values.repair && (
@@ -294,33 +306,39 @@ export function OtRequestFields({ values, setValues, fieldError, actionTypeRequi
   )
 }
 
+export interface AffectedSystemsFieldProps {
+  value: EquipmentSystem[]
+  onChange: (value: EquipmentSystem[]) => void
+  /** Con reparación se pregunta qué parte falla; sin ella, en qué parte se trabaja. */
+  repair: boolean
+  error?: string
+  /** Respuesta vigente: con «No, queda detenido» las partes se pintan detenidas; cambia al contestarla. */
+  canKeepWorking?: boolean | null
+  /** El equipo elegido, para señalar en su dibujo la parte que falla; `null`/ausente = sin dibujo. */
+  equipment?: { code: string; drawingKey: EquipmentDrawingKey | null; tracked: boolean } | null
+}
+
 /**
  * Las partes del equipo elegido: el dibujo (si el modelo tiene uno) y los botones, que sirven al tacto, al teclado y al
- * lector de pantalla. Es opcional y admite varias: quien no la sabe la deja en blanco.
+ * lector de pantalla. Es opcional y admite varias: quien no la sabe la deja en blanco. Lo comparten la solicitud de la
+ * OT y «Corregir tipo de acción».
  */
-function AffectedSystemsField({
-  values, setValues, fieldError, equipment,
-}: {
-  values: FormValues
-  setValues: React.Dispatch<React.SetStateAction<FormValues>>
-  fieldError: (...keys: string[]) => string | undefined
-  equipment: { code: string; drawingKey: EquipmentDrawingKey | null; tracked: boolean } | null
-}) {
+export function AffectedSystemsField({
+  value, onChange, repair, error, canKeepWorking = null, equipment = null,
+}: AffectedSystemsFieldProps) {
   const labelId = React.useId()
   const helpId = React.useId()
-  const label = values.repair ? "¿Qué parte falla?" : "¿En qué parte se trabaja?"
+  const label = repair ? "¿Qué parte falla?" : "¿En qué parte se trabaja?"
   const drawingKey = equipment?.drawingKey ?? null
   const drawing = useEquipmentDrawing(drawingKey)
-  const error = fieldError("affectedSystems")
   // La primera frase sólo tiene sentido si hay un camión que tocar.
   const help = [drawingKey ? "Tócala en el camión." : null, "Pueden ser varias. Si no lo sabes, déjalo en blanco."].filter(Boolean).join(" ")
   // Si la falla detiene el equipo, las partes se pintan detenidas; el color sigue la respuesta y cambia al contestarla.
-  const mark: SystemMark = values.repair && values.canKeepWorking === false ? "stopped" : "working"
-  const marks: SystemMarks = new Map(values.affectedSystems.map((system) => [system, mark]))
-  const toggle = (system: EquipmentSystem) => setValues((current) => ({
-    ...current,
-    affectedSystems: EQUIPMENT_SYSTEMS.filter((value) => (value === system ? !current.affectedSystems.includes(value) : current.affectedSystems.includes(value))),
-  }))
+  const mark: SystemMark = repair && canKeepWorking === false ? "stopped" : "working"
+  const marks: SystemMarks = new Map(value.map((system) => [system, mark]))
+  const toggle = (system: EquipmentSystem) => onChange(
+    EQUIPMENT_SYSTEMS.filter((item) => (item === system ? !value.includes(item) : value.includes(item))),
+  )
 
   return (
     <div className="flex flex-col gap-2">
@@ -333,8 +351,8 @@ function AffectedSystemsField({
             <EquipmentStage
               drawing={drawing}
               code={equipment.code}
-              alt={values.affectedSystems.length
-                ? `Partes elegidas: ${equipmentSystemsText(values.affectedSystems, { tracked: equipment.tracked })}.`
+              alt={value.length
+                ? `Partes elegidas: ${equipmentSystemsText(value, { tracked: equipment.tracked })}.`
                 : "Ninguna parte elegida."}
               marks={marks}
               labels={false}
@@ -347,7 +365,7 @@ function AffectedSystemsField({
           )}
         </div>
       )}
-      <SystemToggles label={label} pressed={new Set(values.affectedSystems)} onToggle={toggle} tracked={equipment?.tracked} describedBy={helpId} />
+      <SystemToggles label={label} pressed={new Set(value)} onToggle={toggle} tracked={equipment?.tracked} describedBy={helpId} />
       {error && <p role="alert" className="text-xs text-[var(--color-danger)]">{error}</p>}
     </div>
   )
@@ -358,37 +376,39 @@ const CAN_KEEP_WORKING_OPTIONS = [
   { value: "no", title: "No, queda detenido", tone: "negative" },
 ] as const
 
-/** «¿Puede seguir trabajando?»: se pregunta sólo por una reparación; al editar se precarga y no se marca como obligatorio. */
-function CanKeepWorkingField({
-  values, setValues, fieldError, editing,
-}: {
-  values: FormValues
-  setValues: React.Dispatch<React.SetStateAction<FormValues>>
-  fieldError: (...keys: string[]) => string | undefined
-  editing: boolean
-}) {
+export interface CanKeepWorkingFieldProps {
+  value: boolean | null
+  onChange: (value: boolean) => void
+  /** Primer mensaje de error del campo: sólo se pinta si todavía no se responde. */
+  error?: string
+  /** En el alta la respuesta es obligatoria y lleva asterisco; al editar o corregir se precarga y no lo es. */
+  required?: boolean
+}
+
+/** «¿Puede seguir trabajando?»: se pregunta sólo por una reparación. Lo comparten la solicitud de la OT y «Corregir tipo de acción». */
+export function CanKeepWorkingField({ value, onChange, error, required = true }: CanKeepWorkingFieldProps) {
   const labelId = React.useId()
   const errorId = React.useId()
   // El aviso pide responder: respondida, sobra aunque todavía no se reenvíe.
-  const error = values.canKeepWorking === null ? fieldError("canKeepWorking") : undefined
-  const answer = values.canKeepWorking === null ? null : values.canKeepWorking ? "yes" : "no"
+  const shown = value === null ? error : undefined
+  const answer = value === null ? null : value ? "yes" : "no"
 
   return (
     <div className="flex flex-col gap-2">
       <p id={labelId} className="text-sm font-medium leading-tight text-[var(--color-text)]">
-        ¿Puede seguir trabajando?{!editing && <> <span aria-hidden className="text-[var(--color-danger)]">*</span></>}
+        ¿Puede seguir trabajando?{required && <> <span aria-hidden className="text-[var(--color-danger)]">*</span></>}
       </p>
       <ChoiceCardGroup
         variant="compact"
         className="grid-cols-1 sm:grid-cols-2"
         aria-labelledby={labelId}
-        aria-describedby={error ? errorId : undefined}
-        required={!editing}
+        aria-describedby={shown ? errorId : undefined}
+        required={required}
         options={CAN_KEEP_WORKING_OPTIONS}
         value={answer}
-        onChange={(next) => setValues((current) => ({ ...current, canKeepWorking: next === "yes" }))}
+        onChange={(next) => onChange(next === "yes")}
       />
-      {error && <p id={errorId} role="alert" className="text-xs text-[var(--color-danger)]">{error}</p>}
+      {shown && <p id={errorId} role="alert" className="text-xs text-[var(--color-danger)]">{shown}</p>}
     </div>
   )
 }

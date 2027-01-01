@@ -5,11 +5,12 @@ import path from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as schema from "@/db/schema"
 import type { DB } from "@/db"
-import { createWorkOrderSchema, editWorkOrderSchema } from "@/lib/mantencion/work-order-schemas"
+import type { WorkOrderEntryPayload } from "@/lib/mantencion/contracts"
+import { createWorkOrderSchema, editWorkOrderSchema, reclassifyWorkOrderSchema } from "@/lib/mantencion/work-order-schemas"
 import { migratePGlite } from "@/lib/testing/pglite-migrate"
-import { todayInChile } from "@/lib/utils"
+import { addDaysToPlainDate, todayInChile } from "@/lib/utils"
 import { configureZodLocale } from "@/lib/validation/zod-locale"
-import { IDS, seedMantFixtures } from "./mantencion-sync-fixtures"
+import { hoursAgoSameChileDay, IDS, seedMantFixtures } from "./mantencion-sync-fixtures"
 
 /**
  * Partes del equipo que falla y «¿Puede seguir trabajando?» en la OT (ficha con el camión, 2026-12-31): alta, edición,
@@ -68,6 +69,21 @@ function createInput(overrides: Record<string, unknown> = {}) {
 function ok<T>(result: { ok: true; value: T } | { ok: false; message: string }): T {
   if (!result.ok) throw new Error(`Se esperaba éxito: ${result.message}`)
   return result.value
+}
+/** Ingreso a taller: el odómetro no puede retroceder frente a las lecturas del equipo (EQ-2). */
+const entry = (odometer = 12_000): WorkOrderEntryPayload => ({
+  workshopKind: "interno", workshopId: null, workshopManagerName: "Don Pedro", operatorDriverId: IDS.driver1, operatorName: null,
+  entryAt: hoursAgoSameChileDay(2), odometer, hourmeter: null,
+  estimatedDeliveryDate: addDaysToPlainDate(today, 3),
+})
+/** La jefatura asigna y el mecánico registra el ingreso: la OT queda en taller. */
+async function startInWorkshop(id: string, options: { assign?: boolean } = {}) {
+  const jefe = await actorOf(IDS.jefe)
+  if (options.assign) {
+    ok(await transitions.assignWorkOrder(jefe, { workOrderId: id, expectedVersion: (await row(id)).version, assignedToUserId: IDS.mecBio }))
+  }
+  ok(await transitions.startWorkOrder(await actorOf(IDS.mecBio), { workOrderId: id, entry: entry() }))
+  return jefe
 }
 
 async function row(id: string) {
@@ -171,6 +187,61 @@ describe("partes del equipo y detención en la OT", () => {
     expect(await loadWorkOrderDetail(await viewerOf(IDS.jefe), legacy.id)).toMatchObject({
       affectedSystems: [], canKeepWorking: null,
     })
+  })
+
+  it("«Corregir tipo de acción» completa una OT en taller que nació sin parte ni respuesta: fila, evento antes → después y versión + 1", async () => {
+    // Nace del teléfono o de un hallazgo: sin partes ni respuesta, ya en taller.
+    const created = await testDb.transaction((tx) => createWorkOrderWithClient(tx as never, {
+      vehicleId: IDS.truckBio, inspectionFindingId: null, repair: true, maintenance: false, repairDescription: "Neumático dañado en la inspección",
+      observations: null, requesterName: "Inspector",
+    }, { userId: IDS.jefe, name: "Alexis Morales" }))
+    const jefe = await startInWorkshop(created.id, { assign: true })
+    const before = await row(created.id)
+    expect(before).toMatchObject({ status: "en_ejecucion", affectedSystems: null, canKeepWorking: null })
+
+    const result = ok(await transitions.reclassifyWorkOrder(jefe, reclassifyWorkOrderSchema.parse({
+      workOrderId: created.id, expectedVersion: before.version, reason: "El mecánico informó la falla en el taller",
+      affectedSystems: ["frenos", "motor"], canKeepWorking: false,
+    })))
+    expect(result.version).toBe(before.version + 1)
+    expect(await row(created.id)).toMatchObject({ affectedSystems: ["motor", "frenos"], canKeepWorking: false })
+    const event = (await eventsOf(created.id)).filter((item) => item.type === "edited").at(-1)!
+    expect(event.changeSet).toMatchObject({
+      scope: "clasificacion",
+      before: { affectedSystems: [], canKeepWorking: null },
+      after: { affectedSystems: ["motor", "frenos"], canKeepWorking: false },
+    })
+  })
+
+  it("«Corregir tipo de acción» sin mandar los campos los conserva; una lista vacía y null los borran", async () => {
+    const jefe = await actorOf(IDS.jefe)
+    const created = ok(await createWorkOrder(jefe, createInput({ assignedToUserId: IDS.mecBio, affectedSystems: ["motor"], canKeepWorking: false })))
+    await startInWorkshop(created.id)
+    const base = { workOrderId: created.id, reason: "Era preventiva, no correctiva" }
+    const first = ok(await transitions.reclassifyWorkOrder(jefe, reclassifyWorkOrderSchema.parse({
+      ...base, expectedVersion: (await row(created.id)).version, actionType: "preventiva",
+    })))
+    expect(await row(created.id)).toMatchObject({ affectedSystems: ["motor"], canKeepWorking: false })
+    ok(await transitions.reclassifyWorkOrder(jefe, reclassifyWorkOrderSchema.parse({
+      ...base, expectedVersion: first.version, affectedSystems: [], canKeepWorking: null,
+    })))
+    expect(await row(created.id)).toMatchObject({ affectedSystems: null, canKeepWorking: null })
+  })
+
+  it("«Corregir tipo de acción» en una OT de sólo mantención ignora la respuesta y guarda las partes", async () => {
+    const jefe = await actorOf(IDS.jefe)
+    const created = ok(await createWorkOrder(jefe, createInput({
+      repair: false, maintenance: true, repairDescription: null, assignedToUserId: IDS.mecBio, affectedSystems: ["electrico"],
+    })))
+    await startInWorkshop(created.id)
+    ok(await transitions.reclassifyWorkOrder(jefe, reclassifyWorkOrderSchema.parse({
+      workOrderId: created.id, expectedVersion: (await row(created.id)).version, reason: "La parte era el motor",
+      affectedSystems: ["motor", "frenos"], canKeepWorking: true,
+    })))
+    expect(await row(created.id)).toMatchObject({ affectedSystems: ["motor", "frenos"], canKeepWorking: null })
+    const event = (await eventsOf(created.id)).filter((item) => item.type === "edited").at(-1)!
+    expect(event.changeSet).toMatchObject({ after: { affectedSystems: ["motor", "frenos"] } })
+    expect(event.changeSet!.after as Record<string, unknown>).not.toHaveProperty("canKeepWorking")
   })
 
   it("el Excel agrega las dos columnas al final con sus valores", async () => {
