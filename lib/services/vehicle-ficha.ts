@@ -5,7 +5,7 @@ import { db } from "@/db"
 import { contractVehicleAssignments, contracts, fleetOwners, fuelEquipmentTypes, fuelVehicles, mantBrands, mantEquipmentProfiles, worksites } from "@/db/schema"
 import { can, canAny } from "@/lib/auth/can"
 import { canAccessWorksiteOrDepot } from "@/lib/auth/scope"
-import { VEHICLE_FICHA_AREAS, type VehicleFichaArea, type VehicleFichaTab } from "@/lib/routing/vehicle-ficha"
+import { VEHICLE_FICHA_AREAS, VEHICLE_FICHA_AREA_ROUTES, type VehicleFichaArea, type VehicleFichaTab } from "@/lib/routing/vehicle-ficha"
 import { listVehicleAssignmentHistory, type VehicleAssignmentRow } from "@/lib/services/contracts/assignments"
 import { equipmentScope, isWorksiteInScope, viewerFromSession } from "@/lib/services/mantencion/access"
 import { getNavigationToggleState, routeIsEnabled } from "@/lib/services/module-toggles"
@@ -28,16 +28,6 @@ export const VEHICLE_FICHA_AREA_PERMISSIONS: Record<VehicleFichaArea, readonly P
   flota: ["flota:view"],
   mantencion: ["mant:records:view_worksite", "mant:records:view_all", "mant:equipment:manage"],
   combustible: ["combustibles:view"],
-}
-
-/**
- * Sección del menú de cada área: la que miran los interruptores de módulo y la que va en
- * `?desde=` cuando falta el permiso (el destino de vuelta de «Sin permiso»).
- */
-export const VEHICLE_FICHA_AREA_ROUTES: Record<VehicleFichaArea, string> = {
-  flota: "/flota",
-  mantencion: "/mantencion/equipos",
-  combustible: "/combustibles/consumo",
 }
 
 export const VEHICLE_FICHA_PERMISSIONS: readonly Permission[] = VEHICLE_FICHA_AREAS.flatMap((area) => VEHICLE_FICHA_AREA_PERMISSIONS[area])
@@ -159,6 +149,12 @@ export function areaCoversWorksite(session: Session, area: VehicleFichaArea, wor
   return canAccessWorksiteOrDepot(session, worksiteId)
 }
 
+/** Áreas con permiso y módulo encendido, sin mirar la faena. */
+export function permittedFichaAreas(session: Session, toggles: Awaited<ReturnType<typeof getNavigationToggleState>>): VehicleFichaArea[] {
+  return VEHICLE_FICHA_AREAS.filter((area) =>
+    canAny(session, ...VEHICLE_FICHA_AREA_PERMISSIONS[area]) && routeIsEnabled(VEHICLE_FICHA_AREA_ROUTES[area], toggles))
+}
+
 /** Las pestañas que se dibujan para un conjunto de áreas visibles. */
 export function fichaTabsFor(areas: readonly VehicleFichaArea[]): VehicleFichaTab[] {
   return areas.length >= 2 ? ["resumen", ...areas] : [...areas]
@@ -172,8 +168,7 @@ export async function loadVehicleFichaContext(session: Session, vehicleId: strin
   const [row, toggles] = await Promise.all([loadFichaVehicle(vehicleId), getNavigationToggleState()])
   if (!row) return null
   const { hasProfile, ...vehicle } = row
-  const permittedAreas = VEHICLE_FICHA_AREAS.filter((area) =>
-    canAny(session, ...VEHICLE_FICHA_AREA_PERMISSIONS[area]) && routeIsEnabled(VEHICLE_FICHA_AREA_ROUTES[area], toggles))
+  const permittedAreas = permittedFichaAreas(session, toggles)
   const areas = permittedAreas.filter((area) => areaCoversWorksite(session, area, vehicle.worksiteId))
   return {
     vehicle,

@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import type { Session } from "next-auth"
+import { useQuery } from "@tanstack/react-query"
 import {
   Dialog, DialogContent, DialogTitle,
 } from "@/components/ui/dialog"
@@ -14,10 +15,22 @@ import { flattenNavTargets, navTargetContext, type NavTarget } from "./nav-items
 import { OPEN_COMMAND_PALETTE_EVENT, consumePendingOpen } from "./command-palette-events"
 import { startNavigationProgress } from "./navigation-progress"
 import { navTransition } from "@/lib/navigation/transition-types"
+import { VEHICLE_FICHA_AREA_ROUTES, vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
+import { looksLikeVehicleCode, searchVehicles, type VehicleSearchEntry } from "@/lib/fleet/vehicle-search"
 
 function normalize(s: string) {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
 }
+
+const AREA_ROUTES = new Set(Object.values(VEHICLE_FICHA_AREA_ROUTES))
+
+async function fetchEquipos(): Promise<VehicleSearchEntry[]> {
+  const response = await fetch("/api/apps/equipos")
+  if (!response.ok) throw new Error("No se pudo consultar los equipos")
+  return ((await response.json()) as { vehicles?: VehicleSearchEntry[] }).vehicles ?? []
+}
+
+type PaletteResult = NavTarget & { detail?: string; context?: string }
 
 interface CodeShortcut {
   pattern:    RegExp
@@ -121,8 +134,16 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
     () => flattenNavTargets(session, enabledSet, disabledSet),
     [session, enabledSet, disabledSet],
   )
+  const canOpenVehicles = targets.some((target) => AREA_ROUTES.has(target.href))
+  const vehiclesQuery = useQuery({
+    queryKey: ["apps", "equipos"],
+    queryFn: fetchEquipos,
+    enabled: open && canOpenVehicles,
+    staleTime: 5 * 60_000,
+  })
+  const vehicles = vehiclesQuery.data ?? []
 
-  const results = React.useMemo(() => {
+  const results: PaletteResult[] = React.useMemo(() => {
     const raw = query.trim()
     const q = normalize(raw)
     const navResults = q
@@ -131,9 +152,20 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
 
     if (!raw) return navResults
 
-    // Prepend direct-jump shortcuts for record code prefixes (SOL-, OC-, OT-, MP-, MC-, NP-)
-    return [...codeShortcutsFor(raw, targets), ...navResults]
-  }, [targets, query])
+    const vehicleResults: PaletteResult[] = looksLikeVehicleCode(raw) && vehicles.length > 0
+      ? searchVehicles(vehicles, raw).map((entry) => ({
+          label: entry.label,
+          detail: [entry.description, entry.plate !== entry.label ? entry.plate : null].filter(Boolean).join(" · "),
+          context: entry.retired ? "Dado de baja" : entry.worksiteName,
+          href: vehicleFichaHref(entry.id),
+          areaLabel: "Control operacional",
+          iconName: "Truck",
+        }))
+      : []
+
+    // Primero los equipos, luego los atajos de folio (SOL-, OC-, OT-, MP-, MC-, NP-) y las páginas.
+    return [...vehicleResults, ...codeShortcutsFor(raw, targets), ...navResults]
+  }, [targets, query, vehicles])
 
   // Global hotkey + imperative open (el botón «Ir a…» de la barra superior dispara el evento)
   React.useEffect(() => {
@@ -196,7 +228,9 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
               // evita un frame en que la fila resaltada apunta a otro resultado.
               onChange={(e) => { setQuery(e.target.value); setActive(0) }}
               onKeyDown={onInputKey}
-              placeholder="Ir a... o escribe un folio (SOL-, OC-, OT-, MP-, MC-, NP-)"
+              placeholder={canOpenVehicles
+                ? "Página, folio (OT-, SOL-, OC-…) o equipo (KA-140)"
+                : "Ir a... o escribe un folio (SOL-, OC-, OT-, MP-, MC-, NP-)"}
               aria-label="Buscar páginas"
               role="combobox"
               aria-expanded={results.length > 0}
@@ -217,7 +251,13 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
           )}
 
           {results.length === 0 ? (
-            <p role="status" className="px-4 py-8 text-center text-sm text-(--color-text-muted)">Sin resultados para “{query}”.</p>
+            <p role="status" className="px-4 py-8 text-center text-sm text-(--color-text-muted)">
+              {looksLikeVehicleCode(query.trim()) && vehiclesQuery.isLoading
+                ? "Buscando equipos…"
+                : looksLikeVehicleCode(query.trim()) && vehiclesQuery.isError
+                  ? "No se pudo buscar equipos. Inténtalo de nuevo."
+                  : `Sin resultados para “${query}”.`}
+            </p>
           ) : (
             <ul ref={listRef} id={listId} role="listbox" aria-label="Resultados" className="max-h-[min(24rem,60vh)] overflow-y-auto p-2">
               {results.map((t, i) => {
@@ -237,8 +277,16 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
                       )}
                     >
                       {Icon && <Icon size={18} className={cn("shrink-0", isActive ? "text-(--color-primary)" : "text-(--color-text-muted)")} />}
-                      <span title={t.label} className="flex-1 truncate text-sm font-medium text-(--color-text)">{t.label}</span>
-                      <span className="shrink-0 text-xs text-(--color-text-subtle)">{navTargetContext(t)}</span>
+                      <span title={t.detail ? `${t.label} · ${t.detail}` : t.label} className="min-w-0 flex-1 truncate text-sm font-medium text-(--color-text)">
+                        <span className={cn(t.context !== undefined && "font-mono tabular-nums")}>{t.label}</span>
+                        {t.detail && (
+                          <>
+                            {" "}
+                            <span className="font-normal text-(--color-text-muted)">{t.detail}</span>
+                          </>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-xs text-(--color-text-subtle)">{t.context ?? navTargetContext(t)}</span>
                       {isActive && <ArrowElbowDownLeft size={14} className="shrink-0 text-(--color-text-faint)" />}
                     </button>
                   </li>

@@ -828,6 +828,8 @@ export const pgliteTestFiles = [
   "lib/__tests__/ficha-resumen-pglite.test.ts",
   // Miniatura de cada camión en la lista de Flota (2026-12-31): la clave del dibujo sale de la ficha de Mantención o, sin ella, de la flota.
   "lib/__tests__/fleet-overview-drawing-pglite.test.ts",
+  // «Ir a…» (Ctrl K): los equipos que cada persona puede abrir, según área, interruptores y faena.
+  "lib/__tests__/vehicle-search-pglite.test.ts",
   "lib/__tests__/trinorma-tablero-pglite.test.ts",
   // Tablero de mantención estilo Looker (2026-11-23), partido por pestaña (UI-TRV-6): cada suite migra su base y el seed común está en lib/__tests__/mantencion-looker-fixtures.ts.
   "lib/services/mantencion/looker/looker-pglite-pestanas.test.ts",

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "next-auth"
 
@@ -7,6 +9,7 @@ import type { Session } from "next-auth"
  * Atajos de folio de la paleta de comandos (auditoría de encontrabilidad 2026-11-26): `OT-`, `MP-`, `MC-` y `NP-`
  * saltan a `/mantencion/ir?folio=…`, que resuelve el folio en el servidor. Se ofrecen sólo a quien ve la lista
  * correspondiente en el menú (los destinos que la paleta ya filtra por permiso y por módulos habilitados).
+ * Además encuentra equipos por su código o patente (Ka-140) entre las fichas que la persona puede abrir.
  */
 
 const push = vi.hoisted(() => vi.fn())
@@ -14,6 +17,25 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }))
 
 import { CommandPalette, codeShortcutsFor } from "./command-palette"
 import { consumePendingOpen, requestOpenCommandPalette } from "./command-palette-events"
+
+const EQUIPOS = [
+  {
+    id: "v-ka-140",
+    label: "KA-140",
+    code: "KA-140",
+    plate: "RZDR-45",
+    description: "Camión · Scania P 410 B",
+    worksiteName: "Biodiversa",
+    retired: false,
+  },
+]
+
+const fetchMock = vi.fn()
+
+function conQuery(ui: ReactNode) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
+}
 
 function sessionWith(permissions: string[]): Session {
   return {
@@ -28,7 +50,7 @@ const NOTAS = ["mant:np:view_worksite"]
 
 /** Abre la paleta como lo hace el botón «Ir a…» y deja el cuadro de búsqueda a mano. */
 async function abrir(session: Session, props: { enabledModuleIds?: string[]; disabledSubmoduleHrefs?: string[] } = {}) {
-  render(<CommandPalette session={session} {...props} />)
+  render(conQuery(<CommandPalette session={session} {...props} />))
   act(() => { requestOpenCommandPalette() })
   return screen.findByRole("combobox", { name: "Buscar páginas" })
 }
@@ -43,11 +65,15 @@ const pulsar = (fila: HTMLElement) => fireEvent.click(within(fila).getByRole("bu
 beforeEach(() => {
   // jsdom no trae `scrollIntoView`; la paleta lo usa para seguir la fila resaltada.
   Element.prototype.scrollIntoView = vi.fn()
+  fetchMock.mockReset()
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ vehicles: EQUIPOS }) })
+  vi.stubGlobal("fetch", fetchMock)
 })
 afterEach(() => {
   cleanup()
   consumePendingOpen()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe("atajos de folio de Mantención", () => {
@@ -189,7 +215,7 @@ describe("codeShortcutsFor", () => {
 
 describe("abrir la paleta desde fuera", () => {
   it("el evento del botón «Ir a…» abre la paleta", async () => {
-    render(<CommandPalette session={sessionWith([])} />)
+    render(conQuery(<CommandPalette session={sessionWith([])} />))
     expect(screen.queryByRole("combobox", { name: "Buscar páginas" })).toBeNull()
     act(() => { requestOpenCommandPalette() })
     expect(await screen.findByRole("combobox", { name: "Buscar páginas" })).toBeTruthy()
@@ -197,15 +223,72 @@ describe("abrir la paleta desde fuera", () => {
 
   it("una petición hecha antes de que cargara la paleta (React.lazy) se atiende al montarse", async () => {
     requestOpenCommandPalette()
-    render(<CommandPalette session={sessionWith([])} />)
+    render(conQuery(<CommandPalette session={sessionWith([])} />))
     expect(await screen.findByRole("combobox", { name: "Buscar páginas" })).toBeTruthy()
     // Ya atendida: no queda pendiente para abrirla otra vez.
     expect(consumePendingOpen()).toBe(false)
   })
 
   it("Ctrl+K sigue abriéndola", async () => {
-    render(<CommandPalette session={sessionWith([])} />)
+    render(conQuery(<CommandPalette session={sessionWith([])} />))
     fireEvent.keyDown(window, { key: "k", ctrlKey: true })
     expect(await screen.findByRole("combobox", { name: "Buscar páginas" })).toBeTruthy()
+  })
+})
+
+describe("equipos en «Ir a…»", () => {
+  const FLOTA = ["flota:view"]
+
+  it("con permiso de Flota, «ka 140» ofrece KA-140 primero, con su descripción y su faena, y Enter abre su ficha", async () => {
+    const input = await abrir(sessionWith(FLOTA))
+    escribir(input, "ka 140")
+    await vi.waitFor(() => expect(opcion(/KA-140/)).toBeTruthy())
+
+    const fila = opcion(/KA-140/)!
+    expect(screen.getAllByRole("option")[0]).toBe(fila)
+    expect(fila.textContent).toContain("Camión · Scania P 410 B")
+    expect(fila.textContent).toContain("RZDR-45")
+    expect(fila.textContent).toContain("Biodiversa")
+    expect(fila.querySelector(".font-mono")).toBeTruthy()
+
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(push).toHaveBeenCalledWith("/flota/v-ka-140", { transitionTypes: ["navegar"] })
+  })
+
+  it("sin permiso de ninguna de las tres áreas no se pide nada al servidor", async () => {
+    const input = await abrir(sessionWith([]))
+    escribir(input, "KA-140")
+    await act(async () => {})
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(opcion(/KA-140/)).toBeNull()
+  })
+
+  it("«cargas» no lista equipos aunque la consulta ya trajo KA-140", async () => {
+    const input = await abrir(sessionWith(FLOTA))
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await act(async () => {})
+    escribir(input, "cargas")
+    expect(opcion(/KA-140/)).toBeNull()
+  })
+
+  it("mientras carga dice «Buscando equipos…»", async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    const input = await abrir(sessionWith(FLOTA))
+    escribir(input, "KA-140")
+    expect(screen.getByRole("status")).toHaveTextContent("Buscando equipos…")
+  })
+
+  it("si falla la consulta lo dice y los atajos de folio siguen funcionando", async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: "caída" }) })
+    const input = await abrir(sessionWith([...FLOTA, ...OT]))
+
+    escribir(input, "KA-140")
+    expect(await screen.findByText("No se pudo buscar equipos. Inténtalo de nuevo.")).toBeTruthy()
+
+    escribir(input, "OT-BIO-0001")
+    const salto = opcion(/Abrir la orden de trabajo/)
+    expect(salto).toBeTruthy()
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(push).toHaveBeenCalledWith("/mantencion/ir?folio=OT-BIO-0001", { transitionTypes: ["navegar"] })
   })
 })

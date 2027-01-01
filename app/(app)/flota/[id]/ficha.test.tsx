@@ -39,7 +39,6 @@ vi.mock("@/lib/auth/can", () => ({ can: mocks.can, requireAnyPermission: (...arg
 vi.mock("@/lib/services/vehicle-ficha", () => ({
   loadVehicleFichaContext: (...args: unknown[]) => mocks.ctx(...args),
   VEHICLE_FICHA_AREA_PERMISSIONS: { flota: ["flota:view"], mantencion: ["mant:records:view_worksite"], combustible: ["combustibles:view"] },
-  VEHICLE_FICHA_AREA_ROUTES: { flota: "/flota", mantencion: "/mantencion/equipos", combustible: "/combustibles/consumo" },
 }))
 vi.mock("@/lib/services/vehicle-ficha-summary", () => ({
   loadFichaState: (...args: unknown[]) => mocks.state(...args),
