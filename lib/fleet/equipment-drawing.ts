@@ -1,3 +1,4 @@
+import { MANT_EQUIPMENT_FEATURE_LABELS } from "@/lib/mantencion/features"
 import type { EquipmentSystem } from "@/lib/mantencion/equipment-systems"
 
 /**
@@ -30,6 +31,29 @@ export type DrawingLayer = "window" | "stopped" | "working" | "plain"
 export function drawingImage(key: string, system?: EquipmentSystem, layer: DrawingLayer = "plain"): string {
   if (!system) return `/equipos/${key}/base.webp`
   return `/equipos/${key}/${system}${layer === "plain" ? "" : `-${layer}`}.webp`
+}
+
+/** Ancho y alto con que se muestra la miniatura; el archivo mide el doble. */
+export const THUMBNAIL_SIZE = { width: 88, height: 38 } as const
+
+/** El camión recortado a su silueta, para las listas. */
+export function drawingThumbnail(key: string): string {
+  return `/equipos/${key}/mini.webp`
+}
+
+/** Rótulo de lo que lleva montado cada carrocería; el chasis solo no tiene. */
+const BODY_LABELS: Record<string, string | null> = {
+  ampliroll: MANT_EQUIPMENT_FEATURE_LABELS.ampliroll,
+  pluma: MANT_EQUIPMENT_FEATURE_LABELS.pluma,
+  aljibe: MANT_EQUIPMENT_FEATURE_LABELS.aljibe,
+  recolector: MANT_EQUIPMENT_FEATURE_LABELS.recolector,
+  tracto: "Tractocamión",
+  chasis: null,
+}
+
+/** Lo que lleva montado el dibujo («Ampliroll»), o `null` si se ve el chasis solo. */
+export function drawingBody(key: string): string | null {
+  return BODY_LABELS[key.slice(key.lastIndexOf("-") + 1)] ?? null
 }
 
 /** Expande las filas comprimidas: 0 = nada, n = `order[n - 1]`. */

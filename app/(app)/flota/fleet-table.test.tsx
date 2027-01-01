@@ -192,6 +192,29 @@ describe("FleetTable · enlace, estado y columnas", () => {
   })
 })
 
+/**
+ * La lista dice la marca, el modelo y lo que lleva montado cada camión con el dibujo de su modelo: la miniatura va en la celda
+ * «Vehículo» y en la tarjeta móvil, en una caja del mismo ancho haya o no dibujo.
+ */
+describe("FleetTable · miniatura del dibujo del modelo", () => {
+  const aljibe = { ...base, id: "v14", plate: "AA-0014", typeSlug: "camion", drawingKey: "mercedes-k-aljibe" }
+  const excavadora = { ...base, id: "v15", plate: "AA-0015", type: "Excavadora", typeSlug: "excavadora", drawingKey: null }
+
+  it("la fila con dibujo muestra su miniatura, con lo que lleva montado como nombre", () => {
+    renderTable([aljibe])
+
+    const imagenes = screen.getAllByRole("img", { name: "Aljibe" })
+    expect(imagenes.length).toBeGreaterThan(0)
+    for (const imagen of imagenes) expect(imagen).toHaveAttribute("src", "/equipos/mercedes-k-aljibe/mini.webp")
+  })
+
+  it("un equipo sin dibujo de su modelo no muestra una imagen: queda el ícono de su tipo", () => {
+    renderTable([excavadora])
+
+    expect(screen.queryAllByRole("img")).toHaveLength(0)
+  })
+})
+
 describe("FleetTable · propietario y ubicación por confirmar", () => {
   it("muestra la columna «Propietario» y la marca «Ubicación por confirmar» cuando el servicio las trae", () => {
     renderTable([
