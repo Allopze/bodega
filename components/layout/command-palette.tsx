@@ -141,7 +141,7 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
     enabled: open && canOpenVehicles,
     staleTime: 5 * 60_000,
   })
-  const vehicles = vehiclesQuery.data ?? []
+  const vehicles = vehiclesQuery.data
 
   const results: PaletteResult[] = React.useMemo(() => {
     const raw = query.trim()
@@ -152,7 +152,7 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
 
     if (!raw) return navResults
 
-    const vehicleResults: PaletteResult[] = looksLikeVehicleCode(raw) && vehicles.length > 0
+    const vehicleResults: PaletteResult[] = vehicles
       ? searchVehicles(vehicles, raw).map((entry) => ({
           label: entry.label,
           detail: [entry.description, entry.plate !== entry.label ? entry.plate : null].filter(Boolean).join(" · "),
@@ -212,14 +212,15 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="left-1/2 top-[12vh] z-[61] -translate-x-1/2 translate-y-0 w-[min(36rem,calc(100vw-2rem))] max-w-none p-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] shadow-[var(--shadow-lg)] [&>button:last-child]:hidden"
+        // Anclada arriba: `DialogContent` centra con márgenes, y centrada saltaba de lugar cada vez que cambiaba la cantidad de resultados.
+        className="mt-[12vh] z-[61] w-[min(36rem,calc(100vw-2rem))] max-w-none p-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] shadow-[var(--shadow-lg)] [&>button:last-child]:hidden"
         aria-describedby={undefined}
       >
         <VisuallyHidden>
           <DialogTitle>Buscar y navegar</DialogTitle>
         </VisuallyHidden>
 
-          <div className="flex items-center gap-2.5 border-b border-[var(--color-border)] px-4">
+          <div className="flex items-center gap-1 border-b border-[var(--color-border)] px-4">
             <MagnifyingGlass size={18} className="shrink-0 text-(--color-text-subtle)" />
             <input
               autoFocus
@@ -239,7 +240,7 @@ export function CommandPalette({ session, enabledModuleIds, disabledSubmoduleHre
               aria-activedescendant={results.length > 0 ? optionId(active) : undefined}
               autoComplete="off"
               spellCheck={false}
-              className="focus-ring-inset h-12 flex-1 rounded-lg bg-transparent text-base text-(--color-text) placeholder:text-(--color-text-subtle)"
+              className="focus-ring-inset h-12 flex-1 rounded-lg bg-transparent px-2 text-base text-(--color-text) placeholder:text-(--color-text-subtle)"
             />
             <kbd className="hidden shrink-0 rounded border border-[var(--color-border)] px-1.5 py-0.5 font-mono text-2xs text-(--color-text-subtle) sm:block">esc</kbd>
           </div>

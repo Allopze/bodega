@@ -127,6 +127,18 @@ test.describe("Ficha única del vehículo", () => {
     await anularOtsEnContextoPropio(browser, test.info().project.use.baseURL ?? "http://localhost:3100", [{ folio, otId }], "QA_ Fin de la prueba de la ficha")
   })
 
+  test("«Ir a…» encuentra el equipo por su código, escrito de cualquier forma, y abre su ficha", async ({ page }) => {
+    await page.goto(`/flota/${VEHICLE}`)
+    await fichaTabs(page).waitFor()
+    await page.keyboard.press("ControlOrMeta+k")
+    const search = page.getByRole("combobox", { name: "Buscar páginas" })
+    await search.fill("e2e insp 1")
+    await expect(page.getByRole("option").first()).toHaveAccessibleName(/^E2E-INSP-1 /)
+    await search.press("Enter")
+    await expect(page).toHaveURL(new RegExp(`/flota/${MAINTAINED}$`))
+    await expect(fichaTabs(page)).toBeVisible()
+  })
+
   test("las pestañas son rutas: cada una se marca activa y ninguna ofrece el buscador de la shell", async ({ page }) => {
     await page.goto(`/flota/${VEHICLE}`)
     for (const [name, path] of [["Flota", "flota"], ["Mantención", "mantencion"], ["Combustible", "combustible"]] as const) {
