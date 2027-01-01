@@ -4,6 +4,25 @@ import { ArrowRight } from "@phosphor-icons/react/dist/ssr"
 import { cardSurface, CardTitle } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 
+/** Título con su ícono, como lo llevan las tarjetas de resumen. */
+export function SummaryCardHeading({ title, icon }: { title: string; icon: React.ReactNode }) {
+  return (
+    <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+      <span aria-hidden className="text-[var(--color-primary-ink)] [&>svg]:size-5">{icon}</span>
+      {title}
+    </CardTitle>
+  )
+}
+
+/** Texto de acción con la flecha; el enlace que lo envuelve decide a dónde va. */
+export function SummaryCardAction({ action }: { action: string }) {
+  return (
+    <span className="mt-auto inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-primary-ink)] underline-offset-4 group-hover:underline group-focus-visible:underline">
+      {action} <ArrowRight size={15} weight="bold" aria-hidden />
+    </span>
+  )
+}
+
 /** Tarjeta que resume un área: toda la superficie lleva al mismo destino que su texto de acción. Sin controles anidados. */
 export function SummaryCard({ title, icon, action, href, children }: {
   title: string
@@ -21,14 +40,9 @@ export function SummaryCard({ title, icon, action, href, children }: {
         "transition-colors hover:border-[var(--color-border-control)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]",
       )}
     >
-      <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
-        <span aria-hidden className="text-[var(--color-primary-ink)] [&>svg]:size-5">{icon}</span>
-        {title}
-      </CardTitle>
+      <SummaryCardHeading title={title} icon={icon} />
       <div className="grid w-full justify-items-start gap-1 text-sm [overflow-wrap:anywhere]">{children}</div>
-      <span className="mt-auto inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-primary-ink)] underline-offset-4 group-hover:underline group-focus-visible:underline">
-        {action} <ArrowRight size={15} weight="bold" aria-hidden />
-      </span>
+      <SummaryCardAction action={action} />
     </Link>
   )
 }

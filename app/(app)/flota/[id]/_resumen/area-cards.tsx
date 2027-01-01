@@ -1,15 +1,19 @@
 import Link from "next/link"
 import { ArrowRight, GasPump, MapPin } from "@phosphor-icons/react/dist/ssr"
+import { LazyPositionMap } from "@/components/fleet/lazy-position-map"
 import { MetaBadge } from "@/components/states/state-badge"
+import { cardSurface } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ExpiryStatus } from "@/components/ui/expiry-status"
 import { PERFORMANCE_UNIT_LABELS } from "@/lib/combustibles/control/contracts"
 import type { ResolvedFuelPeriod } from "@/lib/combustibles/period/types"
+import { resolveMapStyleUrl } from "@/lib/maps/map-style"
+import { gpsMonitoringHref } from "@/lib/routing/gps-monitoring"
 import type { FichaDocumentsSummary, FichaFuelSummary, FichaPositionSummary } from "@/lib/services/vehicle-ficha-summary"
-import { formatDateTime, formatQty } from "@/lib/utils"
+import { cn, formatDateTime, formatQty } from "@/lib/utils"
 import { fuelPendingText } from "../_ficha/summary-text"
 import { capitalize } from "./overview-model"
-import { Muted, SummaryCard, Unavailable } from "./summary-card"
+import { Muted, SummaryCard, SummaryCardAction, SummaryCardHeading, Unavailable } from "./summary-card"
 
 /** Las tarjetas que no dependen del camión: se dibujan en el servidor y el Resumen sólo las ubica. */
 
@@ -84,17 +88,45 @@ function FuelLine({ summary, period }: { summary: FichaFuelSummary; period: Reso
 }
 
 /** Última posición del GPS. Un dato viejo se dice, y entonces sólo el lugar: del motor y la velocidad de hace horas no se puede hablar en presente. */
-export function PositionCard({ position }: { position: FichaPositionSummary }) {
+export function PositionCard({ position, vehicleId }: { position: FichaPositionSummary; vehicleId: string }) {
   const speed = Math.round(position.speedKph)
   const engine = position.stale || position.ignition === null ? null : position.ignition ? "motor encendido" : "motor apagado"
   const movement = !position.stale && speed > 0 ? `a ${speed} km/h` : null
-  return (
-    <SummaryCard title="Última posición" icon={<MapPin />} href="/flota/monitoreo" action="Ver en el mapa">
-      <p>{capitalize([position.place ?? "Sin una localidad cerca", engine, movement].filter(Boolean).join(" · "))}</p>
+  const place = position.place ?? "Sin una localidad cerca"
+  const content = (
+    <>
+      <p>{capitalize([place, engine, movement].filter(Boolean).join(" · "))}</p>
       <Muted>
         GPS del {formatDateTime(position.reportedAt)}
         {position.stale && <span className="font-medium text-[var(--color-warning-ink)]"> · dato atrasado</span>}
       </Muted>
-    </SummaryCard>
+    </>
+  )
+  if (!resolveMapStyleUrl()) {
+    return (
+      <SummaryCard title="Última posición" icon={<MapPin />} href={gpsMonitoringHref(vehicleId)} action="Ver en el mapa">
+        {content}
+      </SummaryCard>
+    )
+  }
+  return (
+    <article className={cn(cardSurface("floating"), "group relative flex h-full min-w-0 flex-col overflow-hidden transition-colors hover:border-[var(--color-border-control)] sm:flex-row",
+      "has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-[var(--color-primary)]")}>
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 p-4 md:p-5">
+        <SummaryCardHeading title="Última posición" icon={<MapPin />} />
+        <div className="grid w-full justify-items-start gap-1 text-sm [overflow-wrap:anywhere]">{content}</div>
+        {/* El enlace cubre toda la tarjeta con su `::after`; la atribución del mapa (z-20) queda por encima. */}
+        <Link href={gpsMonitoringHref(vehicleId)} className="mt-auto after:absolute after:inset-0 after:z-10 after:content-[''] focus-visible:outline-none">
+          <SummaryCardAction action="Ver en el mapa" />
+        </Link>
+      </div>
+      <LazyPositionMap
+        className="h-40 w-full shrink-0 border-t border-[var(--color-border)] sm:h-auto sm:min-h-36 sm:w-[48%] sm:border-t-0 sm:border-l [&_.maplibregl-ctrl-bottom-right]:z-20"
+        latitude={position.latitude}
+        longitude={position.longitude}
+        ignition={position.stale ? null : position.ignition}
+        label={`Mapa: ${place}`}
+      />
+    </article>
   )
 }

@@ -139,6 +139,8 @@ export interface FichaPositionSummary {
   /** `null` si el GPS no lo dice. */
   ignition: boolean | null
   speedKph: number
+  latitude: number
+  longitude: number
 }
 
 /** Última posición conocida, con el mismo alcance que Monitoreo GPS. `null` si el equipo no tiene GPS vinculado. */
@@ -151,6 +153,8 @@ export async function loadFichaPosition(session: Session, vehicleId: string): Pr
     stale: position.gpsIsStale,
     ignition: position.ignitionKnown ? position.ignition : null,
     speedKph: position.speedKph,
+    latitude: position.latitude,
+    longitude: position.longitude,
   }
 }
 

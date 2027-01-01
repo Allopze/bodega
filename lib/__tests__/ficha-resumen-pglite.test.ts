@@ -96,7 +96,7 @@ describe("última posición", () => {
   it("es la más reciente de las fuentes, con el lugar en palabras; quien no alcanza la faena no la recibe", async () => {
     await testDb.insert(schema.fleetGpsLatestPositions).values([position("p-1", "onway", 3), position("p-2", "wialon", 90, { speedKph: 0, latitude: -33.45, longitude: -70.66 })] as never)
     const seen = await loadFichaPosition(await sessionOf(IDS.jefe), IDS.truckBio)
-    expect(seen).toMatchObject({ stale: false, ignition: true, speedKph: 42.4 })
+    expect(seen).toMatchObject({ stale: false, ignition: true, speedKph: 42.4, latitude: -37.0899, longitude: -73.1577 })
     expect(seen!.place).toContain("Lota")
     expect(await loadFichaPosition(await sessionOf(IDS.adminCho), IDS.truckBio)).toBeNull()
   })
