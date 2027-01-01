@@ -8,6 +8,7 @@ import { ExpiryStatus } from "@/components/ui/expiry-status"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { StateBadge, fleetStateKey } from "@/components/states/state-badge"
 import { VehicleIdentity } from "@/components/fleet/vehicle-identity"
+import { EquipmentThumbnail } from "@/components/fleet/equipment-thumbnail"
 import { meterSourceLabel } from "@/lib/combustibles/meter-source"
 import { expiryState } from "@/lib/expiry"
 import { formatCLP } from "@/lib/utils"
@@ -24,6 +25,9 @@ import { vehicleFichaHref } from "@/lib/routing/vehicle-ficha"
 type VehicleRow = Awaited<ReturnType<typeof getFleetOverview>>[number] & {
   ownerName?: string | null
   locationPendingConfirmation?: boolean
+  /** Slug del tipo de equipo y dibujo de su modelo: los trae `getFleetOverviewPage`; opcionales como los de arriba. */
+  typeSlug?: string | null
+  drawingKey?: string | null
 }
 
 /** La marca no es una ubicación: avisa que la faena de origen está, pero dónde está el equipo hoy no se sabe. */
@@ -139,7 +143,10 @@ export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, can
       renderMobileCard={(vehicle) => (
         <article className="rounded-[var(--radius-2xl)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[var(--shadow-card)]">
           <div className="flex items-start justify-between gap-3">
-            <VehicleIdentity code={vehicle.code} plate={vehicle.plate} type={vehicle.type} />
+            <span className="flex min-w-0 items-center gap-3">
+              <EquipmentThumbnail drawingKey={vehicle.drawingKey} typeSlug={vehicle.typeSlug} />
+              <VehicleIdentity code={vehicle.code} plate={vehicle.plate} type={vehicle.type} />
+            </span>
             <StateBadge entity="fleet" state={fleetState(vehicle)} />
           </div>
           <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
@@ -163,8 +170,12 @@ export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, can
         return (
           <TableRow key={vehicle.id}>
             <TableCell>
-              {/* El enlace es real (clic medio, «abrir en pestaña»); antes la fila entera era un `role="link"`. */}
-              <VehicleIdentity code={vehicle.code} plate={vehicle.plate} type={vehicle.type} href={vehicleFichaHref(vehicle.id)} />
+              <span className="flex items-center gap-3">
+                {/* La miniatura no es un enlace: el enlace es el de `VehicleIdentity`. En compacto se oculta, que es para ver más filas. */}
+                <EquipmentThumbnail drawingKey={vehicle.drawingKey} typeSlug={vehicle.typeSlug} className="in-data-[density=compact]:hidden" />
+                {/* El enlace es real (clic medio, «abrir en pestaña»); antes la fila entera era un `role="link"`. */}
+                <VehicleIdentity code={vehicle.code} plate={vehicle.plate} type={vehicle.type} href={vehicleFichaHref(vehicle.id)} />
+              </span>
             </TableCell>
             <TableCell>{vehicle.worksiteName}<LocationPendingTag vehicle={vehicle} /></TableCell>
             <TableCell>

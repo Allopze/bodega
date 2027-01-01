@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { EQUIPMENT_SYSTEMS } from "@/lib/mantencion/equipment-systems"
-import { drawingImage, expandZones, systemAt, type EquipmentDrawing } from "./equipment-drawing"
+import { drawingBody, drawingImage, drawingThumbnail, expandZones, systemAt, type EquipmentDrawing } from "./equipment-drawing"
 import { EQUIPMENT_DRAWING_KEYS, equipmentDrawingKey, isTrackedEquipment, loadEquipmentDrawing } from "./equipment-drawings"
 
 /** Todas las combinaciones que la regla puede pedir: aquí se prueba la regla, no qué dibujos hay. */
@@ -113,8 +113,14 @@ describe("las medidas de cada dibujo", () => {
   })
 
   it.each(EQUIPMENT_DRAWING_KEYS)("%s: están todas sus imágenes", (key) => {
-    const files = [drawingImage(key), ...EQUIPMENT_SYSTEMS.flatMap((system) => (["window", "stopped", "working", "plain"] as const).map((layer) => drawingImage(key, system, layer)))]
+    const files = [drawingImage(key), drawingThumbnail(key), ...EQUIPMENT_SYSTEMS.flatMap((system) => (["window", "stopped", "working", "plain"] as const).map((layer) => drawingImage(key, system, layer)))]
     expect(files.filter((file) => !existsSync(path.join(process.cwd(), "public", file)))).toEqual([])
+  })
+
+  it("dice lo que lleva montado el dibujo; el chasis solo no dice nada", () => {
+    expect(drawingBody("scania-p-ampliroll")).toBe("Ampliroll")
+    expect(drawingBody("man-tgs-2018-tracto")).toBe("Tractocamión")
+    expect(drawingBody("mercedes-k-4x2-chasis")).toBeNull()
   })
 
   it("no quedan imágenes ni medidas sin registrar", () => {
