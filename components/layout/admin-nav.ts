@@ -38,6 +38,7 @@ export const ADMIN_AREAS: AreaNode[] = [
       { label: "TI", href: "/admin/parametros/ti", iconName: "Laptop", permissions: ["admin:ops_settings"], group: "Parámetros de negocio" },
       { label: "Analítica", href: "/admin/parametros/analitica", iconName: "ChartBar", permissions: ["admin:ops_settings"], group: "Parámetros de negocio" },
       { label: "Compras y aprobaciones",    href: "/admin/parametros/compras",    iconName: "ShoppingCart",  permissions: ["admin:ops_settings"] },
+      { label: "Portal de mandantes",       href: "/admin/portal-mandantes",     iconName: "Handshake",     permissions: ["mandantes:configure"] },
       { label: "Impuestos",                 href: "/admin/parametros/impuestos",  iconName: "Receipt",       permissions: ["admin:config"] },
       {
         // Los ajustes viven dentro del módulo de Combustible (`/combustibles/ajustes`),

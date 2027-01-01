@@ -37,6 +37,9 @@ const { getClientEquipment, loadClientEquipment } = await import("@/lib/services
 const access = await import("@/lib/services/client-portal/access")
 const reports = await import("@/lib/services/client-portal/reports")
 const { countUnassignedByWorksite, findClient, listClientOverviews } = await import("@/lib/services/client-portal/overview")
+const settings = await import("@/lib/services/client-portal/settings")
+const { loadClientOperation } = await import("@/lib/services/client-portal/operation")
+const { loadClientPeople, loadClientSafety } = await import("@/lib/services/client-portal/worksite-figures")
 const { recordPortalVisit } = await import("@/lib/services/client-portal/visits")
 const { createUserInvitation } = await import("@/lib/services/user-invitations")
 const { registerUser } = await import("@/app/(auth)/registro/actions")
@@ -85,6 +88,8 @@ afterAll(async () => {
   await pg.close()
 })
 
+const publish = (by: typeof GLOBAL, clientId: string, target: string, title = "Informe semanal", file: typeof PDF | null = PDF) =>
+  reports.publishClientReport(by, { clientId, target, title }, file)
 const ids = (items: Array<{ id: string }>) => items.map((item) => item.id).sort()
 
 describe("equipos en vivo", () => {
@@ -187,7 +192,7 @@ describe("cuentas de un mandante", () => {
 
   it("un correo que ya tiene cuenta no se invita, y dice por qué", async () => {
     await expect(invite()).rejects.toThrow("Esa persona ya está en la lista")
-    await expect(invite({ clientId: ARA })).rejects.toThrow("ya tiene acceso como persona de Biodiversa S.A.")
+    await expect(invite({ clientId: ARA })).rejects.toThrow("ya es de alguien de Biodiversa S.A.")
     await expect(invite({ email: `${IDS.jefe}@chome.test` })).rejects.toThrow("ya tiene una cuenta en la plataforma")
     expect(await testDb.select().from(schema.clientPortalUsers)).toHaveLength(1)
   })
@@ -229,15 +234,18 @@ describe("cuentas de un mandante", () => {
   it("si se la invitó al mandante equivocado, se le quita el acceso y se la invita al correcto", async () => {
     const email = "vencida@correo.test"
     const userId = await userIdOf(email)
-    await expect(invite({ clientId: ARA, email })).rejects.toThrow("Biodiversa S.A.: quítaselo allá primero")
+    await expect(invite({ clientId: ARA, email })).rejects.toThrow("Biodiversa S.A.: quítale el acceso allá primero")
+    await recordPortalVisit({ userId: (await access.listPortalPeople(BIO)).find((person) => person.email === email)!.userId, clientId: BIO, page: "equipos" })
     await access.revokePortalAccess(GLOBAL, userId)
     await expect(invite({ email })).rejects.toThrow("sin acceso. Devuélveselo ahí")
 
     await access.invitePortalPerson(GLOBAL, { clientId: ARA, name: "Zulema Traspasada", email, jobTitle: "Administradora" })
-    expect(await access.listPortalPeople(ARA)).toEqual([expect.objectContaining({ userId, jobTitle: "Administradora", status: "invitada" })])
+    // Lo que visitó como persona del otro mandante no cuenta como visita a éste.
+    expect(await access.listPortalPeople(ARA)).toEqual([expect.objectContaining({ userId, jobTitle: "Administradora", status: "invitada", lastVisitAt: null })])
     expect((await access.listPortalPeople(BIO)).map((person) => person.userId)).not.toContain(userId)
     expect((await getUserRbacById(userId, true))?.clientId).toBe(ARA)
     await access.revokePortalAccess(GLOBAL, userId)
+    await testDb.delete(schema.clientPortalVisits)
   })
 
   it("ningún enlace devuelve un acceso quitado, tampoco uno que se reenvió mientras se lo quitaban", async () => {
@@ -271,8 +279,6 @@ describe("cuentas de un mandante", () => {
 })
 
 describe("informes", () => {
-  const publish = (by: typeof GLOBAL, clientId: string, target: string, title = "Informe semanal", file: typeof PDF | null = PDF) =>
-    reports.publishClientReport(by, { clientId, target, title }, file)
   const adminBio = actor([IDS.wsBio], IDS.adminBio)
 
   it("ofrece la faena, y sus contratos sólo donde hay más de uno; «todas», a quien las ve todas", async () => {
@@ -359,16 +365,123 @@ describe("la lista de Chome", () => {
   it("resume lo que cada mandante está viendo, dentro de las faenas de quien mira", async () => {
     const all = await listClientOverviews("all")
     expect(all.map((client) => client.name)).toEqual(["Biodiversa S.A.", "Maderas Arauco S.A."])
-    expect(all[0]).toMatchObject({ equipment: { todos: 2, taller: 1, documentos: 1 }, people: 1, reports: 0, lastVisitAt: expect.any(String) })
+    // Su único informe se retiró: ya no lo tiene.
+    expect(all[0]).toMatchObject({
+      equipment: { todos: 2, taller: 1, documentos: 1 }, lastReport: null,
+      people: [{ name: "Paula Planificadora", lastVisitAt: expect.any(String) }], blocks: ["equipos", "documentos", "mantencion", "informes"], reachesAll: true,
+    })
     // El contrato suspendido no cuenta como vigente.
-    expect(all[1]).toMatchObject({ equipment: { todos: 1 }, people: 0, reports: 1, contracts: [{ name: "Máquinas" }, { name: "Residuos" }] })
-    expect((await listClientOverviews([IDS.wsCho])).map((client) => client.id)).toEqual([ARA])
+    expect(all[1]).toMatchObject({
+      equipment: { todos: 1 }, people: [], lastReport: { title: "Certificado de tasas", openings: [] }, contracts: [{ name: "Máquinas" }, { name: "Residuos" }],
+    })
+    // Quien ve una sola faena no ve el informe de todas.
+    const [scoped, ...others] = await listClientOverviews([IDS.wsCho])
+    expect(others).toEqual([])
+    // Tampoco define qué ve: también tiene un contrato en Arauco.
+    expect(scoped).toMatchObject({ id: ARA, lastReport: null, reachesAll: false })
     expect(await listClientOverviews([])).toEqual([])
     expect(await findClient(ARA, [IDS.wsBio])).toBeNull()
+  })
+
+  it("de cada mandante, sólo su gente con acceso y su último informe", async () => {
+    const { userId } = (await access.listPortalPeople(BIO))[0]!
+    await publish(GLOBAL, BIO, `faena:${IDS.wsBio}`, "Informe anterior")
+    const { id } = await publish(GLOBAL, BIO, `faena:${IDS.wsBio}`, "Informe nuevo")
+    await testDb.update(schema.clientReports).set({ publishedAt: `${daysAgo(-1)}T12:00:00Z` }).where(eq(schema.clientReports.id, id))
+    await recordPortalVisit({ userId, clientId: BIO, page: "informe", targetId: id })
+    const overview = async () => (await listClientOverviews("all")).find((client) => client.id === BIO)!
+    expect((await overview()).lastReport).toEqual({ id, title: "Informe nuevo", publishedAt: expect.any(String), openings: [{ name: "Paula Planificadora", lastAt: expect.any(String) }] })
+
+    await access.revokePortalAccess(GLOBAL, userId)
+    expect((await overview()).people).toEqual([])
+    await access.restorePortalAccess(GLOBAL, userId)
+    expect((await overview()).people).toEqual([expect.objectContaining({ userId })])
   })
 
   it("dice cuántos equipos de la faena no ve el mandante porque nadie los asignó", async () => {
     await testDb.delete(schema.contractVehicleAssignments).where(eq(schema.contractVehicleAssignments.id, "a-4"))
     expect(await countUnassignedByWorksite([IDS.wsBio, IDS.wsCho])).toEqual(new Map([[IDS.wsCho, 1]]))
+  })
+})
+
+describe("qué ve cada mandante", () => {
+  const save = (by: typeof GLOBAL, clientId: string, blocks: string[]) => settings.savePortalBlocks(by, { clientId, blocks })
+  const ADMIN_BIO = actor([IDS.wsBio], IDS.adminBio)
+
+  it("lo define quien alcanza todos sus contratos, y queda en la auditoría", async () => {
+    await expect(save(actor([IDS.wsCho], IDS.adminCho), ARA, ["equipos"])).rejects.toThrow("faenas que no son tuyas")
+    await expect(save(actor([IDS.wsCho], IDS.adminCho), BIO, ["equipos"])).rejects.toThrow("faenas que no son tuyas")
+    await expect(save(ADMIN_BIO, BIO, ["sueldos"])).rejects.toThrow("vuelve a elegir")
+    expect((await save(ADMIN_BIO, BIO, ["documentos", "uso"])).blocks).toEqual(["uso"])
+    expect(await settings.getPortalBlocks(BIO)).toEqual(["uso"])
+    expect(await settings.getPortalBlocks(ARA)).toEqual(["equipos", "documentos", "mantencion", "informes"])
+    const [entry] = await testDb.select().from(schema.auditLog).where(eq(schema.auditLog.entityType, "client_portal_settings"))
+    expect(entry).toMatchObject({ entityId: BIO, userId: IDS.adminBio, newState: JSON.stringify({ blocks: ["uso"] }) })
+    expect((await settings.listPortalSettings([IDS.wsCho])).map((row) => [row.id, row.canConfigure])).toEqual([[ARA, false]])
+  })
+
+  it("los datos de un bloque apagado no salen del servidor", async () => {
+    const [full] = await loadClientEquipment(portal(BIO), { vehicleId: IDS.truckBio, blocks: ["equipos", "documentos", "mantencion"] })
+    const [bare] = await loadClientEquipment(portal(BIO), { vehicleId: IDS.truckBio, blocks: ["equipos"] })
+    expect(full!.documents).toHaveLength(3)
+    expect(bare).toMatchObject({ documents: [], preventives: [], maintenance: { state: "sin_informacion", last: null, next: null } })
+    expect(await loadClientOperation(portal(BIO), TODAY.slice(0, 7), ["equipos"])).toEqual({ availability: null, usage: null })
+  })
+
+  it("sin el bloque de informes no se sube ninguno", async () => {
+    await expect(publish(GLOBAL, BIO, `faena:${IDS.wsBio}`)).rejects.toThrow("no ve informes en su portal")
+    await save(GLOBAL, BIO, ["equipos", "informes"])
+    await expect(publish(GLOBAL, BIO, `faena:${IDS.wsBio}`)).resolves.toMatchObject({ clientName: "Biodiversa S.A." })
+  })
+
+  it("el uso cuenta sólo los días asignados al mandante, y sin GPS dice que no hay medición", async () => {
+    const now = new Date("2026-06-20T16:00:00Z")
+    await testDb.update(schema.contractVehicleAssignments).set({ validFrom: "2026-06-03" }).where(eq(schema.contractVehicleAssignments.id, "a-1"))
+    await testDb.update(schema.contractVehicleAssignments).set({ validFrom: "2026-06-01" }).where(eq(schema.contractVehicleAssignments.id, "a-2"))
+    await testDb.insert(schema.fuelMeterReadings).values([["01", 1000], ["02", 1100], ["03", 1250], ["04", 1300]].map(([day, value]) => ({
+      id: `mr-${day}`, vehicleId: IDS.truckBio, plate: "RBYD98", source: "gps_wialon", sourceRef: `s-${day}`, occurredAt: `2026-06-${day}T20:00:00.000Z`, meterType: "odometer", value: Number(value),
+    })))
+    const { usage } = await loadClientOperation(portal(BIO), "2026-06", ["uso"], now)
+    // 100 km del día 2 fueron antes de llegar al contrato.
+    expect(usage).toEqual([
+      expect.objectContaining({ id: IDS.truckBio, plate: "RBYD-98", km: 200, hours: null }),
+      expect.objectContaining({ id: IDS.machineBio, plate: null, km: null, hours: null }),
+    ])
+    expect(JSON.stringify(await loadClientOperation(portal(ARA), "2026-06", ["uso"], now))).not.toContain(IDS.truckBio)
+  })
+
+  it("seguridad y personal salen en cantidades, sin nombres", async () => {
+    const at = new Date().toISOString()
+    await testDb.insert(schema.workers).values(["Rosa Reservada", "Saúl Reservado"].map((name, index) => ({
+      id: `w-${index}`, firstName: name.split(" ")[0]!, lastName: name.split(" ")[1]!, rut: `1111111${index}-1`, worksiteId: IDS.wsBio, isActive: true,
+    })))
+    await testDb.insert(schema.preventionCourseSessions).values([["s-1", "cerrada"], ["s-2", "borrador"]].map(([id, status]) => ({
+      id: id!, status: status!, worksiteId: IDS.wsBio, kind: "especifica", title: "Izaje", startsOn: `${TODAY.slice(0, 4)}-01-01`, durationMinutes: 60, facilitatorName: "Relatora Reservada", createdByUserId: IDS.jefe, createdAt: at, updatedAt: at,
+    })))
+    await testDb.insert(schema.preventionCourseAttendees).values([{ id: "at-1", sessionId: "s-1", workerId: "w-0", attended: true, createdAt: at }, { id: "at-2", sessionId: "s-1", workerId: "w-1", attended: false, createdAt: at }])
+
+    const year = Number(TODAY.slice(0, 4))
+    const safety = await loadClientSafety(portal(BIO), year, ["accidentes", "capacitaciones", "inspecciones"])
+    expect(safety).toEqual({ shared: [], rows: [{
+      worksiteId: IDS.wsBio, worksiteName: "Biodiversa", accidents: { confirmed: { accidents: 0, lostDays: 0 }, rates: null }, trainings: { sessions: 1, attendances: 1 }, inspections: 0,
+    }] })
+    const people = await loadClientPeople(portal(BIO), ["dotacion", "licencias", "cursos"])
+    expect(people.rows).toEqual([{ worksiteId: IDS.wsBio, worksiteName: "Biodiversa", headcount: 2, licenses: { valid: 0, expiring: 0, pending: 0 }, course: { valid: 0, total: 2 } }])
+    expect(JSON.stringify([safety, people])).not.toMatch(/Reservad|1111111/)
+    expect((await loadClientPeople(portal(BIO), ["dotacion"])).rows[0]).toMatchObject({ licenses: null, course: null })
+  })
+
+  it("en una faena con otro mandante no hay cifras: mezclarían a la gente de los dos", async () => {
+    const other = { id: "k-vecino", code: "k-vecino", clientId: ARA, worksiteId: IDS.wsBio, name: "Vecino", status: "active" as const, billingCycle: "none" as const }
+    await testDb.insert(schema.contracts).values(other)
+    expect(await loadClientPeople(portal(BIO), ["dotacion"])).toEqual({ rows: [], shared: ["Biodiversa"] })
+    expect((await settings.listPortalSettings("all")).find((row) => row.id === BIO)?.shared).toEqual(["Biodiversa"])
+
+    // Ya se fue: hoy no la comparte, pero las cifras de ese año todavía traen a su gente.
+    const year = Number(TODAY.slice(0, 4)) - 1
+    await testDb.update(schema.contracts).set({ status: "closed", startDate: `${year}-01-01`, endDate: `${year}-06-30` }).where(eq(schema.contracts.id, other.id))
+    expect((await loadClientPeople(portal(BIO), ["dotacion"])).rows).toHaveLength(1)
+    expect((await loadClientSafety(portal(BIO), year, ["inspecciones"])).shared).toEqual(["Biodiversa"])
+    expect((await loadClientSafety(portal(BIO), year + 1, ["inspecciones"])).shared).toEqual([])
   })
 })

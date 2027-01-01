@@ -3,7 +3,8 @@ import { db } from "@/db"
 import {
   contractVehicleAssignments, fleetVehicleDocuments, fuelEquipmentTypes, fuelVehicleOperationalIntervals, fuelVehicles,
 } from "@/db/schema"
-import { portalDocuments, portalMaintenance, portalWorkshop, sortEquipment, type PortalEquipment } from "@/lib/client-portal/equipment-view"
+import { portalDocuments, portalMaintenance, portalWorkshop, sortEquipment, withVisibleBlocks, type PortalEquipment } from "@/lib/client-portal/equipment-view"
+import type { PortalBlock } from "@/lib/client-portal/blocks"
 import { notPersonalUseOnDaySql } from "@/lib/fleet/personal-use-sql"
 import { brandAndModel } from "@/lib/mantencion/format"
 import { normalizeCode } from "@/lib/mantencion/normalize"
@@ -21,10 +22,12 @@ import { listClientContracts, type ClientScope } from "./scope"
  * para el contrato, y mostrarlos como operativos sería falso.
  *
  * `loadFleet` va con `scope: "all"` a propósito: el alcance ya lo dan los contratos (`scope`) y sólo se le piden esos ids.
+ *
+ * `blocks` = lo que ve el mandante: los datos de un bloque apagado no salen de aquí. Sin él van todos.
  */
 export async function loadClientEquipment(
   scope: ClientScope,
-  options: { vehicleId?: string; today?: string } = {},
+  options: { vehicleId?: string; today?: string; blocks?: readonly PortalBlock[] } = {},
 ): Promise<PortalEquipment[]> {
   const today = options.today ?? todayInChile()
   const contracts = await listClientContracts(scope, { currentOnly: true, today })
@@ -74,7 +77,7 @@ export async function loadClientEquipment(
     const maintenance = maintenanceById.get(vehicle.id)
     // Sin patente, la ficha repite el código interno en su lugar.
     const hasPlate = !maintenance?.noPlate && (!vehicle.code || normalizeCode(vehicle.plate) !== normalizeCode(vehicle.code))
-    return {
+    const item: PortalEquipment = {
       id: vehicle.id,
       code: vehicle.code,
       plate: hasPlate ? vehicle.plate : null,
@@ -98,10 +101,11 @@ export async function loadClientEquipment(
       maintenance: portalMaintenance(maintenance?.status ?? null, maintenance?.unit ?? null),
       preventives: (maintenance?.recentPreventives ?? []).map(({ date, reading }) => ({ date, reading })),
     }
+    return options.blocks ? withVisibleBlocks(item, options.blocks) : item
   }))
 }
 
 /** Un equipo, o null si hoy no trabaja para un contrato del alcance (no se distingue de «no existe»). */
-export async function getClientEquipment(scope: ClientScope, vehicleId: string): Promise<PortalEquipment | null> {
-  return (await loadClientEquipment(scope, { vehicleId }))[0] ?? null
+export async function getClientEquipment(scope: ClientScope, vehicleId: string, blocks?: readonly PortalBlock[]): Promise<PortalEquipment | null> {
+  return (await loadClientEquipment(scope, { vehicleId, blocks }))[0] ?? null
 }

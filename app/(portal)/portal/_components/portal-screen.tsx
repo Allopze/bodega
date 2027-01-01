@@ -2,24 +2,21 @@ import Image from "next/image"
 import Link from "next/link"
 import { CaretLeft } from "@phosphor-icons/react/dist/ssr"
 import { EmptyState } from "@/components/ui/empty-state"
+import { sectionsFor, type PortalSectionKey } from "@/lib/client-portal/blocks"
 import { cn } from "@/lib/utils"
 import type { PortalAccess } from "./portal-session"
 import { PortalSignOut } from "./portal-sign-out"
 
-const SECTIONS = [
-  { href: "/portal", label: "Equipos" },
-  { href: "/portal/informes", label: "Informes" },
-] as const
-
-/** Marco de todas las pantallas del portal: marca, mandante, las dos secciones y la cuenta. */
+/** Marco de todas las pantallas del portal: marca, mandante, las secciones que Chome definió para él y la cuenta. */
 export function PortalScreen({ access, section, title, description, back, children }: {
   access: PortalAccess
-  section: (typeof SECTIONS)[number]["href"]
+  section: PortalSectionKey
   title: string
   description?: React.ReactNode
   back?: { href: string; label: string }
   children: React.ReactNode
 }) {
+  const sections = sectionsFor(access.blocks)
   return (
     <>
       <header className="border-b border-(--color-border) bg-(--color-surface)">
@@ -32,16 +29,16 @@ export function PortalScreen({ access, section, title, description, back, childr
             <span className="hidden text-sm text-(--color-text-muted) sm:inline">{access.userName}</span>
             <PortalSignOut />
           </div>
-          {!access.closed && (
-            <nav aria-label="Secciones" className="-mb-px flex w-full gap-1">
-              {SECTIONS.map(({ href, label }) => (
+          {sections.length > 0 && (
+            <nav aria-label="Secciones" className="-mb-px flex w-full gap-1 overflow-x-auto">
+              {sections.map(({ key, href, label }) => (
                 <Link
-                  key={href}
+                  key={key}
                   href={href}
-                  aria-current={href === section ? "page" : undefined}
+                  aria-current={key === section ? "page" : undefined}
                   className={cn(
-                    "inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium transition-colors",
-                    href === section
+                    "inline-flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors",
+                    key === section
                       ? "border-(--color-primary) text-(--color-text)"
                       : "border-transparent text-(--color-text-muted) hover:text-(--color-text)",
                   )}
@@ -56,6 +53,8 @@ export function PortalScreen({ access, section, title, description, back, childr
       <main id="main-content" className="mx-auto max-w-[1440px] px-4 pt-5 pb-10 md:px-8">
         {access.closed ? (
           <EmptyState as="h1" title="El portal no está disponible" description="Habla con tu contacto en Chome para saber cuándo vuelve." />
+        ) : sections.length === 0 ? (
+          <EmptyState as="h1" title="Todavía no hay información" description="Chome está definiendo qué verás aquí. Pregunta a tu contacto." />
         ) : (
           <>
             {back && (

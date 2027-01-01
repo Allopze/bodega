@@ -357,6 +357,25 @@ export async function getDriverLicenseAttention(session: Session): Promise<Drive
   }
 }
 
+export interface LicenseCounts { valid: number; expiring: number; pending: number }
+
+/**
+ * De quienes su cargo exige licencia, cuántos la tienen al día, por vencer o pendiente (vencida, sin registrar, sin fecha o
+ * de otra clase), por faena. Sólo cantidades y sin sesión: es lo que el portal de mandantes muestra hacia afuera.
+ */
+export async function countDriverLicenses(worksiteIds: string[]): Promise<Map<string, LicenseCounts>> {
+  const { warningDays } = await getFleetAdminSettings()
+  const roster = buildRoster(await loadWorkerBases(db, worksiteIds), await loadLicenseCapabilities(db), todayInChile(), warningDays)
+  const counts = new Map<string, LicenseCounts>()
+  for (const row of roster) {
+    if (!row.requiresLicense) continue
+    const own = counts.get(row.worksiteId) ?? { valid: 0, expiring: 0, pending: 0 }
+    own[row.status === "vigente" ? "valid" : row.status === "por_vencer" ? "expiring" : "pending"] += 1
+    counts.set(row.worksiteId, own)
+  }
+  return counts
+}
+
 /** Trabajadores activos del alcance sin licencia registrada, para «Registrar licencia». */
 export async function listDriverCandidates(session: Session): Promise<DriverCandidate[]> {
   assertCanManageLicenses(session)

@@ -1,6 +1,7 @@
 import { and, eq, inArray, max, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { clientPortalVisits, users } from "@/db/schema"
+import { clientPortalUsers, clientPortalVisits, users } from "@/db/schema"
+import type { PortalSectionKey } from "@/lib/client-portal/blocks"
 import { todayInChile } from "@/lib/utils"
 
 /**
@@ -10,7 +11,7 @@ import { todayInChile } from "@/lib/utils"
 export interface PortalVisit {
   userId: string
   clientId: string
-  page: "equipos" | "equipo" | "informes" | "informe"
+  page: PortalSectionKey | "equipo" | "informe"
   /** Equipo o informe abierto; sólo en esas dos páginas. */
   targetId?: string
 }
@@ -25,11 +26,12 @@ export async function recordPortalVisit(visit: PortalVisit, now: Date = new Date
     })
 }
 
-/** Última vez que entró cada persona; sin entrada = nunca. */
+/** Última vez que entró cada persona a su mandante de hoy (se la puede haber movido); sin entrada = nunca. */
 export async function lastVisitByUser(userIds: readonly string[]): Promise<Map<string, string>> {
   if (userIds.length === 0) return new Map()
   const rows = await db.select({ userId: clientPortalVisits.userId, lastAt: max(clientPortalVisits.lastAt) })
     .from(clientPortalVisits)
+    .innerJoin(clientPortalUsers, and(eq(clientPortalUsers.userId, clientPortalVisits.userId), eq(clientPortalUsers.clientId, clientPortalVisits.clientId)))
     .where(inArray(clientPortalVisits.userId, [...userIds]))
     .groupBy(clientPortalVisits.userId)
   return new Map(rows.flatMap((row) => (row.lastAt ? [[row.userId, row.lastAt] as const] : [])))

@@ -34,6 +34,19 @@ export const clientPortalUsers = pgTable("client_portal_users", {
 ])
 
 /**
+ * Qué bloques de información ve cada mandante (`lib/client-portal/blocks.ts`). Sin fila = los de partida
+ * (`DEFAULT_PORTAL_BLOCKS`); una lista vacía = ninguno.
+ */
+export const clientPortalSettings = pgTable("client_portal_settings", {
+  clientId:        text("client_id").primaryKey().references(() => clients.id, { onDelete: "cascade" }),
+  blocks:          text("blocks").array().notNull(),
+  updatedByUserId: text("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  updatedAt:       timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  check("client_portal_settings_blocks_valid", sql`${table.blocks} <@ ARRAY['equipos', 'documentos', 'mantencion', 'disponibilidad', 'uso', 'accidentes', 'capacitaciones', 'inspecciones', 'dotacion', 'licencias', 'cursos', 'informes']::text[]`),
+])
+
+/**
  * Informe o documento que Chome publica a un mandante. Publicar es crearlo: no
  * hay borrador mientras sólo se suban archivos ya terminados. Retirarlo lo saca
  * del portal y conserva la fila y el archivo.
@@ -81,7 +94,7 @@ export const clientPortalVisits = pgTable("client_portal_visits", {
   primaryKey({ columns: [table.userId, table.page, table.targetId, table.day] }),
   index("client_portal_visits_client_idx").on(table.clientId, table.lastAt),
   index("client_portal_visits_target_idx").on(table.page, table.targetId),
-  check("client_portal_visits_page_valid", sql`${table.page} IN ('equipos', 'equipo', 'informes', 'informe')`),
+  check("client_portal_visits_page_valid", sql`${table.page} IN ('equipos', 'equipo', 'operacion', 'seguridad', 'personal', 'informes', 'informe')`),
   check("client_portal_visits_target_consistent", sql`(${table.page} IN ('equipo', 'informe')) = (${table.targetId} <> '')`),
   check("client_portal_visits_views_positive", sql`${table.views} >= 1`),
 ])

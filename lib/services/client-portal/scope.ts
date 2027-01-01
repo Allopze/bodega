@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm"
+import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { clients, contracts, worksites } from "@/db/schema"
 import { worksiteScopeSqlFor } from "@/lib/auth/scope"
@@ -56,6 +56,29 @@ export async function listClientContracts(
     ...contract, isCurrent: contract.status === "active" && (endDate === null || endDate >= today),
   }))
   return options.currentOnly ? inScope.filter((contract) => contract.isCurrent) : inScope
+}
+
+/**
+ * Las faenas de esos contratos donde también trabajó otro mandante entre `from` y `to` (por omisión, hoy). Las cifras de
+ * seguridad y de personal se llevan por faena, así que ahí mezclarían a la gente de los dos. Un contrato ajeno sin fecha se
+ * cuenta como si cubriera todo: ante la duda no se muestra.
+ */
+export async function sharedWorksites(
+  own: ReadonlyArray<Pick<ClientContract, "clientId" | "worksiteId">>,
+  range: { from: string; to: string } = { from: todayInChile(), to: todayInChile() },
+): Promise<Set<string>> {
+  const ids = [...new Set(own.flatMap((row) => row.worksiteId ?? []))]
+  if (ids.length === 0) return new Set()
+  const rows = await db.select({ clientId: contracts.clientId, worksiteId: contracts.worksiteId, startDate: contracts.startDate, endDate: contracts.endDate, status: contracts.status })
+    .from(contracts).where(inArray(contracts.worksiteId, ids))
+  const today = todayInChile()
+  const during = rows.filter((row) => (row.startDate ?? "") <= range.to && (row.endDate ?? "9999") >= range.from
+    // Cerrado sin fecha de término: se sabe que hoy ya no está, no hasta cuándo estuvo.
+    && !(row.status === "closed" && range.from >= today))
+  const clientsBy = new Map<string, Set<string>>()
+  for (const row of during) clientsBy.set(row.worksiteId!, (clientsBy.get(row.worksiteId!) ?? new Set()).add(row.clientId))
+  for (const row of own) if (row.worksiteId) clientsBy.set(row.worksiteId, (clientsBy.get(row.worksiteId) ?? new Set()).add(row.clientId))
+  return new Set([...clientsBy].filter(([, clientIds]) => clientIds.size > 1).map(([worksiteId]) => worksiteId))
 }
 
 export const CLOSED_PORTAL_MESSAGE = "Este mandante está inactivo en Facturación y su portal está cerrado. Actívalo primero."

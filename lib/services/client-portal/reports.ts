@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull } from "drizzle-orm"
 import { db } from "@/db"
 import { clientReports, clients, contracts, users, worksites } from "@/db/schema"
 import { recordAudit } from "@/lib/audit"
@@ -8,8 +8,9 @@ import { nanoid } from "@/lib/id"
 import { createClientReportPath, resolveClientReportFile, resolveClientReportsDir } from "@/lib/storage/config"
 import { mkdirp, readBuffer, removeFile, writeBuffer } from "@/lib/storage/helpers"
 import { CLIENT_REPORT_MAX_MB, publishClientReportSchema } from "@/lib/validation/client-portal"
+import { getPortalBlocks } from "./settings"
 import { ClientPortalError, invalidFields, issuesByField, type MandantesActor } from "./actor"
-import { listClientContracts, openClientName } from "./scope"
+import { listClientContracts, openClientName, type ClientContract } from "./scope"
 import { openingsByReport, type ReportOpening } from "./visits"
 
 /**
@@ -35,8 +36,12 @@ export interface ReportTarget {
  * donde la faena tiene más de uno con él. Incluye los cerrados: el informe del último mes llega después del cierre.
  */
 export async function listReportTargets(clientId: string, scope: string[] | "all"): Promise<ReportTarget[]> {
-  const rows = await listClientContracts({ clientIds: [clientId], worksites: scope })
-  const byWorksite = new Map<string, typeof rows>()
+  return reportTargets(await listClientContracts({ clientIds: [clientId], worksites: scope }), scope)
+}
+
+/** Lo mismo, con los contratos de UN mandante ya leídos. */
+export function reportTargets(rows: readonly ClientContract[], scope: string[] | "all"): ReportTarget[] {
+  const byWorksite = new Map<string, ClientContract[]>()
   for (const row of rows) if (row.worksiteId) byWorksite.set(row.worksiteId, [...(byWorksite.get(row.worksiteId) ?? []), row])
 
   const targets: ReportTarget[] = []
@@ -107,6 +112,20 @@ export async function listStaffReports(clientId: string, scope: string[] | "all"
   return rows.map((row) => ({ ...row, openings: openings.get(row.id) ?? [] }))
 }
 
+export type LatestReport = Pick<StaffReport, "id" | "title" | "publishedAt" | "openings">
+
+/** El último informe de cada mandante que sigue en su portal. */
+export async function latestReportByClient(clientIds: string[], scope: string[] | "all"): Promise<Map<string, LatestReport>> {
+  const rows = await db.selectDistinctOn([clientReports.clientId], {
+    clientId: clientReports.clientId, id: clientReports.id, title: clientReports.title, publishedAt: clientReports.publishedAt,
+  })
+    .from(clientReports)
+    .where(and(inArray(clientReports.clientId, clientIds), isNull(clientReports.withdrawnAt), worksiteScopeSqlFor(scope, clientReports.worksiteId)))
+    .orderBy(clientReports.clientId, desc(clientReports.publishedAt), desc(clientReports.id))
+  const openings = await openingsByReport(rows.map((row) => row.id))
+  return new Map(rows.map(({ clientId, id, title, publishedAt }) => [clientId, { id, title, publishedAt, openings: openings.get(id) ?? [] }]))
+}
+
 /** Quién pide el archivo: una persona del mandante (el suyo, sin retirados y con el portal abierto) o alguien de Chome (sus faenas). */
 export type ReportViewer = { portalClientId: string } | { worksites: string[] | "all" }
 
@@ -145,7 +164,7 @@ export async function publishClientReport(
   actor: MandantesActor,
   input: unknown,
   file: { name: string; bytes: Uint8Array } | null,
-): Promise<{ id: string }> {
+): Promise<{ id: string; clientName: string }> {
   const parsed = publishClientReportSchema.safeParse(input)
   const checked = checkFile(file)
   if (!parsed.success || !file || "error" in checked) {
@@ -155,7 +174,10 @@ export async function publishClientReport(
   const { mimeType, extension } = checked
   const target = (await listReportTargets(clientId, actor.worksites)).find((option) => option.value === parsed.data.target)
   if (!target) throw invalidFields({ target: "Elige para qué faena o contrato es" })
-  await openClientName(clientId)
+  const clientName = await openClientName(clientId)
+  if (!(await getPortalBlocks(clientId)).includes("informes")) {
+    throw new ClientPortalError(`${clientName} no ve informes en su portal. Actívalos primero en Administración › Portal de mandantes.`)
+  }
 
   const id = nanoid()
   // En disco va el id y no el nombre del archivo: puede traer nombres de personas o repetirse.
@@ -179,7 +201,7 @@ export async function publishClientReport(
     await removeFile(absolutePath).catch(() => undefined)
     throw cause
   }
-  return { id }
+  return { id, clientName }
 }
 
 /** Lo saca del portal. La fila y el archivo quedan: pudo haberse visto. */

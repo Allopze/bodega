@@ -54,6 +54,9 @@ export const EXCLUDED_ROUTES: Record<string, string> = {
   // El portal sólo se abre con la cuenta de un mandante. Con la de esta suite, que es de Chome, redirige: se auditaría
   // otra pantalla y el informe diría que la cubierta es ésta.
   "/portal": "La audita `portal-mandantes.spec.ts` con la cuenta de un mandante.",
+  "/portal/operacion": "La audita `portal-mandantes.spec.ts` con la cuenta de un mandante.",
+  "/portal/personal": "La audita `portal-mandantes.spec.ts` con la cuenta de un mandante.",
+  "/portal/seguridad": "La audita `portal-mandantes.spec.ts` con la cuenta de un mandante.",
   "/portal/informes": "La audita `portal-mandantes.spec.ts` con la cuenta de un mandante.",
 }
 

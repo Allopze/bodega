@@ -5,17 +5,16 @@ import { formatBytes } from "@/lib/format-bytes"
 import { listPublishedReports } from "@/lib/services/client-portal/reports"
 import { cn, formatDate } from "@/lib/utils"
 import { PortalScreen } from "../_components/portal-screen"
-import { requireClientPortal } from "../_components/portal-session"
+import { requirePortalSection } from "../_components/portal-session"
 
 export const metadata: Metadata = { title: "Informes" }
 
 export default async function PortalReportsPage() {
-  const access = await requireClientPortal()
-  if (!access.closed) access.visited({ page: "informes" })
+  const access = await requirePortalSection("informes")
   const reports = access.closed ? [] : await listPublishedReports(access.scope.clientIds[0])
 
   return (
-    <PortalScreen access={access} section="/portal/informes" title="Informes" description="Los que Chome te ha publicado, del más nuevo al más antiguo.">
+    <PortalScreen access={access} section="informes" title="Informes" description="Los que Chome te ha publicado, del más nuevo al más antiguo.">
       {reports.length === 0 ? (
         <EmptyState title="Todavía no hay informes" description="Cuando Chome publique uno, lo encontrarás aquí." />
       ) : (

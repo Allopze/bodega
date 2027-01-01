@@ -5,6 +5,7 @@
  * `PortalEquipment` es la lista blanca de lo que sale a otra empresa. No lleva folios, motivos, observaciones, talleres,
  * nombres de personas ni costos: agregar un campo aquí es decidir mostrárselo al mandante.
  */
+import type { PortalBlock } from "@/lib/client-portal/blocks"
 import { civilDaysBetween, expiryState, type ExpiryStatus } from "@/lib/expiry"
 import type { MantEquipmentStatus, MantUnit } from "@/lib/mantencion/types"
 
@@ -116,6 +117,22 @@ export function workshopText(workshop: PortalWorkshop): string {
 
 export const hasExpiredDocument = (equipment: PortalEquipment) =>
   equipment.documents.some((document) => document.status?.state === "vencido")
+
+/**
+ * Deja en cada equipo sólo los bloques que el mandante ve. Se aplica al leer y no al pintar: lo que viaja al navegador se
+ * puede leer aunque la pantalla no lo muestre.
+ */
+export function withVisibleBlocks(item: PortalEquipment, blocks: readonly PortalBlock[]): PortalEquipment {
+  return {
+    ...item,
+    documents: blocks.includes("documentos") ? item.documents : [],
+    ...(!blocks.includes("mantencion") && { maintenance: { state: "sin_informacion" as const, unit: null, last: null, next: null }, preventives: [] }),
+  }
+}
+
+/** Los filtros que tienen sentido con esos bloques. */
+export const filtersFor = (blocks: readonly PortalBlock[]): EquipmentFilter[] => EQUIPMENT_FILTERS.filter((filter) =>
+  (filter !== "documentos" || blocks.includes("documentos")) && (filter !== "preventiva" || blocks.includes("mantencion")))
 
 export const EQUIPMENT_FILTERS = ["todos", "taller", "documentos", "preventiva"] as const
 export type EquipmentFilter = (typeof EQUIPMENT_FILTERS)[number]

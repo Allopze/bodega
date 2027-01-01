@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 
 export const metadata: Metadata = {
   title: { default: "Portal Chome", template: "%s · Portal Chome" },
-  description: "Equipos e informes de tus contratos con Chome",
+  description: "La información de tus contratos con Chome",
   robots: { index: false, follow: false },
 }
 

@@ -232,6 +232,7 @@ export const DOMAIN_DEFINITIONS: readonly DomainDefinition[] = [
     label: "Mandantes y su portal",
     tables: {
       client_portal_users: 5,
+      client_portal_settings: 2,
       client_reports: 6,
       client_portal_visits: 8,
     },

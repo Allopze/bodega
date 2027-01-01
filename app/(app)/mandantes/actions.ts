@@ -34,13 +34,13 @@ const invitationState = (email: string, { sent, inviteUrl }: InvitationOutcome):
 
 export async function publishReportAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const file = formData.get("file")
-  return run("mandantes:publish", "No se pudo publicar el informe", async (actor) => {
-    await publishClientReport(
+  return run("mandantes:publish", "No se pudo subir el informe", async (actor) => {
+    const { clientName } = await publishClientReport(
       actor,
       { clientId: formData.get("clientId"), title: formData.get("title"), target: formData.get("target") },
       file instanceof File ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null,
     )
-    return { ok: true, message: "Informe publicado" }
+    return { ok: true, message: `Informe subido al portal de ${clientName}` }
   })
 }
 

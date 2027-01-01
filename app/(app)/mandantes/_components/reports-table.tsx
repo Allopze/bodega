@@ -16,7 +16,7 @@ import { withdrawReportAction } from "../actions"
 const COLUMNS: ColumnDef<StaffReport>[] = [
   { key: "title", label: "Informe", sortable: true },
   { key: "scopeLabel", label: "Corresponde a", sortable: true },
-  { key: "publishedAt", label: "Publicado", sortable: true },
+  { key: "publishedAt", label: "Subido", sortable: true },
   { key: "openings", label: "Quién lo abrió", sortable: true, sortValue: (row) => row.openings[0]?.lastAt },
   { key: "actions", label: "", toggleable: false, width: "w-12" },
 ]
@@ -42,7 +42,8 @@ function Openings({ openings }: { openings: StaffReport["openings"] }) {
   )
 }
 
-export function ReportsTable({ reports, canPublish, clientName }: { reports: StaffReport[]; canPublish: boolean; clientName: string }) {
+/** `canUpload` = arriba está el botón «Subir informe»; sin él, `canPublish` todavía puede retirar los que hay. */
+export function ReportsTable({ reports, canPublish, canUpload, clientName }: { reports: StaffReport[]; canPublish: boolean; canUpload: boolean; clientName: string }) {
   const [withdrawing, setWithdrawing] = React.useState<StaffReport | null>(null)
   const operation = useOperation({ feedback: "toast" })
   const actions = (report: StaffReport) => (
@@ -55,13 +56,13 @@ export function ReportsTable({ reports, canPublish, clientName }: { reports: Sta
   return (
     <>
       <DataTable
-        caption="Informes publicados"
+        caption="Informes"
         columns={COLUMNS}
         rows={reports}
         searchKeys={["title", "fileName", "scopeLabel"]}
         explainEmptySearch
         emptyTitle="Todavía no hay informes"
-        emptyDescription={canPublish ? "Publica el primero con el botón de arriba: queda disponible en el portal al instante." : `Nadie le ha publicado informes a ${clientName}.`}
+        emptyDescription={canUpload ? "Sube el primero con el botón de arriba: el mandante lo ve al instante." : `${clientName} no ha recibido ninguno.`}
         renderRow={(report) => (
           <TableRow key={report.id}>
             <TableCell><Title report={report} /></TableCell>
@@ -78,7 +79,7 @@ export function ReportsTable({ reports, canPublish, clientName }: { reports: Sta
           <div key={report.id} className={cn(cardSurface(), "flex items-start justify-between gap-3 p-4")}>
             <div className="min-w-0 space-y-2">
               <div><Title report={report} /></div>
-              <p className="text-sm text-[var(--color-text-muted)]">{report.scopeLabel}. Publicado el {formatDate(report.publishedAt)}.</p>
+              <p className="text-sm text-[var(--color-text-muted)]">{report.scopeLabel}. Subido el {formatDate(report.publishedAt)}.</p>
               <Openings openings={report.openings} />
             </div>
             {actions(report)}
@@ -89,7 +90,7 @@ export function ReportsTable({ reports, canPublish, clientName }: { reports: Sta
         open={withdrawing !== null}
         onOpenChange={(open) => { if (!open) setWithdrawing(null) }}
         title="Retirar el informe"
-        description={`«${withdrawing?.title ?? ""}» deja de estar en el portal de ${clientName}. Quien ya lo descargó conserva su copia.`}
+        description={`${clientName} deja de ver «${withdrawing?.title ?? ""}» en su portal. Quien ya lo descargó conserva su copia.`}
         confirmLabel="Retirar"
         loading={operation.pending}
         onConfirm={() => operation.run(() => withdrawReportAction(withdrawing!.id), () => setWithdrawing(null))}
