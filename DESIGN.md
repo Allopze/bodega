@@ -578,6 +578,39 @@ escritorio, porque en móvil el sheet ya es `inset-0`.
   pestañas o segmentos no lo usa; `e2e/modal-alto-estable.spec.ts` mide la caja
   real al recorrer las pestañas del vehículo.
 
+### El equipo dibujado (`components/fleet/equipment-stage`)
+
+El Resumen de la ficha abre con el dibujo del equipo y sus fallas puestas donde
+están (pedido del usuario, 2026-12-31: el camión es el protagonista y debe ser
+fiel al real). Es la única ilustración grande de la plataforma y se admite porque
+es dato: cada mancha de color es una orden abierta.
+
+- **Siempre con sus botones.** `EquipmentStage` es una imagen (`role="img"`, con
+  un texto que nombra las fallas) que además se toca; `SystemToggles` hace lo
+  mismo con teclado, lector de pantalla y dedo. Nunca el dibujo solo, ni un
+  control dentro de la imagen: los rótulos van fuera de ella.
+- **El color dice una sola cosa.** Rojo (octágono): la falla detiene el equipo.
+  Ámbar (triángulo): hay falla y puede seguir, o nadie lo respondió («Con
+  falla»). La forma lo repite sin el color. Una pieza sin falla que se toca se ve
+  con sus materiales.
+- **La pieza se ve adentro.** La falla se abre como una ventana en la carrocería,
+  con la chapa multiplicada encima y la rueda por delante. Al elegir una parte, el
+  resto del camión se apaga.
+- **El dibujo es del modelo real.** Cabina, ejes y carrocería salen de la marca,
+  el modelo, el año y las características de Mantención (`equipmentDrawingKey`).
+  Si no hay uno de ese modelo no se pone otro parecido: quedan los botones. Sin
+  carrocería registrada se ve el chasis solo.
+- **Sin movimiento de adorno**: sólo fundidos de `--duration-slow`; con
+  `prefers-reduced-motion`, ninguno.
+- **Créditos**: cinco cabinas parten de modelos de terceros (CC BY 4.0) y su
+  autoría se muestra bajo el dibujo (`credit`). No la quites.
+
+Agregar un modelo: sus 25 imágenes WebP en `public/equipos/<clave>/`, sus medidas
+en `lib/fleet/drawings/<clave>.json`, su línea en `LOADERS` y, si la cabina es
+nueva, su regla en `CABS` (`lib/fleet/equipment-drawings.ts`). La prueba
+`equipment-drawings.test.ts` comprueba que estén todas y que cada rótulo apunte a
+su pieza.
+
 ---
 
 ## Motion
