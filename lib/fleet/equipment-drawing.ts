@@ -33,8 +33,8 @@ export function drawingImage(key: string, system?: EquipmentSystem, layer: Drawi
   return `/equipos/${key}/${system}${layer === "plain" ? "" : `-${layer}`}.webp`
 }
 
-/** Ancho y alto con que se muestra la miniatura; el archivo mide el doble. */
-export const THUMBNAIL_SIZE = { width: 88, height: 38 } as const
+/** Ancho y alto con que se muestra la miniatura; el archivo mide algo más del doble (176 × 76). */
+export const THUMBNAIL_SIZE = { width: 80, height: 35 } as const
 
 /** El camión recortado a su silueta, para las listas. */
 export function drawingThumbnail(key: string): string {

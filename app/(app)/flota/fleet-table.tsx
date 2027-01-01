@@ -93,6 +93,9 @@ function NextExpiry({ vehicle, today, warningDays }: { vehicle: VehicleRow; toda
   )
 }
 
+/** Título de una columna de cifras que puede partirse en dos líneas. */
+const TWO_LINE_HEADER = "whitespace-normal text-balance [&_button]:text-right"
+
 export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, canViewFuel, today, warningDays }: {
   /** La barra de filtros de la lista (`FleetFilters`): la tabla le entrega la densidad. */
   toolbar?: React.ReactNode
@@ -123,9 +126,9 @@ export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, can
     // El gasto y su costo por km u hora van en una celda (el costo debajo, con su unidad): en dos
     // columnas la tabla no cabía a 1440 px y cortaba la lectura (crítica 2026-11-15). Se ordena por el
     // gasto: el costo es un ratio de dos unidades (CLP/km y CLP/h) que no se comparan entre sí.
-    // El título va en dos líneas: en una medía el doble que sus cifras y, con la miniatura, sacaba la última columna de la pantalla.
-    ...(showFuel ? [{ key: "totalFuelAmount", label: "Gasto combustible (12 m)", sortable: true, numeric: true, width: "min-w-32 whitespace-normal [&_button]:text-right" }] : []),
-    ...(showWorkOrders ? [{ key: "openWorkOrders", label: "OT abiertas", sortable: true, numeric: true }] : []),
+    // Estos títulos van en dos líneas: en una miden el doble que sus cifras y, con la miniatura, la última columna quedaba fuera de la pantalla.
+    ...(showFuel ? [{ key: "totalFuelAmount", label: "Gasto combustible (12 m)", sortable: true, numeric: true, width: `min-w-42 ${TWO_LINE_HEADER}` }] : []),
+    ...(showWorkOrders ? [{ key: "openWorkOrders", label: "OT abiertas", sortable: true, numeric: true, width: TWO_LINE_HEADER }] : []),
     ...(showMeterReading ? [{ key: "_meterReading", label: "Lectura (km u h)", sortable: false, numeric: true }] : []),
   ], [showOwner, showResponsible, showFuel, showWorkOrders, showMeterReading])
 
@@ -146,7 +149,7 @@ export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, can
           <div className="flex items-start justify-between gap-3">
             <span className="flex min-w-0 items-center gap-2 min-[390px]:gap-3">
               {/* Más chica en teléfonos angostos: «Retroexcavadora · BVCX-63» quedaba bajo la etiqueta de estado. */}
-              <EquipmentThumbnail drawingKey={vehicle.drawingKey} typeSlug={vehicle.typeSlug} className="w-16 min-[390px]:w-[88px]" />
+              <EquipmentThumbnail drawingKey={vehicle.drawingKey} typeSlug={vehicle.typeSlug} className="w-16 min-[390px]:w-20" />
               <VehicleIdentity code={vehicle.code} plate={vehicle.plate} type={vehicle.type} />
             </span>
             <StateBadge entity="fleet" state={fleetState(vehicle)} />
@@ -172,11 +175,11 @@ export function FleetTable({ toolbar, vehicles, hasAnyVehicle, canViewCosts, can
         return (
           <TableRow key={vehicle.id}>
             <TableCell>
-              <span className="flex items-center gap-3">
+              <span className="flex items-center gap-2.5">
                 {/* No es un enlace: el enlace es el de `VehicleIdentity`. Se oculta en compacto, que es para ver más filas, y bajo
-                    1400 px, donde obligaría a desplazar la tabla de lado. */}
+                    1440 px, donde obligaría a desplazar la tabla de lado. */}
                 <EquipmentThumbnail drawingKey={vehicle.drawingKey} typeSlug={vehicle.typeSlug}
-                  className="hidden min-[1400px]:inline-flex min-[1400px]:in-data-[density=compact]:hidden" />
+                  className="hidden min-[1440px]:inline-flex min-[1440px]:in-data-[density=compact]:hidden" />
                 {/* El enlace es real (clic medio, «abrir en pestaña»); antes la fila entera era un `role="link"`. */}
                 <VehicleIdentity code={vehicle.code} plate={vehicle.plate} type={vehicle.type} href={vehicleFichaHref(vehicle.id)} />
               </span>
